@@ -21,17 +21,24 @@ Every Software factory step in fh is started by the user, so a Feature stands st
   - closing a Spec (ADR-0016),
   - reviewing the screen of a PR that changes a screen (Screenshot review; see `AGENTS.md`, UI changes),
   - permission requests (Autopilot Sessions never auto-approve),
-  - a Feature that failed review after 2 rework rounds.
+  - a Ticket whose review still finds problems after 2 Rework rounds (Stuck after rework, #113).
 - fh records every Autopilot action per Feature in its local state, so the Loop view can draw it after a restart.
 
 ## History
 
 fh keeps an Autopilot history per Feature (#112): each skill Autopilot started, how each turn of its Sessions ended, each Stop point, and each skill that failed to start. A Session that exits before its turn ends is a Stop point with reason `exited`.
 
-Planned with #113, not recorded yet: label writes, rework rounds, and an Approve the user clicks, marked as the user's, so the Loop view (#114) can draw the end of a wait.
+An Approve the user clicks is a `user` event (ADR-0014). Not recorded yet: label writes.
 
 - A Stop point or a failed start that Autopilot meets again on its next look is recorded once, until something else happens to that Feature or Ticket. A failed start keeps its first error; fh.log has every retry.
 - Nothing is trimmed: trimming at a closed Spec or to the last N events would lose the drawing of a finished Feature. Revisit when `state.json` passes 1 MB or `/api/autopilot` is slow to load.
+
+### Rework rounds (#113)
+
+- A `/code-review` turn that the classifier says ended `changes` (ADR-0010) is a failed review. It is not a Stop point by itself, and it doesn't hold the Project.
+- After a failed review, Autopilot sends a follow-up turn to the Ticket's Session that tells the Agent to fix the findings and push. That turn is a Rework round. The history records it as a `skill` event with skill `rework` and its `round` (1 or 2). When it ends done, Autopilot runs `/code-review` again, with the same `round`.
+- The rework turn needs the Session that holds the findings. If that Session has exited, Autopilot records an `exited` Stop point instead of starting a new Session. If the user closed it, they took the Ticket over, and Autopilot starts nothing more for it.
+- A failed review after round 2 is the Stop point `rework` (Stuck after rework): Autopilot starts nothing more for that Ticket while it is open at Review. The Inbox shows it with a link to the Session.
 
 ## Considered options
 

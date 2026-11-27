@@ -15,6 +15,8 @@ export const reasonName: Record<AutopilotReason, string> = {
   asking: "Agent asking",
   stuck: "Agent stuck",
   unsure: "Agent unsure",
+  changes: "Agent found problems",
+  rework: "Stuck after rework",
   "autopilot-off": "Autopilot off",
   "not-in-now": "Not in Now",
 };

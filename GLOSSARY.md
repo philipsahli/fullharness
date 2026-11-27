@@ -113,11 +113,15 @@ fullharness starting the next skill for a Feature by itself, for Features in the
 _Avoid_: pipeline, automation, bot, agent (an Agent is a CLI)
 
 **Stop point**:
-A place where Autopilot waits for the user instead of going on: an answer to a grilling question, approving a Spec (Approve spec), reviewing the screen of a PR that changes a screen, merging a PR (Merge PR #N), a PR that still conflicts with `main` after Autopilot asked its Agent twice to fix it, closing a Spec (Close Spec #N), a permission request, or a Feature that failed review twice. A permission request is a Stop point while the turn still runs: from the moment the Session is Waiting on it until the user answers, the Autopilot status is waiting, not running. Each one is a Waiting Session or an Inbox item. A PR that is only behind `main` is not a Stop point: Autopilot runs Update branch on its own PRs itself.
+A place where Autopilot waits for the user instead of going on: an answer to a grilling question, approving a Spec (Approve spec), reviewing the screen of a PR that changes a screen, merging a PR (Merge PR #N), a PR that still conflicts with `main` after Autopilot asked its Agent twice to fix it, closing a Spec (Close Spec #N), a permission request, or a Ticket whose review still found problems after 2 Rework rounds (Stuck after rework). A permission request is a Stop point while the turn still runs: from the moment the Session is Waiting on it until the user answers, the Autopilot status is waiting, not running. Each one is a Waiting Session or an Inbox item. A PR that is only behind `main` is not a Stop point: Autopilot runs Update branch on its own PRs itself.
 _Avoid_: gate, checkpoint, pause
 
+**Rework round**:
+A follow-up turn that Autopilot sends to a Ticket's Session after its `/code-review` turn found problems to fix, followed by another review. After 2 Rework rounds, a review that still finds problems is the Stop point **Stuck after rework**: Autopilot starts nothing more for that Ticket, and the Inbox links to its Session.
+_Avoid_: retry, fix loop, iteration
+
 **Autopilot history**:
-What Autopilot did for one Feature, in order: each skill it started, how each turn ended, each Stop point it reached, each skill that failed to start. It is kept across restarts.
+What Autopilot did for one Feature, in order: each skill it started, each Rework round, how each turn ended, each Stop point it reached, each skill that failed to start. It is kept across restarts.
 _Avoid_: log (fh.log is fh's own log), audit trail, timeline
 
 **Autopilot status**:

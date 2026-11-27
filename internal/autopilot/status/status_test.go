@@ -253,6 +253,26 @@ func TestWaitingAtMergeUntilTheTicketLeavesReview(t *testing.T) {
 	}
 }
 
+// Stuck after rework (#113): Autopilot starts nothing more for the Ticket,
+// so it waits while the Ticket is open at Review, even once the user has
+// closed its Session to take the work over.
+func TestStuckAfterReworkWaitsUntilTheTicketLeavesReview(t *testing.T) {
+	s := skill("login", "11", "code-review", "s1", t0)
+	s.Round = autopilot.MaxReworkRounds
+	h := []autopilot.Event{s, classified(s, classify.Changes, t1), stop(s, autopilot.ReasonRework, t1)}
+	got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{feature("login", atReview)}, History: h})
+	check(t, got, want(status.Waiting, func(s *status.Status) {
+		s.Skill, s.Ticket, s.Session, s.Reason = "code-review", "11", "s1", status.Rework
+	}))
+
+	merged := feature("login")
+	merged.Tickets[0].Closed, merged.Tickets[0].Stage = true, tracker.StageShipped
+	got = statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{merged}, History: h})
+	if got.Kind != status.Idle {
+		t.Errorf("after the merge: kind %s, want idle", got.Kind)
+	}
+}
+
 // A Session that exits before its turn ends waits for the user at once,
 // before Autopilot's next look records the Stop point.
 func TestWaitingWhenTheSessionExitsMidTurn(t *testing.T) {

@@ -60,6 +60,7 @@ func TestTheProviderClassifiesAnUnclearTurnEnd(t *testing.T) {
 		"asking":    classify.Asking,
 		"done":      classify.Done,
 		"stuck":     classify.Stuck,
+		"changes":   classify.Changes,
 		" Done.\n":  classify.Done,
 		"ASKING":    classify.Asking,
 		"maybe":     classify.Unsure,

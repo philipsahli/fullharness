@@ -847,6 +847,7 @@ const projects = [
   { id: "io", name: "inventory-operator", tracker: "GitHub", url: "https://github.com/example/inventory-operator", worktrees: [
     { path: "inventory-operator", branch: "main" },
     { path: "flaky-reconcile", branch: "flaky-reconcile" },
+    { path: "97-drift-metrics", branch: "97-drift-metrics" },
   ]},
   { id: "hf", name: "heroflow", tracker: "Local markdown", path: "/Users/you/code/heroflow", worktrees: [
     { path: "heroflow", branch: "main" },
@@ -929,6 +930,23 @@ let sessions = [
       { r: "user", t: "/grill-with-docs Idea: first-run onboarding for heroflow" },
       { r: "agent", t: "Recorded **Hero** and **Flow** in `GLOSSARY.md`. Next round: does onboarding create a sample Flow, or start empty?" },
     ] },
+  { id: "s13", title: "#97 Drift metrics", project: "io", wt: "97-drift-metrics", agent: "claude", state: "idle", fid: "f-io5", ticket: 97,
+    acp: "sess_5be0…a19", started: "2 h ago", mode: "default", model: "Opus 5.5", usage: "71% context · $3.40",
+    git: { ahead: 5, behind: 0, files: [], pr: { n: 98, ci: "pass", checks: "4 of 4 passed", review: "No review" } },
+    msgs: [
+      { r: "user", t: "/implement #97" },
+      { r: "agent", t: "Opened PR [#98](#): drift metrics on /metrics." },
+      { r: "user", t: "/code-review #97" },
+      { r: "agent", t: "Spec: the counter resets on every reconcile, so drift_total never grows. 1 finding." },
+      { r: "user", t: "Fix the problems the review above found in #97, then push the fixes to the PR." },
+      { r: "agent", t: "Pushed: the counter now lives on the controller." },
+      { r: "user", t: "/code-review #97" },
+      { r: "agent", t: "Spec: drift_total still counts one cluster twice when it drifts and recovers in one reconcile. 1 finding." },
+      { r: "user", t: "Fix the problems the review above found in #97, then push the fixes to the PR." },
+      { r: "agent", t: "Pushed: drift is counted once per change." },
+      { r: "user", t: "/code-review #97" },
+      { r: "agent", t: "Spec: a recovered cluster still counts as drifted until the next full reconcile. 1 finding." },
+    ] },
   { id: "s9", title: "#89 Requeue with exponential backoff", project: "io", wt: "89-requeue-backoff", agent: "claude", state: "exited", exit: "fh quit", canReopen: false, folderGone: true, fid: "f-io1", ticket: 89,
     acp: "ses_77a2…c41", started: "2 days ago", git: { ahead: 0, behind: 0, files: [], pr: { n: 88, state: "merged" } },
     msgs: [{ r: "user", t: "/implement #89" }, { r: "agent", t: "Opened PR #88: requeue with exponential backoff, capped at 5 min." }] },
@@ -993,6 +1011,8 @@ const factory = {
       tickets: [ { n: 92, t: "Read labels from the cluster API", stage: "Shipped", pr: { n: 94, state: "merged" } }, { n: 93, t: "Filter inventory by label", stage: "Implementing", note: "Spec closed by `Closes #91` in PR #94" } ] },
     { id: "f-io2", name: "Multi-cluster inventory", stage: "Spec", ref: "Spec #90", next: "Make tickets", skill: "/to-tickets" },
     { id: "f-io4", name: "Drift alerts", stage: "Spec", ref: "Spec #96", next: "Make tickets", skill: "/to-tickets", unapproved: "needs-triage" },
+    { id: "f-io5", name: "Drift metrics", stage: "Review", ref: "Spec #95", next: "Review all", skill: "/code-review",
+      tickets: [ { n: 97, t: "Count drift on /metrics", stage: "Review", sid: "s13", pr: { n: 98, state: "open", ci: "pass", checks: "4 of 4 passed", review: "No review" } } ] },
   ],
   hf: [
     { id: "f-hf1", name: "Onboarding", stage: "Idea", ref: "ideas/onboarding.md", trackerIdea: true, next: "Open grilling Session", skill: "", body: "First-run onboarding: sample Flow or empty start?" },
@@ -1020,6 +1040,7 @@ const RD = {
   "f-clean": { checks: [1,1,1,1,1,1,1], assess: "Ready", assessNote: "Assessment: Ready (Nov 15)." },
   "f-rel":   { checks: [1,1,1,1,1,1,1], assess: "Ready", assessNote: "Assessment: Ready (Nov 2)." },
   "f-io1":   { checks: [1,1,1,1,1,1,1], assess: null },
+  "f-io5":   { checks: [1,1,1,1,1,1,1], assess: "Ready", assessNote: "Assessment: Ready (Nov 25)." },
   "f-io2":   { checks: [0,0,1,1,1,0,1], notes: { 0: "Testing decisions is empty" }, assess: null },
   "f-hf2":   { checks: [1,1,1,1,1,1,1], assess: "Ready", assessNote: "Assessment: Ready (Nov 20), appended to spec.md." },
 };
@@ -1033,7 +1054,7 @@ function rdBadge(id) {
 /* Roadmap group lives on the Spec (roadmap:* label, or the Roadmap: line in spec.md; ADR 0005/0008). v1 (#197): Features with a Spec only, no Ideas, no order inside a group.
    A Feature with a Spec and no group reads as Later (inventory-operator's Backoff here). Shipped Features drop off. */
 const roadmap = {
-  now:   [["fh","f-acp"],["fh","f-wt"],["fh","f-clean"],["io","f-io1"],["io","f-io4"]],
+  now:   [["fh","f-acp"],["fh","f-wt"],["fh","f-clean"],["io","f-io1"],["io","f-io4"],["io","f-io5"]],
   next:  [["fh","f-board"],["hf","f-hf2"]],
   later: [],
 };
@@ -1498,6 +1519,7 @@ const AP = {
   "f-clean": { st: "failed", skill: "/code-review", t: 19, on: "PR #20", note: "Copilot CLI exited before its first turn: session/new not supported." },
   "f-io1":   { st: "idle", note: "Nothing to start: every Ticket is closed. Closing Spec #87 is yours." },
   "f-io4":   { st: "waiting", stop: "Approve spec", on: "Spec #96", note: "Autopilot wrote Spec #96. Approve or Reject it in the Inbox." },
+  "f-io5":   { st: "waiting", stop: "Stuck after rework", t: 97, on: "PR #98", note: "The review of #97 still found problems after 2 Rework rounds. Take it over in its Session." },
   "f-rel":   { st: "done", note: "Spec #1 is closed and the retro turn ended done." },
 };
 const AP_WORD = { off: "Off", idle: "Idle", running: "Running", waiting: "Waiting", failed: "Failed", done: "Done" };
@@ -1691,6 +1713,8 @@ const STOPS = () => [
   { id: "sp1", kind: "approve", pid: "io", fid: "f-io4", spec: 96, since: "4 min ago" },
   { id: "sp2", kind: "screens", pid: "fh", fid: "f-acp", t: 10, pr: 21, sid: "s10", since: "11 min ago",
     files: [["web/src/PermissionCard.tsx", true], ["web/src/styles.css", true], ["internal/acp/permission.go", false]] },
+  /* Stuck after rework (#113): nothing to answer here; the user takes the Ticket over in its Session. */
+  { id: "sp3", kind: "stuck", pid: "io", fid: "f-io5", t: 97, pr: 98, sid: "s13", since: "26 min ago" },
 ];
 let stops = STOPS(), justNow = [];
 const stopNote = {}; // a Stop point item's open note box (Reject, Request changes): id -> text
@@ -1722,6 +1746,7 @@ function shotSvg(s, big) {
 
 function stopItem(sp) {
   const { f } = feat(sp.fid), p = proj(sp.pid), approve = sp.kind === "approve";
+  if (sp.kind === "stuck") return stuckItem(sp, f, p);
   const ap = { st: "waiting", stop: approve ? "Approve spec" : "Screenshot review" };
   const open = stopNote[sp.id] !== undefined;
   const meta = `<div class="meta">${apBadge(ap)}<span>${p.name} · ${esc(f.name)}${sp.t ? ` · #${sp.t}` : ""}</span><span>${sp.since}</span><button class="btn small" data-feat="${sp.fid}">Open Feature</button>${sp.sid ? `<button class="btn small" data-open="${sp.sid}">Open Session</button>` : ""}</div>`;
@@ -1743,6 +1768,16 @@ function stopItem(sp) {
     ? `<button class="btn primary" data-spok="${sp.id}">Approve</button><button class="btn" data-spno="${sp.id}" aria-expanded="${open}">Reject</button>`
     : `<button class="btn primary" data-spok="${sp.id}">Looks good</button><button class="btn" data-spno="${sp.id}" aria-expanded="${open}">Request changes</button>`;
   return `<div class="ibox stop${entered(sp.id) ? " still" : ""}" data-stop="${sp.id}" data-ap="waiting"><div>${meta}${body}${note}</div><div class="acts">${acts}</div></div>`;
+}
+
+/* Stuck after rework (#113): the review still found problems after 2 Rework rounds. Autopilot starts nothing
+   more for the Ticket; the item goes once the PR is merged or closed. Its one action is the Session. */
+function stuckItem(sp, f, p) {
+  const ap = { st: "waiting", stop: "Stuck after rework" };
+  const meta = `<div class="meta">${apBadge(ap)}<span>${p.name} · ${esc(f.name)} · #${sp.t}</span><span>${sp.since}</span><button class="btn small" data-feat="${sp.fid}">Open Feature</button></div>`;
+  const body = `<div class="kind"><strong>Stuck after rework</strong>${issueLink(sp.pid, sp.pr, `PR #${sp.pr}`, "ext")}<span class="crumb">3 reviews · 2 Rework rounds</span></div>
+    <div class="why">The review of #${sp.t} still found problems after 2 Rework rounds, so Autopilot starts nothing more for this Ticket. Take it over in its Session, then merge or close its PR.</div>`;
+  return `<div class="ibox stop" data-stop="${sp.id}" data-ap="waiting"><div>${meta}${body}</div><div class="acts"><button class="btn primary" data-open="${sp.sid}">Open Session</button></div></div>`;
 }
 
 function justNowList() {

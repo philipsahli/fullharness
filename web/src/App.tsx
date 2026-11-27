@@ -202,6 +202,7 @@ export function App() {
             <Inbox
               inbox={snapshot.inbox}
               autopilot={snapshot.autopilot}
+              sessions={snapshot.sessions}
               onOpen={(id) => {
                 setView("sessions");
                 setOpened(id);

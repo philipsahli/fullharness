@@ -79,6 +79,9 @@ type Step struct {
 	Feature string `json:"feature"`
 	Ticket  string `json:"ticket,omitempty"`
 	Skill   string `json:"skill"`
+	// Round is the Rework round a review or rework turn belongs to: 0 for
+	// a Ticket's first review, then 1 to MaxReworkRounds (#113).
+	Round int `json:"round,omitempty"`
 }
 
 // Action is one step Autopilot took.
@@ -144,13 +147,32 @@ const (
 	AnswerRequestChanges = "request-changes"
 )
 
-// Stop point reasons besides a turn-end verdict (asking, stuck, unsure).
+// Stop point reasons besides a turn-end verdict (asking, stuck, unsure,
+// changes).
 const (
 	ReasonSpecApproval = "spec-approval"     // an unapproved Spec in Now
 	ReasonScreenshot   = "screenshot-review" // a reviewed PR that changes a screen waits for the user's look
 	ReasonMerge        = "merge"             // a reviewed Ticket's PR waits for the user's merge
 	ReasonExited       = "exited"            // the Session exited before its turn ended
+	// ReasonRework is Stuck after rework: the review still found problems
+	// after MaxReworkRounds Rework rounds (#113).
+	ReasonRework = "rework"
 )
+
+// SkillRework is the step of a Rework round: not a skill the Agent has,
+// but a follow-up turn with ReworkPrompt in the Ticket's Session, after a
+// review that ended changes (ADR-0009).
+const SkillRework = "rework"
+
+// MaxReworkRounds is how many Rework rounds a Ticket gets before a review
+// that still finds problems is a Stop point.
+const MaxReworkRounds = 2
+
+// ReworkPrompt is a Rework round's follow-up turn on the Ticket ref: the
+// review's findings are earlier in the same Session.
+func ReworkPrompt(ref string) string {
+	return "Fix the problems the review above found in " + ref + ", then push the fixes to the PR."
+}
 
 // Event is one entry in a Feature's history: its Step is the skill it
 // concerns. Fields that don't apply to its Kind are empty.
@@ -272,7 +294,9 @@ func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time)
 		classified := ev
 		classified.Kind, classified.Verdict, classified.By = KindClassified, verdict, res.By
 		r.rec.History = append(r.rec.History, classified)
-		if res.StopPoint() {
+		// A failed review goes on to a Rework round, or to Stuck after
+		// rework, which Step records.
+		if res.StopPoint() && !reviewFailed(*a) {
 			stop := ev
 			stop.Kind, stop.Reason = KindStop, string(verdict)
 			r.rec.History = append(r.rec.History, stop)
@@ -280,7 +304,7 @@ func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time)
 		r.save()
 	}
 	r.mu.Unlock()
-	if verdict != classify.Done {
+	if verdict != classify.Done && verdict != classify.Changes {
 		return
 	}
 	for _, p := range r.d.Projects() {
@@ -373,16 +397,6 @@ func (r *Runner) stepFeature(p Project, f tracker.Feature, sessions []session.Su
 			if r.review(p, step, t, sessions) {
 				return true
 			}
-			// Autopilot's review ended done: the PR waits for the user's
-			// Screenshot review if it changes a screen, then for the merge.
-			// A review that ended any other way is its own Stop point.
-			// A fix the user asked for that hasn't started yet answers the
-			// Stop point already.
-			if r.finished(step) && !r.revising(p.Path, f.ID, t.Number) {
-				if reason := r.reviewedStop(p, step, t); reason != "" {
-					r.recordUnlessRepeated(Event{Step: step, Kind: KindStop, Reason: reason})
-				}
-			}
 		}
 	}
 	return false
@@ -405,18 +419,51 @@ func (r *Runner) start(p Project, step Step, ref, branch string) bool {
 	return true
 }
 
-// review runs the review where the change was made: the next message in
-// the Ticket's own Autopilot Session, or a new Session in its Worktree once
-// that one has exited. A Ticket someone started by hand is theirs.
+// review takes a Ticket's next step at Review: its first review, a Rework
+// round after a review that found problems, or the review after that
+// round. A review that ended done leaves the PR to the user's Screenshot
+// review and merge; after MaxReworkRounds, a failed review is Stuck after rework. Each runs where
+// the change was made: the next turn in the Ticket's own Autopilot
+// Session, or a new Session in its Worktree once that one has exited. A
+// Ticket someone started by hand is theirs.
 func (r *Runner) review(p Project, step Step, t tracker.Ticket, sessions []session.Summary) bool {
+	last, ok := r.lastReview(step)
+	if ok {
+		switch {
+		case last.Skill == step.Skill && last.Verdict == classify.Done:
+			// The PR waits for the user's Screenshot review if it changes
+			// a screen, then for the merge. A fix the user asked for that
+			// hasn't started yet answers the Stop point already.
+			if !r.revising(p.Path, step.Feature, step.Ticket) {
+				if reason := r.reviewedStop(p, last.Step, t); reason != "" {
+					r.recordUnlessRepeated(Event{Step: last.Step, Kind: KindStop, Reason: reason})
+				}
+			}
+			return false
+		case reviewFailed(last) && last.Round >= MaxReworkRounds:
+			r.recordUnlessRepeated(Event{Step: last.Step, Kind: KindStop, Session: last.Session, Reason: ReasonRework})
+			return false
+		case reviewFailed(last):
+			step.Skill, step.Round = SkillRework, last.Round+1
+		case last.Skill == SkillRework && last.Verdict == classify.Done:
+			step.Round = last.Round
+		default:
+			return false // still running, or at a Stop point of its own
+		}
+	}
 	if r.took(step) {
 		return false
 	}
 	i := slices.IndexFunc(sessions, func(s session.Summary) bool {
+		if step.Skill == SkillRework {
+			// The failed review's own Session holds its findings, even
+			// when another Session of the Ticket is open.
+			return s.ID == last.Session
+		}
 		return s.Autopilot && s.Project == p.Path && s.Link != nil && s.Link.Feature == step.Feature && s.Link.Ticket == step.Ticket
 	})
 	if i < 0 {
-		return false
+		return false // closed: the user took the Ticket over
 	}
 	if s := sessions[i]; s.State != session.Exited {
 		if err := r.d.FollowUp(s.ID, step.Skill, t.Ref, ""); err != nil {
@@ -427,7 +474,34 @@ func (r *Runner) review(p Project, step Step, t tracker.Ticket, sessions []sessi
 		r.record(step, s.ID)
 		return true
 	}
+	if step.Skill == SkillRework {
+		// The review's findings are in the exited Session; a new one
+		// wouldn't know what to fix.
+		r.recordUnlessRepeated(Event{Step: step, Kind: KindStop, Session: sessions[i].ID, Reason: ReasonExited})
+		return false
+	}
 	return r.start(p, step, t.Ref, t.Branch)
+}
+
+// lastReview is Autopilot's latest review or Rework round of step's
+// Ticket.
+func (r *Runner) lastReview(step Step) (Action, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := len(r.rec.Actions) - 1; i >= 0; i-- {
+		a := r.rec.Actions[i]
+		if a.Project == step.Project && a.Feature == step.Feature && a.Ticket == step.Ticket && (a.Skill == step.Skill || a.Skill == SkillRework) {
+			return a, true
+		}
+	}
+	return Action{}, false
+}
+
+// reviewFailed reports whether a is a code review that found problems to
+// fix: the start of a Rework round, not a Stop point.
+func reviewFailed(a Action) bool {
+	s := tracker.TicketStep(tracker.StageReview)
+	return s != nil && a.Skill == s.Skill && a.Verdict == classify.Changes
 }
 
 // holding reports whether the Project's latest step still holds it: its
@@ -453,7 +527,7 @@ func (r *Runner) holding(project string, board func() ([]tracker.Feature, bool))
 		}
 	}
 	r.mu.Unlock()
-	if last == nil || last.Verdict == classify.Done {
+	if last == nil || last.Verdict == classify.Done || reviewFailed(*last) {
 		return false
 	}
 	d, err := r.d.Sessions.Get(last.Session)
@@ -562,18 +636,6 @@ func (r *Runner) Waiting(project, feature, ticket string) (Event, bool) {
 		}
 	}
 	return Event{}, false
-}
-
-// finished reports whether Autopilot's latest run of step ended done.
-func (r *Runner) finished(step Step) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for i := len(r.rec.Actions) - 1; i >= 0; i-- {
-		if a := r.rec.Actions[i]; a.Step == step {
-			return a.Verdict == classify.Done
-		}
-	}
-	return false
 }
 
 func (r *Runner) took(step Step) bool {

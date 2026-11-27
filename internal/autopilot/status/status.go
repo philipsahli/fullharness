@@ -34,6 +34,7 @@ const (
 	Merge        Reason = autopilot.ReasonMerge
 	Screenshot   Reason = autopilot.ReasonScreenshot // Screenshot review
 	Exited       Reason = autopilot.ReasonExited     // the Session exited before its turn ended
+	Rework       Reason = autopilot.ReasonRework     // Stuck after rework (#113)
 	Asking       Reason = Reason(classify.Asking)
 	Stuck        Reason = Reason(classify.Stuck)
 	Unsure       Reason = Reason(classify.Unsure)
@@ -184,12 +185,13 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 }
 
 // stopHolds reports whether the recorded Stop point e still waits: the
-// tracker answers for Approve spec and merge, the Session for the rest.
+// tracker answers for Approve spec, Screenshot review, merge and Stuck
+// after rework, the Session for the rest.
 func stopHolds(f *tracker.Feature, e autopilot.Event, open bool) bool {
 	switch Reason(e.Reason) {
 	case SpecApproval:
 		return !f.Closed && f.Stage == tracker.StageSpec && !f.Approved
-	case Merge, Screenshot:
+	case Merge, Screenshot, Rework:
 		return slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool {
 			return t.Number == e.Ticket && !t.Closed && t.Stage == tracker.StageReview
 		})

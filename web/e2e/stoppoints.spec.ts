@@ -152,3 +152,61 @@ test("Reject a Spec with a note revises it and brings it back to Approve spec", 
     await fh.dispose();
   }
 });
+
+// Stuck after rework (#113): a Ticket whose review still found problems
+// after 2 Rework rounds gets an Inbox item, and Autopilot starts nothing
+// more for it. The history is seeded: no fake turn reaches it quickly.
+test("Stuck after rework shows in the Inbox", async ({ page }) => {
+  // The origin lets fh read the PRs from the fake gh.
+  const repo = withOrigin(
+    tempRepoWith("shop", {
+      ".scratch/login/spec.md": "# Login\n\n**Roadmap:** now\n\n**Status:** ready-for-agent\n",
+      ".scratch/login/issues/01-form.md":
+        "# 01: Login form\n\n**Blocked by:** None\n\n**Status:** ready-for-agent\n",
+    }),
+    "git@github.com:someone/shop.git",
+  );
+  const at = (skill: string, round?: number) => ({
+    project: repo,
+    feature: "login",
+    ticket: "01",
+    skill,
+    round,
+    time: "2026-11-27T10:00:00Z",
+    session: "gone-1",
+  });
+  const fh = await Fh.start({
+    // The Ticket's PR is open, so it is at Review.
+    ghPRs: [{ number: 5, headRefName: "01-form", state: "OPEN" }],
+    autopilotHistory: [
+      { ...at("code-review", 2), kind: "classified", verdict: "changes" },
+      { ...at("code-review", 2), kind: "stop", reason: "rework" },
+    ],
+  });
+  try {
+    await page.goto(fh.launchURL);
+    await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
+    const projects = page.getByRole("region", { name: "Projects" });
+    await projects.getByRole("button", { name: "+ Add Project" }).click();
+    await projects.getByLabel("Path to a git repository").fill(repo);
+    await projects.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(projects).toContainText("main tree");
+    await projects.getByRole("checkbox", { name: "Autopilot" }).click();
+
+    const inboxTab = page.getByRole("tab", { name: /^Inbox/ });
+    await expect(inboxTab).toContainText("1");
+    await inboxTab.click();
+    const item = page
+      .getByRole("region", { name: "Inbox" })
+      .getByRole("group", { name: "Stuck after rework: Login #01" });
+    await expect(item).toContainText("still found problems after 2 Rework rounds");
+    await expect(item.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(
+      "Autopilot status: Waiting at Stuck after rework",
+    );
+    // The user closed the Session: there is nothing to open.
+    await expect(item).toContainText("Its Session is closed.");
+    await expect(item.getByRole("button", { name: "Open Session" })).toHaveCount(0);
+  } finally {
+    await fh.dispose();
+  }
+});
