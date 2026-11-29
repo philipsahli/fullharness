@@ -31,7 +31,7 @@ A Session that belongs to no Feature, because it was started outside the Softwar
 _Avoid_: orphan, ad-hoc session, scratch session
 
 **Inbox**:
-The single list of everything waiting for the user's answer across all Sessions: permission requests, requests to start a Child Session, the Autopilot Stop points Approve spec and Screenshot review, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`), **Conflicts with main** for a Ticket PR that conflicts with `main`, and **Close Spec #N** once every Ticket of a Spec is closed. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's.
+The single list of everything waiting for the user's answer across all Sessions: permission requests, requests to start a Child Session, the Autopilot Stop points Approve spec and Screenshot review, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, and **Close Spec #N** once every Ticket of a Spec is closed. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's.
 _Avoid_: queue (that is a Queued message), notifications, approvals
 
 **Session state**:
