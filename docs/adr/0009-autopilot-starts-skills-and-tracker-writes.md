@@ -1,5 +1,5 @@
 ---
-status: accepted, amends ADR-0008, amended by ADR-0013 and ADR-0014
+status: accepted, amends ADR-0008, amended by ADR-0013, ADR-0014 and ADR-0016
 ---
 
 # Autopilot starts skills and tracker writes itself, and stops only at Stop points
@@ -12,10 +12,13 @@ Every Software factory step in fh is started by the user, so a Feature stands st
 - The next skill comes from a fixed table in Go, keyed by Stage, which the Board and ⌘K also read. Stage is still derived from the Issue tracker (ADR-0004).
 - At most one Autopilot Session runs per Project at a time.
 - Autopilot may start the ADR-0008 label writes (`ready-for-agent`, `needs-info`, `needs-triage`) itself. This amends ADR-0008's "every write is started by the user".
+- Autopilot may run Update branch on a PR from a Session it started, when the PR is only behind `main` (ADR-0016).
 - Autopilot waits at these Stop points:
   - a grilling question (the Session is Waiting),
   - approving a Spec (an Inbox item; Approve adds `ready-for-agent`),
   - merging a PR (fh never merges without the user's confirmation),
+  - a PR that still conflicts with `main` after two fixes Autopilot asked for (ADR-0016),
+  - closing a Spec (ADR-0016),
   - reviewing the screen of a PR that changes a screen (Screenshot review; see `AGENTS.md`, UI changes),
   - permission requests (Autopilot Sessions never auto-approve),
   - a Feature that failed review after 2 rework rounds.
