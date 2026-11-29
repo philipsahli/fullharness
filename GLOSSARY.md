@@ -61,7 +61,7 @@ The flow of skills (grilling, prototype, spec, tickets, implement, review, retro
 _Avoid_: pipeline, backlog, workflow
 
 **Spec**:
-The issue (or `spec.md`) describing a whole Feature, produced by `/to-spec`; its Tickets hang off it. A Spec is never a Ticket. On GitHub a Spec issue carries the `spec` label, so fullharness reads it as a Spec before it is approved or has Tickets, and it can wait at Approve spec.
+The issue (or `spec.md`) describing a whole Feature, produced by `/to-spec`; its Tickets hang off it. A Spec is never a Ticket. On GitHub a Spec issue carries the `spec` label, so fullharness reads it as a Spec before it is approved or has Tickets, and it can wait at Approve spec. A retro's follow-ups can be a Spec of their own, with each follow-up a Ticket (#140).
 _Avoid_: PRD, epic, plan
 
 **Issue tracker**:
