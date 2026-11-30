@@ -52,7 +52,7 @@ homebrew_casks:
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
     directory: Casks
     homepage: https://github.com/philipsahli/fullharness
-    description: Run coding agents in parallel from one browser UI on your Mac
+    description: Run coding agents in parallel and take Features from idea to shipped
     license: MIT
     commit_author:
       name: fh-release

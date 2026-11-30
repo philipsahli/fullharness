@@ -1,6 +1,6 @@
 # fullharness (fh)
 
-fullharness (fh) is a local Mac app for developers who run several coding agents in parallel across their repos: one browser tab shows every agent's Session, its permission requests, and where each Feature stands.
+fullharness (fh) is a local Mac app for developers who run several coding agents in parallel across their repos: one browser tab takes each Feature through a fixed flow from idea to shipped, and shows every agent's Session and what waits for you.
 
 [![CI](https://github.com/philipsahli/fullharness/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/philipsahli/fullharness/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/philipsahli/fullharness)](https://github.com/philipsahli/fullharness/releases/latest)
@@ -8,7 +8,7 @@ fullharness (fh) is a local Mac app for developers who run several coding agents
 
 ## Why this exists
 
-When you run several coding agents at once, each one sits in its own terminal, and you have to check them one by one to see which is waiting for you. fh puts every Session in one list sorted by state and collects pending permission requests in one Inbox. Its board shows, per repo, where each Feature is between idea and shipped.
+When you run several coding agents at once, each one sits in its own terminal: you check them one by one to see which is waiting for you, and you keep in your head which idea is specified, which is being built and which is in review. fh puts every Session in one list sorted by state and collects what waits for you in one Inbox. Its Software factory shows, per repo, where each Feature is between idea and shipped, and starts the next skill for it.
 
 ## What fh does
 
@@ -21,14 +21,45 @@ fh has two halves:
 - **Software factory**
   - A board per repo shows where each Feature is in the flow from idea to shipped (Idea → Spec → Tickets → Implementing → Review → Shipped).
   - Buttons start a Session that runs the next skill, for example `/to-spec` or `/implement #42`.
+  - A Roadmap orders the Features of all repos into Now, Next and Later.
+  - Autopilot starts the next skill by itself for the Features in Now, and waits for you at Stop points.
 
 > **Status:** v1 is in progress (see [v1 scope and build order](#v1-scope-and-build-order)). The decisions so far are in [`GLOSSARY.md`](GLOSSARY.md) and [`docs/adr/`](docs/adr/). A clickable mockup with example data is in [`docs/design/fh-mockup.html`](docs/design/fh-mockup.html).
 
 Planned after v1:
 
-- **Roadmap**: Features from all repos ordered into Now / Next / Later. See [ADR 0005](docs/adr/0005-fh-writes-roadmap-group-to-tracker.md).
 - **Readiness**: fixed checks plus an optional Agent Assessment that tell you whether a Spec and its Tickets are ready for `/implement-spec`.
 - **Child Sessions**: an Agent asks fh to start another Agent in a new Worktree, and you approve each request in the Inbox. See [ADR 0006](docs/adr/0006-agents-start-child-sessions-via-fh-mcp.md).
+
+## From idea to shipped
+
+Every Feature takes the same steps. An Agent runs each skill in a Session; you decide at the Stop points.
+
+```mermaid
+flowchart LR
+  idea([Idea]) -->|grill-with-docs| grill{{You answer}}
+  grill -->|to-spec| spec([Spec])
+  spec --> approve{{Approve spec}}
+  approve -->|to-tickets| tickets([Tickets])
+  tickets -->|implement, one Session per Ticket| impl([Implementing])
+  impl -->|code-review, up to 2 Rework rounds| review([Review])
+  review --> merge{{You merge the PR}}
+  merge --> close{{You close the Spec}}
+  close -->|retro| shipped([Shipped])
+```
+
+The rounded boxes are the Stages on the board. The six-sided boxes are Stop points, where nothing moves on until you act.
+
+1. **Grill the Idea.** `grill-with-docs` asks you questions until the open decisions are settled.
+2. **Write the Spec.** `to-spec` writes the Spec as an issue in your Issue tracker.
+3. **Approve spec.** You approve the Spec in the Inbox, or reject it with a note.
+4. **Cut Tickets.** `to-tickets` splits the Spec into Tickets.
+5. **Implement.** `implement` runs once per Ticket, in its own Session and Worktree, and opens a PR.
+6. **Review.** `code-review` checks the PR. Up to 2 Rework rounds fix what it finds.
+7. **Merge.** You merge the PR on GitHub. A PR that changes a screen shows you its screenshot in the Inbox first.
+8. **Close and retro.** You close the Spec once every Ticket is closed, and `retro` records what to do better next time.
+
+Several Features can be in this flow at once, each at its own Stage, because every Ticket gets its own Session and Worktree. You start each step with a button on the board ([Starting Sessions from the board](#starting-sessions-from-the-board)), or let [Autopilot](#autopilot) start it.
 
 ## How it works (planned v1)
 
@@ -349,6 +380,13 @@ Each Agent names skills its own way, so fh looks for the skill among the slash c
 - An Agent without the skill is greyed out in New Session, with a note such as "`/implement` isn't installed for Copilot CLI".
 - fh learns an Agent's slash commands from its first Session and keeps them across restarts. Until then the Agent can still be picked, with the plain skill name (`/implement`), and the dialog warns once: start any Session of that Agent so fh learns its commands.
 
+For Claude Code, install the skills as a plugin, as [their README](https://github.com/mattpocock/skills#installation-30-second-setup) says:
+
+```bash
+claude plugin install mattpocock-skills@claude-plugins-official
+# then start a new Claude Code Session, so fh learns its commands
+```
+
 Copilot CLI and OpenCode see Matt's skills only once they're installed where each Agent looks for skills:
 
 | Agent | Skills folder |
@@ -368,6 +406,15 @@ ls ~/.copilot/skills   # code-review  implement  implement-spec  …  to-spec  t
 
 For OpenCode, link the same folders into `~/.claude/skills`. Claude Code then lists each skill twice, as `implement` and as `mattpocock-skills:implement`.
 
+#### Roadmap
+
+The **Roadmap** tab shows the Features of all Projects in three groups, Now, Next and Later, without dates ([ADR 0005](./docs/adr/0005-fh-writes-roadmap-group-to-tracker.md)).
+
+- Only a Feature with a Spec is on the Roadmap. A Spec that names no group shows in Later.
+- The ← and → buttons on a card move the Feature to the group before or after.
+- fh writes the group to the Spec: the label `roadmap:now`, `roadmap:next` or `roadmap:later` on GitHub, or the `**Roadmap:**` line in `spec.md` for local markdown.
+- Each card shows the Feature's Autopilot status. Autopilot works only on Features in Now.
+
 #### Autopilot
 
 Tick **Autopilot** under a Project in the left rail, and fh moves that Project's Features in Roadmap **Now** on by itself ([ADR 0009](./docs/adr/0009-autopilot-starts-skills-and-tracker-writes.md)). The switch stays on across restarts.
@@ -376,6 +423,7 @@ Tick **Autopilot** under a Project in the left rail, and fh moves that Project's
 - An approved Spec (`ready-for-agent`) without Tickets gets `/to-tickets`.
 - A Startable Ticket gets `/implement` in a new Worktree, as **Start Session** does.
 - A Ticket whose PR is open gets `/code-review` as the next message in its own Autopilot Session, or in a new Session in its Worktree once that one has exited.
+- A review that finds problems gets a Rework round: fh asks the Ticket's Session to fix them, then reviews again. It does this at most 2 times.
 - A Feature Autopilot worked on gets `/retro` once its Spec is closed.
 - On GitHub, `/to-tickets`, `/retro` and the revision of a rejected Spec run in the Feature's own Worktree, on the branch `fh/feature-<N>` from `origin/main`. fh creates it at the Feature's first such turn and reuses it after that. On local markdown they run in the main tree, where the `.scratch` files are.
 - An Untriaged issue gets nothing, even one labelled `roadmap:now`: use its **Triage** button.
@@ -386,7 +434,9 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
 - The [turn-end classifier](#turn-end-classifier) can't tell how the turn ended: answer in the Session.
 - The Agent stopped before its turn ended: reopen the Session, or close it.
 - A permission request: Autopilot Sessions never auto-approve.
-- A Spec that isn't approved yet: add `ready-for-agent`.
+- A Spec that isn't approved yet: the Inbox shows **Approve spec**. Approve it, or reject it with a note, and Autopilot revises it with `/to-spec`.
+- A PR that changes a screen: the Inbox shows the Agent's screenshots from `.fh/screenshots/` in the Worktree. Pick **Looks good**, or **Request changes** with a note, which goes to the Ticket's Session.
+- A review that still finds problems after 2 Rework rounds: the Inbox shows **Stuck after rework** with a link to the Session.
 - A PR to merge: fh never merges.
 - A Spec to close: fh never closes one.
 
