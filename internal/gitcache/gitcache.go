@@ -33,7 +33,8 @@ var RefStores = []string{"packed-refs", "reftable/tables.list"}
 // DefaultBranchFiles are the files, relative to the shared git folder,
 // that a change to a default branch candidate writes: RefStores and the
 // loose ref files of origin/HEAD, origin/main, origin/master, main and
-// master.
+// master. origin/HEAD can point at any branch, such as origin/trunk; Get
+// follows it to that branch's file.
 var DefaultBranchFiles = []string{
 	RefStores[0],
 	RefStores[1],
@@ -72,9 +73,10 @@ func CommonDir(repo string) (string, error) {
 // while each of files, relative to the repo's shared git folder, has the
 // same size, modification time and mode (or is still missing) as before
 // that answer was read, for at most MaxAge. A name ending in "/" covers
-// every file below that folder. Without a shared git folder it calls read
-// every time. The answer is shared between callers; they must not change
-// it.
+// every file below that folder. A named file that is a symbolic ref also
+// covers the ref file it points to. Without a shared git folder it calls
+// read every time. The answer is shared between callers; they must not
+// change it.
 func Get[T any](repo, key string, files []string, read func() T) T {
 	dir, err := CommonDir(repo)
 	if err != nil {
@@ -121,12 +123,21 @@ var cache = struct {
 // over it, which sets a new modification time. A name ending in "/" stands
 // for every file below that folder, by name, so a ref added or deleted
 // there changes the stamp too.
+//
+// A named file that is a symbolic ref, such as refs/remotes/origin/HEAD,
+// adds the ref file it points to: when that branch is deleted or comes
+// back, the symbolic ref's own file stays as it is, but git's answer
+// changes. Only one step is followed; packed-refs covers a packed target.
 func stampOf(dir string, files []string) string {
 	var b strings.Builder
 	for _, f := range files {
 		path := filepath.Join(dir, filepath.FromSlash(f))
 		if !strings.HasSuffix(f, "/") {
 			stampFile(&b, path)
+			if target := symrefTarget(path); target != "" {
+				b.WriteString(target + " ")
+				stampFile(&b, filepath.Join(dir, filepath.FromSlash(target)))
+			}
 			continue
 		}
 		// The walk itself never fails: a folder it can't read is marked
@@ -153,4 +164,23 @@ func stampFile(b *strings.Builder, path string) {
 		return
 	}
 	fmt.Fprintf(b, "%d %d %v;", info.Size(), info.ModTime().UnixNano(), info.Mode())
+}
+
+// symrefTarget is the ref a loose symbolic ref file points to
+// ("ref: refs/remotes/origin/trunk"), or "" for any other file. A file
+// longer than a ref name can be (config, packed-refs) is not read.
+func symrefTarget(path string) string {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 1024 {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	target, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "ref: ")
+	if !ok || !filepath.IsLocal(filepath.FromSlash(target)) {
+		return ""
+	}
+	return target
 }
