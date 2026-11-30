@@ -518,7 +518,9 @@ export function Conversation(props: {
     end.current?.scrollIntoView({ block: "end" });
   }, [items?.length]);
 
-  const [ask, confirmDialog] = useConfirm();
+  // Tied to the Session: if another Session is shown while fh asks, the
+  // question goes away with the one it was about.
+  const [ask, confirmDialog] = useConfirm(session.id);
   const reopen = async () => {
     const r = await command(`/api/sessions/${session.id}/reopen`);
     setError(r.ok ? "" : r.error);

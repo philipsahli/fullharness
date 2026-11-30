@@ -2826,6 +2826,7 @@ svg.flow .fl-node[role="button"]:hover circle {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
+  box-shadow: var(--shadow);
   padding: 18px;
   display: grid;
   gap: 14px;
@@ -2863,15 +2864,14 @@ svg.flow .fl-node[role="button"]:hover circle {
 .modal .row {
   justify-content: flex-end;
 }
-/* fh's own confirm dialog (Confirm.tsx), the mockup's confirmModal. It sits
-   above the other overlays, since one of them can ask. */
+/* fh's own confirm dialog (Confirm.tsx), the mockup's .modal.confirm. It sits
+   above the other overlays, since one of them can ask; 50 is the mockup's
+   .scrim. */
 .confirm-overlay {
-  z-index: 60;
+  z-index: 50;
   animation: confirm-scrim 0.12s ease-out;
 }
 .modal.confirm {
-  width: min(440px, calc(100vw - 32px));
-  box-shadow: var(--shadow);
   animation: confirm-in 0.16s ease-out;
 }
 .modal.confirm p {
@@ -2881,10 +2881,6 @@ svg.flow .fl-node[role="button"]:hover circle {
 .modal.confirm .mono {
   font-family: var(--f-mono);
   font-size: 12.5px;
-}
-.modal.confirm .row {
-  display: flex;
-  gap: 8px;
 }
 .btn.primary.danger {
   background: var(--bad);

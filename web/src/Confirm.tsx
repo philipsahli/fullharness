@@ -14,29 +14,53 @@ export type Question = {
 
 type Pending = Question & { answer: (ok: boolean) => void; opener: Element | null };
 
+// lastClicked is the control the user clicked last. WebKit, and so the macOS
+// app's window, does not focus a button on a click, so document.activeElement
+// can't say which control asked.
+let lastClicked: Element | null = null;
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (e.target instanceof Element) lastClicked = e.target.closest("button, a, [tabindex]");
+    },
+    true,
+  );
+}
+
 // useConfirm gives a component one question at a time. `ask` resolves true
 // when the user goes ahead; `dialog` is rendered wherever the component
 // likes, since it portals to the page.
 //
-//   const [ask, dialog] = useConfirm();
+// subject is what the question is about, such as a Session's ID: when it
+// changes while the dialog is open, the question is withdrawn, so the dialog
+// never stays up over something else.
+//
+//   const [ask, dialog] = useConfirm(session.id);
 //   if (!(await ask({ title: "Close?", body: "…", action: "Close" }))) return;
-export function useConfirm(): [(q: Question) => Promise<boolean>, ReactNode] {
+export function useConfirm(subject?: unknown): [(q: Question) => Promise<boolean>, ReactNode] {
   const [pending, setPending] = useState<Pending | undefined>();
   const ask = useCallback(
     (q: Question) =>
       new Promise<boolean>((resolve) => {
-        const opener = document.activeElement;
+        const focused = document.activeElement;
+        const opener = focused && focused !== document.body ? focused : lastClicked;
         setPending({ ...q, opener, answer: resolve });
       }),
     [],
   );
-  const settle = (ok: boolean) => {
-    if (!pending) return;
-    setPending(undefined);
-    // Back to the control that asked, so a keyboard user is where they were.
-    if (pending.opener instanceof HTMLElement) pending.opener.focus();
-    pending.answer(ok);
-  };
+  const settle = useCallback(
+    (ok: boolean) => {
+      if (!pending) return;
+      setPending(undefined);
+      // Back to the control that asked, so a keyboard user is where they
+      // were. It may be gone by now; then focus stays where the browser put it.
+      if (pending.opener instanceof HTMLElement && pending.opener.isConnected)
+        pending.opener.focus();
+      pending.answer(ok);
+    },
+    [pending],
+  );
   // A question nobody answered (its component went away) counts as "no".
   // After settle this runs too, and does nothing: a promise takes only its
   // first answer.
@@ -44,53 +68,82 @@ export function useConfirm(): [(q: Question) => Promise<boolean>, ReactNode] {
     if (!pending) return;
     return () => pending.answer(false);
   }, [pending]);
-  return [ask, pending ? <ConfirmDialog q={pending} settle={settle} /> : null];
+  // Withdraw the question when its subject changes.
+  useEffect(() => () => setPending(undefined), [subject]);
+  return [ask, pending ? <ConfirmDialog question={pending} settle={settle} /> : null];
 }
 
-function ConfirmDialog({ q, settle }: { q: Question; settle: (ok: boolean) => void }) {
-  const title = useId();
-  const body = useId();
+function ConfirmDialog({
+  question,
+  settle,
+}: {
+  question: Question;
+  settle: (ok: boolean) => void;
+}) {
+  const titleId = useId();
+  const bodyId = useId();
   const form = useRef<HTMLFormElement>(null);
-  // Tab stays inside while the dialog is open: it has two buttons, so the
-  // ends wrap to each other.
-  const keepFocus = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      settle(false);
-      return;
-    }
-    if (e.key !== "Tab") return;
-    const buttons = form.current?.querySelectorAll("button");
-    if (!buttons?.length) return;
-    const first = buttons[0];
-    const end = buttons[buttons.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      end.focus();
-    } else if (!e.shiftKey && document.activeElement === end) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
+  // Escape and Tab are caught on the page, not on the dialog: a click on the
+  // dialog's text moves focus to the page, and the keys must still work.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        settle(false);
+        return;
+      }
+      if (e.key !== "Tab") return;
+      // Tab stays inside: the dialog has two buttons, so the ends wrap, and
+      // focus that got outside comes back in.
+      const buttons = form.current?.querySelectorAll("button");
+      if (!buttons?.length) return;
+      const first = buttons[0];
+      const end = buttons[buttons.length - 1];
+      const at = document.activeElement;
+      if (!form.current?.contains(at)) {
+        e.preventDefault();
+        (e.shiftKey ? end : first).focus();
+      } else if (e.shiftKey && at === first) {
+        e.preventDefault();
+        end.focus();
+      } else if (!e.shiftKey && at === end) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    // Capture, so an overlay under this one (the Switcher) doesn't take Escape.
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [settle]);
+  // A click outside cancels only when the press started outside too: a drag
+  // that selects the path in the text and ends on the scrim is not a cancel.
+  const pressedOutside = useRef(false);
   // A portal to the page, so the styles of where it was asked don't reach it.
   return createPortal(
-    <div className="overlay confirm-overlay" onClick={() => settle(false)}>
+    <div
+      className="overlay confirm-overlay"
+      onMouseDown={(e) => {
+        pressedOutside.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (pressedOutside.current && e.target === e.currentTarget) settle(false);
+      }}
+    >
       <form
         ref={form}
         className="modal confirm"
-        role="alertdialog"
+        role="dialog"
         aria-modal="true"
-        aria-labelledby={title}
-        aria-describedby={body}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={keepFocus}
+        aria-labelledby={titleId}
+        aria-describedby={bodyId}
         onSubmit={(e) => {
           e.preventDefault();
           settle(true);
         }}
       >
-        <h3 id={title}>{q.title}</h3>
-        <p id={body}>{q.body}</p>
+        <h3 id={titleId}>{question.title}</h3>
+        <p id={bodyId}>{question.body}</p>
         <div className="row">
           <button type="button" className="btn" onClick={() => settle(false)}>
             Cancel
@@ -98,10 +151,10 @@ function ConfirmDialog({ q, settle }: { q: Question; settle: (ok: boolean) => vo
           {/* Focus starts on the action, as in the mockup, so Enter goes ahead. */}
           <button
             type="submit"
-            className={q.danger ? "btn primary danger" : "btn primary"}
+            className={question.danger ? "btn primary danger" : "btn primary"}
             autoFocus
           >
-            {q.action}
+            {question.action}
           </button>
         </div>
       </form>
