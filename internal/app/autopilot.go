@@ -15,6 +15,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/server"
 	"github.com/philipsahli/fullharness/internal/starter"
 	"github.com/philipsahli/fullharness/internal/tracker"
+	"github.com/philipsahli/fullharness/internal/worktree"
 )
 
 // defaultAutopilotAgent is the Agent Autopilot starts in a Project that
@@ -54,7 +55,13 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			prompt = withReviewNote(prompt, s.Skill, s.Note)
 			link := s.Link
 			req := starter.Request{Project: s.Project, Agent: s.Agent, Prompt: prompt, Link: &link, Autopilot: true}
-			req.Worktree, req.Branch = d.worktreeFor(s.Project, s.Branch)
+			branch := s.Branch
+			if branch == "" {
+				branch = featureBranch(s.Project, s.Link.Feature)
+			}
+			if req.Worktree, req.Branch, err = d.worktreeFor(s.Project, branch); err != nil {
+				return "", err
+			}
 			sum, err := d.start.Start(req)
 			return sum.ID, err
 		},
@@ -111,20 +118,42 @@ func withReviewNote(prompt, skill, note string) string {
 	}
 }
 
+// featureBranchPrefix starts the branch of a Feature's Worktree.
+const featureBranchPrefix = "fh/feature-"
+
+// featureBranch is the branch of the Worktree where a turn of feature with
+// no Ticket branch runs (to-tickets, retro, a Spec's revision), so the doc
+// PRs of two Features never mix (ADR-0020). "" keeps the main tree for a
+// Project on the local tracker: its .scratch files live there, uncommitted,
+// and fh reads the board from there, so a skill writing them in another
+// Worktree would write where fh never looks.
+func featureBranch(project, feature string) string {
+	if kind, _ := tracker.Detect(project); kind != tracker.KindGitHub || feature == "" {
+		return ""
+	}
+	return featureBranchPrefix + feature
+}
+
 // worktreeFor picks where a step runs: the main tree for no branch, the
-// branch's Worktree when it has one, else a new Worktree on the branch.
-func (d sessionDeps) worktreeFor(project, branch string) (worktree, newBranch string) {
+// branch's Worktree when it has one, the branch's Worktree made again when
+// the branch exists without one, else a new Worktree on the branch
+// (newBranch).
+func (d sessionDeps) worktreeFor(project, branch string) (wt, newBranch string, err error) {
 	if branch == "" {
-		return project, ""
+		return project, "", nil
 	}
 	if p, ok := d.projects.Get(project); ok {
 		for _, w := range p.Worktrees {
 			if w.Branch == branch && !w.Missing && !w.Agent {
-				return w.Path, ""
+				return w.Path, "", nil
 			}
 		}
 	}
-	return "", branch
+	if worktree.BranchExists(project, branch) {
+		wt, err = d.start.RestoreWorktree(project, branch)
+		return wt, "", err
+	}
+	return "", branch, nil
 }
 
 func autopilotProjects(reg *project.Registry) []autopilot.Project {

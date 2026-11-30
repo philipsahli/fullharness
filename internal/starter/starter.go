@@ -195,20 +195,32 @@ func findSkill(names []string, skill string) (string, bool) {
 	return "", false
 }
 
-// createWorktree records the new Worktree in state.json before git creates
-// it, so it can never exist unrecorded and show up as an Agent worktree.
+// createWorktree adds a Worktree on a new branch.
 func (s *Starter) createWorktree(repo, branch string) (string, error) {
+	return s.addWorktree(repo, branch, worktree.Create, "worktree created")
+}
+
+// RestoreWorktree is createWorktree for a branch that exists already, whose
+// Worktree's folder is gone or that never had one. Autopilot uses it for a
+// Feature's Worktree (ADR-0020).
+func (s *Starter) RestoreWorktree(repo, branch string) (string, error) {
+	return s.addWorktree(repo, branch, worktree.Restore, "worktree restored")
+}
+
+// addWorktree records the Worktree in state.json before git adds it, so
+// it can never exist unrecorded and show up as an Agent worktree.
+func (s *Starter) addWorktree(repo, branch string, add func(repo, branch string) (string, error), msg string) (string, error) {
 	path := worktree.NewPath(repo, branch)
 	if err := s.State.AddWorktree(path); err != nil {
 		return "", err
 	}
-	if _, err := worktree.Create(repo, branch); err != nil {
+	if _, err := add(repo, branch); err != nil {
 		if rmErr := s.State.RemoveWorktree(path); rmErr != nil {
 			s.Log.Info("forget failed worktree", "path", path, "err", rmErr)
 		}
 		return "", err
 	}
-	s.Log.Info("worktree created", "path", path)
+	s.Log.Info(msg, "path", path, "branch", branch)
 	s.Projects.Refresh()
 	return path, nil
 }

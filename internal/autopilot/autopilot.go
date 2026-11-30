@@ -30,8 +30,9 @@ type Start struct {
 	Skill   string
 	Ref     string // how the skill's prompt names the Spec or Ticket
 	// Branch is the Ticket's branch: the Session runs in its Worktree,
-	// which is created if it doesn't exist yet. Empty runs the Session in
-	// the Project's main tree (a skill that writes issues).
+	// which is created if it doesn't exist yet. Empty (to-tickets, retro,
+	// a Spec's revision) runs it in the Feature's own Worktree on GitHub,
+	// or in the main tree on the local tracker (ADR-0020).
 	Branch string
 	Link   tracker.Link
 	// Note is the user's review note, sent with the skill's prompt: a
