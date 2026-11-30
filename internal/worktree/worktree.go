@@ -400,7 +400,7 @@ func Origin(repo string) string {
 }
 
 // RefusedError explains why fh refused what the user typed: a path that
-// can't become a Project, or a branch name a new Worktree can't use. Its
+// can't become a Project, or a branch a new Worktree can't use. Its
 // message is shown to the user as is.
 type RefusedError struct{ Reason string }
 
@@ -442,30 +442,77 @@ func NewPath(repo, branch string) string {
 	return filepath.Join(filepath.Dir(repo), filepath.Base(repo)+".worktrees", filepath.FromSlash(branch))
 }
 
-// Create adds a Worktree on a new branch at NewPath. The branch starts from
-// the same base ahead/behind uses, so a new Worktree starts from what is
-// shipped, not from whatever the main tree has checked out. It doesn't track
-// that base: a plain `git push` should create the branch upstream, not push
-// to main. It returns the Worktree's path.
+// Create adds a Worktree on branch at NewPath and returns its path.
+//   - A local branch is checked out as it is, with its commits.
+//   - A branch only on origin, as of the last fetch (a PR opened by hand on
+//     another machine), gets a local branch that tracks origin's.
+//   - Any other name becomes a new branch from the same base ahead/behind
+//     uses, so a new Worktree starts from what is shipped, not from whatever
+//     the main tree has checked out. It doesn't track that base: a plain
+//     `git push` should create the branch upstream, not push to main.
+//
+// Git checks a branch out in one Worktree at most, so a branch checked out
+// in another one, the main tree included, is refused with its path.
 func Create(repo, branch string) (string, error) {
 	if _, err := run(repo, "check-ref-format", "--branch", branch); err != nil {
 		return "", &RefusedError{Reason: fmt.Sprintf("%q is not a valid branch name", branch)}
 	}
-	if _, err := run(repo, "rev-parse", "--verify", "-q", "refs/heads/"+branch); err == nil {
-		return "", &RefusedError{Reason: fmt.Sprintf("branch %q already exists; pick its Worktree instead, or another name", branch)}
+	local := hasRef(repo, "refs/heads/"+branch)
+	if local {
+		if at := checkedOutIn(repo, branch); at != "" {
+			return "", &RefusedError{Reason: fmt.Sprintf("branch %q is checked out in %s; pick that Worktree instead", branch, at)}
+		}
 	}
 	path := NewPath(repo, branch)
 	if _, err := os.Stat(path); err == nil {
 		return "", &RefusedError{Reason: path + " already exists"}
 	}
-	args := []string{"worktree", "add", "-q", "--no-track", "-b", branch, path}
-	if base := defaultBase(repo); base != "" {
-		args = append(args, base)
+	var args []string
+	switch {
+	case local:
+		args = []string{"worktree", "add", "-q", path, branch}
+	case hasRef(repo, "refs/remotes/origin/"+branch):
+		args = []string{"worktree", "add", "-q", "--track", "-b", branch, path, "origin/" + branch}
+	default:
+		args = []string{"worktree", "add", "-q", "--no-track", "-b", branch, path}
+		if base := defaultBase(repo); base != "" {
+			args = append(args, base)
+		}
 	}
 	if _, err := run(repo, args...); err != nil {
 		return "", err
 	}
 	return path, nil
+}
+
+// HasBranch reports whether branch exists locally or, as of the last fetch,
+// on origin: whether Create would check out an existing branch.
+func HasBranch(repo, branch string) bool {
+	return hasRef(repo, "refs/heads/"+branch) || hasRef(repo, "refs/remotes/origin/"+branch)
+}
+
+func hasRef(repo, ref string) bool {
+	_, err := run(repo, "rev-parse", "--verify", "-q", ref)
+	return err == nil
+}
+
+// checkedOutIn is the path of the Worktree that has branch checked out, or
+// "" when none has.
+func checkedOutIn(repo, branch string) string {
+	out, err := run(repo, "worktree", "list", "--porcelain")
+	if err != nil {
+		return ""
+	}
+	var path string
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimRight(line, "\n")
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			path = p
+		} else if line == "branch refs/heads/"+branch {
+			return path
+		}
+	}
+	return ""
 }
 
 // BranchesAhead lists the repo's local branches that have commits the
