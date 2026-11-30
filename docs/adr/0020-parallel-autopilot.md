@@ -32,4 +32,4 @@ This amends ADR-0009: "At most one Autopilot Session runs per Project at a time"
 - `holding` per Project is replaced by a count of running turns per Project and across Projects, and a check per Feature. The idle reason reads the same count, so the status and the runner can't disagree (Spec #313).
 - With the default, a Project now runs two Agents at once where it ran one. Expect more load, more PRs behind `main`, and more Update branch and conflict-fix turns.
 - Two turns of one Project no longer share the main tree. A turn with no Ticket branch needs a Worktree of its own; the Spec says which.
-- #306 is taken over by the Spec "Parallel Autopilot", under #107. It builds on Spec #313.
+- #306 is taken over by Spec #320, "Parallel Autopilot", related to #107 (not a sub-issue of it: fh would read a Spec under #107 as a Ticket, #305). It builds on Spec #313.
