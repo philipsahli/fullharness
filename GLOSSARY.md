@@ -109,7 +109,7 @@ A Ticket of a Spec, labelled `ready-for-agent`, with no open blockers, that nobo
 _Avoid_: ready ticket ("ready" means the `ready-for-agent` label alone), unblocked, available
 
 **Autopilot**:
-fullharness starting the next skill for a Feature by itself, for Features in the Roadmap group Now of a Project where the user turned it on. It acts when a Session's turn ends or when the Issue tracker shows new Startable work, and waits at Stop points.
+fullharness starting the next skill for a Feature by itself, for Features in the Roadmap group Now of a Project where the user turned it on. It acts when a Session's turn ends or when the Issue tracker shows new Startable work, and waits at Stop points. It runs up to the Project's setting of turns at once (1 to 4, default 2), at most one per Feature, each in its own Worktree, and at most the cap in fh's config across all Projects (default 3). When Now has more Features than free turns, the lowest issue number goes first. A Feature that waits for a free turn has Autopilot status idle, with the idle reason "Project busy with #N, #M" (the Features whose turns run) or "Machine busy" (the cap across Projects is reached) (ADR 0019).
 _Avoid_: pipeline, automation, bot, agent (an Agent is a CLI)
 
 **Stop point**:

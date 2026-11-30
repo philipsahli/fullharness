@@ -1,5 +1,5 @@
 ---
-status: accepted, amends ADR-0009
+status: accepted, amends ADR-0009, amended by ADR-0019
 ---
 
 # fullharness works out each Feature's Autopilot status and pushes it to the UI
@@ -12,7 +12,7 @@ Autopilot runs, but the UI only shows its on/off switch per Project. You can't s
 - fh works it out in Go, in one function over the Autopilot history, the Issue tracker and the Sessions, with Go tests. The UI only draws the result.
 - fh sends a new `autopilot` WebSocket event whenever a Feature's Autopilot status changes. The snapshot carries every Autopilot status, so a fresh tab needs no extra request.
 - Moving a Feature out of Now does not stop a running turn. The turn finishes, and Autopilot starts nothing new for that Feature, because `Step` only walks Features in Now. Until the turn ends, its Autopilot status stays running, and the Roadmap card says "Session running outside Now".
-- When that turn ends, the Project is no longer held by it, whatever the turn's verdict. Today a turn that ends anywhere but done holds the whole Project (`holding` in `internal/autopilot/autopilot.go`), so a Feature left at a Stop point outside Now would stop every Feature in Now. The left-behind Session stays open until the user closes it or moves the Feature back. While the turn still runs, the Project stays held, so a Project never has two Autopilot turns at once.
+- When that turn ends, the Feature is no longer held by it, whatever the turn's verdict. The left-behind Session stays open until the user closes it or moves the Feature back. While the turn still runs, it holds its Feature and takes one of the Project's turns, so a Feature never has two Autopilot turns at once. (Until ADR-0019, a turn held the whole Project.)
 - Moving a Feature into Now never turns Autopilot on. If its Project has Autopilot off, the card shows "Autopilot off" with a link to the switch.
 - Each Autopilot status has one colour, designed in the mockup with a soft tint and a glow, and used the same way on the badge, the flow graph, the Roadmap card and the Inbox item (ADR-0012).
 - The UI shows a change with motion, and a running Feature with a live pulse and its current tool call. The new screens get `make e2e-visual` baselines, with animations paused.
