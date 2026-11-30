@@ -91,6 +91,50 @@ func TestTheProjectLinkFollowsOrigin(t *testing.T) {
 	}
 }
 
+func TestImplementingFollowsTheTicketBranchAndTheBase(t *testing.T) {
+	t.Parallel()
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	repo := localBoardRepo(t) // branch 1-csv-export is one commit ahead of main
+	f.addProject(c, repo)
+	implementing := func() bool {
+		export := featureByID(t, f.board(c, repo), "export")
+		return ticketByNumber(t, export, "01")["stage"] == "implementing"
+	}
+
+	if !implementing() {
+		t.Fatal("ticket 01 isn't Implementing with its branch ahead of main")
+	}
+	steps := []struct {
+		what string
+		git  [][]string
+		want bool
+	}{
+		{"main took the branch", [][]string{{"merge", "-q", "--ff-only", "1-csv-export"}}, false},
+		{"the branch has a new commit", [][]string{
+			{"checkout", "-q", "1-csv-export"},
+			{"commit", "-q", "--allow-empty", "-m", "more"},
+			{"checkout", "-q", "main"},
+		}, true},
+		{"refs are packed", [][]string{{"pack-refs", "--all"}}, true},
+		{"the packed branch moves back to main", [][]string{{"update-ref", "refs/heads/1-csv-export", "main"}}, false},
+		{"the branch gets a commit again", [][]string{
+			{"checkout", "-q", "1-csv-export"},
+			{"commit", "-q", "--allow-empty", "-m", "again"},
+			{"checkout", "-q", "main"},
+		}, true},
+		{"the branch is deleted", [][]string{{"branch", "-q", "-D", "1-csv-export"}}, false},
+	}
+	for _, s := range steps {
+		for _, args := range s.git {
+			git(t, repo, args...)
+		}
+		if got := implementing(); got != s.want {
+			t.Fatalf("after %s: Implementing = %v, want %v", s.what, got, s.want)
+		}
+	}
+}
+
 func TestTheBoardsTrackerFollowsAGitHubRemote(t *testing.T) {
 	t.Parallel()
 	f := startFh(t, t.TempDir())

@@ -8,6 +8,7 @@ package gitcache
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,13 +25,18 @@ import (
 // shows at most one refresh late.
 const MaxAge = 10 * time.Second
 
-// RefFiles are the files, relative to the shared git folder, that every
-// ref change in the default branch candidates writes: the loose ref files
-// of origin/HEAD, origin/main, origin/master, main and master, packed-refs,
-// and the reftable store's table list.
-var RefFiles = []string{
-	"packed-refs",
-	"reftable/tables.list",
+// RefStores are the files every ref change writes besides a loose ref
+// file: packed-refs, when it removes or packs a ref, and the table list of
+// a repo with the reftable store, which has no loose ref files.
+var RefStores = []string{"packed-refs", "reftable/tables.list"}
+
+// DefaultBranchFiles are the files, relative to the shared git folder,
+// that a change to a default branch candidate writes: RefStores and the
+// loose ref files of origin/HEAD, origin/main, origin/master, main and
+// master.
+var DefaultBranchFiles = []string{
+	RefStores[0],
+	RefStores[1],
 	"refs/remotes/origin/HEAD",
 	"refs/remotes/origin/main",
 	"refs/remotes/origin/master",
@@ -65,8 +71,10 @@ func CommonDir(repo string) (string, error) {
 // Get returns read's answer for repo under key. It reuses the last answer
 // while each of files, relative to the repo's shared git folder, has the
 // same size, modification time and mode (or is still missing) as before
-// that answer was read, for at most MaxAge. Without a shared git folder it
-// calls read every time.
+// that answer was read, for at most MaxAge. A name ending in "/" covers
+// every file below that folder. Without a shared git folder it calls read
+// every time. The answer is shared between callers; they must not change
+// it.
 func Get[T any](repo, key string, files []string, read func() T) T {
 	dir, err := CommonDir(repo)
 	if err != nil {
@@ -110,16 +118,39 @@ var cache = struct {
 
 // stampOf describes each file's size, modification time and mode, or that
 // it is missing. git writes a ref or config file by renaming a new file
-// over it, which sets a new modification time.
+// over it, which sets a new modification time. A name ending in "/" stands
+// for every file below that folder, by name, so a ref added or deleted
+// there changes the stamp too.
 func stampOf(dir string, files []string) string {
 	var b strings.Builder
 	for _, f := range files {
-		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f)))
-		if err != nil {
-			b.WriteString("-;")
+		path := filepath.Join(dir, filepath.FromSlash(f))
+		if !strings.HasSuffix(f, "/") {
+			stampFile(&b, path)
 			continue
 		}
-		fmt.Fprintf(&b, "%d %d %v;", info.Size(), info.ModTime().UnixNano(), info.Mode())
+		// The walk itself never fails: a folder it can't read is marked
+		// in the stamp instead.
+		_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				b.WriteString("!" + p + ";")
+				return nil
+			}
+			if !d.IsDir() {
+				b.WriteString(p + " ")
+				stampFile(&b, p)
+			}
+			return nil
+		})
 	}
 	return b.String()
+}
+
+func stampFile(b *strings.Builder, path string) {
+	info, err := os.Stat(path)
+	if err != nil {
+		b.WriteString("-;")
+		return
+	}
+	fmt.Fprintf(b, "%d %d %v;", info.Size(), info.ModTime().UnixNano(), info.Mode())
 }

@@ -163,7 +163,7 @@ const parallelGit = 8
 func defaultBase(repo string) string {
 	// Every Worktree refresh and board read asks; git is asked again only
 	// when a candidate ref changed.
-	return gitcache.Get(repo, "default-base", gitcache.RefFiles, func() string { return readDefaultBase(repo) })
+	return gitcache.Get(repo, "default-base", gitcache.DefaultBranchFiles, func() string { return readDefaultBase(repo) })
 }
 
 func readDefaultBase(repo string) string {
@@ -564,11 +564,24 @@ func hasRef(repo, ref string) bool {
 // Project's base doesn't, for the board's Implementing Stage. One
 // for-each-ref call counts them all (git 2.41+); older git falls back to
 // one rev-list per branch.
+//
+// Every board read asks; git is asked again only when a local branch or
+// the base moved. Commits never change, so the counts can't change
+// otherwise.
 func BranchesAhead(repo string) []string {
 	base := defaultBase(repo)
 	if base == "" {
 		return nil
 	}
+	baseRef := "refs/heads/" + base
+	if strings.HasPrefix(base, "origin/") {
+		baseRef = "refs/remotes/" + base
+	}
+	files := append(slices.Clone(gitcache.RefStores), "refs/heads/", baseRef)
+	return slices.Clone(gitcache.Get(repo, "branches-ahead "+base, files, func() []string { return readBranchesAhead(repo, base) }))
+}
+
+func readBranchesAhead(repo, base string) []string {
 	var ahead []string
 	if out, err := run(repo, "for-each-ref", "--format=%(refname:short) %(ahead-behind:"+base+")", "refs/heads/"); err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
