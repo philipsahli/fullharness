@@ -58,6 +58,9 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			return sum.ID, err
 		},
 		FollowUp: func(id, skill, ref, note string) error {
+			if skill == autopilot.SkillRework {
+				return d.sessions.Prompt(id, autopilot.ReworkPrompt(ref))
+			}
 			det, err := d.sessions.Get(id)
 			if err != nil {
 				return err

@@ -884,14 +884,15 @@ export function PermissionCard({
 export function Inbox(props: {
   inbox: PermissionRequest[];
   autopilot: AutopilotStatus[];
+  sessions: SessionSummary[];
   onOpen: (session: string) => void;
 }) {
-  // Autopilot's Stop points come first: each holds a whole Feature.
+  // Autopilot's Stop points come first: each holds a whole Feature or Ticket.
   const stops = awaitingUser(props.autopilot).length;
   return (
     <section className="panel inbox" aria-label="Inbox">
       <h2>Inbox</h2>
-      <StopPoints statuses={props.autopilot} />
+      <StopPoints statuses={props.autopilot} sessions={props.sessions} onOpen={props.onOpen} />
       {props.inbox.length === 0 && stops === 0 && (
         <p className="empty">Nothing is waiting for your answer.</p>
       )}

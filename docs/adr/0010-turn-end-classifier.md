@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by #113
 ---
 
 # Rules decide the next step; a model only classifies unclear turn ends
@@ -10,7 +10,8 @@ When a Session's turn ends, Autopilot (ADR-0009) has to know whether the Agent i
 
 - Rules first. The model is called only when no rule decides.
 - The model sits behind a provider interface in fh's config. The default provider runs `claude -p --model claude-haiku-5-5`, using the Claude Code login the user already has, so no API key is needed.
-- If the call fails, or the model answers anything other than one of the three verdicts, fh treats the turn end as a Stop point and asks the user.
+- A fourth verdict, `changes`, says the Agent reviewed code and found problems that must be fixed. Autopilot reads it only after a `/code-review` turn, where it starts a Rework round (ADR-0009). After any other skill it is a Stop point, like `stuck`. Added with #113.
+- If the call fails, or the model answers anything other than one of the four verdicts, fh treats the turn end as a Stop point and asks the user.
 - For every call, fh records:
   - the verdict and whether the user later overrode it (this gives the accuracy),
   - latency, plus tokens and cost when the provider reports them,

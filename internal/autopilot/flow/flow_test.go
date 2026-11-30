@@ -200,6 +200,48 @@ func TestALaneHasADotPerSkillColouredByOutcome(t *testing.T) {
 	}
 }
 
+// Each Rework round is a dot; Stuck after rework waits while the Ticket
+// is open at Review, as merge does, whatever Autopilot did on other
+// Tickets meanwhile (#113).
+func TestReworkRoundsAreDotsAndStuckAfterReworkWaitsPastOtherTickets(t *testing.T) {
+	h := []autopilot.Event{
+		ran("10", "code-review", "s1"), ended("10", "code-review", "s1", classify.Changes),
+		ran("10", "rework", "s1"), ended("10", "rework", "s1", classify.Done),
+		ran("10", "code-review", "s1"), ended("10", "code-review", "s1", classify.Changes),
+		stopped("10", "code-review", "s1", autopilot.ReasonRework),
+		ran("11", "implement", "s2"),
+	}
+	st := status.Status{Kind: status.Running, Skill: "implement", Ticket: "11", Session: "s2"}
+	f := feature(tracker.StageImplementing, true, ticket("10", atReview), ticket("11"))
+
+	got := lane(flow.Of(flow.Input{Project: proj, Feature: f, History: h, Status: st}).Lanes[0])
+
+	want := []string{"code-review:passed", "rework:passed", "code-review:passed", autopilot.ReasonRework + ":waiting"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("lane = %v\nwant %v", got, want)
+	}
+}
+
+// Screenshot review waits while the Ticket is open at Review, as merge
+// does, whatever Autopilot did on other Tickets meanwhile: the Autopilot
+// status keeps it waiting there too (stopHolds).
+func TestScreenshotReviewWaitsPastOtherTickets(t *testing.T) {
+	h := []autopilot.Event{
+		ran("10", "code-review", "s1"), ended("10", "code-review", "s1", classify.Done),
+		stopped("10", "code-review", "s1", autopilot.ReasonScreenshot),
+		ran("11", "implement", "s2"),
+	}
+	st := status.Status{Kind: status.Running, Skill: "implement", Ticket: "11", Session: "s2"}
+	f := feature(tracker.StageImplementing, true, ticket("10", atReview), ticket("11"))
+
+	got := lane(flow.Of(flow.Input{Project: proj, Feature: f, History: h, Status: st}).Lanes[0])
+
+	want := []string{"code-review:passed", autopilot.ReasonScreenshot + ":waiting"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("lane = %v\nwant %v", got, want)
+	}
+}
+
 func TestAStopPointPassesOnceAutopilotMovesOn(t *testing.T) {
 	h := []autopilot.Event{
 		ran("10", "implement", "s1"), ended("10", "implement", "s1", classify.Asking),

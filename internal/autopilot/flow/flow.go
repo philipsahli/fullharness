@@ -235,12 +235,13 @@ func laneOf(t tracker.Ticket, events []autopilot.Event, last int, st status.Stat
 	return l
 }
 
-// stopWaits reports whether Stop point e on Ticket t still waits. Merge
-// waits while the Ticket is open at Review, whatever Autopilot did on
-// other Tickets meanwhile; a turn-end Stop point waits until anything
-// happens after it, since Autopilot holds the Project there (ADR-0009).
+// stopWaits reports whether Stop point e on Ticket t still waits. A Stop
+// point at Review waits while the Ticket is open there
+// (status.Reason.WaitsAtReview); a turn-end Stop point waits until
+// anything happens after it, since Autopilot holds the Project there
+// (ADR-0009).
 func stopWaits(e autopilot.Event, t tracker.Ticket, latest bool) bool {
-	if e.Reason == string(status.Merge) {
+	if status.Reason(e.Reason).WaitsAtReview() {
 		return !t.Closed && t.Stage == tracker.StageReview
 	}
 	return latest
