@@ -42,7 +42,7 @@ type agentInfo struct {
 }
 
 // newSession is a New Session request: an existing Worktree, or a new one on
-// Branch.
+// Branch, which may be a new branch or one with no Worktree yet (#327).
 type newSession struct {
 	Project  string `json:"project"`
 	Worktree string `json:"worktree"`
@@ -312,6 +312,10 @@ func (d sessionDeps) start(req newSession) (session.Summary, error) {
 			return session.Summary{}, badRequest("an Idea gets its own Worktree on " + branch + "; leave out worktree and branch")
 		case req.Link != nil:
 			return session.Summary{}, badRequest("an Idea links to its Spec later, once it has one")
+		case worktree.HasBranch(p.Path, branch):
+			// Checking out an old Idea's branch would mix its grilling into
+			// this one.
+			return session.Summary{}, badRequest("branch " + branch + " already exists; give the Idea another name")
 		}
 		prompt, err := d.grillPrompt(def, req.Prompt)
 		if err != nil {
@@ -322,7 +326,7 @@ func (d sessionDeps) start(req newSession) (session.Summary, error) {
 		launch.Idea.KnownSpecs, launch.Idea.SpecsRead = d.specs(p.Path)
 	}
 	if (req.Worktree == "") == (req.Branch == "") {
-		return session.Summary{}, badRequest("pick an existing Worktree or a new branch, not both")
+		return session.Summary{}, badRequest("pick an existing Worktree or a branch, not both")
 	}
 	wtPath, branch := req.Worktree, req.Branch
 	if branch != "" {

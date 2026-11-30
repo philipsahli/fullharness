@@ -221,14 +221,18 @@ func TestIdeaRequestsFhRefuses(t *testing.T) {
 	repo := realPath(t, newRepo(t, t.TempDir(), "notes"))
 	f := startFhWithAgent(t, script{})
 	c := f.authorisedClient()
+	// An Idea's branch is always new: an old Idea of the same name keeps
+	// its own grilling.
+	git(t, repo, "branch", "idea/old-idea")
 	f.addProject(c, repo)
 	tab := f.connectTab(c)
 
 	for name, req := range map[string]map[string]any{
-		"no letters": {"idea": "!!!"},
-		"a branch":   {"idea": "Dark mode", "branch": "dark"},
-		"a Worktree": {"idea": "Dark mode", "worktree": repo},
-		"a link":     {"idea": "Dark mode", "link": map[string]any{"feature": "1"}},
+		"no letters":      {"idea": "!!!"},
+		"a branch in use": {"idea": "Old idea"},
+		"a branch":        {"idea": "Dark mode", "branch": "dark"},
+		"a Worktree":      {"idea": "Dark mode", "worktree": repo},
+		"a link":          {"idea": "Dark mode", "link": map[string]any{"feature": "1"}},
 	} {
 		req["project"], req["agent"] = repo, "claude"
 		if status, body := f.post(c, "/api/sessions", req); status != http.StatusBadRequest {
