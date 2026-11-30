@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -21,29 +23,34 @@ import (
 //go:embed tray-template.png
 var trayIcon []byte
 
+// markWindow runs in the window after every page load. It is how the UI
+// knows it runs in fh's own window and not in a browser tab
+// (web/src/external.ts). The mark belongs to the window, not the server: a
+// browser tab on the same fh must not get it, and the window gets it also
+// when it shows an fh that was started from a terminal.
+const markWindow = "window.fhWindow = true;"
+
 // Run starts fh and shows its UI in a window. It returns when the user quits
 // fh; on macOS a quit usually ends the process before Run returns, so
 // everything that must happen at a quit is in the shutdown hook.
 func Run(cfg Config) error {
+	useLoginShellPath()
+
 	// Start calls OpenBrowser before it returns, also when it hands off to an
 	// fh that already runs, so url is set once Start is back.
 	var url string
 	opts := cfg.Options
-	opts.OpenBrowser = func(u string) { url = u }
-	opts.OpenExternal = openExternal
+	opts.OpenBrowser = func(u string) { url = cfg.MapURL(u) }
 	inst, err := app.Start(context.Background(), opts)
 	if err != nil {
 		alert(err)
 		return err
 	}
-	if cfg.MapURL != nil {
-		url = cfg.MapURL(url)
-	}
 	if cfg.Hidden {
 		fmt.Println(url)
 	}
 
-	w := application.New(application.Options{
+	wails := application.New(application.Options{
 		Name:        "fh",
 		Description: "fullharness",
 		Mac: application.MacOptions{
@@ -62,13 +69,14 @@ func Run(cfg Config) error {
 	// The window loads fh's own listener, not Wails' asset handler: that
 	// handler refuses WebSocket upgrades, and the server's token, cookie and
 	// origin checks hold as they do for a browser tab.
-	window := w.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := wails.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "fh",
 		Width:     1280,
 		Height:    860,
 		MinWidth:  720,
 		MinHeight: 480,
 		URL:       url,
+		JS:        markWindow,
 		Hidden:    cfg.Hidden,
 	})
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -80,23 +88,49 @@ func Run(cfg Config) error {
 		window.Focus()
 	}
 	// A click on the Dock icon while the window is hidden.
-	w.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
+	wails.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
 		show()
 	})
 
-	menu := w.NewMenu()
+	menu := wails.NewMenu()
 	menu.Add("Open fh").OnClick(func(*application.Context) { show() })
 	menu.AddSeparator()
-	menu.Add("Quit fh").OnClick(func(*application.Context) { w.Quit() })
-	w.SystemTray.New().SetTemplateIcon(trayIcon).SetMenu(menu)
+	menu.Add("Quit fh").OnClick(func(*application.Context) { wails.Quit() })
+	wails.SystemTray.New().SetTemplateIcon(trayIcon).SetMenu(menu)
 
-	return w.Run()
+	return wails.Run()
 }
 
-// openExternal hands a URL to macOS, which opens it in the default browser
-// or the app registered for its scheme. The server has checked the scheme.
-func openExternal(url string) error {
-	return exec.Command("open", url).Run()
+// useLoginShellPath gives fh the PATH the user has in a terminal. An app
+// started from Finder, the Dock or Spotlight gets launchd's PATH
+// (/usr/bin:/bin:/usr/sbin:/sbin), where fh finds no claude, gh, npx,
+// copilot or opencode, and so could start no Session. A terminal sets TERM;
+// then PATH is already the user's and nothing runs.
+//
+// It asks the login shell, because PATH is built by the shell's start files
+// (.zprofile, .zshrc) and no API returns the result. If that fails, fh keeps
+// the short PATH and says so; the UI then shows the Agents as not installed.
+func useLoginShellPath() {
+	if os.Getenv("TERM") != "" {
+		return
+	}
+	shell := os.Getenv("SHELL")
+	if shell == "" {
+		shell = "/bin/zsh" // the macOS default
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// Start files may print; the PATH is on a line of its own at the end.
+	out, err := exec.CommandContext(ctx, shell, "-ilc", `printf '\n%s\n' "$PATH"`).Output()
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	path := strings.TrimSpace(lines[len(lines)-1])
+	if err != nil || !strings.HasPrefix(path, "/") {
+		fmt.Fprintf(os.Stderr, "fh: could not read PATH from %s (%v); Agent CLIs outside %s will not be found\n", shell, err, os.Getenv("PATH"))
+		return
+	}
+	if err := os.Setenv("PATH", path); err != nil {
+		fmt.Fprintln(os.Stderr, "fh: set PATH:", err)
+	}
 }
 
 // alert shows a start error in a dialog: fh started from Finder or the Dock

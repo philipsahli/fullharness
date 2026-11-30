@@ -16,13 +16,14 @@
 	<string>icon</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
-	<!-- make app replaces both with the version from git. -->
+	<!-- make app sets both from the last git tag. -->
 	<key>CFBundleShortVersionString</key>
 	<string>0.0.0</string>
 	<key>CFBundleVersion</key>
 	<string>0.0.0</string>
+	<!-- make app sets this from APP_MACOS in the Makefile. -->
 	<key>LSMinimumSystemVersion</key>
-	<string>13.0</string>
+	<string>14.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<!-- The window loads fh's own server on http://127.0.0.1. Since macOS 14,

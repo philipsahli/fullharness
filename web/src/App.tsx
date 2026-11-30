@@ -96,8 +96,7 @@ export function App() {
   const inboxCount = (snapshot?.inbox.length ?? 0) + awaitingUser(snapshot?.autopilot ?? []).length;
   const waitingCount = snapshot?.sessions.filter((s) => s.state === "waiting").length ?? 0;
   useWaitingIndicator(waitingCount);
-  const inApp = snapshot?.app ?? false;
-  useExternalLinks(inApp);
+  useExternalLinks();
 
   return (
     <div className="app" data-connection={conn.status}>
@@ -153,7 +152,7 @@ export function App() {
           onOpenResult={(r) => {
             const o = r.opens;
             if (o.place === "github") {
-              if (o.url) openExternal(o.url, inApp);
+              if (o.url) openExternal(o.url);
             } else if (o.place === "triage") {
               showOnBoard({ project: r.project, triage: o.ref });
             } else {

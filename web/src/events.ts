@@ -202,7 +202,6 @@ export type Snapshot = {
   type: "snapshot";
   launch: string; // random ID of the fh launch; changes on restart
   dev: boolean; // fh --dev: the token survives restarts, so a tab reloads
-  app?: boolean; // fh's own window, not a browser tab: see external.ts
   sessions: SessionSummary[];
   inbox: InboxItem[]; // open items, oldest first
   projects: Project[];

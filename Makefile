@@ -48,12 +48,19 @@ STRESS_CPU   ?= 1,2
 # VERSION is what a source build reports; GoReleaser sets its own at release.
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 APP     := bin/fh.app
-# The window build's C parts and the link must aim at one macOS version, the
-# LSMinimumSystemVersion in build/darwin/Info.plist. Without it the linker
-# warns on every object that it "was built for newer macOS".
-APP_ENV := CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=13.0 CGO_CFLAGS=-mmacosx-version-min=13.0 CGO_LDFLAGS=-mmacosx-version-min=13.0
 # The app build exists only on macOS, so only there do lint and test cover it.
 UNAME   := $(shell uname -s)
+# APP_MACOS is the oldest macOS fh.app runs on. The C parts, the link and the
+# bundle's LSMinimumSystemVersion all take it from here; when they differ, the
+# linker warns on every object that it "was built for newer macOS".
+APP_MACOS := 14.0
+APP_ENV   := CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=$(APP_MACOS) CGO_CFLAGS=-mmacosx-version-min=$(APP_MACOS) CGO_LDFLAGS=-mmacosx-version-min=$(APP_MACOS)
+# What make app ships: "production" is Wails' own tag; without it the window
+# has the web inspector. Lint and test use the same tags.
+APP_TAGS  := app,production
+# A bundle's version must be three numbers; a source build between tags says
+# the last tag's.
+APP_VERSION := $(shell echo "$(VERSION)" | grep -oE '^v?[0-9]+\.[0-9]+\.[0-9]+' | tr -d v || true)
 
 .PHONY: ui build app dev lint test stress e2e e2e-bins e2e-visual e2e-visual-update check smoke web-deps install site
 
@@ -73,17 +80,17 @@ build: ui
 
 # app packs the window build of fh into a bundle by hand: a binary, an
 # Info.plist and an icon are all a .app needs, so the wails3 CLI stays out of
-# the toolchain. "production" is Wails' own tag; without it the window ships
-# with the web inspector. The ad-hoc signature is what lets an Apple Silicon
+# the toolchain. The ad-hoc signature is what lets an Apple Silicon
 # Mac run the bundle at all; it is not a Developer ID (ADR 0011).
 app: ui
 	@[ "$(UNAME)" = Darwin ] || { echo "make app needs macOS"; exit 1; }
 	rm -rf $(APP)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	$(APP_ENV) go build -tags app,production -trimpath -ldflags "-X main.version=$(VERSION)" -o $(APP)/Contents/MacOS/fh ./cmd/fh
+	$(APP_ENV) go build -tags $(APP_TAGS) -trimpath -ldflags "-X main.version=$(VERSION)" -o $(APP)/Contents/MacOS/fh ./cmd/fh
 	cp build/darwin/Info.plist $(APP)/Contents/Info.plist
-	plutil -replace CFBundleShortVersionString -string "$(VERSION)" $(APP)/Contents/Info.plist
-	plutil -replace CFBundleVersion -string "$(VERSION)" $(APP)/Contents/Info.plist
+	plutil -replace CFBundleShortVersionString -string "$(or $(APP_VERSION),0.0.0)" $(APP)/Contents/Info.plist
+	plutil -replace CFBundleVersion -string "$(or $(APP_VERSION),0.0.0)" $(APP)/Contents/Info.plist
+	plutil -replace LSMinimumSystemVersion -string "$(APP_MACOS)" $(APP)/Contents/Info.plist
 	cp build/darwin/icon.icns $(APP)/Contents/Resources/icon.icns
 	codesign --force --deep --sign - $(APP)
 	@echo "built $(APP); open it with: open $(APP)"
@@ -111,8 +118,8 @@ lint: web-deps $(TOOLS)/golangci-lint $(TOOLS)/govulncheck
 	$(TOOLS)/govulncheck ./...
 ifeq ($(UNAME),Darwin)
 	# The window build (make app): its files compile only with the tag.
-	$(TOOLS)/golangci-lint run --build-tags app ./cmd/fh/... ./internal/desktop/...
-	$(TOOLS)/govulncheck -tags app ./cmd/fh
+	$(TOOLS)/golangci-lint run --build-tags $(APP_TAGS) ./cmd/fh/... ./internal/desktop/...
+	$(TOOLS)/govulncheck -tags $(APP_TAGS) ./cmd/fh
 endif
 	cd web && npm run typecheck && npm run lint && npm run format:check
 
@@ -122,7 +129,7 @@ test:
 	go test -count=1 -v -run TestTenStreamingSessions ./internal/app/
 ifeq ($(UNAME),Darwin)
 	# Nothing tests the window build, so at least prove that it compiles.
-	$(APP_ENV) go build -tags app -o /dev/null ./cmd/fh
+	$(APP_ENV) go build -tags $(APP_TAGS) -o /dev/null ./cmd/fh
 endif
 
 stress:

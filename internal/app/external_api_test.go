@@ -3,14 +3,11 @@ package app_test
 import (
 	"errors"
 	"net/http"
-	"path/filepath"
 	"sync"
 	"testing"
-
-	"github.com/philipsahli/fullharness/internal/app"
 )
 
-// opener stands in for the app's way to open a link outside its window.
+// opener stands in for the system's way to open a link.
 type opener struct {
 	mu   sync.Mutex
 	urls []string
@@ -30,19 +27,19 @@ func (o *opener) opened() []string {
 	return append([]string(nil), o.urls...)
 }
 
-// startApp starts fh the way the macOS app does: with a way to open links
-// outside its window.
-func startApp(t *testing.T, o *opener) *fh {
+// startWithOpener starts fh the way cmd/fh does: with a way to open links
+// for fh's own window.
+func startWithOpener(t *testing.T, o *opener) *fh {
 	t.Helper()
 	opts := appOptions(t.TempDir())
 	opts.OpenExternal = o.open
 	return startFhWith(t, opts)
 }
 
-func TestTheAppOpensWebAndVSCodeFileLinksOutsideItsWindow(t *testing.T) {
+func TestFhOpensWebAndVSCodeFileLinksForItsWindow(t *testing.T) {
 	t.Parallel()
 	o := &opener{}
-	f := startApp(t, o)
+	f := startWithOpener(t, o)
 	c := f.authorisedClient()
 
 	links := []string{
@@ -68,10 +65,10 @@ func TestTheAppOpensWebAndVSCodeFileLinksOutsideItsWindow(t *testing.T) {
 
 // The URL goes to the system's `open`, which starts whatever app a scheme
 // names, so fh passes on only the links its UI renders as links.
-func TestTheAppRefusesOtherLinks(t *testing.T) {
+func TestFhRefusesToOpenOtherLinks(t *testing.T) {
 	t.Parallel()
 	o := &opener{}
-	f := startApp(t, o)
+	f := startWithOpener(t, o)
 	c := f.authorisedClient()
 
 	for _, link := range []string{
@@ -91,39 +88,13 @@ func TestTheAppRefusesOtherLinks(t *testing.T) {
 	}
 }
 
-func TestTheAppSaysWhenALinkCouldNotBeOpened(t *testing.T) {
+func TestFhSaysWhenALinkCouldNotBeOpened(t *testing.T) {
 	t.Parallel()
-	f := startApp(t, &opener{err: errors.New("no browser")})
+	f := startWithOpener(t, &opener{err: errors.New("no browser")})
 
 	status, body := f.post(f.authorisedClient(), "/api/open-external", map[string]any{"url": "https://example.com"})
 
 	if status != http.StatusInternalServerError || body["error"] == "" {
 		t.Errorf("status %d, body %v; want 500 with the reason", status, body)
-	}
-}
-
-func TestTheSnapshotSaysWhetherFhRunsAsTheApp(t *testing.T) {
-	t.Parallel()
-	inApp := startApp(t, &opener{})
-	if got := inApp.state(inApp.authorisedClient())["app"]; got != true {
-		t.Errorf("app = %v in the app, want true", got)
-	}
-
-	inTab := startFhWith(t, appOptions(t.TempDir()))
-	if got := inTab.state(inTab.authorisedClient())["app"]; got != false {
-		t.Errorf("app = %v in a browser tab, want false", got)
-	}
-}
-
-func TestTheDefaultFolderIsUnderTheHomeFolder(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-
-	got, err := app.DefaultDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := filepath.Join(home, ".config", "fullharness"); got != want {
-		t.Errorf("DefaultDir() = %q, want %q", got, want)
 	}
 }

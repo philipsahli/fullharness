@@ -9,9 +9,11 @@ import (
 	"github.com/philipsahli/fullharness/internal/server"
 )
 
-// registerExternalRoute lets the UI open a link outside fh's own window
-// (ADR 0011): a webview follows no link that asks for a new tab. Only the app
-// registers it; in a browser tab the browser opens such links.
+// registerExternalRoute lets fh's own window open a link outside itself
+// (ADR 0011): a webview follows no link that asks for a new tab. Every fh
+// serves it, the CLI too, because the window also shows an fh that was
+// started from a terminal. A browser tab never calls it; the browser opens
+// such links.
 func registerExternalRoute(srv *server.Server, open func(url string) error) {
 	srv.Handle("POST /api/open-external", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

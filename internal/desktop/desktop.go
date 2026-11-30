@@ -12,9 +12,9 @@ import "github.com/philipsahli/fullharness/internal/app"
 
 // Config is what Run needs for one launch.
 type Config struct {
-	// Options start the server. Run sets OpenBrowser and OpenExternal itself.
+	// Options start the server. Run sets OpenBrowser itself.
 	Options app.Options
-	// MapURL rewrites the URL the window loads (--ui-url). nil keeps it.
+	// MapURL rewrites the URL the window loads (--ui-url).
 	MapURL func(url string) string
 	// Hidden starts with the window hidden and prints the URL (--no-open).
 	Hidden bool

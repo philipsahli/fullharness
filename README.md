@@ -170,8 +170,8 @@ fh
 To run fh in its own window with a menu-bar icon instead of a browser tab, build the app. It needs the Xcode command-line tools:
 
 ```bash
-make app
-open bin/fh.app
+make app          # builds bin/fh.app
+open bin/fh.app   # a window with the fh UI opens, and "fh" shows in the menu bar
 ```
 
 Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-bar menu stops them. The app is new ([#382](https://github.com/philipsahli/fullharness/issues/382)): releases and Homebrew still install the browser-tab `fh`.

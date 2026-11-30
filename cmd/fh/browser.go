@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"syscall"
 
@@ -15,14 +14,15 @@ import (
 
 // launch starts fh and opens its UI in a browser tab, or prints the URL with
 // --no-open. It returns when fh stops.
-func launch(opts app.Options, mapURL func(string) string, noOpen bool) error {
+func launch(cfg launchConfig) error {
+	opts := cfg.opts
 	opts.OpenBrowser = func(u string) {
-		u = mapURL(u)
-		if noOpen {
+		u = cfg.mapURL(u)
+		if cfg.noOpen {
 			fmt.Println(u)
 			return
 		}
-		if err := exec.Command("open", u).Run(); err != nil {
+		if err := openURL(u); err != nil {
 			fmt.Fprintf(os.Stderr, "fh: could not open the browser (%v); open this URL:\n%s\n", err, u)
 		}
 	}
