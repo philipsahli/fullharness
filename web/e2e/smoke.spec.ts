@@ -850,8 +850,31 @@ test("after a restart a Session can be reopened with its history, then closed", 
     await expect(conversation.getByText("Done, login works.")).toBeVisible();
     await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
 
-    page.once("dialog", (d) => void d.accept()); // confirm stopping the live Agent
-    await conversation.getByRole("button", { name: "Close" }).click();
+    // Closing a live Session asks first, in fh's own dialog (#385): the
+    // macOS app's window has no browser confirm box.
+    const close = conversation.getByRole("button", { name: "Close" });
+    const confirm = page.getByRole("alertdialog", { name: /^Close “.+”\?$/ });
+    await close.click();
+    await expect(confirm).toContainText("is stopped first. The Worktree");
+    await expect(confirm.getByRole("button", { name: "Close Session" })).toBeFocused();
+
+    // Cancel, Escape and a click outside all leave the Session running and
+    // put focus back on Close.
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(close).toBeFocused();
+    await close.click();
+    await page.keyboard.press("Escape");
+    await expect(confirm).toHaveCount(0);
+    await close.click();
+    await page.mouse.click(5, 5); // the scrim, outside the dialog
+    await expect(confirm).toHaveCount(0);
+    await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
+
+    // Enter goes ahead: focus starts on the action.
+    await close.click();
+    await expect(confirm).toBeVisible();
+    await page.keyboard.press("Enter");
     await expect(page.getByText("No Sessions yet.")).toBeVisible();
   } finally {
     await fh.dispose();

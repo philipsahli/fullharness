@@ -15,6 +15,7 @@ import {
   tabID,
 } from "./events";
 import { AgentChip, stateNames } from "./Chips";
+import { useConfirm } from "./Confirm";
 import { StopPoints, awaitingUser } from "./StopPoints";
 import type {
   AutopilotStatus,
@@ -517,6 +518,7 @@ export function Conversation(props: {
     end.current?.scrollIntoView({ block: "end" });
   }, [items?.length]);
 
+  const [ask, confirmDialog] = useConfirm();
   const reopen = async () => {
     const r = await command(`/api/sessions/${session.id}/reopen`);
     setError(r.ok ? "" : r.error);
@@ -524,7 +526,21 @@ export function Conversation(props: {
   const close = async () => {
     const live = session.state !== "exited";
     // A live Session's Agent is stopped by Close (#1, story 57): ask first.
-    if (live && !window.confirm(`Stop ${session.agentName} and close "${session.title}"?`)) return;
+    if (
+      live &&
+      !(await ask({
+        title: `Close “${session.title}”?`,
+        body: (
+          <>
+            {session.agentName} is stopped first. The Worktree{" "}
+            <span className="mono">{session.worktree}</span> and its commits stay;{" "}
+            {session.agentName} keeps its own history.
+          </>
+        ),
+        action: "Close Session",
+      }))
+    )
+      return;
     const r = await command(`/api/sessions/${session.id}/close`, { confirm: live });
     setError(r.ok ? "" : r.error);
   };
@@ -759,6 +775,7 @@ export function Conversation(props: {
           {error}
         </p>
       )}
+      {confirmDialog}
     </section>
   );
 }
