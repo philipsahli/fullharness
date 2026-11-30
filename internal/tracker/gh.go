@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/philipsahli/fullharness/internal/gitcache"
 )
 
 // ghTimeout bounds one gh call, so a hung gh can't hold a board forever.
@@ -183,7 +185,10 @@ func gh(ctx context.Context, repo string, args ...string) ([]byte, error) {
 }
 
 // HasGitHubRemote reports whether one of the repo's remotes is on GitHub.
+// git is asked again only when the repo's config changed.
 func HasGitHubRemote(repo string) bool {
-	out, err := exec.Command("git", "-C", repo, "remote", "-v").Output()
-	return err == nil && strings.Contains(string(out), "github.com")
+	return gitcache.Get(repo, "github-remote", gitcache.ConfigFiles, func() bool {
+		out, err := exec.Command("git", "-C", repo, "remote", "-v").Output()
+		return err == nil && strings.Contains(string(out), "github.com")
+	})
 }

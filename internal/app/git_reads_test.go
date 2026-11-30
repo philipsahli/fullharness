@@ -1,0 +1,112 @@
+package app_test
+
+import (
+	"net/http"
+	"testing"
+)
+
+// fh keeps a few answers git derives from a repo's refs and config between
+// refreshes (internal/gitcache). These tests change those files between two
+// refreshes and check that the next refresh shows the change, as it did
+// when every refresh asked git.
+
+// refreshed refreshes and returns repo's Project from the new snapshot.
+func (f *fh) refreshed(c *http.Client, repo string) map[string]any {
+	f.t.Helper()
+	if status, _ := f.post(c, "/api/projects/refresh", nil); status != http.StatusNoContent {
+		f.t.Fatalf("refresh: status %d", status)
+	}
+	for _, p := range projects(f.t, f.state(c)) {
+		if p["path"] == repo {
+			return p
+		}
+	}
+	f.t.Fatalf("%s not in snapshot", repo)
+	return nil
+}
+
+func TestTheBaseFollowsEveryChangeToTheDefaultBranch(t *testing.T) {
+	t.Parallel()
+	for _, format := range []string{"files", "reftable"} {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+			f := startFh(t, t.TempDir())
+			c := f.authorisedClient()
+			repo := realPath(t, t.TempDir())
+			if format == "reftable" {
+				git(t, repo, "init", "-q", "-b", "main", "--ref-format=reftable")
+			} else {
+				git(t, repo, "init", "-q", "-b", "main")
+			}
+			commitFile(t, repo, "README.md", "hello\n")
+			head := git(t, repo, "rev-parse", "HEAD")
+			base := func() any { return worktreeAt(t, f.refreshed(c, repo), repo)["base"] }
+
+			if got := worktreeAt(t, f.addProject(c, repo), repo)["base"]; got != "main" {
+				t.Fatalf("base = %v, want main", got)
+			}
+			steps := []struct {
+				what string
+				git  []string
+				want string
+			}{
+				{"origin/main appears", []string{"update-ref", "refs/remotes/origin/main", head}, "origin/main"},
+				{"origin/trunk appears", []string{"update-ref", "refs/remotes/origin/trunk", head}, "origin/main"},
+				{"origin/HEAD points at trunk", []string{"symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"}, "origin/trunk"},
+				{"refs are packed", []string{"pack-refs", "--all"}, "origin/trunk"},
+				{"origin/HEAD goes", []string{"symbolic-ref", "--delete", "refs/remotes/origin/HEAD"}, "origin/main"},
+				{"origin/main goes", []string{"update-ref", "-d", "refs/remotes/origin/main"}, "main"},
+				{"main is renamed", []string{"branch", "-m", "main", "master"}, "master"},
+			}
+			for _, s := range steps {
+				git(t, repo, s.git...)
+				if got := base(); got != s.want {
+					t.Fatalf("after %s: base = %v, want %s", s.what, got, s.want)
+				}
+			}
+		})
+	}
+}
+
+func TestTheProjectLinkFollowsOrigin(t *testing.T) {
+	t.Parallel()
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+
+	if got := f.addProject(c, repo)["url"]; got != nil {
+		t.Fatalf("url = %v, want none without origin", got)
+	}
+	git(t, repo, "remote", "add", "origin", "git@github.com:someone/shop.git")
+	if got := f.refreshed(c, repo)["url"]; got != "https://github.com/someone/shop" {
+		t.Errorf("after remote add: url = %v", got)
+	}
+	git(t, repo, "remote", "set-url", "origin", "git@github.com:someone/store.git")
+	if got := f.refreshed(c, repo)["url"]; got != "https://github.com/someone/store" {
+		t.Errorf("after set-url: url = %v", got)
+	}
+	git(t, repo, "remote", "remove", "origin")
+	if got := f.refreshed(c, repo)["url"]; got != nil {
+		t.Errorf("after remote remove: url = %v, want none", got)
+	}
+}
+
+func TestTheBoardsTrackerFollowsAGitHubRemote(t *testing.T) {
+	t.Parallel()
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	f.addProject(c, repo)
+
+	if got := f.board(c, repo)["tracker"]; got != "none" {
+		t.Fatalf("tracker = %v, want none", got)
+	}
+	git(t, repo, "remote", "add", "upstream", "https://github.com/someone/shop.git")
+	if got := f.board(c, repo)["tracker"]; got != "github" {
+		t.Errorf("after adding a GitHub remote: tracker = %v, want github", got)
+	}
+	git(t, repo, "remote", "remove", "upstream")
+	if got := f.board(c, repo)["tracker"]; got != "none" {
+		t.Errorf("after removing it: tracker = %v, want none", got)
+	}
+}
