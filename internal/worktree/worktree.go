@@ -160,11 +160,26 @@ const parallelGit = 8
 // or by fetch since git 2.48), else origin/main or origin/master. Without a
 // remote it is local main, else local master, else "".
 func defaultBase(repo string) string {
-	if out, err := run(repo, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"); err == nil {
-		return strings.TrimSpace(string(out))
+	// One git call instead of up to five: every Worktree refresh asks, and
+	// the processes added up (in internal/app's tests, about 40% of all git
+	// calls). for-each-ref lists only the candidates that exist, and
+	// origin/HEAD with the ref it points to.
+	out, err := run(repo, "for-each-ref", "--format=%(refname) %(symref)",
+		"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master",
+		"refs/heads/main", "refs/heads/master")
+	if err != nil {
+		return ""
+	}
+	have := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		ref, target, _ := strings.Cut(strings.TrimSpace(line), " ")
+		have[ref] = target
+	}
+	if target := have["refs/remotes/origin/HEAD"]; target != "" {
+		return strings.TrimPrefix(target, "refs/remotes/")
 	}
 	for _, ref := range []string{"remotes/origin/main", "remotes/origin/master", "heads/main", "heads/master"} {
-		if _, err := run(repo, "rev-parse", "--verify", "-q", "refs/"+ref); err == nil {
+		if _, ok := have["refs/"+ref]; ok {
 			return strings.TrimPrefix(strings.TrimPrefix(ref, "remotes/"), "heads/")
 		}
 	}
