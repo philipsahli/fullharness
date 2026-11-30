@@ -13,6 +13,13 @@ Autopilot runs one turn per Project at a time. While any Autopilot turn runs, `h
 - **One turn per Feature.** A Feature has at most one Autopilot turn at a time. The Tickets of one Feature often change the same files, as #255 and #256 did. Each turn runs in its own Worktree.
 - **Lowest issue number first.** When Now has more Features than free turns, the next turn goes to the Feature with the lowest issue number, as today. There is still no order inside a Roadmap group.
 - **A Feature that waits for a free turn is idle with a reason** (ADR-0017): "Project busy with #N, #M" when the Project's limit is reached, with the Features whose turns run, and "Machine busy" when the cap across Projects is reached. There is no new Autopilot status and no new colour.
+- **A turn with no Ticket branch gets a Worktree per Feature.** Grill, to-spec, retro and revise turns run in a Worktree on a new branch `fh/feature-<N>` from `origin/main`, created at the Feature's first such turn and reused by its later ones. Autopilot no longer runs turns in the main tree.
+- **What takes a turn.** A turn takes one from the start of a skill, or of a follow-up Autopilot sends (a review, a conflict fix), until it ends with any verdict or its Session exits. A turn waiting on a permission request still takes one. A turn that ended at a question takes none: it holds only its Feature. Update branch and label writes take none. A turn of a Feature moved out of Now takes one until it ends.
+- **Only Autopilot turns count.** Sessions the user starts by hand don't count toward either limit.
+- **No fairness across Projects.** The last free turn under the cap goes to whichever Project steps first. Revisit if one Project starves another.
+- **Existing Projects get 2.** A Project saved before this setting existed reads the default, 2. The release notes say so.
+- **"Project busy" before "Machine busy"** when both limits apply, because the user can change the Project setting from the screen.
+- **Lowering the setting stops nothing.** Running turns finish; Autopilot starts nothing new until fewer turns run than the setting.
 - **Racing for `main` needs nothing new.** When two parallel PRs touch the same lines, the second one is behind or conflicts. Autopilot runs Update branch on its own PRs and asks the Agent to fix a conflict, as ADR-0016 says.
 - **A turn holds its Feature, not the Project.** A Feature's Stop point never holds the Project. A turn that ends anywhere but done holds only its own Feature: Autopilot starts nothing new for that Feature until the user answers. Today a turn that ended at a question still holds the whole Project while its Feature is in Now (`holding`); this ADR ends that.
 
@@ -31,5 +38,5 @@ This amends ADR-0009: "At most one Autopilot Session runs per Project at a time"
 - A Project gains a setting (projects.toml, beside the Autopilot switch and the Agent), and the config gains the cap. fh never writes the config file, so the user sets the cap there by hand.
 - `holding` per Project is replaced by a count of running turns per Project and across Projects, and a check per Feature. The idle reason reads the same count, so the status and the runner can't disagree (Spec #313).
 - With the default, a Project now runs two Agents at once where it ran one. Expect more load, more PRs behind `main`, and more Update branch and conflict-fix turns.
-- Two turns of one Project no longer share the main tree. A turn with no Ticket branch needs a Worktree of its own; the Spec says which.
+- Grill, to-spec, retro and revise turns no longer share the main tree. Each Feature gets a Worktree on `fh/feature-<N>` for them, so grilling doc PRs of two Features never mix, and fh has one more Worktree per Feature that grills or writes a Spec.
 - #306 is taken over by Spec #320, "Parallel Autopilot", related to #107 (not a sub-issue of it: fh would read a Spec under #107 as a Ticket, #305). It builds on Spec #313.
