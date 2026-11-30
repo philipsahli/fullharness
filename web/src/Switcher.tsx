@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { get } from "./api";
 import { byListOrder, projectName, type Project, type SessionSummary } from "./events";
+import { optionIds } from "./optionIds";
 
 // SwitcherResult is one item /api/switcher found (internal/switcher): a
 // Spec, Ticket, PR or issue, with its Project and where picking it goes.
@@ -83,6 +84,10 @@ export function Switcher(props: {
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
+  // Option ids come from the Entry key (optionIds), so the input's
+  // aria-activedescendant names the same row while the list around it
+  // changes.
+  const listId = useId();
 
   // The items for the query, kept with the query they answer, so a late
   // answer to an older query is never shown under a newer one. looked is
@@ -178,6 +183,17 @@ export function Switcher(props: {
   const looked = !!answer?.looked;
   const closedCount = looked ? (answer?.results.filter((r) => r.state).length ?? 0) : 0;
 
+  // The highlighted row stays in sight when the keys move it past the
+  // list's edge; "nearest" leaves the list still if the row already shows.
+  const ids = optionIds(
+    listId,
+    entries.map((e) => e.key),
+  );
+  const activeId = ids[active];
+  useEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
+
   const choose = (e: Entry | undefined) => {
     if (!e) return;
     e.pick();
@@ -189,14 +205,38 @@ export function Switcher(props: {
       <div
         className="switcher"
         role="dialog"
+        aria-modal="true"
         aria-label="Switcher"
         onClick={(e) => e.stopPropagation()}
+        // Keys on the dialog, not the input, so they work wherever focus is
+        // inside it. The input is the only thing to focus here: Tab keeps
+        // focus on it, so focus never reaches the page behind until the
+        // Switcher closes.
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            props.onClose();
+          } else if (e.key === "Tab") {
+            e.preventDefault();
+            input.current?.focus();
+          }
+        }}
+        // A click on a row picks it with the mouse; keep focus on the input
+        // so the keys above still reach the dialog.
+        onMouseDown={(e) => {
+          if (e.target !== input.current) e.preventDefault();
+        }}
       >
         <input
           ref={input}
           value={query}
           placeholder="Find a Session, a Ticket by title, or anything by number…"
           aria-label="Find a Session, Ticket or number"
+          role="combobox"
+          aria-controls={listId}
+          aria-expanded="true"
+          aria-autocomplete="list"
+          aria-activedescendant={activeId}
           onChange={(e) => {
             setQuery(e.target.value);
             setActive(0);
@@ -211,20 +251,19 @@ export function Switcher(props: {
             } else if (e.key === "Enter") {
               e.preventDefault();
               choose(entries[active]);
-            } else if (e.key === "Escape") {
-              props.onClose();
             }
           }}
         />
-        <ul role="listbox" aria-label="Matches">
+        <ul id={listId} role="listbox" aria-label="Matches">
           {entries.map((e, i) => (
-            <Fragment key={e.key}>
+            <Fragment key={ids[i]}>
               {e.group && (
                 <li className="pgroup" role="presentation">
                   {e.group}
                 </li>
               )}
               <li
+                id={ids[i]}
                 role="option"
                 className={e.closed ? "closed" : undefined}
                 aria-selected={i === active}
