@@ -31,7 +31,7 @@ A Session that belongs to no Feature, because it was started outside the Softwar
 _Avoid_: orphan, ad-hoc session, scratch session
 
 **Inbox**:
-The single list of everything waiting for the user's answer across all Sessions: permission requests, requests to start a Child Session, and the Autopilot Stop points Approve spec and Screenshot review.
+The single list of everything waiting for the user's answer across all Sessions: permission requests, requests to start a Child Session, the Autopilot Stop points Approve spec and Screenshot review, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, and **Close Spec #N** once every Ticket of a Spec is closed. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's.
 _Avoid_: queue (that is a Queued message), notifications, approvals
 
 **Session state**:
@@ -65,7 +65,7 @@ The flow of skills (grilling, prototype, spec, tickets, implement, review, retro
 _Avoid_: pipeline, backlog, workflow
 
 **Spec**:
-The issue (or `spec.md`) describing a whole Feature, produced by `/to-spec`; its Tickets hang off it. A Spec is never a Ticket. On GitHub a Spec issue carries the `spec` label, so fullharness reads it as a Spec before it is approved or has Tickets, and it can wait at Approve spec.
+The issue (or `spec.md`) describing a whole Feature, produced by `/to-spec`; its Tickets hang off it. A Spec is never a Ticket. On GitHub a Spec issue carries the `spec` label, so fullharness reads it as a Spec before it is approved or has Tickets, and it can wait at Approve spec. A retro's follow-ups can be a Spec of their own, with each follow-up a Ticket (#140).
 _Avoid_: PRD, epic, plan
 
 **Issue tracker**:
@@ -93,7 +93,7 @@ A GitHub pull request from a Worktree's branch. It belongs to a Ticket when its 
 _Avoid_: merge request, MR, change
 
 **PR state**:
-Where a Pull request is: **Draft**, **Open**, **Merged** or **Closed** (closed without merging), together with its checks taken as one result: passed, failed or running. **Unmerged**: an Open or Draft PR.
+Where a Pull request is: **Draft**, **Open**, **Merged** or **Closed** (closed without merging), together with its checks taken as one result: passed, failed or running. **Unmerged**: an Open or Draft PR. An Open PR can also be **behind** `main` (Update branch fixes it) or **conflict with** `main` (the Agent has to fix it), as GitHub's `mergeStateStatus` says.
 _Avoid_: status (also avoided for Session state), CI status
 
 **Untriaged issue**:
@@ -113,7 +113,7 @@ fullharness starting the next skill for a Feature by itself, for Features in the
 _Avoid_: pipeline, automation, bot, agent (an Agent is a CLI)
 
 **Stop point**:
-A place where Autopilot waits for the user instead of going on: an answer to a grilling question, approving a Spec (Approve spec), merging a PR, reviewing the screen of a PR that changes a screen, a permission request, or a Feature that failed review twice. Each one is a Waiting Session or an Inbox item.
+A place where Autopilot waits for the user instead of going on: an answer to a grilling question, approving a Spec (Approve spec), reviewing the screen of a PR that changes a screen, merging a PR (Merge PR #N), a PR that still conflicts with `main` after Autopilot asked its Agent twice to fix it, closing a Spec (Close Spec #N), a permission request, or a Feature that failed review twice. Each one is a Waiting Session or an Inbox item. A PR that is only behind `main` is not a Stop point: Autopilot runs Update branch on its own PRs itself.
 _Avoid_: gate, checkpoint, pause
 
 **Autopilot history**:

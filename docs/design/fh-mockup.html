@@ -636,11 +636,153 @@ svg.flow text.glyph { font-size: 12px; font-weight: 700; fill: var(--c); }
 @keyframes lb-in { from { transform: scale(.96); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ibox.stop, .ibox.stop.leaving, .note-box, .jn, .shot, .lightbox { animation: none !important; transition: none !important; } }
 @media (max-width: 720px) { .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ibox.stop .acts { justify-content: flex-start; } }
+
+/* Merge PR #N, Conflicts with main and Close Spec #N (#289, Spec #286, ADR 0016).
+   Same frame as the other Stop point items. Inside, the checks and the branch graph take the Autopilot status colours:
+   done for passed, running while the checks run again after Update branch, waiting for the commits the branch is behind, failed for a conflict. */
+.ibox.stop.still { animation: none; } /* drawn again (a check finished, say): no second entrance */
+.ibox.stop.still.leaving { animation: stop-out .42s ease-in forwards; }
+.ibox.stop.is-run { border-color: color-mix(in srgb, var(--ap-running) 45%, var(--line));
+  background: linear-gradient(100deg, color-mix(in srgb, var(--ap-running-tint) 70%, var(--surface)) 0%, var(--surface) 46%); box-shadow: 0 10px 28px -20px var(--ap-running-glow); }
+.ibox.stop.is-run::before { background: var(--ap-running); box-shadow: 0 0 10px var(--ap-running-glow); }
+.ibox.stop.flip { animation: item-flip 1.1s ease-out; }
+.ibox.stop .kind .crumb { font-size: 12.5px; }
+.pill-hand { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; color: var(--fg); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
+.prstrip { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; margin-top: 10px; padding: 10px 12px; border-radius: 9px;
+  background: color-mix(in srgb, var(--bg) 70%, var(--surface)); border: 1px solid var(--line); max-width: 760px; }
+.chks { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-width: 0; }
+.chk { font-family: var(--f-mono); font-size: 11px; line-height: 18px; padding: 0 8px; border-radius: 999px; display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+.chk.ok { color: var(--ap-done); background: var(--ap-done-tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-done) 25%, transparent); }
+.chk.run { color: var(--ap-running); background: var(--ap-running-tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-running) 30%, transparent), 0 0 10px -3px var(--ap-running-glow); }
+.chk.run i, .bspin { width: 9px; height: 9px; flex: none; border-radius: 50%; border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; animation: pal-spin .8s linear infinite; display: inline-block; }
+.chk.pop { animation: ap-in .6s cubic-bezier(.2,.9,.25,1.25); }
+.chk.stale { opacity: .45; }
+.chk.rev { font-family: var(--f-body); color: var(--fg); background: var(--sunken); }
+.mstate { font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 999px; white-space: nowrap; margin-left: 4px; }
+.mstate.behind { color: var(--ap-waiting); background: var(--ap-waiting-tint); }
+.mstate.dirty { color: var(--ap-failed); background: var(--ap-failed-tint); }
+.mstate.run { color: var(--ap-running); background: var(--ap-running-tint); }
+.btn.busy { display: inline-flex; gap: 6px; align-items: center; opacity: .85; }
+.btn.spring { animation: btn-spring .8s cubic-bezier(.2,.9,.25,1.3); }
+tr.fresh-row > td { animation: row-flash 1.4s ease-out; }
+.cfiles { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.cfiles .mono { font-size: 11.5px; padding: 1px 7px; border-radius: 6px; color: var(--fg); background: var(--ap-failed-tint); border: 1px solid color-mix(in srgb, var(--ap-failed) 40%, var(--line)); }
+.tries { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
+.tries li { display: flex; gap: 8px; align-items: baseline; }
+.tries i { font-style: normal; font-weight: 700; color: var(--ap-failed); width: 12px; }
+.ibox.stop .goes2 { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.spec-done { display: flex; gap: 14px; align-items: center; margin-top: 10px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 70%, var(--surface)); max-width: 680px; }
+.spec-done ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13px; min-width: 0; }
+.spec-done li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.spec-done li i { font-style: normal; color: var(--ap-done); font-weight: 700; }
+svg.ring { width: 46px; height: 46px; flex: none; }
+svg.ring .ring-bg { fill: none; stroke: var(--line); stroke-width: 4; }
+svg.ring .ring-fg { fill: none; stroke: var(--ap-done); stroke-width: 4; stroke-linecap: round; filter: drop-shadow(0 0 4px var(--ap-done-glow)); animation: ring-draw 1.1s cubic-bezier(.3,.7,.2,1); }
+svg.ring text { font-family: var(--f-mono); font-size: 11px; font-weight: 500; fill: var(--ap-done); }
+/* the branch graph: main below, the PR's branch above, and what Merge or Update branch does to them */
+svg.gg { width: 256px; max-width: 100%; height: auto; flex: none; overflow: visible; }
+.gg .gg-main { fill: none; stroke: color-mix(in srgb, var(--muted) 45%, var(--line)); stroke-width: 2.5; stroke-linecap: round; }
+.gg .gg-br { fill: none; stroke: var(--c); stroke-width: 2.5; stroke-linecap: round; filter: drop-shadow(0 0 3px var(--g)); }
+.gg .gg-cm { fill: var(--surface); stroke: color-mix(in srgb, var(--muted) 70%, var(--line)); stroke-width: 2; }
+.gg .gg-bc { fill: var(--surface); stroke: var(--c); stroke-width: 2; }
+.gg .gg-head { fill: var(--c); filter: drop-shadow(0 0 5px var(--g)); }
+.gg .gg-new { fill: var(--ap-waiting); stroke: var(--surface); stroke-width: 1.5; filter: drop-shadow(0 0 4px var(--ap-waiting-glow)); transform-box: fill-box; transform-origin: center; animation: gg-pop 2.4s ease-in-out infinite; }
+.gg .gg-new:nth-of-type(2) { animation-delay: .25s; } .gg .gg-new:nth-of-type(3) { animation-delay: .5s; }
+.gg .gg-go { fill: none; stroke: var(--c); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 5 5; animation: fl-flow .9s linear infinite; }
+.gg .gg-ghost { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 4; opacity: .75; }
+.gg .gg-ghostc { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 2; }
+.gg .gg-sync { fill: none; stroke: var(--c); stroke-width: 2.5; stroke-linecap: round; filter: drop-shadow(0 0 3px var(--g)); }
+.gg .gg-sync.draw { stroke-dasharray: 60; stroke-dashoffset: 60; animation: gg-draw .8s ease-out forwards; }
+.gg .gg-ring { fill: none; stroke: var(--c); stroke-width: 1.5; transform-box: fill-box; transform-origin: center; animation: fl-ring 1.8s cubic-bezier(.2,.6,.3,1) infinite; }
+.gg .gg-halo { fill: var(--t); transform-box: fill-box; transform-origin: center; animation: fl-breathe 3.2s ease-in-out infinite; }
+.gg .gg-tgt { fill: var(--c); }
+.gg .gg-x { stroke: var(--c); stroke-width: 2.6; stroke-linecap: round; }
+.gg text { font-family: var(--f-mono); font-size: 9.5px; fill: var(--muted); }
+.gg text.c { fill: var(--c); font-weight: 500; }
+
+/* The one dialog for Merge, Close Spec and Reopen Spec (#289). Its glow takes the status colour of each step:
+   accent while you decide, running while gh runs, failed with gh's error, done once it worked. */
+.scrim:has(.modal.act) { overflow: auto; padding-top: 7vh; }
+.modal.act { position: relative; width: min(600px, 100%); animation: lb-in .25s cubic-bezier(.2,.8,.3,1.1); }
+.modal.act[data-ap] { box-shadow: var(--shadow), 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent), 0 24px 60px -30px var(--g); transition: box-shadow .4s; }
+.modal.act .actd-glow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(110% 60% at 0% 0%, var(--t, var(--accent-soft)) 0%, transparent 62%); }
+.modal.act form { position: relative; grid-template-columns: minmax(0,1fr); }
+.modal.act form > div { grid-template-columns: minmax(0,1fr); min-width: 0; } /* the long gh command scrolls inside its box instead of widening the dialog */
+.actd-head { display: grid; gap: 2px; }
+.actd-kind { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .09em; color: var(--c, var(--accent)); }
+.actd-kv { display: grid; grid-template-columns: 70px minmax(0,1fr); gap: 9px 12px; margin: 0; font-size: 13px; align-items: baseline; }
+.actd-kv dt { color: var(--muted); font-size: 12px; font-weight: 600; }
+.actd-kv dd { margin: 0; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-width: 0; }
+.actd-kv dd small { flex-basis: 100%; color: var(--muted); font-size: 11.5px; }
+.actd-kv code { background: var(--sunken); padding: 1px 6px; border-radius: 5px; }
+.meth { font-size: 12px; padding: 1px 9px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
+.meth.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.meth.no { text-decoration: line-through; opacity: .55; }
+.actd-note { border-radius: 9px; padding: 10px 12px; font-size: 13px; display: grid; gap: 9px; border: 1px solid; }
+.actd-note.yes { background: var(--ap-done-tint); border-color: color-mix(in srgb, var(--ap-done) 35%, transparent); }
+.actd-note.yes b { color: var(--ap-done); }
+.actd-note.caution { background: var(--ap-waiting-tint); border-color: color-mix(in srgb, var(--ap-waiting) 40%, transparent); }
+.actd-note.caution > span > b { color: var(--ap-waiting); }
+.actd-note.live { background: var(--ap-running-tint); border-color: color-mix(in srgb, var(--ap-running) 35%, transparent); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.actd-note .toggle { background: var(--surface); border-radius: 7px; padding: 8px 10px; border: 1px solid var(--line); cursor: pointer; }
+.actd-note .toggle:has(input:checked) { border-color: color-mix(in srgb, var(--ap-waiting) 55%, var(--line)); box-shadow: 0 0 12px -4px var(--ap-waiting-glow); }
+.actd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.actd-list li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.actd-list li i { font-style: normal; font-weight: 700; color: var(--ap-done); }
+.actd-list li i.open { color: var(--ap-waiting); }
+.actd-quote { margin: 0; border-left: 3px solid var(--line); padding: 2px 10px; color: var(--muted); font-size: 12.5px; }
+.actd-cmd { margin: 0; background: var(--term-bg); color: var(--term-fg); border-radius: 8px; padding: 9px 12px; font-family: var(--f-mono); font-size: 12px; overflow-x: auto; display: grid; gap: 3px; }
+.actd-cmd span { white-space: pre; transition: opacity .25s; }
+.actd-cmd span::before { content: "$ "; opacity: .5; }
+.actd-cmd span.off { text-decoration: line-through; opacity: .35; }
+.actd-run { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-radius: 9px; background: var(--ap-running-tint); color: var(--ap-running); font-size: 12.5px; min-width: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-running) 25%, transparent), 0 8px 24px -14px var(--ap-running-glow); animation: ap-slide .3s ease-out; }
+.actd-run code { color: var(--fg); background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.actd-spin { width: 15px; height: 15px; flex: none; border-radius: 50%; background: conic-gradient(from var(--ap-angle), transparent 0 40%, var(--ap-running) 100%);
+  -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); animation: ap-spin .9s linear infinite; }
+.actd-err { background: var(--ap-failed-tint); border: 1px solid color-mix(in srgb, var(--ap-failed) 40%, transparent); border-radius: 9px; padding: 10px 12px; display: grid; gap: 6px; font-size: 12.5px; animation: rm-shake .45s cubic-bezier(.3,.7,.4,1); }
+.actd-err strong { color: var(--ap-failed); }
+.actd-err pre { margin: 0; background: var(--surface); border-radius: 6px; padding: 7px 10px; font-family: var(--f-mono); font-size: 12px; white-space: pre-wrap; color: var(--fg); border: 1px solid color-mix(in srgb, var(--ap-failed) 25%, var(--line)); }
+.dim { opacity: .55; transition: opacity .3s; pointer-events: none; }
+.actd-ok { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 2px 0 0; }
+.actd-ok h4 { font-family: var(--f-display); font-size: 20px; letter-spacing: -.01em; margin: 0; }
+svg.burst { width: 84px; height: 84px; overflow: visible; }
+.burst .b-ring { fill: var(--ap-done-tint); stroke: var(--ap-done); stroke-width: 2.5; filter: drop-shadow(0 0 12px var(--ap-done-glow)); transform-box: fill-box; transform-origin: center; animation: burst-in .55s cubic-bezier(.2,.9,.25,1.35); }
+.burst .b-tick { fill: none; stroke: var(--ap-done); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40; stroke-dashoffset: 40; animation: tick-draw .45s .25s ease-out forwards; }
+.burst .b-ray { stroke: var(--ap-done); stroke-width: 2.5; stroke-linecap: round; opacity: 0; transform-box: view-box; transform-origin: 42px 42px; animation: ray .8s .3s ease-out; }
+.actd-steps { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; justify-self: stretch; text-align: left; }
+.actd-steps li { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; font-size: 13px; padding: 7px 11px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); animation: ap-slide .45s cubic-bezier(.2,.7,.2,1) both; }
+.actd-steps li > i { font-style: normal; font-weight: 700; color: var(--ap-done); width: 12px; }
+.actd-steps li.keep > i { color: var(--ap-waiting); }
+.actd-steps li .ap { margin-left: auto; }
+.actd-clean { justify-self: stretch; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; border: 1px dashed var(--line); border-radius: 9px; padding: 9px 12px; font-size: 12.5px; color: var(--muted); text-align: left; animation: ap-slide .45s .55s cubic-bezier(.2,.7,.2,1) both; }
+.actd-clean .btn { margin-left: auto; }
+.actd-clean.done { border-style: solid; color: var(--fg); border-color: color-mix(in srgb, var(--ap-done) 40%, var(--line)); background: var(--ap-done-tint); }
+/* drawn again after Close Session and remove Worktree: the success stays still, only the changed line moves */
+.modal.act.settled, .modal.act.settled * { animation: none !important; }
+.modal.act.settled .burst .b-tick { stroke-dashoffset: 0; } .modal.act.settled .burst .b-ray { display: none; }
+.modal.act.settled .actd-clean { animation: ap-slide .35s ease-out !important; }
+.modal.act .hint2 { margin: 0; }
+.prstrip .cfiles, .prstrip .tries { margin: 0; }
+@keyframes item-flip { 0% { box-shadow: 0 0 0 2px var(--ap-done), 0 0 30px 4px var(--ap-done-glow); } 100% { box-shadow: 0 10px 28px -20px var(--ap-waiting-glow); } }
+@keyframes btn-spring { 0% { transform: scale(.6); opacity: 0; } 55% { transform: scale(1.1); box-shadow: 0 0 0 6px color-mix(in srgb, var(--ap-done) 25%, transparent), 0 0 22px var(--ap-done-glow); } 100% { transform: none; } }
+@keyframes row-flash { 0%, 30% { background: var(--ap-done-tint); } 100% { background: transparent; } }
+@keyframes ring-draw { from { stroke-dasharray: 0 100; } }
+@keyframes gg-pop { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.35); } }
+@keyframes gg-draw { to { stroke-dashoffset: 0; } }
+@keyframes burst-in { from { transform: scale(.3); opacity: 0; } }
+@keyframes tick-draw { to { stroke-dashoffset: 0; } }
+@keyframes ray { 0% { opacity: 0; transform: scale(.55); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.3); } }
+@media (prefers-reduced-motion: reduce) {
+  .ibox.stop.flip, .chk, .chk *, .bspin, .btn.spring, tr.fresh-row > td, svg.ring *, svg.gg *, .modal.act, .actd-run, .actd-spin, .actd-err, .actd-steps li, .actd-clean, svg.burst * { animation: none !important; transition: none !important; }
+  .gg .gg-sync.draw { stroke-dashoffset: 0; } .burst .b-tick { stroke-dashoffset: 0; } .burst .b-ray { display: none; }
+}
+@media (max-width: 720px) { .actd-kv { grid-template-columns: minmax(0,1fr); gap: 3px; } .actd-kv dd { margin-bottom: 6px; } .prstrip, .spec-done { max-width: none; } }
 </style>
 
 <p class="mock-note"><strong>fullharness (fh) — design mockup, factory first.</strong> <span>All Projects, Sessions and issues are example data. Start on the Software factory board, open a Feature to follow each Ticket from Session to PR, checks and merge, then open a Session from the rail. Press ⌘K / Ctrl+K to jump.</span>
   <label>Show state <select class="demo" id="demo">
-    <option value="">Normal</option><option value="loading">Board loading</option><option value="error">Tracker read failed</option><option value="lost">Connection lost</option><option value="restarted">fh restarted</option><option value="apflow">Autopilot: play status changes</option><option value="rmfail">Roadmap: the next move fails</option><option value="nospecs">No Specs, 7 issues need triage</option><option value="sp-reject">Inbox: Reject a Spec, note open</option><option value="sp-changes">Inbox: Request changes, note open</option><option value="sp-shot">Inbox: a screenshot at full size</option><option value="sp-approved">Inbox: after Approve and Looks good</option><option value="sp-rejected">Inbox: after Reject and Request changes</option><option value="sp-back">Inbox: Screenshot review back with a new screenshot</option><option value="sp-paths">Projects: edit UI paths</option>
+    <option value="">Normal</option><option value="loading">Board loading</option><option value="error">Tracker read failed</option><option value="lost">Connection lost</option><option value="restarted">fh restarted</option><option value="apflow">Autopilot: play status changes</option><option value="rmfail">Roadmap: the next move fails</option><option value="nospecs">No Specs, 7 issues need triage</option><option value="sp-reject">Inbox: Reject a Spec, note open</option><option value="sp-changes">Inbox: Request changes, note open</option><option value="sp-shot">Inbox: a screenshot at full size</option><option value="sp-approved">Inbox: after Approve and Looks good</option><option value="sp-rejected">Inbox: after Reject and Request changes</option><option value="sp-back">Inbox: Screenshot review back with a new screenshot</option><option value="sp-paths">Projects: edit UI paths</option><option value="mg-update">Inbox: Update branch done, checks running</option><option value="mg-fixed">Inbox: after Ask the Agent to fix</option><option value="mg-row">Feature page: Update branch on a behind PR</option><option value="mg-closes">Merge dialog: Merging closes #10</option><option value="mg-also">Merge dialog: Also close #16</option><option value="mg-fail">Merge dialog: gh's error</option><option value="mg-ok">Merge dialog: merged, Close Session offered</option><option value="cs-dlg">Close Spec dialog</option><option value="cs-ok">Close Spec dialog: closed, retro started</option><option value="rs-dlg">Reopen Spec dialog</option>
   </select></label>
   <span class="browser-tab" id="browser-tab" title="The browser tab: the Waiting indicator and the Waiting count (#251). Answer a Waiting Session to see them change."><img id="browser-tab-icon" alt="" src="../../web/public/favicon.svg"><span id="browser-tab-title">fullharness</span></span></p>
 
@@ -697,6 +839,8 @@ const projects = [
     { path: "10-permission-card", branch: "10-permission-card", url: "https://github.com/example/fullharness/tree/10-permission-card" },
     { path: "12-pty-fallback", branch: "12-pty-fallback" },
     { path: "14-worktree-list", branch: "14-worktree-list" },
+    { path: "16-base-branch", branch: "16-base-branch", url: "https://github.com/example/fullharness/tree/16-base-branch" },
+    { path: "25-keep-branch", branch: "25-keep-branch", url: "https://github.com/example/fullharness/tree/25-keep-branch" },
     { path: "impl-spec-7-t13", branch: "impl-spec-7-t13", agentWt: true },
     { path: "wt-porcelain-check", branch: "wt-porcelain-check" },
   ]},
@@ -761,6 +905,14 @@ let sessions = [
       { r: "tool", k: "Edit", d: "web/src/Sessions.tsx", s: "ok", diff: L("@@ function PermissionCard", "+  <div className=\"acts\">", "+    <button onClick={allow}>Allow</button>", "+    <button onClick={deny}>Deny</button>", "+  </div>") },
       { r: "agent", t: L("Done. PR [#21](#) is open and `make check` passes locally.", "", "```go", "// Answer settles one pending request; a second answer is a no-op.", "func (m *Manager) Answer(id string, ok bool) error {", "\tif m.settled(id) {", "\t\treturn nil", "\t}", "\treturn m.send(id, ok)", "}", "```") },
     ] },
+  /* #289: a PR opened by hand from a Session (not Autopilot's), and an Autopilot Session whose PR still conflicts with main. */
+  { id: "s13", title: "#16 Show each Worktree's base branch", project: "fh", wt: "16-base-branch", agent: "opencode", state: "idle", fid: "f-wt", ticket: 16,
+    acp: "ses_5e21…a90", started: "1 h ago", mode: "build", model: "GPT-6", usage: "27% context",
+    git: { ahead: 2, behind: 0, files: [], pr: { n: 27, ci: "pass", checks: "4 of 4 passed", review: "Approved" } },
+    msgs: [{ r: "user", t: "Show the base branch next to each Worktree, then open a PR." }, { r: "agent", t: "Opened PR #27. Its description says what changed; it doesn't close #16, because you asked for the PR only." }] },
+  { id: "s14", title: "#25 Keep the branch when removal fails", project: "fh", wt: "25-keep-branch", agent: "claude", state: "exited", exit: "fh quit", canReopen: false, fid: "f-clean", ticket: 25,
+    acp: "sess_8d0e…3b4", started: "2 h ago", git: { ahead: 3, behind: 4, files: [], pr: { n: 29, ci: "pass", checks: "4 of 4 passed", review: "Approved" } },
+    msgs: [{ r: "user", t: "/implement #25" }, { r: "user", t: "Rebase onto main and resolve the conflicts" }, { r: "agent", t: "Rebased, but `internal/worktree/remove.go` conflicts again after main's #22 change. Stopping here." }] },
   { id: "s7", title: "/to-tickets Spec #15", project: "fh", wt: "fullharness", agent: "claude", state: "starting", fid: "f-board",
     acp: "—", started: "just now", git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: "/to-tickets #15" }] },
   { id: "s4", title: "Why does TestReconcile flake?", project: "io", wt: "flaky-reconcile", agent: "claude", state: "waiting", turnDone: true,
@@ -803,7 +955,7 @@ const factory = {
       tickets: [
         { n: 8,  t: "Start an Agent over ACP and stream messages", stage: "Shipped", pr: { n: 16, state: "merged" } },
         { n: 9,  t: "Render tool calls as collapsible cards", stage: "Shipped", pr: { n: 18, state: "merged" } },
-        { n: 10, t: "Permission request card with Allow / Deny", stage: "Review", sid: "s10", pr: { n: 21, state: "open", ci: "pass", checks: "4 of 4 passed", review: "Approved", screens: "wait" }, older: [{ n: 17, state: "closed", ci: "fail" }] },
+        { n: 10, t: "Permission request card with Allow / Deny", stage: "Review", sid: "s10", pr: { n: 21, state: "open", ci: "pass", checks: "4 of 4 passed", review: "Approved", screens: "wait", closes: true, head: "a41c9e0", branch: "10-permission-card", since: "just now" }, older: [{ n: 17, state: "closed", ci: "fail" }] },
         { n: 12, t: "Token usage in the Session header", stage: "Review", sid: "s2", pr: { n: 24, state: "draft", ci: "run", checks: "2 of 4 running" } },
         { n: 11, t: "Reopen a Session via session/load", stage: "Tickets", startable: true },
         { n: 13, t: "Waiting state from ACP turn-end events", stage: "Tickets", label: "needs-info", blockedBy: [11] },
@@ -813,12 +965,18 @@ const factory = {
         { n: 5, t: "Show Worktrees under each Project", stage: "Shipped", pr: { n: 9, state: "merged" } },
         { n: 6, t: "Ahead/behind against the base branch", stage: "Shipped", pr: { n: 11, state: "merged" } },
         { n: 14, t: "List every git worktree, mark Agent worktrees", stage: "Implementing", sid: "s3" },
-        { n: 15, t: "Rename a Worktree's branch", stage: "Tickets", label: "needs-triage", readyFail: "gh issue: could not add label: 'ready-for-agent' not found" },
+        /* #289: PR #27 was opened by hand and doesn't close #16, so the Merge dialog offers Also close. PR #28 is behind main. */
+        { n: 16, t: "Show each Worktree's base branch", stage: "Review", sid: "s13", pr: { n: 27, state: "open", ci: "pass", checks: "4 of 4 passed", review: "Approved", by: "hand", closes: false, head: "3f9c2ab", branch: "16-base-branch", since: "6 min ago" } },
+        { n: 17, t: "Sort Worktrees by last commit", stage: "Review", pr: { n: 28, state: "open", ci: "pass", checks: "4 of 4 passed", review: "Approved", by: "hand", closes: true, head: "9b07d15", branch: "17-sort-worktrees", merge: "behind", behind: 3, since: "20 min ago" } },
+        { n: 15, t: "Rename a Worktree's branch", stage: "Tickets", label: "needs-triage", blockedBy: [16], readyFail: "gh issue: could not add label: 'ready-for-agent' not found" },
       ] },
     { id: "f-clean", name: "Worktree removal offer", stage: "Review", ref: "Spec #4", next: "Review all", skill: "/code-review",
       tickets: [
         { n: 19, t: "Offer Remove once the branch is merged", stage: "Review", pr: { n: 20, state: "open", ci: "fail", checks: "e2e (macos) failed", review: "No review" } },
         { n: 22, t: "List ignored files before removing", stage: "Shipped", pr: { n: 23, state: "merged" } },
+        /* #289: Autopilot's PR still conflicts with main after its two fix turns, so it is a Stop point. */
+        { n: 25, t: "Keep the branch when removal fails", stage: "Review", sid: "s14", pr: { n: 29, state: "open", ci: "pass", checks: "4 of 4 passed", review: "Approved", closes: true, head: "c55e1a2", branch: "25-keep-branch", merge: "dirty", attempts: 2,
+          conflicts: ["internal/worktree/remove.go", "internal/worktree/remove_test.go"], since: "34 min ago" } },
       ] },
     { id: "f-rel", name: "Release pipeline", stage: "Shipped", ref: "Spec #1", next: "Retro", skill: "/retro", retroDone: true,
       tickets: [ { n: 2, t: "goreleaser config", stage: "Shipped", pr: { n: 3, state: "merged" } }, { n: 4, t: "Homebrew tap", stage: "Shipped", pr: { n: 6, state: "merged" } } ],
@@ -829,7 +987,7 @@ const factory = {
       ] },
   ],
   io: [
-    { id: "f-io1", name: "Backoff for missing CRDs", stage: "Review", ref: "Spec #87", next: "Close Spec", skill: "", allClosed: true,
+    { id: "f-io1", name: "Backoff for missing CRDs", stage: "Review", ref: "Spec #87", next: "Close Spec", skill: "", allClosed: true, since: "1 h ago",
       tickets: [ { n: 89, t: "Requeue with exponential backoff", stage: "Shipped", sid: "s9", pr: { n: 88, state: "merged" } } ] },
     { id: "f-io3", name: "Cluster labels", stage: "Shipped", ref: "Spec #91", next: "Retro", skill: "/retro", closedEarly: 93, retroDone: true,
       tickets: [ { n: 92, t: "Read labels from the cluster API", stage: "Shipped", pr: { n: 94, state: "merged" } }, { n: 93, t: "Filter inventory by label", stage: "Implementing", note: "Spec closed by `Closes #91` in PR #94" } ] },
@@ -995,7 +1153,7 @@ function renderRail() {
         return `<li class="wt"><span class="dot ${st || "none"}" role="img" aria-label="${st ? STATE_LABEL[st] : "No Session"}"></span><span title="${p.name}.worktrees/${w.path}">${w.url ? `<a href="${w.url}" target="_blank" rel="noopener">${w.path}</a>` : w.path}</span>${w.agentWt ? '<span class="tag">Agent worktree</span>' : ""}</li>`;
       }).join("")}</ul></li>`).join("");
   const c = $("#inbox-count");
-  const pending = sessions.filter(s => s.perm && !s.perm.answer).length + spawns.filter(r => !r.answer).length + stops.length;
+  const pending = sessions.filter(s => s.perm && !s.perm.answer).length + spawns.filter(r => !r.answer).length + inboxItems().length;
   c.textContent = pending; pending ? c.removeAttribute("data-zero") : c.setAttribute("data-zero", "");
 }
 
@@ -1037,12 +1195,14 @@ function composer(s) {
 function prLine(pr) {
   if (!pr) return `<dd><span class="ci none">No PR yet</span></dd>`;
   if (pr.state === "merged") return `<dd><a class="ext" href="#">#${pr.n} ↗</a> · merged</dd>`;
-  return `<dd><a class="ext" href="#">#${pr.n} ↗</a> · <span class="ci ${pr.ci}">${pr.ci === "pass" ? "✓" : pr.ci === "fail" ? "✗" : "●"} ${pr.checks}</span> · ${pr.review}</dd>`;
+  return `<dd><a class="ext" href="#">#${pr.n} ↗</a> · <span class="ci ${pr.ci}">${pr.ci === "pass" ? "✓" : pr.ci === "fail" ? "✗" : "●"} ${pr.checks}</span> · ${pr.review}${mState(pr)}</dd>`;
 }
+// A Session that works on a Ticket shows that Ticket's PR, so the Session, the Ticket row and the Inbox read one PR.
+const prOf = s => { const t = s.fid && s.ticket && (feat(s.fid).f.tickets || []).find(x => x.n === s.ticket); return (t && t.pr) || s.git.pr; };
 const FAKE_DIFF = { "internal/worktree/list.go": L("@@ func List(dir string) ([]Worktree, error)", "-\tout, err := git(dir, \"worktree\", \"list\")", "+\tout, err := git(dir, \"worktree\", \"list\", \"--porcelain\")", "+\tfor _, block := range strings.Split(out, \"\\n\\n\") {") };
 /* The Session header line (#129): the Worktree's branch, a link once pushed, then `PR #n ↗ <PR state> · checks <mark>`, or No PR yet. */
 function branchLine(s) {
-  const pr = s.git.pr;
+  const pr = prOf(s);
   const branch = pr || s.git.pushed ? `<a class="ext" href="#">${esc(s.wt)} ↗</a>` : `<span class="mono">${esc(s.wt)}</span>`;
   if (!pr) return `${branch} · <span class="ci none">No PR yet</span>`;
   const state = pr.state || "open", ci = pr.ci;
@@ -1065,7 +1225,7 @@ function renderSession() {
     ? `<ul class="files">${s.git.files.map(([k, f]) => `<li><button data-diff="${f}" aria-expanded="${!!ui.open[f]}"><b class="${k === "M" ? "m" : "a"}">${k}</b>${f}</button>${ui.open[f] ? diffView(FAKE_DIFF[f] || L("@@ " + f, "+ (example diff)")) : ""}</li>`).join("")}</ul><p class="hint">Click a file to see its diff.</p>`
     : `<p class="hint">No uncommitted changes.</p>`;
   const tk = fx && s.ticket ? (fx.f.tickets || []).find(t => t.n === s.ticket) : null;
-  const pr = s.git.pr, gone = s.folderGone;
+  const pr = prOf(s), gone = s.folderGone;
   $("#detail").innerHTML = `
     <p class="later-note" role="note"><b>Later</b> This pane isn't built yet (#127, Out of Scope). The branch and PR show in the Session header line.</p>
     <section><h3>Worktree${gone ? ` <span class="tag">Proposed — #156</span>` : ""}</h3>
@@ -1073,7 +1233,8 @@ function renderSession() {
       <dt>Branch</dt><dd class="mono">${s.wt}</dd>${gone ? "" : `<dt>vs main</dt><dd>${s.git.ahead} ahead · ${s.git.behind} behind</dd>`}
       <dt>PR</dt>${prLine(pr)}</dl>
       ${gone ? `<p class="hint">The folder is gone (removed after the merge). Close the Session to drop it from the list.</p><p class="hint">Proposed in #156: with the folder gone, this panel hides ahead/behind, Uncommitted and Remove Worktree.</p>` : ""}
-      ${pr && pr.ci === "pass" && pr.state !== "merged" ? `<p class="hint"><button class="btn small primary" data-merge="${s.fid}:${s.ticket}">Merge #${pr.n}</button> <button class="btn small" data-toast="Session started: /code-review on PR #${pr.n}">Review</button></p>` : ""}</section>
+      ${tk && pr && pr.state === "open" && (pr.ci === "pass" || pr.updating) ? `<p class="hint">${mergeAct(s.fid, tk, pr, `Merge #${pr.n}`)} <button class="btn small" data-toast="Session started: /code-review on PR #${pr.n}">Review</button></p>`
+        : tk && pr && pr.state === "open" && pr.ci === "run" && pr.justUpdated ? `<p class="hint"><span class="mstate run">checks running</span> Merge shows again once they pass.</p>` : ""}</section>
     ${gone ? "" : `<section><h3>Uncommitted · ${s.git.files.length}</h3>${files}</section>`}
     ${fx ? `<section><h3>${tk ? "Ticket" : "Feature"}</h3><div class="ticketcard">${tk ? `<span class="mono">#${tk.n}</span><strong>${esc(tk.t)}</strong>` : `<strong>${esc(fx.f.name)}</strong>`}<span class="crumb">${esc(fx.f.name)} · Stage: ${tk ? tk.stage : fx.f.stage}</span><button class="btn small" data-feat="${s.fid}" style="justify-self:start">Open Feature</button></div></section>`
       : `<section><h3>Feature</h3><p class="hint" style="margin:0 0 6px">Not part of a Feature.</p><button class="btn small" data-toast="Pick a Feature, or file this as a new Idea">Attach to a Feature…</button></section>`}
@@ -1169,7 +1330,24 @@ const PR_STATE = { draft: "Draft", open: "Open", merged: "Merged", closed: "Clos
 const CI_MARK = { pass: "✓", fail: "✗", run: "…" };
 function prPart(pr) {
   const ci = pr.ci;
-  return `<span style="white-space:nowrap"><a class="ext" href="#">#${pr.n} ↗</a> <span class="chain">${PR_STATE[pr.state]}</span>${ci ? ` <span class="ci ${ci}" title="checks ${ci}">${CI_MARK[ci]}</span>` : ""}</span>`;
+  return `<span style="white-space:nowrap"><a class="ext" href="#">#${pr.n} ↗</a> <span class="chain">${PR_STATE[pr.state]}</span>${ci ? ` <span class="ci ${ci}" title="checks ${ci}">${CI_MARK[ci]}</span>` : ""}${mState(pr)}</span>`;
+}
+/* GitHub's mergeStateStatus on an Open PR (ADR 0016): BEHIND shows Update branch, DIRTY shows Conflicts with main. */
+function mState(pr) {
+  if (pr.state !== "open") return "";
+  if (pr.updating) return `<span class="mstate run">updating</span>`;
+  if (pr.merge === "behind") return `<span class="mstate behind">${pr.behind} behind main</span>`;
+  if (pr.merge === "dirty") return `<span class="mstate dirty">${pr.fixing ? "Agent fixing" : "conflicts with main"}</span>`;
+  return "";
+}
+/* What the Ticket row, the Worktree panel and the Inbox item offer for a PR whose checks passed. One rule in three places. */
+function mergeAct(fid, t, pr, label = "Merge") {
+  const key = `${fid}:${t.n}`;
+  if (pr.merge === "dirty") return pr.fixing ? `<span class="chain">Agent fixing…</span>` : `<button class="btn small" data-askfix="${key}">Ask the Agent to fix</button>`;
+  if (pr.updating) return `<button class="btn primary small busy" disabled><span class="bspin" aria-hidden="true"></span>Updating…</button>`;
+  if (pr.merge === "behind") return `<button class="btn primary small" data-update="${key}" title="${esc(pr.branch)} is ${pr.behind} commits behind main. Merge shows again once the new checks pass.">Update branch</button>`;
+  if (pr.screens === "wait" || pr.screens === "changes") return `<span class="chain" title="Merge shows after Looks good">Screenshot review first</span>`;
+  return `<button class="btn primary small${pr.fresh ? " spring" : ""}" data-merge="${key}">${label}</button>`;
 }
 function ticketRow(fid, t) {
   const s = t.sid && sess(t.sid), pr = t.pr, prs = pr ? [pr, ...(t.older || [])] : [];
@@ -1177,10 +1355,11 @@ function ticketRow(fid, t) {
   const prCell = prs.length ? prs.map(prPart).join("<br>") : `<span class="ci none">No PR yet</span>`;
   let act = "";
   if (t.startable) act = `<button class="btn primary small" data-start="${fid}:${t.n}">Start Session</button>`;
-  else if (pr && pr.state === "open" && pr.ci === "pass") act = `<button class="btn small" data-toast="Session started: /code-review on PR #${pr.n}">Review</button> <button class="btn primary small" data-merge="${fid}:${t.n}">Merge</button>`;
+  else if (pr && pr.state === "open" && (pr.ci === "pass" || pr.updating)) act = `${pr.merge === "dirty" ? "" : `<button class="btn small" data-toast="Session started: /code-review on PR #${pr.n}">Review</button> `}${mergeAct(fid, t, pr)}`;
+  else if (pr && pr.state === "open" && pr.ci === "run" && pr.justUpdated) act = `<span class="chain">checks running · ${pr.runDone || 0} of 4</span>`;
   else if (pr && pr.state === "open" && pr.ci === "fail") act = `<button class="btn small" data-toast="Session started on ${pr.checks.split(" ")[0]} failure of PR #${pr.n}">Fix checks</button>`;
   else if (t.label === "needs-info" || t.label === "needs-triage") act = `<button class="btn small" data-ready="${fid}:${t.n}">Mark ready-for-agent</button>${t.readyErr ? `<div class="error" role="alert">${esc(t.readyErr)}</div>` : ""}`;
-  return `<tr data-tn="${t.n}"><td class="mono">${t.file ? fileLink(feat(fid).pid, t.file, `#${t.n}`) : issueLink(feat(fid).pid, t.n)}</td><td>${esc(t.t)}${t.blockedBy || t.note ? `<br><span class="chain">${[t.blockedBy && `blocked by ${t.blockedBy.map(n => issueLink(feat(fid).pid, n)).join(", ")}`, t.note && inline(t.note)].filter(Boolean).join(" · ")}</span>` : ""}</td><td><span class="stage ${t.stage.toLowerCase()}">${t.stage}</span>${t.startable ? ` <span class="stage startable">Startable</span>` : ""}${t.label ? ` <span class="lbl">${t.label}</span>` : ""}</td><td>${sessCell}</td><td>${prCell}</td><td class="chain">${pr && pr.review || "—"}</td><td style="white-space:nowrap">${act}</td></tr>`;
+  return `<tr data-tn="${t.n}"${pr && pr.fresh ? ' class="fresh-row"' : ""}><td class="mono">${t.file ? fileLink(feat(fid).pid, t.file, `#${t.n}`) : issueLink(feat(fid).pid, t.n)}</td><td>${esc(t.t)}${t.blockedBy || t.note ? `<br><span class="chain">${[t.blockedBy && `blocked by ${t.blockedBy.map(n => issueLink(feat(fid).pid, n)).join(", ")}`, t.note && inline(t.note)].filter(Boolean).join(" · ")}</span>` : ""}</td><td><span class="stage ${t.stage.toLowerCase()}">${t.stage}</span>${t.startable ? ` <span class="stage startable">Startable</span>` : ""}${t.label ? ` <span class="lbl">${t.label}</span>` : ""}</td><td>${sessCell}</td><td>${prCell}</td><td class="chain">${pr && pr.review || "—"}</td><td style="white-space:nowrap">${act}</td></tr>`;
 }
 function renderFeature() {
   const { pid, f } = feat(ui.feature), p = proj(pid), r = RD[f.id], v = verdict(f.id);
@@ -1195,6 +1374,7 @@ function renderFeature() {
   else mainBtn = live[0] ? `<button class="btn primary" data-open="${live[0].id}">${f.next}</button>` : "";
   const callout = f.closedEarly ? `<div class="callout" style="border-color:var(--waiting);background:var(--waiting-soft)"><span><strong>${f.ref} is closed, but #${f.closedEarly} is still open.</strong> The Feature counts as Shipped. Reopen the Spec if #${f.closedEarly} is still wanted.</span><div class="acts"><button class="btn primary" data-reopenspec="${f.id}">Reopen ${f.ref}</button></div></div>`
     : f.allClosed ? `<div class="callout"><span><strong>All Tickets are closed.</strong> Close ${f.ref} to mark this Feature Shipped. fh writes this to the tracker (ADR 0008).</span><div class="acts"><button class="btn primary" data-closespec="${f.id}">Close ${f.ref}</button></div></div>`
+    : f.stage === "Shipped" && !f.retroDone && AP[f.id] && AP[f.id].skill === "/retro" ? `<div class="callout" data-ap="running" style="border-color:var(--ap-running);background:var(--ap-running-tint)"><span><strong>Shipped.</strong> ${esc(f.name)} is in Now, so Autopilot started <b class="mono">/retro</b> as soon as you closed ${f.ref}. Its follow-ups come back here as Ideas.</span></div>`
     : f.stage === "Shipped" && !f.retroDone ? `<div class="callout"><span><strong>Shipped.</strong> Run a Retro to capture what to change next. Its follow-ups come back here as Ideas.</span><div class="acts"><button class="btn primary" data-retro="${f.id}">Start Retro</button></div></div>`
     : f.suggest ? `<div class="callout"><span><strong>${f.suggest}.</strong> Link it to move this Idea on to Spec; fh closes ${f.ref} with “Continued in Spec #32”.</span><div class="acts"><button class="btn primary" data-toast="Spec #32 linked · ${f.ref} closed · ${esc(f.name)} moved to Spec">Link Spec #32</button></div></div>` : "";
   const tickets = f.tickets ? `<section class="card"><h3><span>Tickets · ${f.tickets.length}</span><span class="chain" style="text-transform:none;letter-spacing:0">Ticket → Session → PR → checks → review → merge</span></h3>
@@ -1279,8 +1459,9 @@ function moveFeature(key, toGroup) {
 /* ---------- Inbox ---------- */
 function renderInbox() {
   const pend = sessions.filter(s => s.perm);
-  $("#main").innerHTML = `<div class="mhead"><h2>Inbox</h2><span class="crumb">Every Autopilot Stop point that waits for you, then every pending permission request and Child Session request, oldest first.</span></div>
-    <div class="inbox">${stops.map(stopItem).join("")}${spawns.map(r => { const par = sess(r.parent); return `
+  const items = inboxItems();
+  $("#main").innerHTML = `<div class="mhead"><h2>Inbox</h2><span class="crumb">Every Stop point that waits for you, every Ticket PR you can merge and every Spec you can close, then every pending permission request and Child Session request, oldest first.</span></div>
+    <div class="inbox">${items.map(x => x.stop ? stopItem(x) : prItem(x)).join("")}${spawns.map(r => { const par = sess(r.parent); return `
       <div class="ibox"><div>
         <div class="meta">${agentTag(par.agent)}<span>${esc(feat(par.fid).f.name)}</span><button class="btn small" data-open="${par.id}">Open Session</button></div>
         <div style="margin-top:6px"><strong>Start a Child Session</strong> — ${AGENTS[par.agent].name} wants to start ${AGENTS[r.agent].name} in a new Worktree <span class="mono">${r.branch}</span>. Auto-approve never covers this.</div><code>${esc(r.prompt)}</code></div>
@@ -1291,7 +1472,7 @@ function renderInbox() {
         <div style="margin-top:6px"><strong>${s.perm.kind}</strong> — ${inline(s.perm.why)}</div><code>${esc(s.perm.cmd)}</code></div>
         <div class="acts">${s.perm.answer ? `<span class="resolved">${s.perm.answer}</span>` : `<button class="btn primary" data-allow="${s.id}">Allow</button><button class="btn" data-deny="${s.id}">Deny</button>`}</div>
       </div>`; }).join("")}
-      ${!stops.length && pend.every(s => s.perm.answer) && spawns.every(r => r.answer) ? `<p class="empty-note">Nothing waiting. New requests appear here and as a desktop notification.</p>` : ""}${justNowList()}</div>`;
+      ${!items.length && pend.every(s => s.perm.answer) && spawns.every(r => r.answer) ? `<p class="empty-note">Nothing waiting. New requests appear here and as a desktop notification.</p>` : ""}${justNowList()}</div>`;
 }
 
 /* ---------- shell ---------- */
@@ -1379,11 +1560,13 @@ function flowNodes(t, ap) {
     else {
       n.push({ k: "run", s: "/code-review" });
       // Screenshot review (#199): a PR that touches the Project's UI paths stops here before merge.
-      const sc = t.pr && t.pr.screens;
+      const sc = t.pr && t.pr.screens, mg = t.pr && t.pr.merge;
+      // ADR 0016: a PR behind main waits for Update branch, one that conflicts for the Agent's fix.
+      const tail = mg === "behind" ? { k: "stop", s: "Update branch", lbl: "behind main · yours", side: true } : mg === "dirty" ? { k: "fail", s: `PR #${t.pr.n} conflicts with main`, lbl: "conflicts" } : { k: "stop", s: "Merge" };
       if (sc === "wait") n.push({ k: "stop", s: "Screenshot review", lbl: "screens · yours" });
       else if (sc === "changes") n.push({ k: "stop", s: "Screenshot review", done: true }, { k: "pend", s: "/implement (changes)" });
-      else if (sc === "ok") n.push({ k: "stop", s: "Screenshot review", done: true }, { k: "stop", s: "Merge" });
-      else n.push({ k: "stop", s: "Merge" });
+      else if (sc === "ok") n.push({ k: "stop", s: "Screenshot review", done: true }, tail);
+      else n.push(tail);
     }
   } else if (t.stage === "Implementing") n.push({ k: "pend", s: "/implement" });
   if (ap.t === t.n && ["running", "waiting", "failed"].includes(ap.st)) {
@@ -1416,9 +1599,9 @@ function flowGraph(pid, f, ap) {
       const x = xOf(k), title = `<title>#${t.n} · ${esc(nd.s)}</title>`;
       if (nd.k === "run") top.push(`<circle class="fl-run${merged || k < nodes.length - 1 ? " done" : ""}" cx="${x}" cy="${y}" r="4.5">${title}</circle>`);
       else if (nd.k === "pend") top.push(`<circle class="fl-pend" cx="${x}" cy="${y}" r="5">${title}</circle><text class="lbl" x="${x}" y="${y + 17}" text-anchor="middle">${t.pr && t.pr.ci === "run" ? "checks…" : t.pr && t.pr.screens === "changes" ? "changes" : "Session"}</text>`);
-      else if (nd.k === "fail") top.push(`<g>${title}<path class="fl-fail" d="M${x - 4},${y - 4} L${x + 4},${y + 4} M${x + 4},${y - 4} L${x - 4},${y + 4}"/></g>`);
+      else if (nd.k === "fail") top.push(`<g>${title}<path class="fl-fail" d="M${x - 4},${y - 4} L${x + 4},${y + 4} M${x + 4},${y - 4} L${x - 4},${y + 4}"/>${nd.lbl ? `<text class="lbl" x="${x}" y="${y + 17}" text-anchor="middle">${nd.lbl}</text>` : ""}</g>`);
       else if (nd.k === "stop") top.push(nd.done ? `<rect class="fl-stop done" x="${x - 4}" y="${y - 4}" width="8" height="8" rx="1.5" transform="rotate(45 ${x} ${y})">${title}</rect>`
-        : `<g>${title}<circle class="fl-stop" cx="${x}" cy="${y}" r="6.5"/><circle class="fl-stop-dot" cx="${x}" cy="${y}" r="2.6"/><text class="lbl" x="${x}" y="${y + 19}" text-anchor="middle">${nd.lbl || "merge · yours"}</text></g>`);
+        : `<g>${title}<circle class="fl-stop" cx="${x}" cy="${y}" r="6.5"/><circle class="fl-stop-dot" cx="${x}" cy="${y}" r="2.6"/>${nd.side ? `<text class="lbl" x="${x + 12}" y="${y + 3.5}">${nd.lbl}</text>` : `<text class="lbl" x="${x}" y="${y + 19}" text-anchor="middle">${nd.lbl || "merge · yours"}</text>`}</g>`);
       else if (nd.k === "cur") top.push(`<g data-ap="${ap.st}">${title}<circle class="fl-halo" cx="${x}" cy="${y}" r="11"/>${ap.st === "running" ? `<circle class="fl-ring" cx="${x}" cy="${y}" r="6"/><circle class="fl-ring r2" cx="${x}" cy="${y}" r="6"/><circle class="fl-cur" cx="${x}" cy="${y}" r="6"/>`
         : `<text class="glyph" x="${x}" y="${y + 4.5}" text-anchor="middle">${AP_GLYPH[ap.st]}</text>`}<text class="curlbl" x="${x + 16}" y="${y + 4}">${esc(nd.s)}</text></g>`);
     });
@@ -1559,7 +1742,7 @@ function stopItem(sp) {
   const acts = approve
     ? `<button class="btn primary" data-spok="${sp.id}">Approve</button><button class="btn" data-spno="${sp.id}" aria-expanded="${open}">Reject</button>`
     : `<button class="btn primary" data-spok="${sp.id}">Looks good</button><button class="btn" data-spno="${sp.id}" aria-expanded="${open}">Request changes</button>`;
-  return `<div class="ibox stop" data-stop="${sp.id}" data-ap="waiting"><div>${meta}${body}${note}</div><div class="acts">${acts}</div></div>`;
+  return `<div class="ibox stop${entered(sp.id) ? " still" : ""}" data-stop="${sp.id}" data-ap="waiting"><div>${meta}${body}${note}</div><div class="acts">${acts}</div></div>`;
 }
 
 function justNowList() {
@@ -1588,7 +1771,7 @@ function stopAct(id, ok) {
     toast(`Note posted on Spec #${sp.spec} · /to-spec Session started`);
   } else if (ok) {
     T10().pr.screens = "ok";
-    justNow.unshift({ id, fid: sp.fid, mark: "✓", text: `Looks good on PR #${sp.pr}`, what: `“Screen reviewed in fh” posted · PR #${sp.pr} is at the merge Stop point` });
+    justNow.unshift({ id, fid: sp.fid, mark: "✓", text: `Looks good on PR #${sp.pr}`, what: `“Screen reviewed in fh” posted · Merge PR #${sp.pr} is in the Inbox now` });
     toast(`“Screen reviewed in fh” posted on PR #${sp.pr}`);
   } else {
     T10().pr.screens = "changes";
@@ -1601,6 +1784,7 @@ function stopReset() {
   stops = STOPS(); justNow = []; shotsBack = false; for (const k in stopNote) delete stopNote[k];
   AP["f-io4"] = AP_IO4; feat("f-io4").f.unapproved = "needs-triage"; T10().pr.screens = "wait";
   sessions = sessions.filter(s => s.id !== "s12"); const s10 = sess("s10"); if (s10) s10.state = "idle";
+  mgReset(); // #289: the Merge, Update branch and Close Spec example data too
 }
 function openShot(id, i) {
   const sp = STOPS().find(x => x.id === id), s = SHOTS[i];
@@ -1650,6 +1834,318 @@ $("#demo").addEventListener("change", e => {
   if (v === "sp-paths") openUiPaths("fh");
 });
 
+/* ---------- Merge PR #N, Conflicts with main, Close Spec #N (#289, Spec #286, ADR 0016) ----------
+   fh works these Inbox items out in Go from the tracker, the Autopilot history and the Sessions, like the Autopilot status (ADR 0013).
+   Here they come from the example data on every render, so an item shows up or leaves as soon as the data changes:
+   Merge PR #21 shows up after Looks good, Merge PR #28 swaps Update branch for Merge once its new checks pass. */
+const seenItems = new Set();
+function entered(id) { const was = seenItems.has(id); seenItems.add(id); return was; }
+const REDUCED = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function prItems() {
+  const out = [];
+  for (const { pid, f } of allFeats()) {
+    for (const t of f.tickets || []) {
+      const pr = t.pr; if (!pr || pr.state !== "open") continue;
+      // Autopilot's own PR reaches the Inbox only after its two fix turns failed; a PR opened by hand at once.
+      if (pr.merge === "dirty") { if (!pr.fixing && (pr.by === "hand" || (pr.attempts || 0) >= 2)) out.push({ id: `cf${pr.n}`, kind: "conflict", pid, fid: f.id, t, pr }); continue; }
+      if (pr.screens === "wait" || pr.screens === "changes") continue; // Screenshot review first, for every Ticket PR that changes a screen
+      if (pr.ci === "pass" || (pr.ci === "run" && pr.justUpdated)) out.push({ id: `mg${pr.n}`, kind: "merge", pid, fid: f.id, t, pr });
+    }
+    if (f.allClosed) out.push({ id: `cs${f.id}`, kind: "closespec", pid, fid: f.id });
+  }
+  return out;
+}
+const inboxItems = () => [...stops.map(sp => ({ ...sp, stop: true })), ...prItems()];
+
+const CHECK_NAMES = ["ci / ubuntu", "ci / macos", "lint", "e2e"];
+function checkChips(pr, review = true) {
+  const run = pr.ci === "run", done = run ? (pr.runDone || 0) : CHECK_NAMES.length;
+  const chips = CHECK_NAMES.map((c, i) => pr.updating ? `<span class="chk ok stale">✓ ${c}</span>`
+    : i < done ? `<span class="chk ok${run && i === done - 1 ? " pop" : ""}">✓ ${c}</span>` : `<span class="chk run"><i aria-hidden="true"></i>${c}</span>`).join("");
+  return `<span class="chks" role="img" aria-label="Checks: ${esc(pr.checks)}">${chips}${review ? `<span class="chk rev">${esc(pr.review)}</span>` : ""}</span>`;
+}
+/* The branch graph: main below, the PR's branch above, and what happens next. ready: the branch flows into main.
+   behind: main's new commits pulse, a dashed line shows the merge commit Update branch adds. upd/run: that merge commit, drawn in.
+   dirty: the branch runs into main and stops at a ✖. */
+function gitGraph(state, pr) {
+  const tone = { ready: "done", behind: "waiting", upd: "running", run: "running", dirty: "failed" }[state];
+  const news = state === "ready" ? [] : [92, 120, 148].slice(0, state === "dirty" ? 2 : Math.min(pr.behind || 3, 3));
+  const cm = (x, y, cls, r = 4.5) => `<circle class="${cls}" cx="${x}" cy="${y}" r="${r}"/>`;
+  const label = { ready: "ready to merge into main", behind: "", upd: "adding a merge commit", run: "merge commit · checks running", dirty: "conflicts with main" }[state];
+  const p = [`<path class="gg-main" d="M6 44 H250"/>`, `<path class="gg-br" d="M30 44 C46 44 40 16 58 16 H154"/>`];
+  if (state === "ready") p.push(`<path class="gg-go" d="M154 16 H170 C190 16 184 44 206 44"/><circle class="gg-halo" cx="206" cy="44" r="10"/>${cm(206, 44, "gg-tgt")}`);
+  if (state === "behind") p.push(`<path class="gg-ghost" d="M148 44 C166 44 160 16 182 16"/><path class="gg-ghost" d="M154 16 H176"/>${cm(182, 16, "gg-ghostc")}`);
+  if (state === "upd" || state === "run") p.push(`<path class="gg-sync${state === "upd" ? " draw" : ""}" d="M148 44 C166 44 160 16 182 16"/><path class="gg-sync" d="M154 16 H182"/>`);
+  if (state === "dirty") p.push(`<path class="gg-go" d="M154 16 H170 C190 16 184 44 206 44"/><circle class="gg-halo" cx="206" cy="44" r="11"/><path class="gg-x" d="M201 39 L211 49 M211 39 L201 49"/>`);
+  p.push(cm(14, 44, "gg-cm", 4), cm(30, 44, "gg-cm"), ...news.map(x => cm(x, 44, state === "behind" ? "gg-new" : "gg-cm")),
+    ...[76, 104, 132].map(x => cm(x, 16, "gg-bc", 4)), cm(154, 16, state === "upd" || state === "run" ? "gg-bc" : "gg-head", 5.5));
+  if (state === "upd" || state === "run") p.push(`<circle class="gg-ring" cx="182" cy="16" r="5.5"/>${cm(182, 16, "gg-head", 5.5)}`);
+  p.push(`<text x="58" y="7">${esc(pr.branch)}</text><text x="6" y="61">main</text>`);
+  p.push(state === "behind" ? `<text class="c" x="120" y="61" text-anchor="middle">${pr.behind} behind main</text>` : `<text class="c" x="250" y="61" text-anchor="end">${label}</text>`);
+  return `<svg class="gg" viewBox="0 0 256 64" data-ap="${tone}" role="img" aria-label="${esc(pr.branch)}: ${label || `${pr.behind} commits behind main`}">${p.join("")}</svg>`;
+}
+const ring = (d, n) => `<svg class="ring" viewBox="0 0 46 46" aria-hidden="true"><circle class="ring-bg" cx="23" cy="23" r="18"/><circle class="ring-fg" cx="23" cy="23" r="18" pathLength="100" stroke-dasharray="${n ? d / n * 100 : 0} 100" transform="rotate(-90 23 23)"/><text x="23" y="27" text-anchor="middle">${d}/${n}</text></svg>`;
+
+function prItem(x) {
+  const { f } = feat(x.fid), p = proj(x.pid), still = entered(x.id) ? " still" : "";
+  const openF = `<button class="btn small" data-feat="${x.fid}">Open Feature</button>`;
+  if (x.kind === "closespec") {
+    const n = (f.ref.match(/#(\d+)/) || [])[1], tk = f.tickets || [], now = inNow(f.id) && AP_ON[x.pid];
+    return `<div class="ibox stop${still}" data-stop="${x.id}" data-kind="closespec" data-ap="waiting"><div>
+      <div class="meta">${apBadge({ st: "waiting", stop: "Close Spec" })}<span>${p.name} · ${esc(f.name)}</span><span>${f.since || "just now"}</span>${openF}</div>
+      <div class="kind"><strong>Close Spec #${n}</strong>${issueLink(x.pid, n, f.ref, "ext")}</div>
+      <div class="why">Every Ticket of ${f.ref} is closed. ${now ? `${esc(f.name)} is in Now, so closing the Spec starts Autopilot's <b class="mono">/retro</b> at once.` : "After you close it, Start Retro shows on the Feature page."}</div>
+      <div class="spec-done">${ring(tk.length, tk.length)}<ul>${tk.map(t => `<li><i aria-hidden="true">✓</i><span class="mono">#${t.n}</span>${esc(t.t)}${t.pr ? ` <span class="crumb">· merged in PR #${t.pr.n}</span>` : ""}</li>`).join("")}</ul></div></div>
+      <div class="acts"><button class="btn primary" data-closespec="${f.id}">Close Spec #${n}</button></div></div>`;
+  }
+  const { t, pr } = x, s = t.sid && sess(t.sid), key = `${x.fid}:${t.n}`, conflict = x.kind === "conflict";
+  const who = pr.by === "hand" ? `<span class="pill-hand" title="Not opened by Autopilot">PR opened by hand</span>` : apBadge({ st: "waiting", stop: conflict ? "Conflicts with main" : "Merge" });
+  const meta = `<div class="meta">${who}<span>${p.name} · ${esc(f.name)} · #${t.n}</span><span>${pr.since || "just now"}</span>${openF}${s ? `<button class="btn small" data-open="${s.id}">Open Session</button>` : ""}</div>`;
+  const head = title => `<div class="kind"><strong>${title}</strong>${issueLink(x.pid, pr.n, `PR #${pr.n}`, "ext")}<span class="crumb">${esc(t.t)}</span></div>`;
+  if (conflict) {
+    const exited = !s || s.state === "exited";
+    return `<div class="ibox stop${still}" data-stop="${x.id}" data-kind="conflict" data-ap="waiting"><div>${meta}${head("Conflicts with main")}
+      <div class="why">PR #${pr.n} can't merge: it conflicts with main in ${pr.conflicts.length} files.${pr.attempts ? " Autopilot asked its Agent twice to rebase. Both turns ended with the PR still conflicting, so it stops here." : ""}</div>
+      <div class="prstrip"><span style="display:grid;gap:6px;min-width:0"><span class="cfiles">${pr.conflicts.map(c => `<span class="mono">${esc(c)}</span>`).join("")}</span>
+        ${pr.attempts ? `<ol class="tries" aria-label="Autopilot's fix turns">${["52 min ago", "38 min ago"].slice(0, pr.attempts).map((w, i) => `<li><i aria-hidden="true">✖</i>Fix turn ${i + 1} · ${w} · ended, still conflicts</li>`).join("")}</ol>` : ""}</span>${gitGraph("dirty", pr)}</div>
+      <div class="goes2">${exited ? `#${t.n}'s Session has exited, so Ask the Agent to fix starts a new Session in <span class="mono">${esc(pr.branch)}</span> with the Project's Agent, Claude Code, and the prompt` : `fh sends this to #${t.n}'s Session as its next turn:`} <span class="mono">Rebase onto main and resolve the conflicts</span>.</div></div>
+      <div class="acts"><button class="btn primary" data-askfix="${key}">Ask the Agent to fix</button></div></div>`;
+  }
+  const state = pr.updating ? "upd" : pr.merge === "behind" ? "behind" : pr.ci === "run" ? "run" : "ready";
+  const why = {
+    ready: `Checks passed, and the review says ${esc(pr.review)}.${pr.screens === "ok" ? " You said Looks good at Screenshot review." : ""} ${pr.closes ? `Merging closes #${t.n}.` : `The PR doesn't close #${t.n}; the Merge dialog offers to close it.`}`,
+    behind: `<span class="mono">${esc(pr.branch)}</span> is ${pr.behind} commits behind main, and ${p.name} merges only up-to-date branches. Update branch adds a merge commit, GitHub's default; Merge shows again once the new checks pass.${pr.by === "hand" ? " Autopilot updates only its own PRs, so this one is yours." : ""}`,
+    upd: `Running <span class="mono">gh pr update-branch ${pr.n}</span>…`,
+    run: `Branch updated with a merge commit. The checks run again: ${pr.runDone || 0} of 4 passed. Merge shows once all of them pass.`,
+  }[state];
+  const acts = state === "ready" ? `<button class="btn primary${pr.fresh ? " spring" : ""}" data-merge="${key}">Merge</button>`
+    : state === "behind" ? `<button class="btn primary" data-update="${key}">Update branch</button>`
+    : state === "upd" ? `<button class="btn primary busy" disabled><span class="bspin" aria-hidden="true"></span>Updating…</button>`
+    : `<span class="resolved">Checks running…</span>`;
+  return `<div class="ibox stop${still}${state === "run" || state === "upd" ? " is-run" : ""}${pr.fresh ? " flip" : ""}" data-stop="${x.id}" data-kind="merge" data-ap="waiting"><div>${meta}${head(`Merge PR #${pr.n}`)}
+    <div class="why" aria-live="polite">${why}</div>
+    <div class="prstrip">${checkChips(pr)}${gitGraph(state, pr)}</div></div><div class="acts">${acts}</div></div>`;
+}
+
+/* Update branch: no confirm (decided 2026-11-29). gh pr update-branch adds a merge commit, the checks start again,
+   and Merge comes back once they pass. fh never merges on a running check. */
+const upTimers = {};
+function updateBranch(fid, n) {
+  const pr = ticketOf(`${fid}:${n}`).t.pr;
+  pr.updating = true; render();
+  const tick = () => { if (!document.activeElement?.matches("textarea")) render(); };
+  setTimeout(() => {
+    Object.assign(pr, { updating: false, merge: null, behind: 0, ci: "run", runDone: 0, justUpdated: true, head: "e81d4b3", checks: "0 of 4 passed" });
+    toast(`Merge commit added to ${pr.branch} · checks started on PR #${pr.n}`); tick();
+    clearInterval(upTimers[pr.n]);
+    upTimers[pr.n] = setInterval(() => {
+      pr.runDone++; pr.checks = `${pr.runDone} of 4 passed`;
+      if (pr.runDone >= 4) {
+        clearInterval(upTimers[pr.n]); Object.assign(pr, { ci: "pass", checks: "4 of 4 passed", fresh: true });
+        toast(`PR #${pr.n}: checks passed · Merge is back`); setTimeout(() => { pr.fresh = false; }, 1500);
+      }
+      tick();
+    }, 900);
+  }, 1000);
+}
+/* Ask the Agent to fix: a Queued message to a live Session, or a new Session in the same Worktree with the Project's Agent. */
+function askFix(fid, n, now) {
+  const { pid, f } = feat(fid), t = f.tickets.find(x => x.n === n), pr = t.pr, s = t.sid && sess(t.sid), prompt = "Rebase onto main and resolve the conflicts";
+  const act = () => {
+    pr.fixing = true;
+    if (s && s.state !== "exited") {
+      s.msgs.push({ r: "user", t: prompt });
+      justNow.unshift({ id: "j" + Date.now(), fid, mark: "↻", text: `Asked the Agent to fix PR #${pr.n}`, what: `queued as the next turn of #${n}'s Session` });
+      return toast(`Queued for ${s.title}`);
+    }
+    const id = "fx" + Date.now();
+    sessions = sessions.filter(x => x !== s); // the exited Session hands its Worktree to the new one
+    sessions.push({ id, title: `#${n} Rebase onto main`, project: pid, wt: pr.branch, agent: "claude", state: "working", fid, ticket: n, acp: "sess_e3f7…19c", started: "just now",
+      git: { ahead: 3, behind: 4, files: [], pr: null }, msgs: [{ r: "user", t: prompt }, { r: "tool", k: "Run", d: "git rebase origin/main", s: "run", out: "Rebasing 3 commits onto origin/main…" }] });
+    t.sid = id;
+    justNow.unshift({ id, fid, mark: "↻", text: `Asked the Agent to fix PR #${pr.n}`, what: `#${n}'s Session had exited, so a new Session started in ${pr.branch} with Claude Code` });
+    toast(`Session started in ${pr.branch}: ${prompt}`);
+  };
+  const el = !now && ui.view === "inbox" && $(`.ibox[data-stop="cf${pr.n}"]`);
+  if (el && !REDUCED()) { el.classList.add("leaving"); setTimeout(() => { act(); render(); }, 420); } else { act(); render(); }
+}
+
+/* ---------- The one dialog for Merge, Close Spec and Reopen Spec (#289) ----------
+   Not window.confirm. Steps: ask (what fh will run) → run (gh is running) → fail (gh's error, unchanged) or ok (what happened).
+   The modal's glow takes the Autopilot status colour of the step. */
+let dlg = null;
+const BURST = `<svg class="burst" viewBox="0 0 84 84" aria-hidden="true">${[0, 45, 90, 135, 180, 225, 270, 315].map(a => { const r = Math.PI * a / 180, c = Math.cos(r), s = Math.sin(r);
+  return `<line class="b-ray" x1="${(42 + c * 31).toFixed(1)}" y1="${(42 + s * 31).toFixed(1)}" x2="${(42 + c * 39).toFixed(1)}" y2="${(42 + s * 39).toFixed(1)}"/>`; }).join("")}<circle class="b-ring" cx="42" cy="42" r="24"/><path class="b-tick" d="M31 43 L39 51 L54 35"/></svg>`;
+function actDialog(c) { dlg = { phase: "ask", ...c }; drawAct(); }
+const cmdSpans = c => c.cmds().map(([l, on]) => `<span class="${on ? "" : "off"}">${esc(l)}</span>`).join("");
+function drawAct() {
+  const c = dlg; if (!c) return;
+  const ph = c.phase, tone = { run: "running", fail: "failed", ok: "done" }[ph], settled = ph === "ok" && c.okShown;
+  c.okShown = ph === "ok";
+  const ok = ph === "ok" ? c.ok() : null;
+  const status = ph === "run" ? `<div class="actd-run" role="status"><span class="actd-spin" aria-hidden="true"></span><code>${esc(c.cmds()[0][0])}</code></div>`
+    : ph === "fail" ? `<div class="actd-err" role="alert"><strong>${esc(c.cmds()[0][0].split(" ").slice(0, 3).join(" "))} failed</strong><pre>${esc(c.err)}</pre><span>${c.failNote}</span></div>` : "";
+  const body = ok ? `<div class="actd-ok" role="status">${BURST}<h4>${ok.head}</h4><ul class="actd-steps">${ok.steps.map((s, i) => `<li class="${s.keep ? "keep" : ""}" style="animation-delay:${(.35 + i * .12).toFixed(2)}s"><i aria-hidden="true">${s.keep ? "!" : "✓"}</i><span>${s.t}</span>${s.extra || ""}</li>`).join("")}</ul>${ok.more || ""}</div>`
+    : `<div class="${ph === "run" ? "dim" : ""}" style="display:grid;gap:14px">${c.body()}<pre class="actd-cmd" id="act-cmd" aria-label="What fh runs">${cmdSpans(c)}</pre></div>${status}`;
+  const acts = ph === "ask" ? `<button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary">${c.label}</button>`
+    : ph === "run" ? `<button type="button" class="btn" disabled>Cancel</button><button type="submit" class="btn primary busy" disabled><span class="bspin" aria-hidden="true"></span>${c.busy}</button>`
+    : ph === "fail" ? `<button type="button" class="btn" data-close="1">Close</button><button type="submit" class="btn primary">Try again</button>`
+    : `${ok.acts || ""}<button type="button" class="btn primary" data-close="1">Done</button>`;
+  $("#overlay").innerHTML = `<div class="scrim"${ph === "run" ? "" : ' data-close="1"'}><div class="modal act${settled ? " settled" : ""}" role="dialog" aria-modal="true" aria-label="${esc(c.title)}"${tone ? ` data-ap="${tone}"` : ""}><div class="actd-glow"></div>
+    <form id="act-form"><div class="actd-head"><span class="actd-kind">${c.kind}</span><h3>${c.title}</h3><span class="crumb">${c.sub}</span></div>${body}
+      <div class="acts" style="justify-content:flex-end">${acts}</div></form></div></div>`;
+  $("#act-form").addEventListener("submit", e => { e.preventDefault(); if (dlg === c && (c.phase === "ask" || c.phase === "fail")) actRun(); });
+  const also = $("#act-also");
+  if (also) also.addEventListener("change", () => { c.alsoClose = also.checked; $("#act-cmd").innerHTML = cmdSpans(c); });
+  if (!settled) $("#act-form .btn.primary:not([disabled])")?.focus();
+}
+function actRun() {
+  const c = dlg; c.phase = "run"; drawAct();
+  setTimeout(() => {
+    if (dlg !== c) return;
+    const shown = !!$("#act-form");
+    if (c.failOnce) { c.failOnce = false; c.phase = "fail"; } else actFinish(c);
+    if (shown) drawAct();
+  }, 1300);
+}
+function actFinish(c) {
+  c.apply(); c.phase = "ok";
+  const el = c.item && ui.view === "inbox" && $(`.ibox[data-stop="${c.item}"]`);
+  if (el && !REDUCED()) { el.classList.add("leaving"); setTimeout(render, 420); } else render();
+}
+
+const METHOD_WORD = { squash: "Squash", merge: "Merge commit", rebase: "Rebase" };
+const REPO_METHODS = { fh: ["squash", "merge"], io: ["squash", "merge", "rebase"] }; // from gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed
+function openMerge(fid, n, o = {}) {
+  const { pid, f } = feat(fid), p = proj(pid), t = f.tickets.find(x => x.n === n), pr = t.pr;
+  const allowed = REPO_METHODS[pid] || ["squash"], method = ["squash", "merge", "rebase"].find(m => allowed.includes(m));
+  const blocks = f.tickets.filter(x => (x.blockedBy || []).includes(n) && x.stage !== "Shipped");
+  actDialog({
+    kind: "Merge", title: `Merge PR #${pr.n}`, item: `mg${pr.n}`, label: `Merge PR #${pr.n}`, busy: "Merging…",
+    sub: `${esc(t.t)} · <span class="mono">${esc(pr.branch)} → main</span>`, alsoClose: !pr.closes, failOnce: !!o.fail,
+    err: "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)",
+    failNote: `fh shows gh's message as it came. Nothing was merged or closed. Try again reads PR #${pr.n} again first.`,
+    cmds() { return [[`gh pr merge ${pr.n} --${method} --match-head-commit ${pr.head}`, true], ...(pr.closes ? [] : [[`gh issue close ${t.n} --reason completed --comment "Merged in PR #${pr.n}."`, this.alsoClose]])]; },
+    body() {
+      return `<dl class="actd-kv">
+        <dt>Method</dt><dd>${["squash", "merge", "rebase"].map(m => `<span class="meth${m === method ? " on" : allowed.includes(m) ? "" : " no"}"${allowed.includes(m) ? "" : ' title="Not allowed in this repo"'}>${METHOD_WORD[m]}</span>`).join("")}<small>${esc(p.name)} allows ${allowed.map(m => METHOD_WORD[m].toLowerCase()).join(" and ")}. fh takes squash first, then a merge commit, then rebase.</small></dd>
+        <dt>Checks</dt><dd>${checkChips(pr, false)}${pr.screens === "ok" ? `<span class="chk ok">✓ Looks good</span>` : ""}</dd>
+        <dt>Review</dt><dd>${esc(pr.review)}</dd>
+        <dt>Commit</dt><dd><code>${pr.head}</code><small>fh merges only this commit. If ${esc(pr.branch)} moved since fh read it, gh refuses and nothing is merged.</small></dd></dl>
+      ${pr.closes ? `<div class="actd-note yes"><span><b>✓ Merging closes #${t.n}.</b> PR #${pr.n}'s description says <span class="mono">Closes #${t.n}</span>.</span></div>`
+        : `<div class="actd-note caution"><span><b>PR #${pr.n} doesn't close #${t.n}.</b> Its description has no <span class="mono">Closes #${t.n}</span>, so #${t.n} would stay open${blocks.length ? ` and ${blocks.map(b => `#${b.n}`).join(", ")}, which it blocks, can't become Startable` : ""}.</span>
+          <label class="toggle"><input type="checkbox" id="act-also"${this.alsoClose ? " checked" : ""}><span>Also close #${t.n}<small>After the merge, fh closes #${t.n} as completed with the comment “Merged in PR #${pr.n}.” Untick it when the PR is only one part of #${t.n}.</small></span></label></div>`}`;
+    },
+    apply() {
+      const closed = this.closed = pr.closes || this.alsoClose;
+      pr.state = "merged"; pr.fresh = false;
+      if (closed) { t.stage = "Shipped"; blocks.forEach(b => { b.blockedBy = b.blockedBy.filter(x => x !== n); if (!b.blockedBy.length) delete b.blockedBy; }); }
+      if (f.tickets.every(x => x.stage === "Shipped")) { f.allClosed = true; f.stage = "Review"; }
+      justNow.unshift({ id: "j" + Date.now(), fid, mark: "✓", text: `Merged PR #${pr.n}`, what: `${closed ? `#${t.n} closed` : `#${t.n} stays open`} · Autopilot stepped ${p.name} now` });
+      toast(`PR #${pr.n} merged${closed ? ` · #${t.n} closed` : ""}`);
+    },
+    ok() {
+      const s = t.sid && sess(t.sid);
+      const steps = [{ t: `Merged <code>${pr.head}</code> into main with ${METHOD_WORD[method].toLowerCase()}` },
+        this.closed ? { t: pr.closes ? `#${t.n} closed by <span class="mono">Closes #${t.n}</span>` : `Closed #${t.n} as completed: “Merged in PR #${pr.n}.”` } : { t: `#${t.n} stays open: you unticked Also close`, keep: true },
+        ...(this.closed && blocks.length ? [{ t: `${blocks.map(b => `#${b.n}`).join(", ")} no longer blocked by #${t.n}` }] : []),
+        { t: `Autopilot stepped ${esc(p.name)} now` },
+        ...(f.allClosed ? [{ t: `Every Ticket of ${f.ref} is closed: Close ${f.ref} is in the Inbox` }] : [])];
+      const more = this.cleaned ? `<div class="actd-clean done"><span>✓ Closed the Session and removed the Worktree <span class="mono">${esc(this.cleaned)}</span>.</span></div>`
+        : s ? `<div class="actd-clean"><span>The Worktree <span class="mono">${esc(s.wt)}</span> and its Session stay until you remove them.</span><button type="button" class="btn" data-rmafter="${s.id}">Close Session and remove Worktree</button></div>` : "";
+      return { head: `Merged PR #${pr.n}`, steps, more };
+    },
+  });
+}
+function openCloseSpec(fid, o = {}) {
+  const { pid, f } = feat(fid), p = proj(pid), n = (f.ref.match(/#(\d+)/) || [])[1], tk = f.tickets || [];
+  const prs = tk.filter(t => t.pr && t.pr.state === "merged").map(t => `PR #${t.pr.n}`), now = inNow(fid) && AP_ON[pid];
+  const comment = `Shipped in ${prs.join(", ")}.`;
+  actDialog({
+    kind: "Close Spec", title: `Close ${f.ref}`, item: `cs${fid}`, label: `Close ${f.ref}`, busy: "Closing…", sub: `${esc(f.name)} · ${esc(p.name)}`, failOnce: !!o.fail,
+    err: "GraphQL: Could not resolve to an issue or pull request with the number of 87. (repository.issue)", failNote: "fh shows gh's message as it came. Nothing was closed.",
+    cmds: () => [[`gh issue close ${n} --reason completed --comment "${comment}"`, true]],
+    body: () => `<ul class="actd-list" aria-label="Tickets">${tk.map(t => `<li><i aria-hidden="true">✓</i><span class="mono">#${t.n}</span>${esc(t.t)}${t.pr ? ` <span class="crumb">· merged in PR #${t.pr.n}</span>` : ""}</li>`).join("")}</ul>
+      <p class="hint2">Every Ticket is closed. fh closes ${f.ref} as completed with this comment, and ${esc(f.name)} moves to Shipped.</p>
+      <blockquote class="actd-quote">${comment}</blockquote>
+      ${now ? `<div class="actd-note live">${apBadge({ st: "running", skill: "/retro", on: f.ref })}<span>${esc(f.name)} is in Now, so Autopilot starts the retro at once, without waiting for its next one-minute tick.</span></div>`
+        : `<div class="actd-note caution"><span>${esc(f.name)} isn't in Now, so Autopilot starts nothing. Start Retro shows on the Feature page.</span></div>`}`,
+    apply() {
+      f.allClosed = false; f.stage = "Shipped"; f.retroDone = false;
+      if (now) AP[fid] = { st: "running", skill: "/retro", on: f.ref, tools: [`Read ${f.ref} and ${prs.join(", ")}`, `Read the Autopilot history of ${f.name}`, "Write the retro notes", "Run gh issue create --label idea"] };
+      justNow.unshift({ id: "j" + Date.now(), fid, mark: "✓", text: `Closed ${f.ref}`, what: `${f.name} is Shipped${now ? " · Autopilot started the retro now" : ""}` });
+      toast(`${f.ref} closed · ${f.name} Shipped${now ? " · /retro started" : ""}`);
+    },
+    ok: () => ({ head: `Closed ${f.ref}`, steps: [{ t: `Closed ${f.ref} as completed` }, { t: `Commented “${comment}”` }, { t: `${esc(f.name)} is Shipped` },
+      now ? { t: "Autopilot started the retro", extra: apBadge(apStatus(pid, f)) } : { t: "Start Retro is on the Feature page", keep: true }],
+      acts: `<button type="button" class="btn" data-feat="${fid}">Open Feature</button>` }),
+  });
+}
+function openReopenSpec(fid) {
+  const { pid, f } = feat(fid), p = proj(pid), n = (f.ref.match(/#(\d+)/) || [])[1], tk = f.tickets || [], open = tk.filter(t => t.stage !== "Shipped");
+  const how = tk.find(t => t.note), to = open[0] ? open[0].stage : "Review";
+  actDialog({
+    kind: "Reopen Spec", title: `Reopen ${f.ref}`, label: `Reopen ${f.ref}`, busy: "Reopening…", sub: `${esc(f.name)} · ${esc(p.name)}`,
+    err: "", failNote: "", cmds: () => [[`gh issue reopen ${n}`, true]],
+    body: () => `<p class="hint2">${f.ref} is closed${how ? ` (${inline(how.note)})` : ""}, but a Ticket is still open:</p>
+      <ul class="actd-list" aria-label="Tickets">${tk.map(t => `<li><i class="${t.stage === "Shipped" ? "" : "open"}" aria-hidden="true">${t.stage === "Shipped" ? "✓" : "○"}</i><span class="mono">#${t.n}</span>${esc(t.t)} <span class="crumb">· ${t.stage === "Shipped" ? "closed" : "open"}</span></li>`).join("")}</ul>
+      <div class="actd-note caution"><span>Reopening moves ${esc(f.name)} back to ${to}, the earliest Stage of its open Tickets.${inNow(fid) ? "" : " It isn't in Now, so Autopilot starts nothing."}</span></div>`,
+    apply() {
+      f.closedEarly = null; f.stage = to;
+      justNow.unshift({ id: "j" + Date.now(), fid, mark: "↺", text: `Reopened ${f.ref}`, what: `${f.name} is at ${to} again` });
+      toast(`${f.ref} reopened`);
+    },
+    ok: () => ({ head: `Reopened ${f.ref}`, steps: [{ t: `Reopened ${f.ref}` }, { t: `${esc(f.name)} is at ${to} again` }, ...open.map(t => ({ t: `#${t.n} ${esc(t.t)} is open and part of ${f.ref}`, keep: true }))],
+      acts: `<button type="button" class="btn" data-feat="${fid}">Open Feature</button>` }),
+  });
+}
+/* Close Session and remove Worktree, offered after a merge. fh removes nothing until you click it. */
+function rmAfter(id) {
+  const s = sess(id); if (!s) return;
+  const p = proj(s.project);
+  sessions = sessions.filter(x => x !== s); p.worktrees = p.worktrees.filter(w => w.path !== s.wt);
+  const t = s.fid && s.ticket && (feat(s.fid).f.tickets || []).find(x => x.n === s.ticket); if (t) t.sid = null;
+  if (ui.view === "sessions" && ui.current === id) { ui.view = s.fid ? "feature" : "factory"; if (s.fid) ui.feature = s.fid; }
+  if (dlg) { dlg.cleaned = s.wt; drawAct(); }
+  toast(`Closed ${s.title} · removed ${s.wt}`); render();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-update], [data-askfix], [data-rmafter]"); if (!b) return;
+  const d = b.dataset;
+  if (d.rmafter) return rmAfter(d.rmafter);
+  const [fid, n] = (d.update || d.askfix).split(":");
+  if (d.update) return updateBranch(fid, +n);
+  askFix(fid, +n);
+});
+/* Show state resets the example data first, so each state starts from the same Inbox. */
+const SEED = structuredClone({ factory, sessions, wts: projects.map(p => p.worktrees), ap: { "f-io1": AP["f-io1"], "f-clean": AP["f-clean"], "f-io3": AP["f-io3"] } });
+function mgReset() {
+  Object.values(upTimers).forEach(clearInterval);
+  const c = structuredClone(SEED);
+  for (const k in c.factory) factory[k] = c.factory[k];
+  sessions = c.sessions; projects.forEach((p, i) => { p.worktrees = c.wts[i]; });
+  for (const k in c.ap) { if (c.ap[k]) AP[k] = c.ap[k]; else delete AP[k]; }
+  seenItems.clear(); dlg = null;
+}
+$("#demo").addEventListener("change", e => {
+  const v = e.target.value; if (!/^(mg|cs|rs)-/.test(v)) return;
+  ui.view = "inbox";
+  if (v === "mg-update") Object.assign(ticketOf("f-wt:17").t.pr, { merge: null, behind: 0, ci: "run", runDone: 2, justUpdated: true, head: "e81d4b3", checks: "2 of 4 passed" });
+  if (v === "mg-fixed") askFix("f-clean", 25, true);
+  if (v === "mg-closes") T10().pr.screens = "ok";
+  if (v === "mg-row") { ui.view = "feature"; ui.feature = "f-wt"; ui.factoryProject = "fh"; }
+  if (v === "rs-dlg") { ui.view = "feature"; ui.feature = "f-io3"; ui.factoryProject = "io"; }
+  render();
+  const done = () => { dlg.apply(); dlg.phase = "ok"; render(); drawAct(); };
+  if (v === "mg-closes") openMerge("f-acp", 10);
+  if (v === "mg-also") openMerge("f-wt", 16);
+  if (v === "mg-fail") { openMerge("f-wt", 16); dlg.phase = "fail"; drawAct(); }
+  if (v === "mg-ok") { openMerge("f-wt", 16); done(); }
+  if (v === "cs-dlg") openCloseSpec("f-io1");
+  if (v === "cs-ok") { openCloseSpec("f-io1"); done(); }
+  if (v === "rs-dlg") openReopenSpec("f-io3");
+});
+
 /* ---------- actions ---------- */
 let toastTimer;
 function toast(t) {
@@ -1674,13 +2170,17 @@ function answer(id, ok, always) {
 /* ---------- Switcher (⌘K, #195, #201) ----------
    Words find Sessions, Features and the current Project's open Tickets (#195).
    A number finds the Spec, Ticket, PR, Idea or issue with that number in every Project, the current Project first.
-   Open items come from the board fh already has. Closed and merged ones come from one GitHub lookup per Project,
-   300 ms after typing stops, cached for 5 min (simulated here). No index, no call per key press. */
+   Open items come from the board fh already has. Closed and merged ones show 300 ms after typing stops (#255):
+   those on the board (shipped Specs, closed Tickets, merged PRs, local files) come with it; a number no board has
+   costs one GitHub lookup per GitHub Project, cached for 5 min (simulated here). A failed lookup leaves the open
+   results as they are. No index, no call per key press. A closed Ticket opens its row, a shipped Spec its Feature
+   page; a closed issue or PR the board doesn't place opens on GitHub. */
 const GH_REPO = pid => (proj(pid).url || "").replace("https://github.com/", "");
 /* Items fh doesn't show on its board: they open on GitHub. */
 const SW_EXTRA = { fh: [
   { n: 200, type: "PR", t: "Glossary: Autopilot status, Screenshot review", state: "Merged" },
   { n: 61, type: "Issue", t: "Board read fails behind a proxy", state: "Closed" },
+  { n: 59, type: "PR", t: "Try a YAML parser for spec.md", state: "Closed" },
 ] };
 const SW_TYPES = { pr: "PR", spec: "Spec", ticket: "Ticket", issue: "Issue", idea: "Idea" };
 const swLooked = {}; /* number → already looked up on GitHub (the 5 min cache) */
@@ -1890,17 +2390,10 @@ document.addEventListener("click", e => {
   if (d.start) { const [fid, n] = d.start.split(":"); return openStart(fid, +n); }
   if (d.triagetoggle) { ui.triageOpen[d.triagetoggle] = b.getAttribute("aria-expanded") !== "true"; return render(); }
   if (d.triage) return openTriage(d.triage, d.triageref);
-  if (d.merge) { const { f, t } = ticketOf(d.merge); const pr = t.pr;
-    return confirmModal(`Merge PR #${pr.n}?`, `<p style="margin:0">fh runs <code>gh pr merge ${pr.n}</code> with squash if the repo allows it, else merge, else rebase. Checks: ${pr.checks}. Review: ${pr.review}. Merging closes #${t.n}.</p>`, "Merge",
-      () => { pr.state = "merged"; t.stage = "Shipped"; const s = t.sid && sess(t.sid); if (s) s.git.pr.state = "merged";
-        if (f.tickets.every(x => x.stage === "Shipped")) { f.allClosed = true; f.stage = "Review"; }
-        toast(`PR #${pr.n} merged · #${t.n} closed`); render(); }); }
-  if (d.closespec) { const { f } = feat(d.closespec);
-    return confirmModal(`Close ${f.ref}?`, `<p style="margin:0">Marks <strong>${esc(f.name)}</strong> Shipped. fh closes the issue with a comment listing the merged PRs, then offers a Retro.</p>`, `Close ${f.ref}`,
-      () => { f.allClosed = false; f.stage = "Shipped"; f.retroDone = false; toast(`${f.ref} closed · ${f.name} Shipped`); render(); }); }
-  if (d.reopenspec) { const { f } = feat(d.reopenspec);
-    return confirmModal(`Reopen ${f.ref}?`, `<p style="margin:0">${esc(f.name)} moves back to the earliest Stage of its open Tickets.</p>`, `Reopen ${f.ref}`,
-      () => { f.closedEarly = null; f.stage = "Implementing"; toast(`${f.ref} reopened`); render(); }); }
+  // Merge, Close Spec and Reopen Spec share one dialog (#289); see actDialog.
+  if (d.merge) { const [fid, n] = d.merge.split(":"); return openMerge(fid, +n); }
+  if (d.closespec) return openCloseSpec(d.closespec);
+  if (d.reopenspec) return openReopenSpec(d.reopenspec);
   if (d.retro) { const { f } = feat(d.retro); f.retroDone = true; f.followups = [{ t: "Backoff limits should be configurable per CRD", filed: null }]; toast(`Session started: /retro for ${f.name}`); return render(); }
   if (d.fileup) { const [fid, i] = d.fileup.split(":"); const x = feat(fid).f.followups[+i]; x.filed = `Idea #${67 + +i}`; toast(`Issue ${x.filed} created · label idea`); return render(); }
   if (d.readyspec) { const { f } = feat(d.readyspec); toast(`Label ready-for-agent set on ${f.ref} · ${f.unapproved} removed`); f.unapproved = null; return render(); }
