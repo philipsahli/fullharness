@@ -1,5 +1,5 @@
 ---
-status: accepted, amends ADR-0008, amended by ADR-0013, ADR-0014, ADR-0016 and ADR-0019
+status: accepted, amends ADR-0008, amended by ADR-0013, ADR-0014, ADR-0016, ADR-0017 and ADR-0019
 ---
 
 # Autopilot starts skills and tracker writes itself, and stops only at Stop points
