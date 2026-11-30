@@ -12,6 +12,7 @@ import { Switcher } from "./Switcher";
 import { Board, boardProject, type BoardFocus } from "./Board";
 import { Roadmap } from "./Roadmap";
 import { awaitingUser } from "./StopPoints";
+import { openExternal, useExternalLinks } from "./external";
 
 // The header tabs in screen order: the header renders them from this list,
 // ArrowLeft/ArrowRight step through it, and View comes from it, so a new
@@ -95,6 +96,7 @@ export function App() {
   const inboxCount = (snapshot?.inbox.length ?? 0) + awaitingUser(snapshot?.autopilot ?? []).length;
   const waitingCount = snapshot?.sessions.filter((s) => s.state === "waiting").length ?? 0;
   useWaitingIndicator(waitingCount);
+  useExternalLinks();
 
   return (
     <div className="app" data-connection={conn.status}>
@@ -150,7 +152,7 @@ export function App() {
           onOpenResult={(r) => {
             const o = r.opens;
             if (o.place === "github") {
-              if (o.url) window.open(o.url, "_blank", "noopener");
+              if (o.url) openExternal(o.url);
             } else if (o.place === "triage") {
               showOnBoard({ project: r.project, triage: o.ref });
             } else {

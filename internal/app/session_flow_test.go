@@ -244,6 +244,20 @@ func TestNoSessionInAnAgentWorktree(t *testing.T) {
 	}
 }
 
+func TestStartRefusesAnUnknownAgent(t *testing.T) {
+	t.Parallel()
+	f := startFhWithAgent(t, script{})
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	f.addProject(c, repo)
+
+	status, body := f.post(c, "/api/sessions", map[string]any{"project": repo, "worktree": repo, "agent": "nope"})
+
+	if status != http.StatusBadRequest || body["error"] != "no Agent nope" {
+		t.Fatalf("status %d (%v), want 400 no Agent nope", status, body)
+	}
+}
+
 func TestNewWorktreeIsCreatedNextToTheProjectAndIsNotAnAgentWorktree(t *testing.T) {
 	t.Parallel()
 	f := startFhWithAgent(t, script{})

@@ -19,6 +19,7 @@ import { StopPoints, awaitingUser } from "./StopPoints";
 import type {
   AutopilotStatus,
   Command,
+  InboxItem,
   Item,
   Link,
   PermissionRequest,
@@ -41,6 +42,7 @@ export function SessionList(props: {
   onNew: () => void;
 }) {
   const sorted = [...props.sessions].sort(byListOrder);
+  const nested = agentWorktreesBySession(sorted, props.projects);
   return (
     <section aria-label="Sessions">
       <h3>Sessions</h3>
@@ -50,7 +52,7 @@ export function SessionList(props: {
       {props.sessions.length === 0 && <p className="empty">No Sessions yet.</p>}
       <ul className="slist">
         {sorted.map((s) => (
-          <li key={s.id}>
+          <li key={s.id} className="fam">
             <button
               type="button"
               className={`srow ${s.state}`}
@@ -67,11 +69,107 @@ export function SessionList(props: {
                 {s.state === "exited" && s.reason && ` · ${s.reason}`}
               </span>
             </button>
+            {nested.has(s.id) && (
+              <ul className="kids">
+                <AgentWorktrees session={s} worktrees={nested.get(s.id)!} />
+              </ul>
+            )}
           </li>
         ))}
       </ul>
     </section>
   );
+}
+
+// agentWorktreesBySession maps a Session id to the Agent worktrees inside
+// its Worktree (Worktree.inside, ADR 0019). When an Exited Session and a
+// new one share the Worktree, they go under the first in list order only,
+// so the rail doesn't list them twice.
+function agentWorktreesBySession(
+  sorted: SessionSummary[],
+  projects: Project[],
+): Map<string, Worktree[]> {
+  const byHolder = new Map<string, Worktree[]>();
+  for (const p of projects) {
+    for (const w of p.worktrees) {
+      if (!w.inside) continue;
+      const key = `${p.path}\n${w.inside}`;
+      byHolder.set(key, [...(byHolder.get(key) ?? []), w]);
+    }
+  }
+  const out = new Map<string, Worktree[]>();
+  for (const s of sorted) {
+    const key = `${s.project}\n${s.worktree}`;
+    const list = byHolder.get(key);
+    if (list) {
+      out.set(s.id, list);
+      byHolder.delete(key);
+    }
+  }
+  return out;
+}
+
+// AgentWorktrees is the collapsed row under a Session for the Agent
+// worktrees its Agent made inside its Worktree, such as Claude Code's
+// .claude/worktrees/agent-*. They are listed only: fh offers no Start, Stop
+// or Remove on them (GLOSSARY: Worktree).
+function AgentWorktrees({
+  session,
+  worktrees,
+}: {
+  session: SessionSummary;
+  worktrees: Worktree[];
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const n = worktrees.length;
+  // Where they sit, relative to the Session's Worktree, when they share one
+  // folder, as they do for Claude Code.
+  const folders = new Set(worktrees.map((w) => dirname(w.path)));
+  const where =
+    folders.size === 1 && dirname(worktrees[0].path).startsWith(`${session.worktree}/`)
+      ? `${basename(session.worktree)}/${dirname(worktrees[0].path).slice(session.worktree.length + 1)}`
+      : basename(session.worktree);
+  return (
+    <li className="awt">
+      <button
+        type="button"
+        className="awt-tog"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="caret" aria-hidden="true">
+          ▸
+        </span>
+        <b>
+          {n} Agent {n === 1 ? "worktree" : "worktrees"}
+        </b>
+        <span>from {session.agentName}</span>
+      </button>
+      {open && (
+        <div id={id}>
+          <ul className="awt-list" aria-label={`Agent worktrees of ${session.title}`}>
+            {worktrees.map((w) => (
+              <li key={w.path} title={w.path}>
+                <i aria-hidden="true" />
+                <span>{basename(w.path)}</span>
+                <span className="tag">read-only</span>
+              </li>
+            ))}
+          </ul>
+          <p className="awt-note">
+            In <span className="mono">{where}</span>. {session.agentName} made them; fh offers no
+            Start, Stop or Remove.
+          </p>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function dirname(path: string): string {
+  return path.slice(0, Math.max(0, path.lastIndexOf("/")));
 }
 
 // linkText names a Session's Feature and Ticket the way its tracker does:
@@ -880,9 +978,10 @@ export function PermissionCard({
   );
 }
 
-// Inbox lists every open permission request across Sessions, oldest first.
+// Inbox lists Autopilot's Stop points, then every open Inbox item across
+// Sessions, oldest first.
 export function Inbox(props: {
-  inbox: PermissionRequest[];
+  inbox: InboxItem[];
   autopilot: AutopilotStatus[];
   sessions: SessionSummary[];
   onOpen: (session: string) => void;
@@ -896,11 +995,22 @@ export function Inbox(props: {
       {props.inbox.length === 0 && stops === 0 && (
         <p className="empty">Nothing is waiting for your answer.</p>
       )}
-      {props.inbox.map((r) => (
-        <PermissionCard key={r.id} request={r} showSession={() => props.onOpen(r.session)} />
+      {props.inbox.map((item) => (
+        <InboxEntry key={item.id} item={item} onOpen={props.onOpen} />
       ))}
     </section>
   );
+}
+
+// InboxEntry draws one Inbox item by its type. Each type brings its own card
+// and its own answer route.
+function InboxEntry({ item, onOpen }: { item: InboxItem; onOpen: (session: string) => void }) {
+  switch (item.type) {
+    case "permission":
+      return <PermissionCard request={item} showSession={() => onOpen(item.session)} />;
+    default:
+      return null;
+  }
 }
 
 function basename(path: string): string {
