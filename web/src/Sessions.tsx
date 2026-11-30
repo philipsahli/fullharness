@@ -5,6 +5,7 @@ import { ChangeCounts, Diffs } from "./Diff";
 import { LinkOrText } from "./LinkOrText";
 import { AgentMarkdown } from "./Markdown";
 import { PRPart } from "./PR";
+import { MergeButton } from "./Merge";
 import {
   byListOrder,
   loadedConversation,
@@ -513,6 +514,7 @@ export function Conversation(props: {
               : ` · started from ${linkText(session.link)}`)}
         </span>
         <BranchLine
+          project={session.project}
           worktree={props.snapshot.projects
             .flatMap((p) => p.worktrees)
             .find((w) => w.path === session.worktree)}
@@ -654,7 +656,7 @@ export function Conversation(props: {
 // BranchLine is the Session header's branch and PR (#129): the branch
 // links to GitHub once origin has it, then the branch's Pull request, or
 // No PR yet. When fh can't know the PR, the PR part is left out.
-function BranchLine({ worktree: w }: { worktree?: Worktree }) {
+function BranchLine({ worktree: w, project }: { worktree?: Worktree; project: string }) {
   if (!w?.branch) return null;
   return (
     <span className="crumb branchline">
@@ -665,7 +667,9 @@ function BranchLine({ worktree: w }: { worktree?: Worktree }) {
       {w.pr && (
         <>
           {" · "}
-          <PRPart pr={w.pr} labelled />
+          <PRPart pr={w.pr} labelled />{" "}
+          {/* The Worktree panel's Merge (#290); the panel itself is #127. */}
+          <MergeButton project={project} pr={w.pr} label={`Merge #${w.pr.number}`} />
         </>
       )}
       {w.noPR && " · No PR yet"}

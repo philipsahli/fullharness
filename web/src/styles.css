@@ -2784,3 +2784,377 @@ svg.flow .fl-node[role="button"]:hover circle {
   color: var(--ap-waiting);
   background: var(--ap-waiting-tint);
 }
+
+/* The one dialog for Merge, Close Spec and Reopen Spec (#289, #290), as
+   the mockup draws it. Its glow takes the status colour of each step:
+   accent while you decide, running while gh runs, failed with gh's error,
+   done once it worked. */
+.overlay:has(.modal.act) {
+  overflow: auto;
+  padding-top: 7vh;
+}
+.modal.act {
+  position: relative;
+  width: min(600px, calc(100vw - 32px));
+  box-shadow: var(--shadow);
+  animation: lb-in 0.25s cubic-bezier(0.2, 0.8, 0.3, 1.1);
+}
+.modal.act[data-ap] {
+  box-shadow:
+    var(--shadow),
+    0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent),
+    0 24px 60px -30px var(--g);
+  transition: box-shadow 0.4s;
+}
+.modal.act .actd-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(110% 60% at 0% 0%, var(--t, var(--accent-soft)) 0%, transparent 62%);
+}
+.modal.act form {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.modal.act form > div {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.modal.act form > .row {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.actd-head {
+  display: grid;
+  gap: 2px;
+}
+.actd-kind {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--c, var(--accent));
+}
+.actd-kv {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr);
+  gap: 9px 12px;
+  margin: 0;
+  font-size: 13px;
+  align-items: baseline;
+}
+.actd-kv dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.actd-kv dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+}
+.actd-kv dd small {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.actd-kv code {
+  background: var(--sunken);
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+.meth {
+  font-size: 12px;
+  padding: 1px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.meth.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.meth.no {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+.chk {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  line-height: 18px;
+  padding: 0 8px;
+  border-radius: 999px;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  white-space: nowrap;
+}
+.chk.ok {
+  color: var(--ap-done);
+  background: var(--ap-done-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-done) 25%, transparent);
+}
+.chain {
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.bspin {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  animation: pal-spin 0.8s linear infinite;
+  display: inline-block;
+}
+.btn.busy {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  opacity: 0.85;
+}
+.actd-cmd {
+  margin: 0;
+  background: var(--term-bg);
+  color: var(--term-fg);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  overflow-x: auto;
+  display: grid;
+  gap: 3px;
+}
+.actd-cmd span {
+  white-space: pre;
+}
+.actd-cmd span::before {
+  content: "$ ";
+  opacity: 0.5;
+}
+.actd-run {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--ap-running-tint);
+  color: var(--ap-running);
+  font-size: 12.5px;
+  min-width: 0;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ap-running) 25%, transparent),
+    0 8px 24px -14px var(--ap-running-glow);
+  animation: ap-slide 0.3s ease-out;
+}
+.actd-run code {
+  color: var(--fg);
+  background: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.actd-spin {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border-radius: 50%;
+  background: conic-gradient(from var(--ap-angle), transparent 0 40%, var(--ap-running) 100%);
+  -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px);
+  mask: radial-gradient(circle, transparent 4.5px, #000 5px);
+  animation: ap-spin 0.9s linear infinite;
+}
+.actd-err {
+  background: var(--ap-failed-tint);
+  border: 1px solid color-mix(in srgb, var(--ap-failed) 40%, transparent);
+  border-radius: 9px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+  animation: rm-shake 0.45s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+.actd-err strong {
+  color: var(--ap-failed);
+}
+.actd-err pre {
+  margin: 0;
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  color: var(--fg);
+  border: 1px solid color-mix(in srgb, var(--ap-failed) 25%, var(--line));
+}
+.modal.act .dim {
+  opacity: 0.55;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+.actd-ok {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+  padding: 2px 0 0;
+}
+.actd-ok h4 {
+  font-family: var(--f-display);
+  font-size: 20px;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+svg.burst {
+  width: 84px;
+  height: 84px;
+  overflow: visible;
+}
+.burst .b-ring {
+  fill: var(--ap-done-tint);
+  stroke: var(--ap-done);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 12px var(--ap-done-glow));
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: burst-in 0.55s cubic-bezier(0.2, 0.9, 0.25, 1.35);
+}
+.burst .b-tick {
+  fill: none;
+  stroke: var(--ap-done);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: tick-draw 0.45s 0.25s ease-out forwards;
+}
+.burst .b-ray {
+  stroke: var(--ap-done);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: 42px 42px;
+  animation: ray 0.8s 0.3s ease-out;
+}
+.actd-steps {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  justify-self: stretch;
+  text-align: left;
+}
+.actd-steps li {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  animation: ap-slide 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.actd-steps li:nth-child(2) {
+  animation-delay: 0.12s;
+}
+.actd-steps li > i {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--ap-done);
+  width: 12px;
+}
+.actd-clean {
+  justify-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: left;
+  animation: ap-slide 0.45s 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.actd-clean .btn {
+  margin-left: auto;
+}
+.actd-clean.done {
+  border-style: solid;
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--ap-done) 40%, var(--line));
+  background: var(--ap-done-tint);
+}
+@keyframes burst-in {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+}
+@keyframes tick-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ray {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal.act,
+  .bspin,
+  .actd-run,
+  .actd-spin,
+  .actd-err,
+  .actd-steps li,
+  .actd-clean,
+  svg.burst * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .burst .b-tick {
+    stroke-dashoffset: 0;
+  }
+  .burst .b-ray {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .actd-kv {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+  .actd-kv dd {
+    margin-bottom: 6px;
+  }
+}

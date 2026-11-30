@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -271,4 +272,57 @@ func replaceFile(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// Merge methods, in the order fh takes them (ADR-0016).
+const (
+	MergeSquash = "squash"
+	MergeCommit = "merge"
+	MergeRebase = "rebase"
+)
+
+// ErrNoMergeMethod: the repo allows none of the merge methods.
+var ErrNoMergeMethod = errors.New("the repository allows no merge method")
+
+// MergeMethods are the merge methods GitHub allows in repo, in the order
+// fh takes them: squash, then a merge commit, then rebase. fh merges with
+// the first.
+func MergeMethods(ctx context.Context, repo string) ([]string, error) {
+	out, err := gh(ctx, repo, "repo", "view", "--json", "squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed")
+	if err != nil {
+		return nil, err
+	}
+	var v struct {
+		Squash bool `json:"squashMergeAllowed"`
+		Merge  bool `json:"mergeCommitAllowed"`
+		Rebase bool `json:"rebaseMergeAllowed"`
+	}
+	if err := json.Unmarshal(out, &v); err != nil {
+		return nil, fmt.Errorf("reading gh's repository: %w", err)
+	}
+	allowed := []string{}
+	for _, m := range []struct {
+		ok   bool
+		name string
+	}{{v.Squash, MergeSquash}, {v.Merge, MergeCommit}, {v.Rebase, MergeRebase}} {
+		if m.ok {
+			allowed = append(allowed, m.name)
+		}
+	}
+	if len(allowed) == 0 {
+		return nil, ErrNoMergeMethod
+	}
+	return allowed, nil
+}
+
+// MergePR merges PR n with method, only if its head is still head: a push
+// since fh read the PR makes gh refuse. It never deletes the branch, which
+// a Worktree may have checked out, and never sets auto-merge (ADR-0016). A
+// gh failure comes back with gh's own message.
+func MergePR(ctx context.Context, repo string, n int, method, head string) error {
+	if !HasGitHubRemote(repo) {
+		return ErrNoWrites
+	}
+	_, err := gh(ctx, repo, "pr", "merge", strconv.Itoa(n), "--"+method, "--match-head-commit", head)
+	return err
 }

@@ -142,6 +142,13 @@ func (r *Registry) FetchPRs(repo string) {
 	r.fetchPRs(repo)
 }
 
+// SetPRs puts prs, just read from gh, on repo's Worktrees now, for a
+// caller that must not answer before the Worktrees show them, such as a
+// merge (#290): the next Worktree removal then sees the PR merged.
+func (r *Registry) SetPRs(repo string, prs []tracker.PR) {
+	r.setPRs(repo, prs)
+}
+
 // Close stops new PR fetches, cancels the running ones and waits for them
 // to end, so none calls onChange after fh stopped and a hung gh doesn't
 // hold up quitting.
@@ -289,12 +296,18 @@ func (r *Registry) removal(w worktree.Worktree) string {
 		return fmt.Sprintf("it has %d uncommitted %s", w.Uncommitted, plural(w.Uncommitted, "file", "files"))
 	case w.Base == "":
 		return "no main branch to check the merge against"
-	case w.Merge == worktree.NotMerged:
+	case w.Merge == worktree.NotMerged && !mergedOnGitHub(w):
 		return "its branch isn't merged into " + w.Base
 	case r.linked(w.Path):
 		return "a Session is linked to it; close the Session first"
 	}
 	return ""
+}
+
+// mergedOnGitHub: GitHub merged w's PR at exactly w's HEAD, so base has
+// all of w's commits even before a fetch brings the merge in (#290).
+func mergedOnGitHub(w worktree.Worktree) bool {
+	return w.PR != nil && w.PR.State == tracker.PRMerged && w.PR.Head != "" && w.PR.Head == w.Head
 }
 
 func plural(n int, one, many string) string {
@@ -342,9 +355,6 @@ func (r *Registry) read(path string, settings Settings) Project {
 	// A folder that is no longer a git repository lists no Worktrees; the
 	// user sees an empty Project and can remove it.
 	if wts, err := worktree.List(path, r.created); err == nil {
-		for i := range wts {
-			wts[i].Removal = r.removal(wts[i])
-		}
 		p.Worktrees = wts
 	}
 	if g, ok := gitremote.ParseGitHub(worktree.Origin(path)); ok {
@@ -366,6 +376,10 @@ func (r *Registry) read(path string, settings Settings) Project {
 			withPRs(p.Worktrees, prs)
 		}
 		r.fetchPRs(path)
+	}
+	// After the PRs: a PR merged at HEAD makes a Worktree removable.
+	for i := range p.Worktrees {
+		p.Worktrees[i].Removal = r.removal(p.Worktrees[i])
 	}
 	return p
 }
@@ -423,6 +437,9 @@ func (r *Registry) setPRs(repo string, prs []tracker.PR) {
 	p := list[i]
 	p.Worktrees = slices.Clone(p.Worktrees)
 	withPRs(p.Worktrees, prs)
+	for j := range p.Worktrees {
+		p.Worktrees[j].Removal = r.removal(p.Worktrees[j])
+	}
 	if reflect.DeepEqual(list[i], p) {
 		return
 	}

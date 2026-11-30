@@ -4,6 +4,7 @@ import type { AutopilotStatus, Project } from "./events";
 import { AutopilotBadge, AutopilotLive, goToSwitch, OutsideNow, showsBadge } from "./Autopilot";
 import { FeatureFlow } from "./Flow";
 import { PRPart, type PR } from "./PR";
+import { MergeButton } from "./Merge";
 import { LinkOrText } from "./LinkOrText";
 import type { StartFrom } from "./Sessions";
 
@@ -619,6 +620,8 @@ function FeatureDetail({
                   ? "No PR yet"
                   : t.prs.map((p) => <PRPart key={p.number} pr={p} />)}
               </span>
+              {/* Merge for the newest PR, the one still Open (#290). */}
+              {t.prs[0] && <MergeButton project={project} pr={t.prs[0]} onMerged={onWritten} />}
               {t.blockers.some((b) => b.open) && (
                 <span className="s">
                   blocked by {/* One element per blocker, so each number is its own link. */}

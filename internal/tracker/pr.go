@@ -11,6 +11,9 @@ type PR struct {
 	Number      int     `json:"number"`
 	Title       string  `json:"title"`
 	HeadRefName string  `json:"headRefName"`
+	// HeadRefOid is the head commit whose checks Checks are: the one commit
+	// fh merges (`--match-head-commit`, ADR-0016).
+	HeadRefOid string `json:"headRefOid"`
 	Body        string  `json:"body"`
 	State       string  `json:"state"` // OPEN, CLOSED or MERGED
 	IsDraft     bool    `json:"isDraft"`
@@ -53,9 +56,40 @@ func underPath(file, pat string) bool {
 // Check is one item of a PR's check rollup: a CheckRun (GitHub Actions)
 // has Status and Conclusion, a StatusContext (commit status) has State.
 type Check struct {
+	Name       string `json:"name"`    // a CheckRun's name
+	Context    string `json:"context"` // a StatusContext's name
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	State      string `json:"state"`
+}
+
+// CheckResult is one check by name with its result, as the Merge dialog
+// lists it.
+type CheckResult struct {
+	Name   string `json:"name"`
+	Result string `json:"result"` // ChecksPassed, ChecksFailed or ChecksRunning
+}
+
+// CheckResults are p's checks one by one, in gh's order.
+func (p PR) CheckResults() []CheckResult {
+	out := []CheckResult{}
+	for _, c := range p.Checks {
+		r := CheckResult{Name: c.Name + c.Context, Result: ChecksPassed}
+		switch {
+		case c.failed():
+			r.Result = ChecksFailed
+		case c.running():
+			r.Result = ChecksRunning
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// Mergeable: fh may merge p (ADR-0016): it is Open, not Draft, and its
+// checks read passed. A PR with no checks has nothing that passed.
+func (p PR) Mergeable() bool {
+	return p.state() == PROpen && p.checks() == ChecksPassed
 }
 
 // PR states (GLOSSARY.md, PR state), as fh serves them.
@@ -80,11 +114,14 @@ type PRRecord struct {
 	URL    string `json:"url"`
 	State  string `json:"state"`  // a PR state: PRDraft, PROpen, PRMerged or PRClosed
 	Checks string `json:"checks"` // ChecksPassed, ChecksFailed, ChecksRunning or empty
+	// Head is the PR's head commit: a Worktree at that commit lost nothing
+	// once the PR is merged.
+	Head string `json:"head,omitempty"`
 }
 
 // Record is p as the UI gets it.
 func (p PR) Record() PRRecord {
-	return PRRecord{Number: p.Number, URL: p.URL, State: p.state(), Checks: p.checks()}
+	return PRRecord{Number: p.Number, URL: p.URL, State: p.state(), Checks: p.checks(), Head: p.HeadRefOid}
 }
 
 // Unmerged: p is Open or Draft, the only PRs that count as work in progress

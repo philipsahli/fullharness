@@ -2,10 +2,11 @@ import { test, expect, type Page } from "@playwright/test";
 import { Fh } from "./fh";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { tempRepoWith } from "./repo";
+import { tempRepo, tempRepoWith, withOrigin } from "./repo";
+import { fakeGhPath } from "./gh";
 import { reachScreenshotReview, startScreenshotReview } from "./screens";
 
-// Local pixel tests (ADR 0012): twelve screens in light and dark, compared with
+// Local pixel tests (ADR 0012): thirteen screens in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -386,6 +387,53 @@ for (const scheme of ["light", "dark"] as const) {
         await projects.getByRole("button", { name: "+ Add Project" }).click();
         await expect(projects.getByRole("form", { name: "Add Project" })).toBeVisible();
         await expect(page).toHaveScreenshot(`projects-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+    test("Merge dialog", async ({ page }) => {
+      // Ticket #11's PR #5, Open with both checks passed (#290).
+      const check = (name: string) => ({
+        name,
+        status: "COMPLETED" as const,
+        conclusion: "SUCCESS",
+      });
+      const PATH = fakeGhPath(
+        [
+          { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
+          { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+        ],
+        {
+          prs: [
+            {
+              number: 5,
+              title: "Login form",
+              headRefName: "11-login-form",
+              state: "OPEN",
+              url: "https://github.com/someone/shop/pull/5",
+              headRefOid: "c0ffee5",
+              statusCheckRollup: [check("ubuntu"), check("macos")],
+            },
+          ],
+        },
+      );
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        await page.locator(".column").getByRole("button", { name: /Login/ }).click();
+        await page.getByRole("button", { name: "Merge", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Merge PR #5" });
+        await expect(dialog.locator(".chk")).toHaveCount(2);
+        await expect(page).toHaveScreenshot(`merge-dialog-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
       } finally {
         await fh.dispose();
       }
