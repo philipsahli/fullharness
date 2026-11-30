@@ -451,7 +451,7 @@ func Create(repo, branch string) (string, error) {
 	if _, err := run(repo, "check-ref-format", "--branch", branch); err != nil {
 		return "", &RefusedError{Reason: fmt.Sprintf("%q is not a valid branch name", branch)}
 	}
-	if _, err := run(repo, "rev-parse", "--verify", "-q", "refs/heads/"+branch); err == nil {
+	if BranchExists(repo, branch) {
 		return "", &RefusedError{Reason: fmt.Sprintf("branch %q already exists; pick its Worktree instead, or another name", branch)}
 	}
 	path := NewPath(repo, branch)
@@ -463,6 +463,46 @@ func Create(repo, branch string) (string, error) {
 		args = append(args, base)
 	}
 	if _, err := run(repo, args...); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// BranchExists reports whether the repo has a local branch named branch.
+func BranchExists(repo, branch string) bool {
+	_, err := run(repo, "rev-parse", "--verify", "-q", "refs/heads/"+branch)
+	return err == nil
+}
+
+// Restore adds a Worktree at NewPath on branch, which exists already, so
+// it keeps the branch's commits instead of starting from the base. A
+// Worktree on branch whose folder is gone still holds the branch in git,
+// and git refuses a second checkout, so Restore drops that registration
+// first. It returns the Worktree's path.
+func Restore(repo, branch string) (string, error) {
+	out, err := run(repo, "worktree", "list", "--porcelain")
+	if err != nil {
+		return "", err
+	}
+	var path string
+	for _, line := range strings.Split(string(out), "\n") {
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			path = strings.TrimPrefix(line, "worktree ")
+		case line == "branch refs/heads/"+branch:
+			if _, err := os.Stat(path); err == nil {
+				return "", &RefusedError{Reason: fmt.Sprintf("branch %q is checked out in %s", branch, path)}
+			}
+			if _, err := run(repo, "worktree", "remove", "--force", path); err != nil {
+				return "", err
+			}
+		}
+	}
+	path = NewPath(repo, branch)
+	if _, err := os.Stat(path); err == nil {
+		return "", &RefusedError{Reason: path + " already exists"}
+	}
+	if _, err := run(repo, "worktree", "add", "-q", path, branch); err != nil {
 		return "", err
 	}
 	return path, nil

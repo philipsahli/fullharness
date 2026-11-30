@@ -373,10 +373,11 @@ For OpenCode, link the same folders into `~/.claude/skills`. Claude Code then li
 Tick **Autopilot** under a Project in the left rail, and fh moves that Project's Features in Roadmap **Now** on by itself ([ADR 0009](./docs/adr/0009-autopilot-starts-skills-and-tracker-writes.md)). The switch stays on across restarts.
 
 - A Feature is in Now when its Spec has the label `roadmap:now` (GitHub), or a `**Roadmap:** now` line in `spec.md` (local markdown).
-- An approved Spec (`ready-for-agent`) without Tickets gets `/to-tickets` in the main tree.
+- An approved Spec (`ready-for-agent`) without Tickets gets `/to-tickets`.
 - A Startable Ticket gets `/implement` in a new Worktree, as **Start Session** does.
 - A Ticket whose PR is open gets `/code-review` as the next message in its own Autopilot Session, or in a new Session in its Worktree once that one has exited.
 - A Feature Autopilot worked on gets `/retro` once its Spec is closed.
+- On GitHub, `/to-tickets`, `/retro` and the revision of a rejected Spec run in the Feature's own Worktree, on the branch `fh/feature-<N>` from `origin/main`. fh creates it at the Feature's first such turn and reuses it after that. On local markdown they run in the main tree, where the `.scratch` files are.
 - An Untriaged issue gets nothing, even one labelled `roadmap:now`: use its **Triage** button.
 
 fh runs one Autopilot Session per Project at a time. It looks for new work every minute, and again when a turn of its own Session ends. It waits for you at these Stop points:
