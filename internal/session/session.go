@@ -522,14 +522,37 @@ func (m *Manager) Restore(saved []Saved, agentFor func(id string) (agent.Definit
 		if !ok {
 			def = agent.Definition{ID: sv.Agent, Name: sv.Agent}
 		}
-		s := m.newSession(def, Summary{ID: sv.ID, Project: sv.Project, Worktree: sv.Worktree, Agent: sv.Agent,
-			State: Exited, Reason: ReasonFhQuit, Title: sv.Title, AutoApprove: sv.AutoApprove, Autopilot: sv.Autopilot, Link: sv.Link})
-		s.idea, s.settings = sv.Idea, sv.Settings
-		// canLoad is kept as saved even while the Agent is missing, so
-		// Reopen comes back when the Agent is configured again.
-		s.acpID, s.canLoad, s.agentKnown = sdk.SessionId(sv.ACPID), sv.CanLoad, ok
+		s := m.newSession(def, sv.summary())
+		s.restoreLocked(sv)
+		s.agentKnown = ok
 		m.sessions = append(m.sessions, s)
 	}
+}
+
+// The two conversions between a Session and its Saved form. A field added
+// to Saved is added here and nowhere else, and
+// TestASavedSessionSurvivesASaveAndRestore checks it comes back.
+
+// savedLocked is what state.json keeps of s; s.mu is held.
+func (s *session) savedLocked() Saved {
+	return Saved{ID: s.sum.ID, ACPID: string(s.acpID), Agent: s.sum.Agent, Project: s.sum.Project,
+		Worktree: s.sum.Worktree, Title: s.sum.Title, AutoApprove: s.sum.AutoApprove, Autopilot: s.sum.Autopilot,
+		CanLoad: s.canLoad, Link: s.sum.Link, Idea: s.idea, Settings: s.settingsLocked()}
+}
+
+// summary is a restored Session's summary: Exited, because its Agent ended
+// with fh (ADR 0002).
+func (sv Saved) summary() Summary {
+	return Summary{ID: sv.ID, Project: sv.Project, Worktree: sv.Worktree, Agent: sv.Agent,
+		State: Exited, Reason: ReasonFhQuit, Title: sv.Title, AutoApprove: sv.AutoApprove, Autopilot: sv.Autopilot, Link: sv.Link}
+}
+
+// restoreLocked sets what sv keeps outside the summary. canLoad is kept
+// as saved even while the Agent is missing, so Reopen comes back when the
+// Agent is configured again.
+func (s *session) restoreLocked(sv Saved) {
+	s.idea, s.settings = sv.Idea, sv.Settings
+	s.acpID, s.canLoad = sdk.SessionId(sv.ACPID), sv.CanLoad
 }
 
 // persist saves every Session the Agent could reopen later.
@@ -541,9 +564,7 @@ func (m *Manager) persist() {
 	for _, s := range m.all() {
 		s.mu.Lock()
 		if !s.closed {
-			saved = append(saved, Saved{ID: s.sum.ID, ACPID: string(s.acpID), Agent: s.sum.Agent, Project: s.sum.Project,
-				Worktree: s.sum.Worktree, Title: s.sum.Title, AutoApprove: s.sum.AutoApprove, Autopilot: s.sum.Autopilot, CanLoad: s.canLoad, Link: s.sum.Link,
-				Idea: s.idea, Settings: s.settingsLocked()})
+			saved = append(saved, s.savedLocked())
 		}
 		s.mu.Unlock()
 	}
