@@ -19,6 +19,14 @@ import (
 
 const fileName = "state.json"
 
+// schemaVersion is the shape of state.json this fh writes. Raise it when an
+// older fh would misread the file or lose data by saving it: a field that
+// changes type or meaning, or a new field whose loss breaks something. A new
+// field an older fh can drop without harm doesn't need a new number. An fh
+// that meets a higher number refuses to start (#383); before that, it
+// dropped the fields it didn't know on its next save.
+const schemaVersion = 1
+
 // Store is state.json. It is safe for concurrent use.
 type Store struct {
 	file string
@@ -28,6 +36,9 @@ type Store struct {
 }
 
 type data struct {
+	// SchemaVersion is schemaVersion as of the fh that saved the file. A
+	// file from before #383 has none and is read as version 1.
+	SchemaVersion int `json:"schema_version"`
 	// CreatedWorktrees are the Worktree paths fh created. Every other
 	// non-main Worktree is an Agent worktree.
 	CreatedWorktrees []string `json:"createdWorktrees"`
@@ -42,7 +53,8 @@ type data struct {
 	Autopilot json.RawMessage `json:"autopilot,omitempty"`
 }
 
-// Open reads state.json from dir; a missing file is an empty state.
+// Open reads state.json from dir; a missing file is an empty state. A file
+// a newer fh wrote is an error, and stays as it is.
 func Open(dir string) (*Store, error) {
 	s := &Store{file: filepath.Join(dir, fileName)}
 	b, err := os.ReadFile(s.file)
@@ -51,6 +63,18 @@ func Open(dir string) (*Store, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	// The number is read on its own first: the rest of a newer file may not
+	// fit this fh's types.
+	var head struct {
+		SchemaVersion int `json:"schema_version"`
+	}
+	if err := json.Unmarshal(b, &head); err != nil {
+		return nil, fmt.Errorf("read %s: %w", s.file, err)
+	}
+	if head.SchemaVersion > schemaVersion {
+		return nil, fmt.Errorf("%s has schema version %d, and this fh reads up to version %d: a newer fh wrote the file. Update fh, or start it with --dir on another folder",
+			s.file, head.SchemaVersion, schemaVersion)
 	}
 	if err := json.Unmarshal(b, &s.data); err != nil {
 		return nil, fmt.Errorf("read %s: %w", s.file, err)
@@ -71,6 +95,7 @@ func (s *Store) AddWorktree(path string) error {
 
 // save writes state.json; the caller holds s.mu.
 func (s *Store) save() error {
+	s.data.SchemaVersion = schemaVersion
 	b, err := json.MarshalIndent(s.data, "", "  ")
 	if err != nil {
 		return err

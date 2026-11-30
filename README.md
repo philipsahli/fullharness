@@ -546,6 +546,8 @@ Flags override the config file:
 | `--dir PATH` | Use another config and state folder. |
 | `--verbose` | Log at debug level. |
 
+fh keeps what it needs across restarts in `state.json` in the same folder. The file has a `schema_version`. An fh older than the one that wrote the file refuses to start and names both versions; update fh, or start it with `--dir` on another folder.
+
 Each launch creates a new token, so a tab left open across a restart stops working and tells you to run `fh` again.
 
 ## Contributing
