@@ -99,14 +99,20 @@ function ProjectItem({ project, sessions }: { project: Project; sessions: Sessio
         </p>
       ) : (
         <ul className="wts">
-          {project.worktrees.map((w) => (
-            <WorktreeItem
-              key={w.path}
-              project={project.path}
-              wt={w}
-              state={mostUrgent(sessions.filter((s) => s.worktree === w.path).map((s) => s.state))}
-            />
-          ))}
+          {/* Agent worktrees inside a Session's Worktree show under that
+              Session in the Sessions list instead (ADR 0019). */}
+          {project.worktrees
+            .filter((w) => !w.inside)
+            .map((w) => (
+              <WorktreeItem
+                key={w.path}
+                project={project.path}
+                wt={w}
+                state={mostUrgent(
+                  sessions.filter((s) => s.worktree === w.path).map((s) => s.state),
+                )}
+              />
+            ))}
         </ul>
       )}
       {error && <p className="error">{error}</p>}

@@ -5,7 +5,7 @@ import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { Fh } from "./fh";
 import { fakeGhPath, setFakeGhPRs } from "./gh";
-import { tempRepo, withOrigin } from "./repo";
+import { tempRepo, withOrigin, withWorktree } from "./repo";
 
 // Screenshot review (#226): helpers shared by its e2e and visual tests.
 
@@ -132,4 +132,32 @@ function tempGateDir(): string {
   );
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+// Agent worktrees under their Session (#345): shared by its e2e and visual tests.
+
+// startWithAgentWorktrees adds repo, starts a Session on a new branch, and
+// makes two Agent worktrees inside the Session's Worktree, as Claude Code's
+// subagents do (.claude/worktrees/agent-*), then refreshes. It returns the
+// Session's Worktree.
+export async function startWithAgentWorktrees(page: Page, repo: string): Promise<string> {
+  const projects = page.getByRole("region", { name: "Projects" });
+  await projects.getByRole("button", { name: "+ Add Project" }).click();
+  await projects.getByLabel("Path to a git repository").fill(repo);
+  await projects.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(projects).toContainText("main tree");
+  await page.getByRole("button", { name: "+ New Session" }).click();
+  const form = page.getByRole("form", { name: "New Session" });
+  await form.getByLabel("New branch name").fill("10-permission-card");
+  await form.getByRole("button", { name: "Start Session" }).click();
+  await expect(projects.locator(".wt").filter({ hasText: "10-permission-card" })).toBeVisible();
+  const wt = await page.evaluate(async () => {
+    const state = await (await fetch("/api/state")).json();
+    return state.sessions[0].worktree as string;
+  });
+  for (const id of ["a3f19c", "7b20e4"]) {
+    withWorktree(wt, `worktree-agent-${id}`, path.join(wt, ".claude", "worktrees", `agent-${id}`));
+  }
+  await projects.getByRole("button", { name: "Refresh" }).click();
+  return wt;
 }
