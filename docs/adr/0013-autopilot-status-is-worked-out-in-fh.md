@@ -1,5 +1,5 @@
 ---
-status: accepted, amends ADR-0009
+status: accepted, amends ADR-0009, amended by ADR-0017
 ---
 
 # fullharness works out each Feature's Autopilot status and pushes it to the UI
