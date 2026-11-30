@@ -187,6 +187,8 @@ scan_folder = "~/work"    # where Add Project looks for git repositories to sugg
 
 `scan_folder` suggestions go two levels deep, so both `~/work/<name>` and `~/work/<org>/<name>` show up. fh never adds a Project on its own.
 
+fh keeps what it needs across restarts in `~/.config/fullharness/state.json`, which has a `schema_version`. An fh older than the one that wrote the file refuses to start and names both versions: update fh, or start it with `--dir` on another folder.
+
 ### Projects
 
 Add the git repositories you work in as Projects with **+ Add Project** in the left rail. Type a path, or pick a suggestion from `scan_folder`.
@@ -545,8 +547,6 @@ Flags override the config file:
 | `--no-open` | Print the URL instead of opening the browser. |
 | `--dir PATH` | Use another config and state folder. |
 | `--verbose` | Log at debug level. |
-
-fh keeps what it needs across restarts in `state.json` in the same folder. The file has a `schema_version`. An fh older than the one that wrote the file refuses to start and names both versions; update fh, or start it with `--dir` on another folder.
 
 Each launch creates a new token, so a tab left open across a restart stops working and tells you to run `fh` again.
 

@@ -37,7 +37,8 @@ type Store struct {
 
 type data struct {
 	// SchemaVersion is schemaVersion as of the fh that saved the file. A
-	// file from before #383 has none and is read as version 1.
+	// file from before #383 has none; it loads, and gets the number on the
+	// next save.
 	SchemaVersion int `json:"schema_version"`
 	// CreatedWorktrees are the Worktree paths fh created. Every other
 	// non-main Worktree is an Agent worktree.
