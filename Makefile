@@ -9,15 +9,18 @@
 #             open tabs reload by themselves.
 # make lint:  Go and UI linters, including the UI typecheck (ADR 0007). Versions
 #             are pinned in tools/go.mod (Go) and web/package.json (UI).
-# make test:  Go tests with the race detector (the API tests in internal/app),
-#             then the 10-Session load test without it.
+# make test:  Go tests with the race detector (the API tests in internal/app).
+# make load:  the 10-Session load test, without the race detector (ADR 0007).
+#             make check runs it only in CI: it adds a second build and about
+#             20 s, and a latency test means little on a busy dev Mac.
 # make e2e:   Playwright smoke tests in Chromium against a fresh bin/fh. The
 #             first run downloads Chromium; CI sets PLAYWRIGHT_INSTALL_FLAGS=--with-deps
 #             to also install its system libraries on Linux.
 # make e2e-visual: local pixel tests (ADR 0012) of ten screens in light and
 #             dark against your own last baseline. Mac only, never in CI.
 # make e2e-visual-update: take new baselines after a deliberate look change.
-# make check: everything CI runs. Run it before opening a PR.
+# make check: everything CI runs, but make load only in CI. Run it before
+#             opening a PR.
 #             make check and make stress take one lock for all Worktrees of
 #             this repo, so only one of them runs at a time; the other prints
 #             "waiting for another make check (pid N)" (scripts/one-at-a-time.sh).
@@ -66,7 +69,7 @@ APP_TAGS  := app,production
 # the last tag's.
 APP_VERSION := $(shell echo "$(VERSION)" | grep -oE '^v?[0-9]+\.[0-9]+\.[0-9]+' | tr -d v || true)
 
-.PHONY: ui build app dev lint test stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke web-deps install site
+.PHONY: ui build app dev lint test load stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke web-deps install site
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci
@@ -130,12 +133,14 @@ endif
 test:
 	sh scripts/one-at-a-time_test.sh
 	go test -race ./...
-	# The load test is built only without -race (see internal/app/load_test.go).
-	go test -count=1 -v -run TestTenStreamingSessions ./internal/app/
 ifeq ($(UNAME),Darwin)
 	# Nothing tests the window build, so at least prove that it compiles.
 	$(APP_ENV) go build -tags $(APP_TAGS) -o /dev/null ./cmd/fh
 endif
+
+# The load test is built only without -race (see internal/app/load_test.go).
+load:
+	go test -count=1 -v -run TestTenStreamingSessions ./internal/app/
 
 stress:
 	@scripts/one-at-a-time.sh "make stress" $(MAKE) --no-print-directory stress-unlocked
@@ -162,7 +167,7 @@ e2e-visual-update: e2e-bins
 check:
 	@scripts/one-at-a-time.sh "make check" $(MAKE) --no-print-directory check-unlocked
 
-check-unlocked: lint test e2e
+check-unlocked: lint test e2e $(if $(CI),load)
 
 smoke:
 	go run ./scripts/smoke
