@@ -152,7 +152,7 @@ export type Item =
 // AutopilotStatus matches internal/autopilot/status.Status: what Autopilot
 // is doing with one Feature (GLOSSARY.md, ADR-0013). fh works out every
 // Feature's Autopilot status, off included; the UI only draws it. The
-// fields the UI doesn't draw yet (session, error, since) are left out.
+// fields the UI doesn't draw yet (error, since) are left out.
 export type AutopilotKind = "off" | "idle" | "running" | "waiting" | "failed" | "done";
 // AutopilotReason is why an Autopilot status is waiting (the Stop point)
 // or off, matching status.Reason.
@@ -164,6 +164,8 @@ export type AutopilotReason =
   | "asking"
   | "stuck"
   | "unsure"
+  | "changes"
+  | "stuck-after-rework"
   | "autopilot-off"
   | "not-in-now";
 export type AutopilotStatus = {
@@ -173,6 +175,7 @@ export type AutopilotStatus = {
   skill?: string;
   ticket?: string;
   reason?: AutopilotReason;
+  session?: string; // the Session the step ran in, or waits in
   tool?: string; // running only: the tool call the turn is on (#205)
   // outsideNow marks a running turn of a Feature that left Roadmap Now
   // (#204): "Session running outside Now" until the turn ends.
