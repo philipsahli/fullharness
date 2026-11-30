@@ -35,6 +35,12 @@ type Worktree struct {
 	// Agent marks a Worktree fh didn't create (and isn't the main tree); fh
 	// never starts a Session in one or removes it.
 	Agent bool `json:"agent"`
+	// Inside is, for an Agent worktree whose folder lies inside the folder
+	// of a Worktree with a Session (such as Claude Code's
+	// .claude/worktrees/agent-*), that Worktree's path; the rail lists it
+	// under the Session (ADR 0019). Package project fills it in, because
+	// it depends on Sessions.
+	Inside string `json:"inside,omitempty"`
 	// Missing means git still lists the Worktree but its folder is gone
 	// (`git worktree prune` would drop it). Its counts stay zero.
 	Missing bool `json:"missing"`

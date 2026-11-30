@@ -210,3 +210,47 @@ func TestAWorktreeWhoseFolderWasDeletedIsMarkedMissing(t *testing.T) {
 		t.Errorf("main tree missing = %v, want false", main["missing"])
 	}
 }
+
+// An Agent worktree whose folder lies inside a Session's Worktree, such as
+// Claude Code's .claude/worktrees/agent-*, names that Worktree in "inside",
+// so the rail lists it under the Session (ADR 0019, #345). One outside every
+// Session's Worktree has none and shows as before, and so does one whose
+// Session was Closed.
+func TestAnAgentWorktreeInsideASessionsWorktreeIsReportedUnderIt(t *testing.T) {
+	t.Parallel()
+	f := startFhWithAgent(t, script{})
+	c := f.authorisedClient()
+	parent := realPath(t, t.TempDir())
+	repo := newRepo(t, parent, "shop")
+	f.addProject(c, repo)
+	status, body := f.post(c, "/api/sessions", map[string]any{"project": repo, "branch": "feature", "agent": "claude"})
+	if status != http.StatusCreated {
+		t.Fatalf("start: status %d (%v)", status, body)
+	}
+	id, wt := body["id"].(string), body["worktree"].(string)
+	in := filepath.Join(wt, ".claude", "worktrees", "agent-a3f19c")
+	out := filepath.Join(parent, "elsewhere")
+	// A sibling folder whose name starts with the Worktree's is not inside it.
+	sibling := wt + "-agent"
+	git(t, wt, "worktree", "add", "-q", "-b", "worktree-agent-a3f19c", in)
+	git(t, repo, "worktree", "add", "-q", "-b", "elsewhere", out)
+	git(t, repo, "worktree", "add", "-q", "-b", "sibling", sibling)
+	f.post(c, "/api/projects/refresh", nil)
+
+	p := projects(t, f.state(c))[0]
+	if w := worktreeAt(t, p, in); w["agent"] != true || w["inside"] != wt {
+		t.Errorf("Agent worktree in the Session's Worktree = %v, want agent and inside %s", w, wt)
+	}
+	for _, path := range []string{out, sibling, wt, repo} {
+		if w := worktreeAt(t, p, path); w["inside"] != nil {
+			t.Errorf("%s inside = %v, want none", path, w["inside"])
+		}
+	}
+
+	if status, body := f.post(c, "/api/sessions/"+id+"/close", map[string]any{"confirm": true}); status != http.StatusNoContent {
+		t.Fatalf("close: status %d (%v)", status, body)
+	}
+	if w := worktreeAt(t, projects(t, f.state(c))[0], in); w["inside"] != nil {
+		t.Errorf("after the Session closed, inside = %v, want none", w["inside"])
+	}
+}
