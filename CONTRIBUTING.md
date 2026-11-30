@@ -14,7 +14,7 @@ You need Go 1.27.2 or later, and Node 22.12 or later with npm.
 | `make lint` | Runs golangci-lint, a gofmt check and govulncheck on the Go code, and `tsc`, ESLint and a Prettier check on the UI. |
 | `make test` | Runs the Go tests with the race detector. |
 | `make e2e` | Builds `bin/fh` and runs the Playwright smoke tests in Chromium. The first run downloads Chromium (about 150 MB). |
-| `make check` | Runs `lint`, `test` and `e2e`, the same as CI. Run it before you open a PR. |
+| `make check` | Runs `lint`, `test` and `e2e`, the same as CI. Run it before you open a PR. Only one `make check` or `make stress` runs at a time across your Worktrees of this repo; a second one prints `waiting for another make check (pid N)` and starts when the first ends. |
 | `make stress` | Runs the Go tests that depend on what you changed against `origin/main`, 5 times each at `-cpu 1,2` with the race detector, to catch tests that fail on timing. A change outside `internal/` runs every package; `STRESS_PKGS=./...` does too. CI runs it nightly on `main` 20 times each (`STRESS_COUNT=20`) and opens a `needs-triage` issue when a test fails. |
 | `make e2e-visual` | Takes screenshots of thirteen screens in light and dark (among them the rail with Agent worktrees under a Session, the Software factory board with Autopilot badges in two states, the Switcher with results by number and with a closed item, the Roadmap, the Inbox with Approve spec, the Inbox with Screenshot review, and the Feature page with its flow graph) and compares them with your last baselines. Mac only; CI never runs it. |
 | `make e2e-visual-update` | Takes new baselines in `web/e2e/__visual__/`, which git ignores. |
