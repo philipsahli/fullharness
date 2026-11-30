@@ -51,7 +51,7 @@ A desktop alert that a Session started Waiting while nobody was looking at it: s
 _Avoid_: alert, ping; and never "notifications" for the Inbox
 
 **Waiting indicator**:
-The dot on the fh tab's favicon while any Session is Waiting, together with the Waiting count in the page title: "(N) fullharness" for N Waiting Sessions. With no Waiting Session the title is "fullharness" and the icon has no dot. It shows in the tab only; it is not a Notification.
+The dot on the fh tab's favicon while any Session is Waiting. The page title then starts with the **Waiting count**: "(N) fullharness" for N Waiting Sessions. With no Waiting Session the title is "fullharness" and the icon has no dot. Both show in the tab only; they are not a Notification.
 _Avoid_: badge, unread count, notification dot
 
 **Close (a Session)**:

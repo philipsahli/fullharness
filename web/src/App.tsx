@@ -214,15 +214,16 @@ export function App() {
   }
 }
 
-// useWaitingIndicator puts the Waiting count in the page title and swaps
-// the favicon for the variant with the Waiting indicator (#251), so the tab
-// alone tells you a Session needs you. It is not a Notification: those are
-// the desktop alerts. Both icons are in web/public; index.html links the
-// plain one, which is what a tab shows before the event channel opens.
+// Both icons are in web/public; index.html links the plain one, which is
+// what a tab shows before the event channel opens.
 const appTitle = "fullharness";
 const plainIcon = "/favicon.svg";
 const waitingIcon = "/favicon-waiting.svg";
 
+// useWaitingIndicator puts the Waiting count in the page title and swaps
+// the favicon for the variant with the Waiting indicator (#251), so the tab
+// alone tells you a Session needs you. It is not a Notification: those are
+// the desktop alerts.
 function useWaitingIndicator(waitingCount: number) {
   useEffect(() => {
     document.title = waitingCount > 0 ? `(${waitingCount}) ${appTitle}` : appTitle;
