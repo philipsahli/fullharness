@@ -142,7 +142,7 @@ func (r *Registry) FetchPRs(repo string) {
 	r.fetchPRs(repo)
 }
 
-// SetPRs puts prs, just read from gh, on repo's Worktrees now, for a
+// SetPRs puts prs, read from gh a moment ago, on repo's Worktrees now, for a
 // caller that must not answer before the Worktrees show them, such as a
 // merge (#290): the next Worktree removal then sees the PR merged.
 func (r *Registry) SetPRs(repo string, prs []tracker.PR) {

@@ -3,7 +3,14 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { Fh } from "./fh";
-import { fakeGhMerges, fakeGhPath, setFakeGhPRs, type GhCheck, type GhPR } from "./gh";
+import {
+  fakeGhMerges,
+  fakeGhPath,
+  setFakeGhAfterMerge,
+  setFakeGhPRs,
+  type GhCheck,
+  type GhPR,
+} from "./gh";
 import { tempRepo, withOrigin } from "./repo";
 
 // Merge a PR from the Ticket row and the Worktree panel (#290, ADR-0016).
@@ -122,10 +129,7 @@ test("after a merge, Close Session and remove Worktree does both", async ({ page
     execFileSync("git", ["-C", wt, "commit", "-q", "-m", "Login form"]);
     const head = execFileSync("git", ["-C", wt, "rev-parse", "HEAD"]).toString().trim();
     setFakeGhPRs(PATH, [pr([passed("ubuntu")], head)]);
-    writeFileSync(
-      path.join(PATH.split(path.delimiter)[0], "prs-after-merge.json"),
-      JSON.stringify([{ ...pr([passed("ubuntu")], head, "MERGED"), body: "" }]),
-    );
+    setFakeGhAfterMerge(PATH, [pr([passed("ubuntu")], head, "MERGED")]);
     const board = page.getByRole("region", { name: "Software factory" });
     // The Merge button reads the PR again once the board brings the new head.
     const reread = page.waitForResponse((r) => r.url().includes("/api/prs/merge?"));

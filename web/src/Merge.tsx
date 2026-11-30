@@ -166,7 +166,12 @@ function MergeDialog({
         return;
       }
     }
-    const r = await command("/api/prs/merge", { project, number: view.number, head: view.head });
+    const r = await command("/api/prs/merge", {
+      project,
+      number: view.number,
+      head: view.head,
+      method: view.method,
+    });
     if (!r.ok) {
       setPhase({ at: "fail", error: r.error });
       return;

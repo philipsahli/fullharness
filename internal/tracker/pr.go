@@ -74,22 +74,9 @@ type CheckResult struct {
 func (p PR) CheckResults() []CheckResult {
 	out := []CheckResult{}
 	for _, c := range p.Checks {
-		r := CheckResult{Name: c.Name + c.Context, Result: ChecksPassed}
-		switch {
-		case c.failed():
-			r.Result = ChecksFailed
-		case c.running():
-			r.Result = ChecksRunning
-		}
-		out = append(out, r)
+		out = append(out, CheckResult{Name: c.Name + c.Context, Result: c.result()})
 	}
 	return out
-}
-
-// Mergeable: fh may merge p (ADR-0016): it is Open, not Draft, and its
-// checks read passed. A PR with no checks has nothing that passed.
-func (p PR) Mergeable() bool {
-	return p.state() == PROpen && p.checks() == ChecksPassed
 }
 
 // PR states (GLOSSARY.md, PR state), as fh serves them.
@@ -149,10 +136,24 @@ func (p PR) checks() string {
 	if len(p.Checks) == 0 {
 		return ""
 	}
-	if slices.ContainsFunc(p.Checks, Check.failed) {
-		return ChecksFailed
+	results := make([]string, len(p.Checks))
+	for i, c := range p.Checks {
+		results[i] = c.result()
 	}
-	if slices.ContainsFunc(p.Checks, Check.running) {
+	for _, r := range []string{ChecksFailed, ChecksRunning} {
+		if slices.Contains(results, r) {
+			return r
+		}
+	}
+	return ChecksPassed
+}
+
+// result is c's own result: failed, running or passed.
+func (c Check) result() string {
+	switch {
+	case c.failed():
+		return ChecksFailed
+	case c.running():
 		return ChecksRunning
 	}
 	return ChecksPassed

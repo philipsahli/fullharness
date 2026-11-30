@@ -20,6 +20,10 @@ const (
 	holdChecks = "checks"            // checks running, failed, or none
 	holdScreen = "screenshot-review" // a Ticket PR that changes a screen, before Looks good
 	holdHead   = "head"              // the PR moved since the dialog read it
+	holdMethod = "method"            // the repo's merge methods changed since the dialog read them
+	// holdUnknown: fh can't tell yet whether the gates hold (gh or the
+	// board can't be read), so it shows no Merge rather than guess.
+	holdUnknown = "unknown"
 )
 
 // merger merges PRs from the Ticket row and the Session's Worktree panel
@@ -50,18 +54,23 @@ func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fres
 	case rec.Checks == "":
 		return holdChecks, name + " has no checks, so none passed"
 	}
-	feature, ticket, ok := m.ticketOf(p.Path, pr.Number)
-	if !ok {
+	feature, ticket, ok, read := m.ticketOf(p.Path, pr.Number)
+	switch {
+	case !read:
+		// An unread board can't say whether this is a Ticket PR, which
+		// Screenshot review may hold back.
+		return holdUnknown, "fh can't read this Project's board to tell whether " + name + " is a Ticket's"
+	case !ok:
 		return "", "" // Screenshot review is for Ticket PRs only
 	}
 	var changed tracker.PR
 	if fresh {
 		var err error
 		if changed, err = tracker.FetchPRChanges(ctx, p.Path, pr.Number); err != nil {
-			return holdScreen, "fh can't tell whether " + name + " changes a screen: " + err.Error()
+			return holdUnknown, "fh can't tell whether " + name + " changes a screen: " + err.Error()
 		}
 	} else if changed, ok = m.changes.read(ctx, p.Path, pr.Number); !ok {
-		return holdScreen, "fh can't tell yet whether " + name + " changes a screen"
+		return holdUnknown, "fh can't tell yet whether " + name + " changes a screen"
 	}
 	if changed.ChangesScreen(p.ScreenPaths()) && !m.lookedGood(p.Path, feature, ticket) {
 		return holdScreen, name + " changes a screen: Merge shows after Looks good at Screenshot review"
@@ -70,17 +79,23 @@ func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fres
 }
 
 // ticketOf is the Feature and Ticket whose PRs include PR n, from the
-// cached board; ok is false for a PR of no Ticket.
-func (m merger) ticketOf(repo string, n int) (feature, ticket string, ok bool) {
-	board, _ := m.boards.read(repo, false) // a board fh can't read has no Tickets
+// cached board; ok is false for a PR of no Ticket. read is false when the
+// Project has a tracker whose board fh can't read now (gh failed), so it
+// can't tell; a Project with no tracker has no Tickets.
+func (m merger) ticketOf(repo string, n int) (feature, ticket string, ok, read bool) {
+	board, read := m.boards.read(repo, false)
+	if !read {
+		kind, _ := tracker.Detect(repo)
+		return "", "", false, kind != tracker.KindGitHub && kind != tracker.KindLocal
+	}
 	for _, f := range board.Features {
 		for _, t := range f.Tickets {
 			if slices.ContainsFunc(t.PRs, func(r tracker.PRRecord) bool { return r.Number == n }) {
-				return f.ID, t.Number, true
+				return f.ID, t.Number, true, true
 			}
 		}
 	}
-	return "", "", false
+	return "", "", false, true
 }
 
 // lookedGood: the user's latest answer at the Ticket's Screenshot review
@@ -140,14 +155,15 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 		}
 		out := map[string]any{"number": pr.Number, "title": pr.Title, "branch": pr.HeadRefName,
 			"head": pr.HeadRefOid, "method": allowed[0], "allowed": allowed, "checks": pr.CheckResults()}
-		if feature, ticket, ok := m.ticketOf(p.Path, n); ok {
+		if feature, ticket, ok, _ := m.ticketOf(p.Path, n); ok {
 			out["ticket"] = ticket
 			out["looksGood"] = m.lookedGood(p.Path, feature, ticket)
 		}
 		server.WriteJSON(w, http.StatusOK, out)
 	})
 
-	// Merge PR number at head, the commit the dialog showed. fh reads the
+	// Merge PR number at head with method, the commit and method the
+	// dialog showed. fh reads the
 	// PR again first and refuses, without calling gh pr merge, unless it
 	// still qualifies. After a merge it steps the Project's Autopilot at
 	// once; it removes no Worktree and closes no Session by itself.
@@ -156,9 +172,10 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			Project string `json:"project"`
 			Number  int    `json:"number"`
 			Head    string `json:"head"`
+			Method  string `json:"method"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Number == 0 || req.Head == "" {
-			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>, "head": "<head commit>"}`)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Number == 0 || req.Head == "" || req.Method == "" {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>, "head": "<head commit>", "method": "squash|merge|rebase"}`)
 			return
 		}
 		p, ok := m.reg.Get(req.Project)
@@ -186,10 +203,13 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			writeHold(w, holdHead, "PR #"+strconv.Itoa(pr.Number)+" has new commits since fh read it: open Merge again")
 			return
 		}
-		var method string
 		allowed, err := tracker.MergeMethods(ctx, p.Path)
+		if err == nil && allowed[0] != req.Method {
+			writeHold(w, holdMethod, "the repo's merge methods changed since fh read them: open Merge again")
+			return
+		}
+		method := req.Method
 		if err == nil {
-			method = allowed[0]
 			err = tracker.MergePR(ctx, p.Path, pr.Number, method, pr.HeadRefOid)
 		}
 		switch {

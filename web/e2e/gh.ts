@@ -33,6 +33,15 @@ export type GhPR = {
 // GhCheck is one GitHub Actions check of a PR's statusCheckRollup.
 export type GhCheck = { name: string; status: "COMPLETED" | "IN_PROGRESS"; conclusion: string };
 
+// setFakeGhAfterMerge sets the PRs `pr list` answers with once a `pr
+// merge` ran, as GitHub would show them.
+export function setFakeGhAfterMerge(PATH: string, prs: GhPR[]) {
+  writeFileSync(
+    path.join(fakeGhDir(PATH), "prs-after-merge.json"),
+    JSON.stringify(prs.map((p) => ({ ...p, body: p.body ?? "" }))),
+  );
+}
+
 // fakeGhMerges are the `gh pr merge` commands the fake got, one per line.
 export function fakeGhMerges(PATH: string): string {
   try {

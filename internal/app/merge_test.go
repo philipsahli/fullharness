@@ -51,9 +51,16 @@ func mergeFh(t *testing.T, prs ...map[string]any) (*fh, *http.Client, string, gh
 	return f, c, repo, g
 }
 
+// merge merges PR n at head with squash, what the fake repo allows first
+// unless a test changes it.
 func (f *fh) merge(c *http.Client, project string, n int, head string) (int, map[string]any) {
 	f.t.Helper()
-	return f.post(c, "/api/prs/merge", map[string]any{"project": project, "number": n, "head": head})
+	return f.mergeWith(c, project, n, head, "squash")
+}
+
+func (f *fh) mergeWith(c *http.Client, project string, n int, head, method string) (int, map[string]any) {
+	f.t.Helper()
+	return f.post(c, "/api/prs/merge", map[string]any{"project": project, "number": n, "head": head, "method": method})
 }
 
 // mergeView is what the Merge dialog shows for PR n, or why fh holds Merge
@@ -87,7 +94,7 @@ func TestMergeTakesTheFirstMethodTheRepoAllowsAtTheHeadCommitItRead(t *testing.T
 			f, c, repo, g := mergeFh(t, mergeablePR())
 			g.setMergeMethods(tc.squash, tc.merge, tc.rebase)
 
-			status, body := f.merge(c, repo, 5, greenHead)
+			status, body := f.mergeWith(c, repo, 5, greenHead, strings.TrimPrefix(tc.want, "--"))
 
 			if status != http.StatusOK {
 				t.Fatalf("merge: status %d (%v)", status, body)
@@ -163,6 +170,21 @@ func TestMergeReadsThePRAgainJustBeforeMerging(t *testing.T) {
 	g.setPRs([]map[string]any{moved})
 	if status, body := f.merge(c, repo, 5, greenHead); status != http.StatusConflict || body["reason"] != "head" {
 		t.Errorf("merge at the old head: status %d (%v), want 409", status, body)
+	}
+	if m := g.merges(); m != "" {
+		t.Errorf("gh ran %q, want no merge", m)
+	}
+}
+
+func TestMergeIsRefusedWhenTheRepoNoLongerAllowsTheMethodTheDialogNamed(t *testing.T) {
+	t.Parallel()
+	f, c, repo, g := mergeFh(t, mergeablePR())
+	g.setMergeMethods(false, true, false) // squash turned off after the dialog read it
+
+	status, body := f.mergeWith(c, repo, 5, greenHead, "squash")
+
+	if status != http.StatusConflict || body["reason"] != "method" {
+		t.Errorf("merge: status %d (%v), want 409 for the changed method", status, body)
 	}
 	if m := g.merges(); m != "" {
 		t.Errorf("gh ran %q, want no merge", m)
