@@ -129,7 +129,7 @@ The Stop point for a PR that changes a screen, which fullharness tells from the 
 _Avoid_: UI review, visual check, design review
 
 **Review**:
-The findings of one `mattpocock-skills:code-review` run on an Unmerged PR or on a Feature's branch, in two parts: **Standards** (the repo's coding standards) and **Spec** (what the PR's Ticket or the Feature's Spec asked for). The Agent writes them to `.fh/reviews/<ref>.md` in its Worktree, and fullharness shows them as a findings card on the PR or Feature. A Review is **Stale** once the PR's head commit, or the head of the Feature's branch, differs from the commit it saw. A Review never blocks Merge; the Merge dialog only warns. The Review Stage is where a Feature gets its Review, but a PR can get one at any Stage. See ADR 0018.
+The findings of one `mattpocock-skills:code-review` run on an Unmerged PR or on a Feature (its branch, or the combined diff of its merged Ticket PRs), in two parts: **Standards** (the repo's coding standards) and **Spec** (what the PR's Ticket, the Feature's Spec, or a PR's own description when it has no Ticket, asked for). The Agent writes them to `.fh/reviews/<ref>.md` in its Worktree, and fullharness shows them as a findings card on the PR or Feature. A Review is **Stale** once the PR's head commit, or the head of the Feature's branch, differs from the commit it saw, or, for a Feature without its own branch, once another of its Ticket PRs merges. A Review never blocks Merge; the Merge dialog only warns. The Review Stage is where a Feature gets its Review, but a PR can get one at any Stage. See ADR 0018.
 _Avoid_: code review alone (the Agent's built-in `/code-review` has a different job), audit, Assessment (that is a verdict on a Spec's Readiness)
 
 ## Planning
