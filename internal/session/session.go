@@ -967,17 +967,36 @@ func (s *session) resendCancel(proc *acp.Process, sid sdk.SessionId, turn int) {
 	}
 }
 
-// Inbox returns every open permission request, oldest first, never nil.
-func (m *Manager) Inbox() []Request {
-	out := []Request{}
+// InboxPermission is the type of an Inbox item that is a permission request.
+const InboxPermission = "permission"
+
+// InboxItem is one entry of the Inbox: something that waits for the user's
+// answer. Type says what it is; today it is always InboxPermission, with
+// Request set. A permission item keeps the request's fields at the top level,
+// as before the Inbox had types. "kind" there is the tool call's kind, so the
+// item's own kind is named "type", as in a conversation Item. Each type has
+// its own answer route; a permission request's is POST /api/inbox/{id}/answer.
+//
+// A second type (a Child Session request, #318) gets its own pointer field,
+// not a second embedded struct: encoding/json silently drops a field that two
+// embedded structs at the same depth both have, such as id or session.
+type InboxItem struct {
+	Type string `json:"type"`
+	*Request
+}
+
+// Inbox returns every open Inbox item, oldest first, never nil.
+func (m *Manager) Inbox() []InboxItem {
+	out := []InboxItem{}
 	for _, s := range m.all() {
 		s.mu.Lock()
 		for _, p := range s.pending {
-			out = append(out, *s.transcript[p.index].Permission)
+			r := *s.transcript[p.index].Permission
+			out = append(out, InboxItem{Type: InboxPermission, Request: &r})
 		}
 		s.mu.Unlock()
 	}
-	slices.SortFunc(out, func(a, b Request) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	slices.SortFunc(out, func(a, b InboxItem) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	return out
 }
 

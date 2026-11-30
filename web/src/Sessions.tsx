@@ -19,6 +19,7 @@ import { StopPoints, awaitingUser } from "./StopPoints";
 import type {
   AutopilotStatus,
   Command,
+  InboxItem,
   Item,
   Link,
   PermissionRequest,
@@ -880,9 +881,10 @@ export function PermissionCard({
   );
 }
 
-// Inbox lists every open permission request across Sessions, oldest first.
+// Inbox lists Autopilot's Stop points, then every open Inbox item across
+// Sessions, oldest first.
 export function Inbox(props: {
-  inbox: PermissionRequest[];
+  inbox: InboxItem[];
   autopilot: AutopilotStatus[];
   sessions: SessionSummary[];
   onOpen: (session: string) => void;
@@ -896,11 +898,22 @@ export function Inbox(props: {
       {props.inbox.length === 0 && stops === 0 && (
         <p className="empty">Nothing is waiting for your answer.</p>
       )}
-      {props.inbox.map((r) => (
-        <PermissionCard key={r.id} request={r} showSession={() => props.onOpen(r.session)} />
+      {props.inbox.map((item) => (
+        <InboxEntry key={item.id} item={item} onOpen={props.onOpen} />
       ))}
     </section>
   );
+}
+
+// InboxEntry draws one Inbox item by its type. Each type brings its own card
+// and its own answer route.
+function InboxEntry({ item, onOpen }: { item: InboxItem; onOpen: (session: string) => void }) {
+  switch (item.type) {
+    case "permission":
+      return <PermissionCard request={item} showSession={() => onOpen(item.session)} />;
+    default:
+      return null;
+  }
 }
 
 function basename(path: string): string {
