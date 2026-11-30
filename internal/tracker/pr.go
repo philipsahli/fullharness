@@ -8,17 +8,17 @@ import (
 
 // PR is one pull request as `gh pr list --json` returns it (FetchPRs).
 type PR struct {
-	Number      int     `json:"number"`
-	Title       string  `json:"title"`
-	HeadRefName string  `json:"headRefName"`
+	Number      int    `json:"number"`
+	Title       string `json:"title"`
+	HeadRefName string `json:"headRefName"`
 	// HeadRefOid is the head commit whose checks Checks are: the one commit
 	// fh merges (`--match-head-commit`, ADR-0016).
-	HeadRefOid string `json:"headRefOid"`
-	Body        string  `json:"body"`
-	State       string  `json:"state"` // OPEN, CLOSED or MERGED
-	IsDraft     bool    `json:"isDraft"`
-	URL         string  `json:"url"`
-	Checks      []Check `json:"statusCheckRollup"`
+	HeadRefOid string  `json:"headRefOid"`
+	Body       string  `json:"body"`
+	State      string  `json:"state"` // OPEN, CLOSED or MERGED
+	IsDraft    bool    `json:"isDraft"`
+	URL        string  `json:"url"`
+	Checks     []Check `json:"statusCheckRollup"`
 	// Files are the paths the PR changes. `pr list` doesn't read them;
 	// FetchPRChanges does, for the one PR that needs them (#226).
 	Files []string `json:"-"`
