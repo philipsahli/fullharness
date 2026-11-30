@@ -26,6 +26,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/project"
 	"github.com/philipsahli/fullharness/internal/server"
 	"github.com/philipsahli/fullharness/internal/session"
+	"github.com/philipsahli/fullharness/internal/starter"
 	"github.com/philipsahli/fullharness/internal/state"
 	"github.com/philipsahli/fullharness/web"
 )
@@ -273,8 +274,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		projects: reg,
 		sessions: sessions,
 		state:    st,
-		agents:   agents,
-		specs:    boards.specs,
+		start:    &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Log: log},
 		log:      log,
 	}
 	registerSessionRoutes(srv, deps)

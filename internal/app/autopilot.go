@@ -13,6 +13,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/classify"
 	"github.com/philipsahli/fullharness/internal/project"
 	"github.com/philipsahli/fullharness/internal/server"
+	"github.com/philipsahli/fullharness/internal/starter"
 	"github.com/philipsahli/fullharness/internal/tracker"
 )
 
@@ -52,13 +53,13 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			}
 			prompt = withReviewNote(prompt, s.Skill, s.Note)
 			link := s.Link
-			req := newSession{Project: s.Project, Agent: s.Agent, Prompt: prompt, Link: &link, autopilot: true}
+			req := starter.Request{Project: s.Project, Agent: s.Agent, Prompt: prompt, Link: &link, Autopilot: true}
 			branch := s.Branch
 			if branch == "" {
 				branch = featureBranch(s.Project, s.Link.Feature)
 			}
 			req.Worktree, req.Branch = d.worktreeFor(s.Project, branch)
-			sum, err := d.start(req)
+			sum, err := d.start.Start(req)
 			return sum.ID, err
 		},
 		FollowUp: func(id, skill, ref, note string) error {
@@ -86,11 +87,11 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 // skillPrompt is the prompt that runs skill on ref with Agent agentID, as
 // the board's buttons write it.
 func (d sessionDeps) skillPrompt(agentID, skill, ref string) (string, error) {
-	i := slices.IndexFunc(d.agents, func(a agent.Definition) bool { return a.ID == agentID })
-	if i < 0 {
+	a, ok := d.start.Agent(agentID)
+	if !ok {
 		return "", errors.New("no Agent " + agentID)
 	}
-	cmd, _, err := d.skillCommand(d.agents[i], skill)
+	cmd, _, err := d.start.SkillCommand(a, skill)
 	if err != nil {
 		return "", err
 	}
