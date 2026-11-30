@@ -486,6 +486,41 @@ test("the composer's aria-activedescendant names the picked slash command while 
   }
 });
 
+// The Agent can send a shorter command list while the "/" list shows. The
+// pick then falls on the last command left, and aria-activedescendant names
+// that same option, the one with aria-selected="true" (#249).
+test("the picked slash command stays the one the composer names when the Agent's command list shrinks", async ({
+  page,
+}) => {
+  const gate = path.join(tempFolder(), "shrink");
+  const fh = await Fh.start({
+    agentScript: {
+      onStart: [{ commands: ["grill-me", "review", "tdd"] }],
+      default: [{ waitFile: gate }, { commands: ["grill-me"] }],
+    },
+  });
+  try {
+    const conversation = await startSession(page, fh, "go");
+    const message = conversation.getByLabel("Message");
+    const options = conversation
+      .getByRole("listbox", { name: "Slash commands" })
+      .getByRole("option");
+    await message.fill("/");
+    await expect(options).toHaveCount(3);
+    await message.press("ArrowDown");
+    await message.press("ArrowDown");
+    await expect(options.nth(2)).toHaveAttribute("aria-selected", "true");
+
+    writeFileSync(gate, "");
+    await expect(options).toHaveCount(1);
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+    const id = await options.first().getAttribute("id");
+    await expect(message).toHaveAttribute("aria-activedescendant", id!);
+  } finally {
+    await fh.dispose();
+  }
+});
+
 // An Agent may list a command name twice; each option still gets its own id,
 // a valid ID reference with no whitespace, so aria-activedescendant names
 // one row.

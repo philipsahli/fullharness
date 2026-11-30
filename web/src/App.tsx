@@ -13,15 +13,16 @@ import { Board, boardProject, type BoardFocus } from "./Board";
 import { Roadmap } from "./Roadmap";
 import { awaitingUser } from "./StopPoints";
 
-type View = "sessions" | "factory" | "roadmap" | "inbox";
 // The header tabs in screen order: the header renders them from this list,
-// and ArrowLeft/ArrowRight step through it.
-const tabs: { view: View; label: string }[] = [
+// ArrowLeft/ArrowRight step through it, and View comes from it, so a new
+// view is one line here.
+const tabs = [
   { view: "sessions", label: "Sessions" },
   { view: "factory", label: "Software factory" },
   { view: "roadmap", label: "Roadmap" },
   { view: "inbox", label: "Inbox" },
-];
+] as const;
+type View = (typeof tabs)[number]["view"];
 const views = tabs.map((t) => t.view);
 
 export function App() {

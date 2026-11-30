@@ -481,6 +481,9 @@ export function Conversation(props: {
   const [slashOff, setSlashOff] = useState(false); // Escape hides it until the text changes
   const matches = slashMatches(session.commands ?? [], text);
   const showSlash = !slashOff && matches.length > 0;
+  // The Agent can shorten its command list while the list shows; the pick
+  // then falls on the last command left.
+  const picked = Math.min(pick, matches.length - 1);
   // Option ids let the textarea name the picked option in
   // aria-activedescendant, so a screen reader hears it while focus stays in
   // the textarea.
@@ -589,7 +592,7 @@ export function Conversation(props: {
                 key={slashIds[i]}
                 id={slashIds[i]}
                 role="option"
-                aria-selected={i === pick}
+                aria-selected={i === picked}
                 // mousedown, not click: the textarea keeps focus.
                 onMouseDown={(e) => {
                   e.preventDefault();
@@ -614,21 +617,19 @@ export function Conversation(props: {
                 : `Message the Agent${session.commands?.length ? ", or / for its commands" : ""}`
           }
           aria-label="Message"
-          aria-activedescendant={
-            showSlash ? slashIds[Math.min(pick, matches.length - 1)] : undefined
-          }
+          aria-activedescendant={showSlash ? slashIds[picked] : undefined}
           rows={2}
           onKeyDown={(e) => {
             if (showSlash) {
               const n = matches.length;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
-                setPick((pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                setPick((picked + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
                 return;
               }
               if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
                 e.preventDefault();
-                choose(matches[Math.min(pick, n - 1)]);
+                choose(matches[picked]);
                 return;
               }
               if (e.key === "Escape") {

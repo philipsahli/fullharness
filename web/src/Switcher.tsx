@@ -256,7 +256,7 @@ export function Switcher(props: {
         />
         <ul id={listId} role="listbox" aria-label="Matches">
           {entries.map((e, i) => (
-            <Fragment key={e.key}>
+            <Fragment key={ids[i]}>
               {e.group && (
                 <li className="pgroup" role="presentation">
                   {e.group}
