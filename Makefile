@@ -14,6 +14,10 @@
 #             dark against your own last baseline. Mac only, never in CI.
 # make e2e-visual-update: take new baselines after a deliberate look change.
 # make check: everything CI runs. Run it before opening a PR.
+#             make check and make stress take one lock for all Worktrees of
+#             this repo, so only one of them runs at a time; the other prints
+#             "waiting for another make check (pid N)" (scripts/one-at-a-time.sh).
+#             CI skips the lock.
 # make stress: the Go tests that depend on what you changed against
 #             origin/main, under -race -count=5 -cpu 1,2, to catch tests that
 #             fail on timing (#134, #153). Run it before pushing a change to
@@ -41,7 +45,7 @@ PLAYWRIGHT_INSTALL_FLAGS ?=
 STRESS_COUNT ?= 5
 STRESS_CPU   ?= 1,2
 
-.PHONY: ui build dev lint test stress e2e e2e-bins e2e-visual e2e-visual-update check smoke web-deps install site
+.PHONY: ui build dev lint test stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke web-deps install site
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci
@@ -81,11 +85,15 @@ lint: web-deps $(TOOLS)/golangci-lint $(TOOLS)/govulncheck
 	cd web && npm run typecheck && npm run lint && npm run format:check
 
 test:
+	sh scripts/one-at-a-time_test.sh
 	go test -race ./...
 	# The load test is built only without -race (see internal/app/load_test.go).
 	go test -count=1 -v -run TestTenStreamingSessions ./internal/app/
 
 stress:
+	@scripts/one-at-a-time.sh "make stress" $(MAKE) --no-print-directory stress-unlocked
+
+stress-unlocked:
 	@pkgs="$${STRESS_PKGS:-$$(scripts/stress-packages.sh)}"; \
 	if [ -z "$$pkgs" ]; then echo "stress: no Go package changed against origin/main"; exit 0; fi; \
 	echo "stress:" $$pkgs; \
@@ -104,7 +112,10 @@ e2e-visual: e2e-bins
 e2e-visual-update: e2e-bins
 	cd web && npm run e2e:visual -- --update-snapshots
 
-check: lint test e2e
+check:
+	@scripts/one-at-a-time.sh "make check" $(MAKE) --no-print-directory check-unlocked
+
+check-unlocked: lint test e2e
 
 smoke:
 	go run ./scripts/smoke
