@@ -399,6 +399,146 @@ td a:focus-visible, .ext:focus-visible { outline: 2px solid var(--accent); outli
 td .btn .dot { display: inline-block; margin-right: 5px; }
 td .btn { white-space: nowrap; }
 
+/* ---------- Child Sessions (#339, Spec #318, ADR 0019) ----------
+   Rail: a Child hangs off its Parent on an elbow line; a Working Child's elbow glows in the working colour.
+   The Agent worktrees inside a Session's Worktree fold into one row on a dashed elbow: fh didn't make them.
+   Inbox: the request's left edge runs from the Parent's Agent colour (--kp) to the Child's (--kc). */
+.slist { --gx: 22px; }
+.slist.loose { --gx: 12px; }
+.fam { position: relative; }
+.kids { list-style: none; margin: 0; padding: 0; position: relative; }
+.kids::before { content: ""; position: absolute; left: var(--gx); top: -30px; height: 30px; border-left: 1.5px solid color-mix(in srgb, var(--muted) 40%, var(--line)); }
+.kids > li { position: relative; }
+.kids > li::before { content: ""; position: absolute; left: var(--gx); top: 0; bottom: 0; border-left: 1.5px solid color-mix(in srgb, var(--muted) 40%, var(--line)); }
+.kids > li:last-child::before { display: none; }
+.kids > li::after { content: ""; position: absolute; left: var(--gx); top: 0; width: 11px; height: 17px; pointer-events: none;
+  border: 0 solid color-mix(in srgb, var(--muted) 40%, var(--line)); border-left-width: 1.5px; border-bottom-width: 1.5px; border-bottom-left-radius: 8px; }
+.kids > li.k-working::after { border-color: var(--working); filter: drop-shadow(0 0 3px var(--working)); animation: kid-glow 1.6s ease-in-out infinite; }
+.kids > li.k-waiting::after { border-color: var(--waiting); }
+.kids > li.awt::after { border-style: dashed; height: 15px; }
+.kids .srow.child { padding-left: 38px; }
+.kids .srow.child .t::before { content: none; }
+.srow .s .pc { font-weight: 600; color: var(--ap-off); }
+.srow.landed { animation: kid-land 1.5s ease-out; }
+.pips { display: inline-flex; gap: 3px; align-items: center; vertical-align: -1px; }
+.pips i { width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
+.pips i.on { background: var(--accent); box-shadow: 0 0 6px -1px var(--accent); }
+.pips i.on.ex { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); } /* Exited, still counts */
+.pips i.req { box-shadow: inset 0 0 0 1.5px var(--ap-waiting); background: var(--ap-waiting-tint); animation: pip-breathe 2.4s ease-in-out infinite; }
+.awt-tog { width: 100%; display: flex; gap: 7px; align-items: center; border: 0; background: transparent; border-radius: 7px; padding: 3px 8px 3px 38px; font-size: 11.5px; color: var(--muted); text-align: left; min-width: 0; }
+.awt-tog:hover { background: var(--sunken); color: var(--fg); }
+.awt-tog b { font-weight: 600; color: var(--fg); white-space: nowrap; }
+.awt-tog > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.awt-tog .caret { width: 9px; flex: none; display: inline-block; transition: transform .25s cubic-bezier(.3,.7,.3,1.3); }
+.awt-tog[aria-expanded="true"] .caret { transform: rotate(90deg); }
+.awt-list { list-style: none; margin: 2px 0 2px; padding: 0 8px 0 50px; display: grid; gap: 3px; animation: awt-in .3s cubic-bezier(.2,.7,.2,1); }
+.awt-list li { display: grid; grid-template-columns: 8px minmax(0,1fr) auto; gap: 7px; align-items: center; font-family: var(--f-mono); font-size: 11px; color: var(--muted); }
+.awt-list li i { width: 7px; height: 7px; border-radius: 1.5px; transform: rotate(45deg); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--muted) 70%, transparent); }
+.awt-list li span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.awt-note { margin: 2px 8px 6px 50px; overflow-wrap: anywhere; font-size: 11px; color: var(--muted); animation: awt-in .3s .05s cubic-bezier(.2,.7,.2,1) both; }
+/* Session page: the Parent Session or Child Sessions strip under the header */
+.kin { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 10px 18px; border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent-soft) 80%, transparent), transparent 72%); animation: ap-slide .35s ease-out; }
+.kin.closed { background: linear-gradient(90deg, var(--ap-off-tint), transparent 72%); }
+.kin-k { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; display: inline-flex; gap: 8px; align-items: center; }
+.kin-up { font-size: 14px; color: var(--accent); letter-spacing: 0; }
+.kin.closed .kin-up { color: var(--ap-off); }
+.kin-card { display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 3px 6px 3px 10px; font-size: 12.5px; max-width: 100%; min-width: 0;
+  transition: border-color .2s, box-shadow .2s, transform .2s; }
+button.kin-card:hover { border-color: var(--accent); box-shadow: 0 6px 16px -10px var(--accent); transform: translateY(-1px); }
+.kin-card b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.kin-card span.agent { border: 0; padding: 0; color: var(--muted); }
+.kin-card .dot { flex: none; }
+.kin-card.req { border-style: dashed; border-color: color-mix(in srgb, var(--ap-waiting) 60%, var(--line)); background: var(--ap-waiting-tint); }
+.kin-card.req .crumb { font-size: 11.5px; padding-right: 4px; }
+.kin-ring { width: 9px; height: 9px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ap-waiting); animation: pip-breathe 2.4s ease-in-out infinite; }
+.kin-card.gone { border-style: dashed; background: transparent; color: var(--muted); padding-right: 10px; }
+.kin-card.gone b { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); font-weight: 500; }
+.kin-pc { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; color: var(--ap-off); background: var(--ap-off-tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-off) 35%, transparent); }
+.kin-note { flex-basis: 100%; font-size: 12px; color: var(--muted); }
+/* Inbox: Child Session request */
+.ibox.creq { position: relative; padding-left: 18px; border-color: color-mix(in srgb, var(--kc) 30%, var(--line)); animation: stop-in .45s cubic-bezier(.2,.8,.3,1.1);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--kc) 9%, var(--surface)) 0%, var(--surface) 46%); box-shadow: 0 10px 28px -22px var(--kc); }
+.ibox.creq::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: linear-gradient(var(--kp), var(--kc)); box-shadow: 0 0 10px color-mix(in srgb, var(--kc) 55%, transparent); }
+.ibox.creq.stop { border-color: color-mix(in srgb, var(--ap-waiting) 45%, var(--line)); background: linear-gradient(100deg, color-mix(in srgb, var(--ap-waiting-tint) 70%, var(--surface)) 0%, var(--surface) 46%); box-shadow: 0 10px 28px -20px var(--ap-waiting-glow); }
+.ibox.creq.stop::before { background: var(--ap-waiting); box-shadow: 0 0 10px var(--ap-waiting-glow); }
+.ibox.creq.still { animation: none; }
+.ibox.creq.leaving { animation: stop-out .42s ease-in forwards; }
+.ibox.creq .acts { align-self: start; padding-top: 4px; }
+.ibox.creq .kind { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.ibox.creq .kind strong { font-family: var(--f-display); font-size: 15px; letter-spacing: -.01em; }
+.ibox.creq .why { margin-top: 4px; font-size: 13px; color: var(--fg); }
+.creq-top { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin-top: 10px; padding: 10px 12px; border-radius: 9px; background: color-mix(in srgb, var(--bg) 70%, var(--surface)); border: 1px solid var(--line); max-width: 760px; }
+.creq-kv { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 7px 12px; margin: 0; font-size: 12.5px; align-items: baseline; min-width: 0; flex: 1 1 280px; }
+.creq-kv dt { color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.creq-kv dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; min-width: 0; }
+.creq-kv dd small { color: var(--muted); font-size: 11.5px; }
+.creq-kv dd .btn .dot { display: inline-block; margin-right: 6px; }
+svg.spawn { width: 250px; max-width: 100%; height: auto; flex: none; overflow: visible; }
+.spawn .sp-main { fill: none; stroke: color-mix(in srgb, var(--muted) 45%, var(--line)); stroke-width: 2.5; stroke-linecap: round; }
+.spawn .sp-par { fill: none; stroke: var(--kp); stroke-width: 2.5; stroke-linecap: round; }
+.spawn .sp-kid { fill: none; stroke: var(--kc); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 5 5; animation: fl-flow .9s linear infinite; filter: drop-shadow(0 0 3px var(--kc)); }
+.spawn .sp-cm { fill: var(--surface); stroke: color-mix(in srgb, var(--muted) 70%, var(--line)); stroke-width: 2; }
+.spawn .sp-base { fill: var(--surface); stroke: var(--kc); stroke-width: 2.5; }
+.spawn .sp-pc { fill: var(--surface); stroke: var(--kp); stroke-width: 2; }
+.spawn .sp-ph { fill: var(--kp); }
+.spawn .sp-wip { fill: none; stroke: var(--kp); stroke-width: 1.5; stroke-dasharray: 2 2.5; opacity: .75; }
+.spawn .sp-new { fill: var(--surface); stroke: var(--kc); stroke-width: 2; stroke-dasharray: 3 2.4; }
+.spawn .sp-ring { fill: none; stroke: var(--kc); stroke-width: 1.5; transform-box: fill-box; transform-origin: center; animation: fl-ring 1.8s cubic-bezier(.2,.6,.3,1) infinite; }
+.spawn text { font-family: var(--f-mono); font-size: 9.5px; fill: var(--muted); }
+.spawn text.kp { fill: var(--kp); font-weight: 500; } .spawn text.kc { fill: var(--kc); font-weight: 500; }
+.creq-code { position: relative; margin-top: 10px; max-width: 760px; background: var(--term-bg); color: var(--term-fg); border-radius: 9px; padding: 26px 0 10px; font-family: var(--f-mono); font-size: 12px; line-height: 1.6; overflow: hidden; }
+.creq-code .lang { position: absolute; top: 7px; left: 14px; font-family: var(--f-body); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; opacity: .55; }
+.creq-code ol { margin: 0; padding: 0 14px 0 0; list-style: none; counter-reset: ln; overflow-x: auto; }
+.creq-code li { counter-increment: ln; white-space: pre; min-height: 1.6em; }
+.creq-code li::before { content: counter(ln); display: inline-block; width: 30px; margin-right: 12px; text-align: right; opacity: .32; user-select: none; }
+.creq-code li.more { animation: ap-slide .35s ease-out both; }
+.creq-code.folded::after { content: ""; position: absolute; inset: auto 0 0 0; height: 72px; background: linear-gradient(transparent, var(--term-bg) 85%); pointer-events: none; }
+.creq-fold { display: flex; justify-content: center; max-width: 760px; margin-top: -15px; position: relative; }
+.creq-fold .btn { border-radius: 999px; box-shadow: 0 6px 18px -8px rgba(0,0,0,.45); }
+/* Close dialog of a Parent with open Children */
+.kc-sec h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.kc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.kc-list li { display: grid; grid-template-columns: 10px minmax(0,1fr) auto auto; gap: 3px 10px; align-items: center; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font-size: 13px; transition: background .3s, border-color .3s; }
+.kc-list li .t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .3s; }
+.kc-list li .mono { grid-column: 2; font-size: 11.5px; color: var(--muted); }
+.kc-list li .kc-fate { grid-column: 3 / 5; grid-row: 2; justify-self: end; font-size: 11px; font-weight: 600; padding: 0 8px; border-radius: 999px; color: var(--ap-done); background: var(--ap-done-tint); }
+.kc-list li.closing { border-color: color-mix(in srgb, var(--ap-failed) 40%, var(--line)); background: var(--ap-failed-tint); }
+.kc-list li.closing .t { text-decoration: line-through; color: var(--muted); }
+.kc-list li.closing .kc-fate { color: var(--ap-failed); background: var(--surface); }
+.actd-note.kc-req { background: var(--sunken); border-color: var(--line); }
+.kc-prev { display: grid; gap: 6px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 9px; background: var(--bg); }
+.kc-cap { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+.kc-tree { display: grid; gap: 4px; font-size: 12.5px; }
+.kc-node { position: relative; display: flex; gap: 8px; align-items: center; min-width: 0; transition: transform .6s cubic-bezier(.2,.8,.2,1), opacity .4s; }
+.kc-node > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .3s; }
+.kc-node .dot { flex: none; }
+.kc-node small { font-size: 10.5px; font-weight: 600; color: var(--ap-off); background: var(--ap-off-tint); border-radius: 999px; padding: 0 7px; white-space: nowrap; opacity: 0; transition: opacity .4s .3s; }
+.kc-node .kc-x { font-style: normal; font-size: 11px; color: var(--ap-failed); opacity: 0; transition: opacity .3s; }
+.kc-node.kid { transform: translateX(20px); }
+.kc-node.kid::before { content: ""; position: absolute; left: -15px; top: -8px; width: 10px; height: 16px; border: 0 solid color-mix(in srgb, var(--muted) 40%, var(--line)); border-left-width: 1.5px; border-bottom-width: 1.5px; border-bottom-left-radius: 7px; transition: opacity .3s; }
+.kc-tree.keep .par, .kc-tree.all .kc-node { opacity: .45; }
+.kc-tree.keep .par > span:nth-child(2), .kc-tree.all .kc-node > span:nth-child(2) { text-decoration: line-through; color: var(--muted); }
+.kc-tree.keep .kc-x, .kc-tree.all .kc-x { opacity: 1; }
+.kc-tree.keep .kid { transform: none; }
+.kc-tree.keep .kid::before { opacity: 0; }
+.kc-tree.keep .kid small { opacity: 1; }
+/* Feature page: every reason Autopilot gives */
+.ap-reasons { list-style: none; margin: 4px 14px 2px; padding: 0; display: grid; gap: 5px; position: relative; }
+.ap-reasons li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 12.5px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--t) 60%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 25%, transparent); }
+.ap-reasons li > i { font-style: normal; color: var(--c); width: 12px; text-align: center; font-size: 11px; }
+.ap-reasons li[data-ap="idle"] > i::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--c); }
+.ap-reasons li .btn { margin-left: auto; }
+.ap-reasons li:first-child { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent), 0 6px 18px -12px var(--g); }
+@keyframes kid-glow { 50% { filter: drop-shadow(0 0 5px var(--working)); opacity: .7; } }
+@keyframes kid-land { 0%, 25% { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 18px -4px var(--accent); } 100% { background: transparent; box-shadow: none; } }
+@keyframes pip-breathe { 50% { box-shadow: inset 0 0 0 1.5px var(--ap-waiting), 0 0 8px var(--ap-waiting-glow); } }
+@keyframes awt-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .kids > li::after, .srow.landed, .pips i, .kin-ring, .awt-list, .awt-note, .awt-tog .caret, .kin, .kin-card, .ibox.creq, .ibox.creq.leaving, .spawn *, .creq-code li, .kc-node, .kc-node *, .kc-list li { animation: none !important; transition: none !important; }
+}
+@media (max-width: 720px) { .creq-top { padding: 10px; } svg.spawn { width: 100%; } .kin { padding: 10px 12px; } }
+
 /* ---------- Autopilot status (#202, ADR 0013) ----------
    One colour per Autopilot status: a base for text and marks, a soft tint for backgrounds, a glow for the live pulse.
    The names are meant to be copied into web/src/styles.css as they are (ADR 0012).
@@ -843,6 +983,10 @@ const projects = [
     { path: "25-keep-branch", branch: "25-keep-branch", url: "https://github.com/example/fullharness/tree/25-keep-branch" },
     { path: "impl-spec-7-t13", branch: "impl-spec-7-t13", agentWt: true },
     { path: "wt-porcelain-check", branch: "wt-porcelain-check" },
+    { path: "14-start-dialog", branch: "14-start-dialog" },
+    /* ADR 0019: Claude Code's subagent Worktrees inside #10's Worktree. The rail shows them under that Session, not here. */
+    { path: "10-permission-card/.claude/worktrees/agent-a3f19c", branch: "worktree-agent-a3f19c", agentWt: true, in: "10-permission-card" },
+    { path: "10-permission-card/.claude/worktrees/agent-7b20e4", branch: "worktree-agent-7b20e4", agentWt: true, in: "10-permission-card" },
   ]},
   { id: "io", name: "inventory-operator", tracker: "GitHub", url: "https://github.com/example/inventory-operator", worktrees: [
     { path: "inventory-operator", branch: "main" },
@@ -870,7 +1014,7 @@ let sessions = [
       { r: "tool", k: "Edit", d: "GLOSSARY.md", s: "ok", diff: L("@@ ## Sessions", " **Inbox**:", "-The single list of everything waiting for the user's answer.", "+The single list of everything waiting for the user's answer.", "+Answers are one-shot: no remembered rules.") },
       { r: "tool", k: "Edit", d: "internal/acp/client.go", s: "ok", diff: L("@@ func (c *Client) onRequestPermission", "-\treturn c.ask(req)", "+\tc.inbox.Push(req)", "+\treturn <-req.Answer") },
       { r: "perm" },
-      { r: "tool", k: "fh", d: "start_session(copilot, inbox-ui-sketch, \"Sketch the Inbox list…\")", s: "run", st: "Pending approval", out: "id: req_51\nstatus: pending approval (waiting in your Inbox)" },
+      { r: "tool", k: "fh", d: "start_session(copilot, inbox-ui-sketch, \"Sketch the Inbox list…\")", s: "run", st: "Pending approval", req: "req_51", out: "id: req_51\nstatus: pending approval (waiting in your Inbox)" },
     ] },
   { id: "s3", title: "#14 List all git worktrees", project: "fh", wt: "14-worktree-list", agent: "opencode", state: "waiting", fid: "f-wt", ticket: 14,
     acp: "ses_02be…91d", started: "12 min ago", mode: "build", model: "GPT-6", usage: "18% context",
@@ -881,6 +1025,7 @@ let sessions = [
       { r: "agent", t: L("Ticket #14: list every git worktree of a Project. Worktrees fullharness didn't create are **Agent worktrees** (read-only).", "", "Plan:", "1. Write a failing test against a temp repo with 3 worktrees", "2. Parse `--porcelain` output", "3. Mark Agent worktrees") },
       { r: "tool", k: "Write", d: "internal/worktree/list_test.go", s: "ok", out: "func TestListMarksAgentWorktrees(t *testing.T) { … }" },
       { r: "tool", k: "Run", d: "go test ./internal/worktree/", s: "ok", out: "--- FAIL: TestListMarksAgentWorktrees (0.01s)\n    list_test.go:31: got 0 worktrees, want 3" },
+      { r: "tool", k: "fh", d: "start_session(opencode, 14-locked-fixtures, \"Add test fixtures for…\")", s: "run", st: "Pending approval", req: "req_57", out: "id: req_57\nstatus: pending approval (waiting in your Inbox)" },
       { r: "perm" },
     ] },
   { id: "s6", parent: "s3", title: "Check porcelain output across git versions", project: "fh", wt: "wt-porcelain-check", agent: "claude", state: "idle", fid: "f-wt",
@@ -889,6 +1034,13 @@ let sessions = [
     msgs: [
       { r: "user", t: "Started by OpenCode (#14): Check whether `git worktree list --porcelain` output differs between git 2.39 and 2.54. Report differences only." },
       { r: "agent", t: L("No differences that affect parsing.", "", "| git | Extra line | Parser |", "|---|---|---|", "| 2.39 | — | ok |", "| 2.54 | `locked <reason>` | skip unknown keys |") },
+    ] },
+  /* ADR 0019: an Exited Child still counts towards its Parent's 3 open Children until it is Closed. */
+  { id: "s15", parent: "s3", title: "Mark Agent worktrees in the Start dialog", project: "fh", wt: "14-start-dialog", agent: "copilot", state: "exited", exit: "Agent exited", canReopen: false, fid: "f-wt",
+    acp: "ses_1d7f…b52", started: "34 min ago", git: { ahead: 1, behind: 0, files: [], pr: null },
+    msgs: [
+      { r: "user", t: "Started by OpenCode (#14): In the Start dialog, disable Agent worktrees and say why. Commit on this branch; don't open a PR." },
+      { r: "agent", t: "Committed `3c1e9a0`: Agent worktrees show disabled, with “Agent worktree” after the path." },
     ] },
   { id: "s2", title: "#12 Token usage in the Session header", project: "fh", wt: "12-session-usage", agent: "copilot", state: "working", fid: "f-acp", ticket: 12,
     acp: "sess_2b9d…e04", started: "26 min ago",
@@ -1020,10 +1172,8 @@ const factory = {
       tickets: [ { n: 40, t: "Template file format", stage: "Shipped", file: ".scratch/flow-templates/issues/40-template-file-format.md" }, { n: 41, t: "Template picker", stage: "Implementing", sid: "s8", file: ".scratch/flow-templates/issues/41-template-picker.md" }, { n: 42, t: "Preview a template", stage: "Startable", file: ".scratch/flow-templates/issues/42-preview-a-template.md" }, { n: 43, t: "Share a template", stage: "Startable", file: ".scratch/flow-templates/issues/43-share-a-template.md" } ] },
   ],
 };
-/* Child Session requests made through fh's MCP tool start_session (ADR 0006); always need approval in the Inbox. */
-const spawns = [
-  { id: "r1", parent: "s1", agent: "copilot", branch: "inbox-ui-sketch", prompt: "Sketch the Inbox list UI in the web app: one row per pending request, Allow and Deny on each.", answer: null },
-];
+/* Child Session requests (ADR 0019): the example data is SPAWNS() in the Child Sessions section. */
+let spawns = [];
 const CHECKS = [
   "Spec has all six sections, none empty",
   "Spec has at least one Ticket",
@@ -1143,11 +1293,18 @@ const diffView = d => `<div class="diff">${d.split("\n").map(l => `<div class="$
 /* ---------- rail ---------- */
 function sRow(s, child) {
   const cur = ui.view === "sessions" && ui.current === s.id;
-  return `<li><button class="srow${child ? " child" : ""}" data-sid="${s.id}" aria-current="${cur}">
+  // ADR 0019: a Child whose Parent was Closed sits at the top level and says so; a Parent shows its open Children as pips.
+  const sub = child ? "Child Session · " : s.parent ? `<span class="pc">Parent closed</span> · ` : s.ticket ? `#${s.ticket} · ` : "";
+  const fam = !child && (kidsOf(s.id).length || reqsOf(s.id).length) ? ` · ${pips(s.id)}` : "";
+  return `<button class="srow${child ? " child" : ""}${s.landed ? " landed" : ""}" data-sid="${s.id}" aria-current="${cur}">
     <span class="dot ${s.state}"></span><span class="t">${esc(s.title)}</span><span class="state ${s.state}">${STATE_LABEL[s.state]}</span>
-    <span class="s">${child ? "Child Session · " : s.ticket ? `#${s.ticket} · ` : ""}${agentTag(s.agent)}</span></button></li>`;
+    <span class="s">${sub}${agentTag(s.agent)}${fam}</span></button>`;
 }
-const sTree = list => sorted(list.filter(s => !s.parent)).map(s => sRow(s) + sorted(sessions.filter(c => c.parent === s.id)).map(c => sRow(c, true)).join("")).join("");
+/* A Child hangs under its Parent; the Agent worktrees inside a Session's Worktree fold into one row under it (ADR 0019). */
+const sTree = list => sorted(list.filter(s => !s.parent || !sess(s.parent))).map(s => {
+  const kids = sorted(kidsOf(s.id)).map(c => `<li class="k-${c.state}">${sRow(c, true)}</li>`).join(""), awt = awtOf(s);
+  return `<li class="fam">${sRow(s)}${kids || awt.length ? `<ul class="kids">${kids}${awt.length ? awtRow(s, awt) : ""}</ul>` : ""}</li>`;
+}).join("");
 function renderRail() {
   const waiting = sessions.filter(s => s.state === "waiting").length;
   $("#sess-sum").textContent = `${sessions.length} Sessions · ${waiting} waiting`;
@@ -1168,7 +1325,7 @@ function renderRail() {
   $("#loose").innerHTML = loose.length ? sTree(loose) : `<li class="hint" style="padding:0 8px">None. Sessions started outside a Feature land here.</li>`;
   $("#ptree").innerHTML = projects.map(p => `
     <li class="proj"><div>${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.name}</a>` : p.name}${apSwitch(p)}<small>${p.tracker ?? "no tracker"}</small></div>${uiPathsLine(p)}
-      <ul class="wts">${p.worktrees.map(w => {
+      <ul class="wts">${p.worktrees.filter(w => !w.in).map(w => {
         // The most urgent state of the Worktree's Sessions; faint with none (#167).
         const st = sessions.filter(x => x.project === p.id && x.wt === w.path).map(x => x.state).sort((a, b) => STATE_ORDER[a] - STATE_ORDER[b])[0];
         return `<li class="wt"><span class="dot ${st || "none"}" role="img" aria-label="${st ? STATE_LABEL[st] : "No Session"}"></span><span title="${p.name}.worktrees/${w.path}">${w.url ? `<a href="${w.url}" target="_blank" rel="noopener">${w.path}</a>` : w.path}</span>${w.agentWt ? '<span class="tag">Agent worktree</span>' : ""}</li>`;
@@ -1240,6 +1397,7 @@ function renderSession() {
       ${s.state !== "exited" ? `<button class="btn small" style="margin-left:auto" data-closesess="${s.id}">Close Session</button>` : ""}
     </div>
     ${controls ? `<div class="mhead" style="padding-block:6px;gap:8px">${controls}</div>` : ""}
+    ${kinStrip(s)}
     <div class="chat" id="chat">${renderMsgs(s)}</div>
     ${composer(s)}`;
   const files = s.git.files.length
@@ -1259,8 +1417,6 @@ function renderSession() {
     ${gone ? "" : `<section><h3>Uncommitted · ${s.git.files.length}</h3>${files}</section>`}
     ${fx ? `<section><h3>${tk ? "Ticket" : "Feature"}</h3><div class="ticketcard">${tk ? `<span class="mono">#${tk.n}</span><strong>${esc(tk.t)}</strong>` : `<strong>${esc(fx.f.name)}</strong>`}<span class="crumb">${esc(fx.f.name)} · Stage: ${tk ? tk.stage : fx.f.stage}</span><button class="btn small" data-feat="${s.fid}" style="justify-self:start">Open Feature</button></div></section>`
       : `<section><h3>Feature</h3><p class="hint" style="margin:0 0 6px">Not part of a Feature.</p><button class="btn small" data-toast="Pick a Feature, or file this as a new Idea">Attach to a Feature…</button></section>`}
-    ${s.parent ? `<section><h3>Parent Session</h3><button class="btn small" data-open="${s.parent}">${esc(sess(s.parent).title)}</button></section>`
-      : sessions.some(c => c.parent === s.id) ? `<section><h3>Child Sessions · ${sessions.filter(c => c.parent === s.id).length} of 3</h3>${sessions.filter(c => c.parent === s.id).map(k => `<p style="margin:0 0 4px"><button class="btn small" data-open="${k.id}">${esc(k.title)}</button></p>`).join("")}</section>` : ""}
     <section><h3>Session</h3><dl class="kv"><dt>Agent</dt><dd>${AGENTS[s.agent].name}</dd><dt>ACP id</dt><dd class="mono">${s.acp}</dd><dt>Started</dt><dd>${s.started}</dd></dl>
       ${gone ? "" : `<p class="hint" style="margin-top:10px"><button class="btn small" data-rmwt="${s.id}" ${pr && pr.state === "merged" ? "" : "disabled"}>Remove Worktree</button></p>
       <p class="hint">Offered once the branch is merged (fh fetches first), has no uncommitted changes, and the Session is closed. One click closes the Session and removes the Worktree.</p>`}</section>`;
@@ -1482,12 +1638,7 @@ function renderInbox() {
   const pend = sessions.filter(s => s.perm);
   const items = inboxItems();
   $("#main").innerHTML = `<div class="mhead"><h2>Inbox</h2><span class="crumb">Every Stop point that waits for you, every Ticket PR you can merge and every Spec you can close, then every pending permission request and Child Session request, oldest first.</span></div>
-    <div class="inbox">${items.map(x => x.stop ? stopItem(x) : prItem(x)).join("")}${spawns.map(r => { const par = sess(r.parent); return `
-      <div class="ibox"><div>
-        <div class="meta">${agentTag(par.agent)}<span>${esc(feat(par.fid).f.name)}</span><button class="btn small" data-open="${par.id}">Open Session</button></div>
-        <div style="margin-top:6px"><strong>Start a Child Session</strong> — ${AGENTS[par.agent].name} wants to start ${AGENTS[r.agent].name} in a new Worktree <span class="mono">${r.branch}</span>. Auto-approve never covers this.</div><code>${esc(r.prompt)}</code></div>
-        <div class="acts">${r.answer ? `<span class="resolved">${r.answer}</span>` : `<button class="btn primary" data-spallow="${r.id}">Allow</button><button class="btn" data-spdeny="${r.id}">Deny</button>`}</div>
-      </div>`; }).join("")}${pend.map(s => { const fx = s.fid && feat(s.fid); return `
+    <div class="inbox">${items.map(x => x.stop ? stopItem(x) : prItem(x)).join("")}${spawns.map(creqItem).join("")}${creqDoneList()}${pend.map(s => { const fx = s.fid && feat(s.fid); return `
       <div class="ibox"><div>
         <div class="meta">${agentTag(s.agent)}<span>${fx ? esc(fx.f.name) : "Loose"}${s.ticket ? ` · #${s.ticket}` : ""}</span><button class="btn small" data-open="${s.id}">Open Session</button></div>
         <div style="margin-top:6px"><strong>${s.perm.kind}</strong> — ${inline(s.perm.why)}</div><code>${esc(s.perm.cmd)}</code></div>
@@ -1676,7 +1827,7 @@ function apPanel(pid, f) {
     <h3><span>Autopilot</span>${sw}</h3>
     <div class="ap-head">${apBadge(ap, { lg: true, key: f.id + ":lg", fid: f.id })}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}
       ${ap.st === "off" && ap.why === "project" ? `<span class="ap-offcta"><button class="btn primary small" data-apswitch="${pid}">Turn on Autopilot for ${p.name}</button></span>` : ""}
-      ${note ? `<span class="ap-note">${esc(note)}</span>` : ""}</div>
+      ${note ? `<span class="ap-note">${esc(note)}</span>` : ""}</div>${apReasons(ap)}
     <div class="flow-wrap">${flowGraph(pid, f, ap)}</div>${FLOW_LEGEND}</section>`;
 }
 // The live pulse: the current tool call changes as the turn goes on; fh pushes each one over the WebSocket.
@@ -1879,6 +2030,228 @@ $("#demo").addEventListener("change", e => {
   render();
   if (v === "sp-shot") openShot("sp2", 0);
   if (v === "sp-paths") openUiPaths("fh");
+});
+
+/* ---------- Child Sessions (#339, Spec #318, ADR 0019) ----------
+   An Agent asks for a Child through fh's MCP tool start_session. A request over a limit (another Project, a Child
+   asking, a fourth open Child, a branch that exists) never gets here: fh refuses it and the Agent reads the reason as
+   the tool's answer. Every other request waits in the Inbox for Approve or Deny, Autopilot's too; auto-approve never
+   covers one. fh works the items out in Go (ADR 0013); here they are example data. */
+const PROMPT_R1 = L(
+  "Sketch the Inbox list UI in web/src/Inbox.tsx.", "",
+  "Context: I'm grilling Idea #31 (batch permission requests across",
+  "Sessions). The grilling settled these points; build only these:", "",
+  "1. One row per pending request, oldest first.",
+  "2. Each row shows the Session title, the Agent and the Feature.",
+  "3. Allow and Deny on each row. No \"Allow for this Session\".",
+  "4. A request answered in its Session leaves the list.",
+  "5. The tab title shows the count of pending requests.", "",
+  "Read first:", "- GLOSSARY.md (Inbox, Session, Waiting)", "- docs/adr/0009-inbox-batching.md", "- docs/design/fh-mockup.html, the Inbox tab", "",
+  "Out of scope:", "- Remembered rules", "- Desktop notifications", "- Any Go code under internal/", "",
+  "Steps:", "1. Write a failing Playwright test in web/e2e/inbox.spec.ts", "   that loads the fake agent with 3 pending requests.",
+  "2. Add the Inbox list component and wire it to the", "   permission events from the WebSocket.", "3. Run make check.",
+  "4. Commit on this branch. Don't open a PR; I'll review", "   the branch first.", "",
+  "When you finish, reply with:", "- the files you changed", "- what make check printed", "- anything you couldn't do");
+const PROMPT_R3 = L(
+  "Add test fixtures for `git worktree list --porcelain` output",
+  "with locked and prunable worktrees, from git 2.39 and 2.54.",
+  "Put them in internal/worktree/testdata/.",
+  "Don't change list.go; I'm editing it in my Worktree.",
+  "Reply with the fixture file names.");
+const PROMPT_R2 = L(
+  "Add a session/load mode to the fake agent in internal/acp/fakeagent.",
+  "It answers session/load with a stored history of 3 messages:",
+  "one user message, one tool call, one Agent reply.", "",
+  "Only the fake agent. I'm changing internal/acp/load.go myself.",
+  "Run go test ./internal/acp/fakeagent/ and commit on this branch.",
+  "Reply with the flag that turns the mode on.");
+const SPAWNS = () => [
+  { id: "r1", req: "req_51", parent: "s1", agent: "copilot", branch: "inbox-ui-sketch", base: "main", since: "6 min ago", title: "Sketch the Inbox list UI", prompt: PROMPT_R1 },
+  { id: "r3", req: "req_57", parent: "s3", agent: "opencode", branch: "14-locked-fixtures", base: "main", since: "3 min ago", title: "Porcelain fixtures for locked worktrees", prompt: PROMPT_R3 },
+];
+spawns = SPAWNS();
+let creqDone = [], kclose = null;
+const creqNote = {}, creqAll = {}, awtOpen = {}; // Deny note open, prompt shown in full, Agent worktrees expanded
+const kidsOf = id => sessions.filter(c => c.parent === id);
+const reqsOf = id => spawns.filter(r => r.parent === id);
+// Agent worktrees whose folder lies inside this Session's Worktree (ADR 0019). fh offers nothing on them.
+const awtOf = s => (proj(s.project).worktrees || []).filter(w => w.in && w.in === s.wt);
+/* Up to 3 open Children: filled for each one (hollow when Exited, it still counts), dashed for a request in the Inbox. */
+function pips(id) {
+  const kids = kidsOf(id), reqs = reqsOf(id).length, label = `${kids.length} of 3 Child Sessions open${reqs ? `, ${reqs} request${reqs > 1 ? "s" : ""} in the Inbox` : ""}`;
+  return `<span class="pips" role="img" aria-label="${label}" title="${label}">${[0, 1, 2].map(i => i < kids.length ? `<i class="on${kids[i].state === "exited" ? " ex" : ""}"></i>` : i < kids.length + reqs ? `<i class="req"></i>` : "<i></i>").join("")}</span>`;
+}
+function awtRow(s, list) {
+  const open = !!awtOpen[s.id], p = proj(s.project);
+  return `<li class="awt"><button class="awt-tog" data-awt="${s.id}" aria-expanded="${open}"><span class="caret" aria-hidden="true">▸</span><b>${list.length} Agent worktrees</b><span>from ${agentOf(s.agent).name}</span></button>
+    ${open ? `<ul class="awt-list">${list.map(w => `<li><i aria-hidden="true"></i><span title="${esc(p.name)}.worktrees/${esc(w.path)}">${esc(w.path.split("/").pop())}</span><span class="tag">read-only</span></li>`).join("")}</ul>
+      <p class="awt-note">In <span class="mono">${esc(s.wt)}/.claude/worktrees</span>. ${agentOf(s.agent).name} made them; fh offers no Start, Stop or Remove.</p>` : ""}</li>`;
+}
+/* The Session page: a Child names its Parent, a Parent lists its Children (ADR 0019). */
+function kinStrip(s) {
+  const card = (x, extra = "") => `<button class="kin-card" data-open="${x.id}"><span class="dot ${x.state}"></span><b>${esc(x.title)}</b>${agentTag(x.agent)}<span class="state ${x.state}">${STATE_LABEL[x.state]}</span>${extra}</button>`;
+  if (s.parent) {
+    const par = sess(s.parent), fx = s.fid && feat(s.fid);
+    if (!par) return `<div class="kin closed"><span class="kin-k"><span class="kin-up" aria-hidden="true">↰</span>Parent Session</span><span class="kin-card gone"><b>${esc(s.parentGone)}</b></span><span class="kin-pc">Parent closed</span>
+      <span class="kin-note">You kept this Session when you closed its Parent. It goes on ${fx ? `in ${esc(fx.f.name)}, at the top level in the rail` : "as a Loose Session"}. Close it like any other Session.</span></div>`;
+    return `<div class="kin"><span class="kin-k"><span class="kin-up" aria-hidden="true">↰</span>Parent Session</span>${card(par)}
+      <span class="kin-note">${agentOf(par.agent).name} asked for this Session and you approved it. Its own Worktree <span class="mono">${esc(s.wt)}</span>; the Parent reads its state and last reply with <span class="mono">get_session</span>.</span></div>`;
+  }
+  const kids = kidsOf(s.id), reqs = reqsOf(s.id);
+  if (!kids.length && !reqs.length) return "";
+  return `<div class="kin"><span class="kin-k">Child Sessions · ${kids.length} of 3 ${pips(s.id)}</span>${sorted(kids).map(k => card(k)).join("")}
+    ${reqs.map(r => `<button class="kin-card req" data-tabgo="inbox"><i class="kin-ring" aria-hidden="true"></i><b>${esc(r.title)}</b>${agentTag(r.agent)}<span class="crumb">waits in the Inbox</span></button>`).join("")}
+    <span class="kin-note">Open means not Closed, so an Exited Child still counts. fh refuses a fourth request before it reaches the Inbox.</span></div>`;
+}
+/* The new branch starts from main, like a Worktree from the Start dialog, not from the Parent's branch. */
+function spawnSvg(r, par) {
+  return `<svg class="spawn" viewBox="0 0 260 108" role="img" aria-label="${esc(r.branch)} starts from ${r.base}, not from ${esc(par.wt)}">
+    <path class="sp-main" d="M8,60 H198"/><path class="sp-par" d="M34,60 C50,60 42,26 60,26 H152"/><path class="sp-kid" d="M198,60 C214,60 206,90 222,90 H238"/>
+    <circle class="sp-cm" cx="34" cy="60" r="4"/><circle class="sp-cm" cx="116" cy="60" r="4"/><circle class="sp-base" cx="198" cy="60" r="5"/>
+    <circle class="sp-pc" cx="90" cy="26" r="4"/><circle class="sp-pc" cx="121" cy="26" r="4"/><circle class="sp-ph" cx="152" cy="26" r="5"/><circle class="sp-wip" cx="172" cy="26" r="5"/>
+    <circle class="sp-ring" cx="238" cy="90" r="5.5"/><circle class="sp-new" cx="238" cy="90" r="5.5"/>
+    <text x="8" y="77">${esc(r.base)}</text><text class="kp" x="60" y="13">${esc(par.wt)}</text><text x="182" y="29.5">uncommitted</text>
+    <text class="kc" x="212" y="105" text-anchor="end">${esc(r.branch)}</text><text x="198" y="47" text-anchor="middle">base</text></svg>`;
+}
+function creqItem(r) {
+  const par = sess(r.parent), p = proj(par.project), fx = par.fid && feat(par.fid), pa = agentOf(par.agent).name;
+  const lines = r.prompt.split("\n"), long = lines.length > 20, all = !!creqAll[r.id], shown = long && !all ? lines.slice(0, 20) : lines;
+  const open = creqNote[r.id] !== undefined, n = kidsOf(par.id).length;
+  const meta = `<div class="meta">${r.ap ? apBadge({ st: "waiting", stop: "Child Session request" }) : ""}${agentTag(par.agent)}<span>${p.name} · ${fx ? esc(fx.f.name) : "Loose"}${par.ticket ? ` · #${par.ticket}` : ""}</span><span>${r.since}</span><button class="btn small" data-open="${par.id}">Open Session</button></div>`;
+  const kind = `<div class="kind"><strong>Child Session request</strong><span class="crumb mono">${r.req}</span></div>
+    <div class="why">${pa} asks fh to start a Child Session for “${esc(par.title)}”. Auto-approve never covers this.${r.ap ? " It comes from an Autopilot Session, so Autopilot waits here too. The Child won't be an Autopilot Session." : ""}</div>`;
+  const top = `<div class="creq-top">${spawnSvg(r, par)}<dl class="creq-kv">
+      <dt>Parent</dt><dd><button class="btn small" data-open="${par.id}"><span class="dot ${par.state}"></span>${esc(par.title)}</button></dd>
+      <dt>Agent</dt><dd>${agentTag(r.agent)}<small>${r.agent === par.agent ? "the Parent's Agent" : `named in the request; the Parent runs ${pa}`}</small></dd>
+      <dt>Branch</dt><dd><span class="mono">${esc(r.branch)}</span><small>A new Worktree from ${esc(r.base)}, as from the Start dialog. Uncommitted work in ${esc(par.wt)} stays there.</small></dd>
+      <dt>Children</dt><dd>${pips(par.id)}<small>${n + 1} of 3 open after Approve</small></dd></dl></div>`;
+  const code = `<div class="creq-code${long && !all ? " folded" : ""}"><span class="lang">prompt · ${lines.length} lines</span><ol>${shown.map((l, i) => `<li${all && i >= 20 ? ' class="more"' : ""}>${esc(l)}</li>`).join("")}</ol></div>
+    ${long ? `<div class="creq-fold"><button class="btn small" data-creqall="${r.id}" aria-expanded="${all}">${all ? "Show less" : `Show all ${lines.length} lines`}</button></div>` : ""}`;
+  const note = !open ? "" : `<div class="note-box"><label for="creq-note-${r.id}">Note for ${pa} (optional)</label>
+    <textarea id="creq-note-${r.id}" data-creqnote="${r.id}" placeholder="Why not, or what to do instead">${esc(creqNote[r.id])}</textarea>
+    <span class="goes">fh answers <b class="mono">get_session(${r.req})</b> with “denied” and this note. Nothing is posted anywhere else. Leave it empty to deny without a note.</span>
+    <div class="row"><button class="btn" data-creqcancel="${r.id}">Cancel</button><button class="btn primary" data-creqdeny="${r.id}">Deny</button></div></div>`;
+  const acts = `<button class="btn primary" data-creqok="${r.id}">Approve</button><button class="btn" data-creqno="${r.id}" aria-expanded="${open}">Deny</button>`;
+  return `<div class="ibox creq${r.ap ? " stop" : ""}${entered("creq:" + r.id) ? " still" : ""}" data-creq="${r.id}"${r.ap ? ' data-ap="waiting"' : ""} style="--kp:${agentOf(par.agent).color};--kc:${agentOf(r.agent).color}"><div>${meta}${kind}${top}${code}${note}</div><div class="acts">${acts}</div></div>`;
+}
+function creqDoneList() {
+  if (!creqDone.length) return "";
+  return `<div class="justnow">${creqDone.map(d => { const fx = d.fid && feat(d.fid);
+    return `<div class="jn"><span class="ok" aria-hidden="true"${d.ok ? "" : ' style="color:var(--muted)"'}>${d.ok ? "✓" : "↩"}</span><strong>${d.text}</strong><span class="what">${d.what}</span>${d.sid && sess(d.sid) ? `<button class="btn small" data-open="${d.sid}">Open Child Session</button>` : ""}${d.ap && fx ? apBadge(apStatus(fx.pid, fx.f), { key: "creqjn:" + d.id, fid: d.fid }) + apLive(d.fid, apStatus(fx.pid, fx.f)) : ""}</div>`; }).join("")}</div>`;
+}
+/* Approve starts the Child through the same path as a new Session; Deny answers get_session. Either way fh steps that Project's Autopilot at once. */
+function creqAnswer(id, ok) {
+  const r = spawns.find(x => x.id === id); if (!r) return;
+  const par = sess(r.parent), note = (creqNote[id] || "").trim(), call = par.msgs.find(m => m.req === r.req);
+  spawns = spawns.filter(x => x !== r); delete creqNote[id];
+  if (ok) {
+    const kid = "k" + r.id;
+    proj(par.project).worktrees.push({ path: r.branch, branch: r.branch });
+    sessions.push({ id: kid, parent: par.id, title: r.title, project: par.project, wt: r.branch, agent: r.agent, state: "working", fid: par.fid,
+      acp: "sess_" + r.req.slice(4) + "a…e19", started: "just now", git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: r.prompt }], landed: true });
+    if (call) Object.assign(call, { st: "Approved", s: "ok", out: `id: ${r.req}\nstatus: approved · Child Session started in ${r.branch}` });
+    par.msgs.push({ r: "tool", k: "fh", d: `get_session(${r.req})`, s: "ok", out: "state: Working\nlast reply: (none yet)" });
+    creqDone.unshift({ id, ok, sid: kid, fid: par.fid, ap: r.ap, text: `Approved: ${agentOf(r.agent).name} in ${esc(r.branch)}`, what: `Child Session of “${esc(par.title)}” started` });
+    toast(`Child Session started: ${agentOf(r.agent).name} in ${r.branch}`);
+  } else {
+    if (call) Object.assign(call, { st: "Denied", s: "ok", out: `id: ${r.req}\nstatus: denied` });
+    par.msgs.push({ r: "tool", k: "fh", d: `get_session(${r.req})`, s: "ok", out: `status: denied${note ? `\nnote: ${note}` : ""}` });
+    creqDone.unshift({ id, ok, fid: par.fid, ap: r.ap, text: `Denied ${r.req}`, what: note ? `${esc(pa(par))} reads your note through get_session` : `${esc(pa(par))} reads “denied” through get_session` });
+    toast(`Denied · ${agentOf(par.agent).name} gets it through get_session`);
+  }
+  if (r.ap) AP[par.fid] = { st: "running", skill: "/implement", t: par.ticket, on: `#${par.ticket}`, tools: [`Run get_session(${r.req})`, "Edit internal/acp/load.go (+12 −2)", "Run go test ./internal/acp/"] };
+  setTimeout(() => sessions.forEach(x => delete x.landed), 1600);
+}
+const pa = s => agentOf(s.agent).name;
+/* Close a Parent with open Children or pending requests: one in-app dialog. "Also close them" starts unticked. */
+function openCloseParent(s) { kclose = { sid: s.id, also: false }; drawCloseParent(); }
+function drawCloseParent() {
+  const s = sess(kclose.sid), kids = sorted(kidsOf(s.id)), reqs = reqsOf(s.id), also = kclose.also;
+  const fate = k => also ? "closed first" : k.state === "exited" ? "kept, Exited" : "keeps running";
+  const node = (x, cls, extra = "") => `<div class="kc-node ${cls}"><span class="dot ${x.state}"></span><span>${esc(x.title)}</span>${extra}</div>`;
+  $("#overlay").innerHTML = `<div class="scrim" data-close="1"><div class="modal act kclose" role="dialog" aria-modal="true" aria-label="Close ${esc(s.title)}"${also ? ' data-ap="failed"' : ""}><div class="actd-glow"></div>
+    <form id="kc-form"><div class="actd-head"><span class="actd-kind">Close Session</span><h3>Close “${esc(s.title)}”?</h3>
+      <span class="crumb">${s.state === "exited" ? "" : `${pa(s)} is stopped first. `}The Worktree <span class="mono">${esc(s.wt)}</span> and its commits stay.</span></div>
+    ${kids.length ? `<div class="kc-sec"><h4>Open Child Sessions · ${kids.length}</h4><ul class="kc-list">${kids.map(k => `<li class="${also ? "closing" : ""}"><span class="dot ${k.state}"></span><span class="t">${esc(k.title)}</span>${agentTag(k.agent)}<span class="mono">${esc(k.wt)}</span><span class="kc-fate">${fate(k)}</span></li>`).join("")}</ul></div>
+      <div class="actd-note caution"><span><b>The Children don't close with it unless you say so.</b> Unticked, they keep running in ${s.fid ? esc(feat(s.fid).f.name) : "Loose Sessions"}. In the rail they move to the top level, and their Parent Session section says “Parent closed”.</span>
+        <label class="toggle"><input type="checkbox" id="kc-also"${also ? " checked" : ""}><span>Also close them<small>fh closes each Child, then this Session. Their Worktrees and commits stay.</small></span></label></div>
+      <div class="kc-prev" aria-hidden="true"><span class="kc-cap">In the rail after Close</span><div class="kc-tree before">${node(s, "par", `<i class="kc-x">✕</i>`)}${kids.map(k => node(k, "kid", `<small>Parent closed</small>`)).join("")}</div></div>` : ""}
+    ${reqs.length ? `<div class="actd-note kc-req"><span><b>${reqs.length} Child Session request${reqs.length > 1 ? "s leave" : " leaves"} the Inbox.</b> fh answers ${reqs.map(r => `<span class="mono">${r.req}</span>`).join(", ")} as denied, with the reason “Parent closed”.</span></div>` : ""}
+    <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary" id="kc-go" style="background:var(--bad);border-color:var(--bad)">${also && kids.length ? `Close ${kids.length + 1} Sessions` : "Close Session"}</button></div></form></div></div>`;
+  const tree = $(".kc-tree");
+  if (tree) requestAnimationFrame(() => requestAnimationFrame(() => { tree.classList.remove("before"); tree.classList.add(also ? "all" : "keep"); }));
+  $("#kc-also")?.addEventListener("change", e => {
+    kclose.also = e.target.checked; const a = kclose.also;
+    $(".modal.kclose").toggleAttribute("data-ap", a); if (a) $(".modal.kclose").dataset.ap = "failed";
+    document.querySelectorAll(".kc-list li").forEach((li, i) => { li.classList.toggle("closing", a); li.querySelector(".kc-fate").textContent = fate(kids[i]); });
+    tree.className = `kc-tree ${a ? "all" : "keep"}`;
+    $("#kc-go").textContent = a ? `Close ${kids.length + 1} Sessions` : "Close Session";
+  });
+  $("#kc-form").addEventListener("submit", e => { e.preventDefault(); closeParent(); });
+  $("#kc-go").focus();
+}
+function closeParent(o = {}) {
+  const s = sess(kclose.sid), kids = kidsOf(s.id), also = kclose.also;
+  reqsOf(s.id).forEach(r => {
+    creqDone.unshift({ id: r.id, ok: false, fid: s.fid, text: `Denied ${r.req}`, what: `“Parent closed”: “${esc(s.title)}” was closed while its request waited` }); });
+  spawns = spawns.filter(r => r.parent !== s.id);
+  if (also) sessions = sessions.filter(x => x.parent !== s.id);
+  else kids.forEach(k => { k.parentGone = s.title; k.landed = true; });
+  sessions = sessions.filter(x => x.id !== s.id); kclose = null;
+  closeOverlay(); toast(also ? `Closed ${s.title} and ${kids.length} Child Session${kids.length === 1 ? "" : "s"}` : `Closed ${s.title}${kids.length ? ` · ${kids.length} Child Session${kids.length === 1 ? "" : "s"} kept` : ""}`);
+  if (o.stay) return; // Show state opens the kept Child next
+  ui.view = s.fid ? "feature" : "factory"; if (s.fid) ui.feature = s.fid;
+  render(); setTimeout(() => sessions.forEach(x => delete x.landed), 1600);
+}
+/* The Feature page lists every reason Autopilot gives (ADR 0017); a Child Session request is a Stop point (ADR 0019). */
+const apReasons = ap => ap.reasons ? `<ul class="ap-reasons" aria-label="Why Autopilot waits">${ap.reasons.map(x => `<li data-ap="${x.st}"><i aria-hidden="true">${AP_GLYPH[x.st] || ""}</i><span>${x.t}</span>${x.act || ""}</li>`).join("")}</ul>` : "";
+function kidApSetup() {
+  proj("fh").worktrees.push({ path: "11-session-load", branch: "11-session-load" });
+  sessions.push({ id: "s16", title: "#11 Reopen a Session via session/load", project: "fh", wt: "11-session-load", agent: "claude", state: "working", fid: "f-acp", ticket: 11,
+    acp: "sess_e2c4…7a1", started: "18 min ago", mode: "default", model: "Opus 5.5", usage: "24% context · $0.58", git: { ahead: 2, behind: 0, files: [["M", "internal/acp/load.go"]], pr: null },
+    msgs: [{ r: "user", t: "/implement #11" }, { r: "agent", t: "Plan: load the history with `session/load`, then replay it into the Session view. I'll hand the fake agent's load mode to a Child Session so I can keep working on `load.go`." },
+      { r: "tool", k: "fh", d: "start_session(claude, 11-load-fixtures, \"Add a session/load mode…\")", s: "run", st: "Pending approval", req: "req_60", out: "id: req_60\nstatus: pending approval (waiting in your Inbox)" }] });
+  Object.assign(feat("f-acp").f.tickets.find(t => t.n === 11), { stage: "Implementing", startable: false, sid: "s16" });
+  AP["f-acp"] = { st: "waiting", stop: "Child Session request", t: 11, on: "#11", note: "#11's Autopilot Session asks for a Child Session. Autopilot starts nothing more here until you Approve or Deny it in the Inbox.",
+    reasons: [{ st: "waiting", t: "<b>Child Session request</b> · Claude Code in <span class=\"mono\">11-load-fixtures</span>, from #11's Session", act: `<button class="btn small" data-tabgo="inbox">Open in Inbox</button>` },
+      { st: "waiting", t: "<b>Screenshot review</b> · PR #21 for #10", act: `<button class="btn small" data-tabgo="inbox">Open in Inbox</button>` },
+      { st: "idle", t: "Ticket #13 blocked by #11" }] };
+  spawns.push({ id: "r2", req: "req_60", parent: "s16", agent: "claude", branch: "11-load-fixtures", base: "main", since: "just now", ap: true, title: "Fake agent mode for session/load", prompt: PROMPT_R2 });
+}
+document.addEventListener("input", e => { const t = e.target.closest?.("[data-creqnote]"); if (t) creqNote[t.dataset.creqnote] = t.value; });
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-awt], [data-creqok], [data-creqno], [data-creqdeny], [data-creqcancel], [data-creqall]"); if (!b) return;
+  const d = b.dataset;
+  if (d.awt) { awtOpen[d.awt] = !awtOpen[d.awt]; return renderRail(); }
+  if (d.creqall) { creqAll[d.creqall] = !creqAll[d.creqall]; return render(); }
+  if (d.creqno) { creqNote[d.creqno] = creqNote[d.creqno] ?? ""; render(); return $(`#creq-note-${d.creqno}`)?.focus(); }
+  if (d.creqcancel) { delete creqNote[d.creqcancel]; return render(); }
+  const id = d.creqok || d.creqdeny, el = $(`.ibox[data-creq="${id}"]`);
+  if (el) el.classList.add("leaving");
+  setTimeout(() => { creqAnswer(id, !!d.creqok); render(); }, REDUCED() ? 0 : 400);
+});
+// Show state: each Child Session state, reached the same way a click would. The options sit in their own group.
+$("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Child Sessions (#339)">${[
+  ["kid-rail", "Rail: Agent worktrees under #10, expanded"], ["kid-parent", "Session page: a Parent, Child Sessions · 2 of 3"], ["kid-child", "Session page: a Child and its Parent Session"],
+  ["kid-all", "Inbox: Child Session request, Show all"], ["kid-deny", "Inbox: Deny a Child Session request, note open"], ["kid-after", "Inbox: after Approve and Deny"],
+  ["kid-ap", "Inbox: Autopilot waits at a Child Session request"], ["kid-apfeat", "Feature page: Autopilot waits at a Child Session request"],
+  ["kid-close", "Close dialog: a Parent with open Children"], ["kid-closeall", "Close dialog: Also close them ticked"], ["kid-closed", "After Close: Children kept, Parent closed"],
+].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`);
+$("#demo").addEventListener("change", e => {
+  const v = e.target.value;
+  spawns = SPAWNS(); creqDone = []; kclose = null; [creqNote, creqAll, awtOpen].forEach(o => { for (const k in o) delete o[k]; });
+  if (!v.startsWith("kid-")) return;
+  if (v === "kid-rail") { awtOpen.s10 = true; return go("s10"); }
+  if (v === "kid-parent") return go("s3");
+  if (v === "kid-child") return go("s6");
+  if (v === "kid-closed") { kclose = { sid: "s3", also: false }; closeParent({ stay: true }); sessions.forEach(x => delete x.landed); return go("s6"); }
+  if (v === "kid-close" || v === "kid-closeall") { go("s3"); openCloseParent(sess("s3")); if (v === "kid-closeall") { kclose.also = true; drawCloseParent(); } return; }
+  if (v === "kid-ap" || v === "kid-apfeat") { kidApSetup(); if (v === "kid-apfeat") return openFeature("f-acp"); }
+  ui.view = "inbox";
+  if (v === "kid-all") creqAll.r1 = true;
+  if (v === "kid-deny") creqNote.r1 = "Not yet: the ADR isn't merged. Sketch it in this Session after the grilling.";
+  if (v === "kid-after") { creqAnswer("r1", true); creqNote.r3 = "I'll write the fixtures myself after #14."; creqAnswer("r3", false); }
+  render();
 });
 
 /* ---------- Merge PR #N, Conflicts with main, Close Spec #N (#289, Spec #286, ADR 0016) ----------
@@ -2430,7 +2803,7 @@ document.addEventListener("click", e => {
   if (d.deny) return answer(d.deny, false);
   if (d.diff) { ui.open[d.diff] = !ui.open[d.diff]; return render(); }
   if (d.reopen) { const s = sess(d.reopen); s.state = "idle"; s.exit = null; s.msgs.push({ r: "agent", t: "Session reopened via `session/load`. History restored." }); toast("Session reopened"); return render(); }
-  if (d.closesess) { const s = sess(d.closesess); return confirmModal(`Close “${esc(s.title)}”?`, `<p style="margin:0">${s.state === "exited" ? "" : `${AGENTS[s.agent].name} is stopped first. `}${s.folderGone ? `The Worktree's folder <span class="mono">${s.wt}</span> is already gone` : `The Worktree <span class="mono">${s.wt}</span> and its commits stay`}; ${AGENTS[s.agent].name} keeps its own history.</p>`, "Close Session",
+  if (d.closesess) { const s = sess(d.closesess); if (kidsOf(s.id).length || reqsOf(s.id).length) return openCloseParent(s); return confirmModal(`Close “${esc(s.title)}”?`, `<p style="margin:0">${s.state === "exited" ? "" : `${AGENTS[s.agent].name} is stopped first. `}${s.folderGone ? `The Worktree's folder <span class="mono">${s.wt}</span> is already gone` : `The Worktree <span class="mono">${s.wt}</span> and its commits stay`}; ${AGENTS[s.agent].name} keeps its own history.</p>`, "Close Session",
       () => { sessions = sessions.filter(x => x.id !== s.id); toast(`Closed ${s.title}`); ui.view = s.fid ? "feature" : "factory"; if (s.fid) ui.feature = s.fid; render(); }, true); }
   if (d.rmwt) { const s = sess(d.rmwt); return confirmModal("Remove Worktree?", `<p style="margin:0">Closes the Session and deletes <span class="mono">${s.wt}</span>. The branch is merged, so nothing is lost. Ignored files deleted with it: <span class="mono">.env.local</span></p>`, "Remove Worktree", () => toast(`Removed ${s.wt}`), true); }
   if (d.fproj) { ui.factoryProject = d.fproj; ui.view = "factory"; return render(); }
@@ -2446,15 +2819,6 @@ document.addEventListener("click", e => {
   if (d.readyspec) { const { f } = feat(d.readyspec); toast(`Label ready-for-agent set on ${f.ref} · ${f.unapproved} removed`); f.unapproved = null; return render(); }
   if (d.ready && ticketOf(d.ready).t.readyFail) { const { t } = ticketOf(d.ready); t.readyErr = t.readyFail; return render(); }
   if (d.ready) { const { t } = ticketOf(d.ready); t.label = null; t.note = "Startable once #11 closes"; toast(`Label ready-for-agent set on #${t.n} · needs-info removed`); return render(); }
-  if (d.spallow || d.spdeny) {
-    const r = spawns.find(x => x.id === (d.spallow || d.spdeny)), par = sess(r.parent), msg = par.msgs.find(m => m.k === "fh");
-    if (d.spdeny) { r.answer = "Denied"; if (msg) { msg.st = "Denied"; msg.s = "ok"; } toast("Child Session denied"); return render(); }
-    r.answer = "Allowed"; proj(par.project).worktrees.push({ path: r.branch, branch: r.branch });
-    sessions.push({ id: "c" + Date.now(), parent: par.id, title: "Sketch the Inbox list UI", project: par.project, wt: r.branch, agent: r.agent, state: "working", fid: par.fid,
-      acp: "sess_new…", started: "just now", git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: `Started by ${AGENTS[par.agent].name}: ${r.prompt}` }] });
-    if (msg) { msg.st = "Running"; msg.s = "ok"; msg.out = "id: req_51\nstatus: Working"; }
-    toast(`Child Session started: ${AGENTS[r.agent].name} in ${r.branch}`); return render();
-  }
   if (d.confirm) { const { f } = feat(d.confirm);
     return confirmModal(`${esc(f.name)} is not ready`, `<p style="margin:0">${failing(f.id).length} readiness check${failing(f.id).length > 1 ? "s fail" : " fails"}. /implement-spec works unattended, so gaps in the plan turn into guesses in the code.</p><ul class="fails">${failing(f.id).map(i => `<li>${CHECKS[i]}${RD[f.id].notes?.[i] ? ` <span class="crumb">· ${RD[f.id].notes[i]}</span>` : ""}</li>`).join("")}</ul>`,
       "Start anyway", () => toast(`Session started: /implement-spec for ${f.name}`)); }
