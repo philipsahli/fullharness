@@ -43,6 +43,11 @@ type Options struct {
 	Port *int
 	// OpenBrowser opens a URL in the user's browser.
 	OpenBrowser func(url string)
+	// OpenExternal opens a URL outside fh's own window: a web link in the
+	// default browser, a vscode://file/ link in VS Code. The app sets it,
+	// because a webview follows no link that asks for a new tab. nil means
+	// fh runs in a browser tab, which opens such links itself.
+	OpenExternal func(url string) error
 	// Dev keeps the token of the previous launch in Dir across restarts, so
 	// an open tab stays authorised and only reloads (make dev). The token
 	// still lives only in the 0600 launch file. cmd/fh allows it only with an
@@ -253,11 +258,16 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	sessions.SweepLogs()
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
-		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev}
+		// app tells the UI it runs in fh's own window, so it sends links
+		// that open a new tab to POST /api/open-external.
+		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev, "app": opts.OpenExternal != nil}
 	})
 	reg.Relabel() // broadcasts, so only once srv exists
 	notes = newNotifier(srv, log)
 	registerProjectRoutes(srv, reg, cfg.ScanFolder)
+	if opts.OpenExternal != nil {
+		registerExternalRoute(srv, opts.OpenExternal)
+	}
 	boards := &boards{cache: map[string]*ghEntry{}}
 	reg.ReadPRs(boards.prs)
 	registerBoardRoutes(srv, reg, boards, sessions)

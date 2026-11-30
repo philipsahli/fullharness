@@ -11,6 +11,10 @@ This changes one part of [ADR 0001](./0001-go-binary-with-browser-ui.md): the UI
 ## Decision
 
 - **Window and menu bar**: closing the window keeps fh and its Sessions running in the menu bar. "Quit fh" warns while Sessions are running.
+- **Dock icon**: fh is a regular app with a Dock icon next to the menu-bar icon, not a menu-bar-only app. That gives Cmd+Tab and the standard app menu, which is what makes copy and paste work in the window. Decided on 2026-11-30 (Spec #382).
+- **One codebase, one build tag**: the window is part of `cmd/fh`, in files that compile only with the Go build tag `app` on macOS (`make app`). `internal/desktop` holds the only Wails import. Without the tag, `fh` is the CLI that opens a browser tab, and nothing of Wails compiles: the tar.gz build keeps `CGO_ENABLED=0`, and Linux CI needs no GTK or WebKit headers. A second binary was rejected, because the binary inside the `.app` is also the `fh` command (see CLI below).
+- **The window loads fh's own server**: `http://127.0.0.1:<port>`, the URL a browser tab gets. Wails' asset handler refuses WebSocket upgrades, and this way the token, cookie and origin checks are the same in both. `Info.plist` allows local networking for it.
+- **Links**: a webview follows no link that asks for a new tab. In the app, the UI sends such links to `POST /api/open-external`, which opens `http(s)://` and `vscode://file/` URLs with macOS and refuses any other.
 - **No updater code**: Homebrew installs updates. The cask installs the `.app` and does not set `auto_updates`.
 - **Update notice**: fh checks GitHub Releases at launch and every 24h. It shows "Update to vX…" in the menu bar and a banner in the UI that the user can dismiss. "Skip this version" is saved in state.
 - **Update button**: runs `brew upgrade --cask fh` (or `fh@beta`). Without Homebrew it links to the DMG.
@@ -46,4 +50,5 @@ This changes one part of [ADR 0001](./0001-go-binary-with-browser-ui.md): the UI
 
 - Paying for an Apple Developer ID and notarizing the `.app` before any public audience.
 - Whether GoReleaser's DMG and app-bundle features are Pro-only. That assumption is why `make dmg` uses `hdiutil`.
-- How the CLI-only tar.gz build and the Wails build share one codebase (a build tag or a second binary). To be decided in the Spec.
+- Whether Wails' CGO-free `purego` backend is good enough for the universal build. It would let both architectures build without a C cross toolchain. The DMG Ticket (#392) tries it.
+- A Wails update can break the window build, and only the macOS CI job compiles it. Wails moves by hand, not with the weekly dependency group.
