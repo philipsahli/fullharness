@@ -38,7 +38,7 @@ An Approve the user clicks is a `user` event (ADR-0014). Not recorded yet: label
 - A `/code-review` turn that the classifier says ended `changes` (ADR-0010) is a failed review. It is not a Stop point by itself, and it doesn't hold the Project.
 - After a failed review, Autopilot sends a follow-up turn to the Ticket's Session that tells the Agent to fix the findings and push. That turn is a Rework round. The history records it as a `skill` event with skill `rework` and its `round` (1 or 2). When it ends done, Autopilot runs `/code-review` again, with the same `round`.
 - The rework turn needs the Session that holds the findings. If that Session has exited, Autopilot records an `exited` Stop point instead of starting a new Session. If the user closed it, they took the Ticket over, and Autopilot starts nothing more for it.
-- A failed review after round 2 is the Stop point `rework` (Stuck after rework): Autopilot starts nothing more for that Ticket while it is open at Review. The Inbox shows it with a link to the Session.
+- A failed review after round 2 is the Stop point `stuck-after-rework`: Autopilot starts nothing more for that Ticket while it is open at Review. The Inbox shows it with a link to the Session.
 
 ## Considered options
 

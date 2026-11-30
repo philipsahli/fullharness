@@ -24,12 +24,16 @@ export function awaitingApproval(statuses: AutopilotStatus[]): AutopilotStatus[]
 // problems after 2 Rework rounds (#113): Autopilot starts nothing more for
 // that Ticket.
 export function stuckAfterRework(statuses: AutopilotStatus[]): AutopilotStatus[] {
-  return statuses.filter((s) => s.kind === "waiting" && s.reason === "rework");
+  return statuses.filter((s) => s.kind === "waiting" && s.reason === "stuck-after-rework");
 }
 
 // awaitingUser is every Stop point item the Inbox shows.
 export function awaitingUser(statuses: AutopilotStatus[]): AutopilotStatus[] {
-  return [...awaitingApproval(statuses), ...awaitingScreens(statuses), ...stuckAfterRework(statuses)];
+  return [
+    ...awaitingApproval(statuses),
+    ...awaitingScreens(statuses),
+    ...stuckAfterRework(statuses),
+  ];
 }
 
 // What the user did just now, under the items: the row keeps the Feature's
@@ -74,8 +78,7 @@ export function StopPoints({
     names?.projects.find((p) => p.path === path)?.name ?? path.split("/").pop() ?? path;
   const statusOf = (d: Done) => statuses.find((s) => keyOf(s) === d.key);
 
-  if (waiting.length === 0 && screens.length === 0 && stuck.length === 0 && done.length === 0)
-    return null;
+  if (awaitingUser(statuses).length === 0 && done.length === 0) return null;
   return (
     <>
       {waiting.map((s) => {

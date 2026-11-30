@@ -156,7 +156,7 @@ const (
 	ReasonExited       = "exited"            // the Session exited before its turn ended
 	// ReasonRework is Stuck after rework: the review still found problems
 	// after MaxReworkRounds Rework rounds (#113).
-	ReasonRework = "rework"
+	ReasonRework = "stuck-after-rework"
 )
 
 // SkillRework is the step of a Rework round: not a skill the Agent has,

@@ -1012,7 +1012,7 @@ const factory = {
     { id: "f-io2", name: "Multi-cluster inventory", stage: "Spec", ref: "Spec #90", next: "Make tickets", skill: "/to-tickets" },
     { id: "f-io4", name: "Drift alerts", stage: "Spec", ref: "Spec #96", next: "Make tickets", skill: "/to-tickets", unapproved: "needs-triage" },
     { id: "f-io5", name: "Drift metrics", stage: "Review", ref: "Spec #95", next: "Review all", skill: "/code-review",
-      tickets: [ { n: 97, t: "Count drift on /metrics", stage: "Review", sid: "s13", pr: { n: 98, state: "open", ci: "pass", checks: "4 of 4 passed", review: "No review" } } ] },
+      tickets: [ { n: 97, t: "Count drift on /metrics", stage: "Review", sid: "s13", rework: 2, pr: { n: 98, state: "open", ci: "pass", checks: "4 of 4 passed", review: "No review" } } ] },
   ],
   hf: [
     { id: "f-hf1", name: "Onboarding", stage: "Idea", ref: "ideas/onboarding.md", trackerIdea: true, next: "Open grilling Session", skill: "", body: "First-run onboarding: sample Flow or empty start?" },
@@ -1581,6 +1581,13 @@ function flowNodes(t, ap) {
     else if (t.pr && t.pr.ci === "run") n.push({ k: "pend", s: `PR #${t.pr.n} checks running` });
     else {
       n.push({ k: "run", s: "/code-review" });
+      // Rework rounds (#113): each failed review gets a fix turn and another review; after 2, the Ticket is stuck.
+      if (t.rework) {
+        for (let r = 1; r <= t.rework; r++) n.push({ k: "run", s: `rework ${r}` }, { k: "run", s: `/code-review (round ${r})` });
+        // While the status names it, curNode draws the Stop point as the current node.
+        if (!(ap.t === t.n && ap.st === "waiting")) n.push({ k: "stop", s: "Stuck after rework", lbl: "stuck · yours" });
+        return curNode(n, t, ap);
+      }
       // Screenshot review (#199): a PR that touches the Project's UI paths stops here before merge.
       const sc = t.pr && t.pr.screens, mg = t.pr && t.pr.merge;
       // ADR 0016: a PR behind main waits for Update branch, one that conflicts for the Agent's fix.
@@ -1591,8 +1598,13 @@ function flowNodes(t, ap) {
       else n.push(tail);
     }
   } else if (t.stage === "Implementing") n.push({ k: "pend", s: "/implement" });
+  return curNode(n, t, ap);
+}
+/* curNode ends a lane on the node the Autopilot status names, in place of a pending or failed node. */
+function curNode(n, t, ap) {
   if (ap.t === t.n && ["running", "waiting", "failed"].includes(ap.st)) {
-    if (n.length && (n[n.length - 1].k === "pend" || n[n.length - 1].k === "fail")) n.pop();
+    const tail = n[n.length - 1];
+    if (tail && (tail.k === "pend" || tail.k === "fail")) n.pop();
     n.push({ k: "cur", s: ap.st === "waiting" ? ap.stop : ap.skill });
   }
   return n;

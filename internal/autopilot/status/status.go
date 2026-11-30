@@ -184,14 +184,24 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 	return st
 }
 
+// WaitsAtReview reports whether a Stop point with reason r waits while
+// its Ticket is open at Review, whatever Autopilot does on the Feature's
+// other Tickets meanwhile: Screenshot review, merge and Stuck after
+// rework. Every other Stop point but Approve spec waits only until
+// something happens after it, since Autopilot holds the Project there
+// (ADR-0009).
+func (r Reason) WaitsAtReview() bool {
+	return r == Screenshot || r == Merge || r == Rework
+}
+
 // stopHolds reports whether the recorded Stop point e still waits: the
-// tracker answers for Approve spec, Screenshot review, merge and Stuck
-// after rework, the Session for the rest.
+// tracker answers for Approve spec and the Stop points at Review, the
+// Session for the rest.
 func stopHolds(f *tracker.Feature, e autopilot.Event, open bool) bool {
-	switch Reason(e.Reason) {
-	case SpecApproval:
+	switch r := Reason(e.Reason); {
+	case r == SpecApproval:
 		return !f.Closed && f.Stage == tracker.StageSpec && !f.Approved
-	case Merge, Screenshot, Rework:
+	case r.WaitsAtReview():
 		return slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool {
 			return t.Number == e.Ticket && !t.Closed && t.Stage == tracker.StageReview
 		})

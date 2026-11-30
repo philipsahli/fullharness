@@ -165,7 +165,7 @@ export type AutopilotReason =
   | "stuck"
   | "unsure"
   | "changes"
-  | "rework"
+  | "stuck-after-rework"
   | "autopilot-off"
   | "not-in-now";
 export type AutopilotStatus = {

@@ -180,7 +180,7 @@ test("Stuck after rework shows in the Inbox", async ({ page }) => {
     ghPRs: [{ number: 5, headRefName: "01-form", state: "OPEN" }],
     autopilotHistory: [
       { ...at("code-review", 2), kind: "classified", verdict: "changes" },
-      { ...at("code-review", 2), kind: "stop", reason: "rework" },
+      { ...at("code-review", 2), kind: "stop", reason: "stuck-after-rework" },
     ],
   });
   try {
