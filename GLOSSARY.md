@@ -51,7 +51,7 @@ The button in the Session composer that ends the running turn. If the prompt has
 _Avoid_: stop, abort, kill
 
 **Notification**:
-A desktop alert that a Session started Waiting while nobody was looking at it: shown by an fh tab, or natively by macOS when no tab can. It points to the Session; answering happens there or in the Inbox.
+A desktop alert that a Session started Waiting while nobody was looking at it: shown by an fh tab, or natively by the OS when no tab can (macOS today; a Windows toast per ADR 0021). It points to the Session; answering happens there or in the Inbox.
 _Avoid_: alert, ping; and never "notifications" for the Inbox
 
 **Waiting indicator**:
@@ -177,5 +177,5 @@ Which releases an installed fullharness follows: **stable** (tags like `v0.3.0`)
 _Avoid_: track, ring, edition, branch (a branch is git)
 
 **Update notice**:
-The menu-bar item and the UI banner saying that a newer release exists on the user's Release channel. The user can dismiss the banner, or pick "Skip this version", which fh saves in its state. The update itself runs through Homebrew; fullharness never replaces itself.
+The menu-bar item and the UI banner saying that a newer release exists on the user's Release channel. The user can dismiss the banner, or pick "Skip this version", which fh saves in its state. The update itself runs through Homebrew (through winget on Windows, ADR 0021); fullharness never replaces itself.
 _Avoid_: notification (that is a Session's Notification), auto-update, updater
