@@ -51,6 +51,8 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 
 .mock-note { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin: 0 auto 12px; max-width: 1400px; color: var(--muted); font-size: 12.5px; }
 .mock-note strong { color: var(--fg); font-weight: 600; }
+/* ?embed=1 (the landing page's demo frame, site/index.html): visitors get the app without the designers' state list and the stand-in browser tab. An explicit flag, not "am I in a frame", because the mockup is also reviewed inside frames. */
+.embed .mock-note label, .embed .browser-tab { display: none; }
 /* A stand-in for the browser tab (#251): a screenshot of the page can't show the real one. */
 .browser-tab { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 9px; border: 1px solid var(--line); border-bottom: 0; border-radius: 9px 9px 0 0; background: var(--surface); color: var(--fg); font-size: 12.5px; align-self: end; }
 .browser-tab img { width: 16px; height: 16px; display: block; }
@@ -2488,5 +2490,17 @@ document.addEventListener("keydown", e => {
   }
 });
 $("#demo").addEventListener("change", e => { ui.demo = e.target.value; if (ui.demo === "loading" || ui.demo === "error" || ui.demo === "nospecs") ui.view = "factory"; if (ui.demo === "rmfail") ui.view = "roadmap"; render(); });
-render();
+// Deep links, so the landing page's buttons can open a screen in its demo frame:
+// #factory, #roadmap, #inbox, #feature/<Feature id>, #session/<Session id>.
+// An unknown hash or id changes nothing.
+function openFromHash() {
+  const [kind, id] = location.hash.slice(1).split("/");
+  if (kind === "factory" || kind === "roadmap" || kind === "inbox") { ui.view = kind; closeOverlay(); render(); return true; }
+  if (kind === "feature" && feat(id)) { openFeature(id); return true; }
+  if (kind === "session" && sess(id)) { go(id); return true; }
+  return false;
+}
+if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");
+window.addEventListener("hashchange", openFromHash);
+if (!openFromHash()) render();
 </script>

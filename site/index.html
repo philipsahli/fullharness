@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fullharness (fh): many ideas in, shipped Features out</title>
+<meta name="description" content="fh is a local Mac app that takes your ideas through one fixed flow, from Idea to Shipped. Coding agents do the work in parallel, you decide at the Stop points, and one browser tab shows all of it.">
+<meta property="og:title" content="fullharness (fh): many ideas in, shipped Features out">
+<meta property="og:description" content="A local Mac app: a Software factory that takes several ideas at once from Idea to Shipped, with coding agents doing the work.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Colours and fonts are the app's own (docs/design/fh-mockup.html, ADR 0012),
+   so the site and the embedded demo read as one product. Dark follows the OS
+   setting, as in the app. */
+:root {
+  --bg: #f3f5f4; --surface: #ffffff; --sunken: #e8ecea; --line: #d5dcd9; --fg: #16201d; --muted: #5b6863;
+  --accent: #0d6b5f; --accent-soft: #d5ece7; --on-accent: #ffffff;
+  --waiting: #ab4f09; --waiting-soft: #fdecd3; --waiting-glow: rgba(214,120,0,.45);
+  --working: #225cdb; --working-soft: #dde7fd; --idle: #7a8580; --exited: #a3aca8; --good: #147739;
+  --term-bg: #1b2421; --term-fg: #d7e2dd; --term-dim: #7f918a;
+  --ap-running: #6a2fd6; --ap-running-tint: #ece4fd; --ap-running-glow: rgba(106,47,214,.45);
+  --ap-waiting: #875c00; --ap-waiting-tint: #faefc8; --ap-waiting-glow: rgba(214,150,0,.50);
+  --ap-done: #12773a; --ap-done-tint: #daf2e2; --ap-done-glow: rgba(18,119,58,.35);
+  --shadow: 0 1px 2px rgba(20,40,34,.06), 0 8px 24px rgba(20,40,34,.08);
+  --shadow-lg: 0 2px 4px rgba(20,40,34,.06), 0 24px 64px rgba(20,40,34,.14);
+  --f-display: "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif;
+  --f-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #111816; --surface: #18211e; --sunken: #0d1311; --line: #2a3632; --fg: #e3ebe8; --muted: #93a19c;
+  --accent: #3fb8a5; --accent-soft: #163a34; --on-accent: #0b1513;
+  --waiting: #f2a541; --waiting-soft: #3a2a12; --waiting-glow: rgba(242,165,65,.45);
+  --working: #6c9cff; --working-soft: #1b2847; --idle: #7f8c87; --exited: #56625e; --good: #4ade80;
+  --term-bg: #0a0f0e; --term-fg: #cfdcd6; --term-dim: #6c7d77;
+  --ap-running: #b49bff; --ap-running-tint: #281d48; --ap-running-glow: rgba(150,115,255,.60);
+  --ap-waiting: #f5c84b; --ap-waiting-tint: #33290b; --ap-waiting-glow: rgba(245,200,75,.50);
+  --ap-done: #56d98a; --ap-done-tint: #12301f; --ap-done-glow: rgba(86,217,138,.40);
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+  --shadow-lg: 0 2px 4px rgba(0,0,0,.3), 0 24px 64px rgba(0,0,0,.5);
+  color-scheme: dark; } }
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 17px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-underline-offset: 3px; }
+:is(a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+h1, h2, h3 { font-family: var(--f-display); letter-spacing: -.025em; line-height: 1.08; margin: 0; text-wrap: balance; }
+h2 { font-size: clamp(30px, 4.2vw, 46px); }
+h3 { font-size: 22px; letter-spacing: -.015em; }
+p { margin: 0; text-wrap: pretty; }
+code, .mono { font-family: var(--f-mono); font-size: .86em; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+.wide { max-width: 1288px; }
+section { padding: clamp(64px, 9vw, 120px) 0; }
+.eyebrow { font-size: 12.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); margin-bottom: 14px; }
+.lede { color: var(--muted); font-size: 19px; max-width: 62ch; margin-top: 18px; }
+.head-center { text-align: center; }
+.head-center .lede { margin-inline: auto; }
+
+/* nav */
+.nav { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.nav .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font-family: var(--f-display); font-weight: 700; font-size: 19px; letter-spacing: -.02em; }
+.brand img { width: 26px; height: 26px; display: block; }
+.nav nav { display: flex; gap: 22px; margin-left: auto; }
+.nav nav a { color: var(--muted); text-decoration: none; font-size: 15px; font-weight: 500; }
+.nav nav a:hover { color: var(--fg); }
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 10px; font-weight: 600; font-size: 15.5px; text-decoration: none; border: 1px solid var(--line); background: var(--surface); color: var(--fg); transition: transform .15s, box-shadow .15s; }
+.btn:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.small { padding: 7px 13px; font-size: 14px; }
+@media (max-width: 640px) { .nav nav { display: none; } .nav .btn { margin-left: auto; } }
+
+/* hero */
+.hero { padding: clamp(56px, 8vw, 104px) 0 clamp(40px, 5vw, 64px); text-align: center; position: relative; overflow: hidden; }
+.hero::before { content: ""; position: absolute; inset: -40% -20% auto; height: 120%; z-index: -1;
+  background: radial-gradient(48% 46% at 50% 38%, var(--accent-soft), transparent 70%); opacity: .9; }
+.pill { display: inline-flex; align-items: center; gap: 9px; padding: 6px 14px 6px 11px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); font-size: 13.5px; color: var(--muted); font-weight: 500; }
+.hero h1 { font-size: clamp(38px, 7vw, 84px); margin: 26px auto 0; }
+.hero h1 em { display: block; }
+.hero h1 em { font-style: normal; color: var(--accent); }
+.hero .lede { margin: 24px auto 0; font-size: clamp(18px, 2vw, 21px); max-width: 56ch; }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 34px; }
+.install { display: inline-flex; align-items: center; gap: 14px; margin-top: 22px; padding: 11px 12px 11px 18px; background: var(--term-bg); color: var(--term-fg); border-radius: 12px; font-family: var(--f-mono); font-size: 14.5px; box-shadow: var(--shadow); max-width: 100%; }
+.install .prompt { color: var(--term-dim); user-select: none; }
+.install code { font-size: inherit; overflow-x: auto; white-space: nowrap; }
+.copy { border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.07); color: var(--term-fg); border-radius: 7px; padding: 5px 11px; font: 500 12.5px var(--f-body); cursor: pointer; flex: none; }
+.copy:hover { background: rgba(255,255,255,.14); }
+
+/* state dots: the pulse marks Waiting, as in the app's rail */
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--idle); }
+.dot.waiting { background: var(--waiting); animation: pulse 1.8s ease-out infinite; }
+.dot.working { background: var(--working); }
+.dot.exited { background: transparent; border: 1.5px solid var(--exited); }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 var(--waiting-glow); } 70%, 100% { box-shadow: 0 0 0 9px transparent; } }
+
+/* demo */
+.frame { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-lg); overflow: hidden; }
+.frame-bar { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--sunken); }
+.lights { display: flex; gap: 6px; }
+.lights i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
+.url { flex: 1; max-width: 380px; margin: 0 auto; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 3px 12px; color: var(--muted); font: 12.5px var(--f-mono); }
+.frame-bar a { font-size: 13px; font-weight: 500; white-space: nowrap; }
+.demo-view { position: relative; overflow: hidden; background: var(--bg); }
+.demo-view iframe { display: block; border: 0; transform-origin: 0 0; }
+.hints { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; margin-top: 24px; font-size: 15px; color: var(--muted); }
+.hints button { font: 600 14.5px var(--f-body); color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 99px; padding: 8px 16px; cursor: pointer; transition: border-color .15s, background .15s; }
+.hints button:hover { border-color: var(--accent); }
+.hints button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+@media (max-width: 800px) { .url { display: none; } .frame-bar a { margin-left: auto; } }
+
+/* problem: terminals vs. the Session list */
+.versus { display: grid; grid-template-columns: minmax(0, 1.35fr) auto minmax(0, 1fr); gap: 28px; align-items: center; margin-top: 56px; }
+.versus > .arrow { font-size: 28px; color: var(--muted); }
+.side-label { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 12px; letter-spacing: .02em; }
+.terms { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.term { grid-column: span 2; background: var(--term-bg); color: var(--term-dim); border-radius: 9px; padding: 9px 11px 11px; font: 11.5px/1.65 var(--f-mono); box-shadow: var(--shadow); overflow: hidden; white-space: nowrap; min-width: 0; }
+.term:nth-child(4) { grid-column: 2 / span 2; }
+.term b { display: block; color: var(--term-fg); font-weight: 500; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; }
+.term span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.term .cur::after { content: "▍"; animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.slist { padding: 8px; }
+.srow { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 10px 12px; border-radius: 9px; }
+.srow + .srow { margin-top: 2px; }
+.srow.is-waiting { background: var(--waiting-soft); }
+.srow b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow small { grid-column: 2; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow .state { grid-row: 1 / span 2; grid-column: 3; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.srow.is-waiting .state { color: var(--waiting); }
+.srow.is-working .state { color: var(--working); }
+@media (max-width: 900px) { .versus { grid-template-columns: 1fr; } .versus > .arrow { justify-self: center; transform: rotate(90deg); } }
+
+/* two halves */
+.halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 56px; }
+.half { padding: 30px; display: flex; flex-direction: column; gap: 12px; }
+.half p { color: var(--muted); }
+.vignette { margin-top: 16px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px; flex: 1; }
+.item { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; }
+.item + .item { margin-top: 8px; }
+.item b { font-size: 14.5px; font-weight: 600; }
+.item small { grid-column: 1; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .acts { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: 6px; }
+.fake { font-size: 12.5px; font-weight: 600; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); white-space: nowrap; }
+.fake.go { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.rm { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; height: 100%; }
+.col { background: var(--sunken); border-radius: 9px; padding: 9px 8px; min-height: 150px; }
+.col h4 { margin: 0 0 9px; font: 600 11px var(--f-body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; }
+.col h4 small { font-weight: 500; font-size: 10.5px; letter-spacing: 0; text-transform: none; color: var(--ap-running); }
+.chip { display: block; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 7px; padding: 6px 8px; font-size: 12.5px; font-weight: 600; line-height: 1.25; margin-bottom: 6px; }
+.chip small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+.chip.run { border-left-color: var(--ap-running); } .chip.wait { border-left-color: var(--ap-waiting); }
+@media (max-width: 900px) { .halves { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .rm { grid-template-columns: 1fr; } .col { min-height: 0; } .half { padding: 22px; } .item { grid-template-columns: 1fr; } .item .acts { grid-row: auto; grid-column: 1; margin-top: 6px; } }
+
+/* Factory floor: four Features in lanes over the six Stage columns. The script
+   at the end of the page moves each token and swaps its chip on one shared
+   clock; this markup is the first frame, and the only one under reduced motion.
+   Status colours are the app's Autopilot palette (--ap-*). */
+.floor-sec { padding-top: 0; }
+.floor { padding: 22px 26px 26px; margin-top: 48px; --name: 190px; --chip: 190px; transition: opacity .5s; }
+.floor.is-reset { opacity: 0; }
+.floor.is-reset .tok { transition: none; }
+.fhead, .lane { display: grid; grid-template-columns: var(--name) minmax(0, 1fr) var(--chip); column-gap: 18px; align-items: center; }
+.stages { display: grid; grid-template-columns: repeat(6, 1fr); grid-column: 2; }
+.stages span { text-align: center; font: 600 11.5px var(--f-body); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); padding-bottom: 12px; overflow: hidden; }
+.stages .short { display: none; }
+.lane { border-top: 1px solid var(--line); min-height: 68px; }
+.lane .who b { display: block; font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lane .who small { color: var(--muted); font-size: 12.5px; }
+.track { position: relative; height: 68px; background: repeating-linear-gradient(to right, transparent 0 calc(100% / 6 - 1px), var(--line) calc(100% / 6 - 1px) calc(100% / 6)); }
+.track::before { content: ""; position: absolute; left: calc(100% / 12); right: calc(100% / 12); top: 50%; height: 2px; margin-top: -1px; background: var(--line); }
+.tok { position: absolute; top: 50%; left: calc((var(--at) + .5) / 6 * 100%); width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 6px var(--g); transition: left 1.5s cubic-bezier(.6,0,.2,1), background .4s, box-shadow .4s; }
+[data-ap="running"] { --c: var(--ap-running); --g: var(--ap-running-glow); --t: var(--ap-running-tint); }
+[data-ap="waiting"] { --c: var(--ap-waiting); --g: var(--ap-waiting-glow); --t: var(--ap-waiting-tint); }
+[data-ap="done"]    { --c: var(--ap-done);    --g: var(--ap-done-glow);    --t: var(--ap-done-tint); }
+.lane[data-ap="waiting"] .tok { animation: breathe 1.8s ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 11px transparent; } }
+.ap { justify-self: start; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 12px 5px 10px; border-radius: 99px; background: var(--t); color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: none; }
+.ap.pop { animation: pop .35s ease-out; }
+@keyframes pop { from { transform: scale(.92); opacity: .4; } }
+.legend { display: flex; flex-wrap: wrap; gap: 10px 26px; justify-content: center; margin-top: 26px; font-size: 14.5px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 9px; }
+.legend i { width: 11px; height: 11px; border-radius: 50%; }
+.also { text-align: center; color: var(--muted); font-size: 15.5px; max-width: 66ch; margin: 22px auto 0; }
+@media (max-width: 860px) {
+  .floor { padding: 16px 14px 12px; }
+  .fhead, .lane { grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; }
+  .stages, .track { grid-column: 1 / -1; }
+  .lane { padding-top: 12px; }
+  .lane .who { grid-row: 1; } .lane .ap { grid-row: 1; grid-column: 2; justify-self: end; max-width: 52vw; }
+  .track { height: 44px; }
+  .stages span { font-size: 10px; letter-spacing: .03em; padding-bottom: 8px; }
+}
+@media (max-width: 560px) { .stages .long { display: none; } .stages .short { display: inline; } }
+
+/* one idea, start to finish */
+.steps-sec { background: var(--sunken); border-block: 1px solid var(--line); }
+.steps { list-style: none; margin: 48px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; counter-reset: step; }
+.steps li { counter-increment: step; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 18px 20px; display: flex; flex-direction: column; gap: 8px; }
+.steps li.stop { border-color: color-mix(in srgb, var(--ap-waiting) 55%, var(--line)); background: color-mix(in srgb, var(--ap-waiting-tint) 45%, var(--surface)); }
+.steps .top { display: flex; align-items: center; gap: 8px; }
+.steps .top::before { content: counter(step); font: 600 12px var(--f-mono); color: var(--muted); margin-right: auto; }
+.steps h3 { font-size: 19px; }
+.steps p { color: var(--muted); font-size: 14.5px; line-height: 1.45; }
+.by { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.by.you { color: var(--ap-waiting); border-color: color-mix(in srgb, var(--ap-waiting) 45%, transparent); background: var(--ap-waiting-tint); }
+.by.agent { color: var(--ap-running); border-color: color-mix(in srgb, var(--ap-running) 35%, transparent); }
+@media (max-width: 980px) { .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .steps { grid-template-columns: 1fr; } }
+
+/* agents and facts */
+.agents { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 48px; }
+.agent { padding: 22px 24px; }
+.agent b { font: 700 21px var(--f-display); letter-spacing: -.015em; display: block; }
+.agent code { color: var(--muted); display: block; margin-top: 6px; }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 44px; }
+.facts h3 { font-size: 19px; }
+.facts p { color: var(--muted); font-size: 16px; margin-top: 8px; }
+@media (max-width: 800px) { .agents, .facts { grid-template-columns: 1fr; } .facts { gap: 24px; } }
+
+/* install */
+.get { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 48px; align-items: start; margin-top: 44px; }
+pre { margin: 0; background: var(--term-bg); color: var(--term-fg); border-radius: 14px; padding: 22px 24px; font: 14.5px/1.75 var(--f-mono); overflow-x: auto; box-shadow: var(--shadow); }
+pre .c { color: var(--term-dim); }
+.get ul { margin: 12px 0 0; padding-left: 20px; color: var(--muted); font-size: 16px; }
+.get li { margin-top: 6px; }
+.get .other { margin-top: 22px; font-size: 15.5px; color: var(--muted); }
+@media (max-width: 800px) { .get { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
+
+footer { border-top: 1px solid var(--line); padding: 32px 0 44px; color: var(--muted); font-size: 14.5px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 26px; align-items: center; }
+footer a { color: var(--muted); }
+footer .sp { margin-right: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .dot.waiting, .term .cur::after, .lane[data-ap="waiting"] .tok, .ap.pop { animation: none; }
+  .tok, .floor { transition: none; }
+}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="favicon.svg" alt="">fullharness</a>
+    <nav aria-label="Sections">
+      <a href="#floor">Software factory</a>
+      <a href="#demo">Demo</a>
+      <a href="#steps">The flow</a>
+      <a href="#sessions">Sessions</a>
+      <a href="#install">Install</a>
+    </nav>
+    <a class="btn small" href="https://github.com/philipsahli/fullharness">GitHub</a>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <div class="wrap">
+    <span class="pill"><span class="dot waiting"></span>A local Mac app: a Software factory for your coding agents</span>
+    <h1>Many ideas in. <em>Shipped Features out.</em></h1>
+    <p class="lede">fullharness (fh) takes your ideas through one fixed flow, from Idea to Shipped. Coding agents do the work in parallel. You decide at the Stop points. One browser tab shows all of it.</p>
+    <div class="cta">
+      <a class="btn primary" href="#demo">Try the demo</a>
+      <a class="btn" href="https://github.com/philipsahli/fullharness">View on GitHub</a>
+    </div>
+    <div class="install">
+      <span class="prompt">$</span><code id="brew">brew install philipsahli/tap/fh</code>
+      <button class="copy" type="button" data-copy="brew">Copy</button>
+    </div>
+  </div>
+</section>
+
+<section class="floor-sec" id="floor">
+  <div class="wrap">
+    <div class="card floor" id="floor-card" role="img" aria-label="Four Features move through the six Stages at the same time. Each one is either running a skill, waiting for you at a Stop point, or done.">
+      <div class="fhead">
+        <div class="stages">
+          <span>Idea</span><span>Spec</span><span>Tickets</span>
+          <span><span class="long">Implementing</span><span class="short">Impl.</span></span>
+          <span>Review</span><span>Shipped</span>
+        </div>
+      </div>
+      <div class="lane" data-ap="running" style="--at:3"><div class="who"><b>Invoice PDF</b><small>shop-api</small></div><div class="track"><i class="tok"></i></div><span class="ap">/implement #212</span></div>
+      <div class="lane" data-ap="waiting" style="--at:1"><div class="who"><b>Bulk refunds</b><small>shop-api</small></div><div class="track"><i class="tok"></i></div><span class="ap">Approve spec</span></div>
+      <div class="lane" data-ap="running" style="--at:0"><div class="who"><b>Cart badge</b><small>shop-web</small></div><div class="track"><i class="tok"></i></div><span class="ap">Grilling the Idea</span></div>
+      <div class="lane" data-ap="running" style="--at:4"><div class="who"><b>Guest login</b><small>shop-web</small></div><div class="track"><i class="tok"></i></div><span class="ap">/code-review</span></div>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--ap-running)"></i>an Agent runs a skill</span>
+      <span><i style="background:var(--ap-waiting)"></i>waits for you at a Stop point</span>
+      <span><i style="background:var(--ap-done)"></i>done</span>
+    </div>
+    <p class="also">Each Feature is at its own Stage, and each Ticket gets its own Session in its own git worktree. Start the next skill with a button on the board, for as many Features as you like. Or turn Autopilot on for a Project: fh then starts it for the Features in your Roadmap group Now, one Autopilot Session per Project at a time.</p>
+  </div>
+</section>
+
+<section id="demo" style="padding-top:0">
+  <div class="wrap wide">
+    <div class="head-center" style="margin-bottom:40px">
+      <p class="eyebrow">Try it</p>
+      <h2>Click through the app</h2>
+      <p class="lede">This is fh's design mockup with sample data, not a recording. Each screen is designed here before it is built, so a few things you can click, such as Merge in the Inbox, are not in the release yet.</p>
+    </div>
+    <div class="frame">
+      <div class="frame-bar">
+        <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="url">127.0.0.1:4815</span>
+        <a href="demo/">Open full screen ↗</a>
+      </div>
+      <div class="demo-view" id="demo-view">
+        <iframe id="demo-frame" src="demo/?embed=1" title="fh design mockup: a clickable copy of the app with sample data" loading="lazy"></iframe>
+      </div>
+    </div>
+    <div class="hints" id="hints">
+      <span>Jump to:</span>
+      <button type="button" data-go="factory" aria-pressed="true">The board</button>
+      <button type="button" data-go="feature/f-acp" aria-pressed="false">One Feature and its Tickets</button>
+      <button type="button" data-go="roadmap" aria-pressed="false">Roadmap: Now, Next, Later</button>
+      <button type="button" data-go="inbox" aria-pressed="false">Inbox and Stop points</button>
+      <button type="button" data-go="session/s2" aria-pressed="false">A Session</button>
+    </div>
+  </div>
+</section>
+
+<section class="steps-sec" id="steps">
+  <div class="wrap">
+    <div class="head-center">
+      <p class="eyebrow">The flow</p>
+      <h2>One idea, start to finish</h2>
+      <p class="lede">Every Feature takes the same eight steps. Agents work in six of them. At the amber ones, nothing moves on until you say so.</p>
+    </div>
+    <ol class="steps">
+      <li><div class="top"><span class="by you">You</span><span class="by agent">Agent</span></div><h3>Grill the Idea</h3><p>An Agent questions your idea until the open decisions are settled. You answer.</p></li>
+      <li><div class="top"><span class="by agent">Agent</span></div><h3>Write the Spec</h3><p><code>/to-spec</code> writes the Spec as an issue in your Issue tracker.</p></li>
+      <li class="stop"><div class="top"><span class="by you">You</span></div><h3>Approve spec</h3><p>Read the Spec in the Inbox. Approve it, or send it back with a note.</p></li>
+      <li><div class="top"><span class="by agent">Agent</span></div><h3>Cut Tickets</h3><p><code>/to-tickets</code> splits the Spec into Tickets, each one buildable piece of work.</p></li>
+      <li><div class="top"><span class="by agent">Agent</span></div><h3>Implement</h3><p><code>/implement #42</code> runs once per Ticket, in its own Session and git worktree, and opens a PR.</p></li>
+      <li><div class="top"><span class="by agent">Agent</span></div><h3>Review</h3><p><code>/code-review</code> checks the PR against your standards and the Spec. Up to 2 Rework rounds fix what it finds.</p></li>
+      <li class="stop"><div class="top"><span class="by you">You</span></div><h3>Merge PR</h3><p>A PR that changes a screen shows you its screenshot in the Inbox first. Then you merge it on GitHub; fh waits for you.</p></li>
+      <li><div class="top"><span class="by you">You</span><span class="by agent">Agent</span></div><h3>Close and retro</h3><p>You close the Spec once every Ticket is closed. <code>/retro</code> then writes down what to do better next time.</p></li>
+    </ol>
+    <p class="also">The skills are <a href="https://github.com/mattpocock/skills">Matt Pocock's engineering skills</a>. fh starts them and reads the result from your Issue tracker (GitHub Issues or local markdown files). It never re-implements a skill.</p>
+  </div>
+</section>
+
+<section id="sessions">
+  <div class="wrap">
+    <div class="head-center">
+      <p class="eyebrow">Sessions</p>
+      <h2>Five agents at work. Which one is waiting for you?</h2>
+      <p class="lede">Several Features in flight means several agents, each in its own terminal. One of them stopped four minutes ago to ask a question, and nothing tells you which.</p>
+    </div>
+    <div class="versus">
+      <div>
+        <p class="side-label">Without fh: check them one by one</p>
+        <div class="terms" role="img" aria-label="Five terminal windows that look alike. One of them holds an unanswered permission question.">
+          <div class="term"><b>shop-api — retry-checkout</b><span>● Edit internal/pay/retry.go</span><span>● Bash(go test ./internal/pay)</span><span class="cur">&nbsp;&nbsp;running… </span></div>
+          <div class="term"><b>shop-web — cart-badge</b><span>● Read src/cart/Badge.tsx</span><span>● Edit src/cart/Badge.tsx</span><span class="cur">&nbsp;&nbsp;thinking… </span></div>
+          <div class="term"><b>shop-api — invoice-pdf</b><span>● Bash(make lint)</span><span>&nbsp;&nbsp;Allow git push? (y/n)</span><span class="cur">&nbsp;&nbsp;</span></div>
+          <div class="term"><b>infra — rotate-keys</b><span>● Read deploy/secrets.tf</span><span>● Done. 3 files changed.</span><span class="cur">&gt; </span></div>
+          <div class="term"><b>shop-web — a11y-audit</b><span>● Grep "aria-label"</span><span>● Read src/nav/Menu.tsx</span><span class="cur">&nbsp;&nbsp;reading… </span></div>
+        </div>
+      </div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div>
+        <p class="side-label">With fh: one list, sorted by state</p>
+        <div class="card slist" role="img" aria-label="The same five Sessions in fh's list. The Waiting Session is first and pulses.">
+          <div class="srow is-waiting"><span class="dot waiting"></span><b>invoice-pdf</b><span class="state">Waiting</span><small>Claude Code · wants to run <code>git push</code></small></div>
+          <div class="srow is-working"><span class="dot working"></span><b>retry-checkout</b><span class="state">Working</span><small>Copilot CLI · <code>go test ./internal/pay</code></small></div>
+          <div class="srow is-working"><span class="dot working"></span><b>cart-badge</b><span class="state">Working</span><small>Claude Code · editing Badge.tsx</small></div>
+          <div class="srow is-working"><span class="dot working"></span><b>a11y-audit</b><span class="state">Working</span><small>OpenCode · reading Menu.tsx</small></div>
+          <div class="srow"><span class="dot"></span><b>rotate-keys</b><span class="state">Idle</span><small>Claude Code · turn finished</small></div>
+        </div>
+      </div>
+    </div>
+    <div class="halves">
+      <article class="card half">
+        <h3>One Inbox for everything that waits for you</h3>
+        <p>Permission requests from every Session, Specs to approve, and screens to review. Answer them here without opening the Session.</p>
+        <div class="vignette" role="img" aria-label="Three Inbox items: a permission request with Approve and Deny, a Spec to approve, and a Screenshot review.">
+          <div class="item"><b>Permission request</b><small>invoice-pdf · <code>git push origin 212-invoice-pdf</code></small><span class="acts"><span class="fake go">Approve</span><span class="fake">Deny</span></span></div>
+          <div class="item"><b>Approve spec</b><small>Spec #231 · Bulk refunds</small><span class="acts"><span class="fake go">Approve</span><span class="fake">Reject</span></span></div>
+          <div class="item"><b>Screenshot review</b><small>PR #209 changes the cart screen</small><span class="acts"><span class="fake go">Looks good</span><span class="fake">Request changes</span></span></div>
+        </div>
+      </article>
+      <article class="card half">
+        <h3>A Roadmap across all your Projects</h3>
+        <p>Sort Features into Now, Next and Later, without dates. Autopilot works only on Now, so the Roadmap is how you say what the agents build next.</p>
+        <div class="vignette" role="img" aria-label="A Roadmap with three groups. Now holds three Features that Autopilot works on, Next holds two, Later holds one.">
+          <div class="rm">
+            <div class="col"><h4>Now <small>Autopilot works here</small></h4><span class="chip run">Invoice PDF<small>shop-api · Implementing</small></span><span class="chip wait">Bulk refunds<small>shop-api · Spec</small></span><span class="chip run">Guest login<small>shop-web · Review</small></span></div>
+            <div class="col"><h4>Next</h4><span class="chip">Tax per region<small>shop-api · Tickets</small></span><span class="chip">Dark mode<small>shop-web · Spec</small></span></div>
+            <div class="col"><h4>Later</h4><span class="chip">Key rotation<small>infra · Spec</small></span></div>
+          </div>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="agents" style="padding-top:0">
+  <div class="wrap">
+    <div class="head-center">
+      <p class="eyebrow">Works with</p>
+      <h2>The agent CLIs you already use</h2>
+      <p class="lede">fh launches each Agent on your Mac and talks to it over the Agent Client Protocol. Mix them: one Session per Agent, each in its own git worktree.</p>
+    </div>
+    <div class="agents">
+      <div class="card agent"><b>Claude Code</b><code>claude</code></div>
+      <div class="card agent"><b>Copilot CLI</b><code>copilot --acp --stdio</code></div>
+      <div class="card agent"><b>OpenCode</b><code>opencode acp</code></div>
+    </div>
+    <div class="facts">
+      <div><h3>Runs on your Mac</h3><p>One binary. It serves the UI on <code>127.0.0.1:4815</code> and opens it in your browser.</p></div>
+      <div><h3>Your own logins</h3><p>fh reads issues and pull requests through your <code>gh</code> login, and each Agent uses its own.</p></div>
+      <div><h3>Open source</h3><p>MIT licence. The glossary and every design decision are in the repo.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="install" style="padding-top:0">
+  <div class="wrap">
+    <p class="eyebrow">Install</p>
+    <h2>Two commands</h2>
+    <div class="get">
+      <div>
+<pre><code>brew install philipsahli/tap/fh
+fh
+<span class="c"># level=INFO msg="fh started" port=4815 ...
+# and your browser opens the UI</span></code></pre>
+        <p class="other">No Homebrew? <a href="https://github.com/philipsahli/fullharness#without-homebrew">Download a release</a> or <a href="https://github.com/philipsahli/fullharness#from-source">build from source</a>.</p>
+      </div>
+      <div>
+        <h3>You need</h3>
+        <ul>
+          <li>macOS, Apple Silicon or Intel</li>
+          <li><code>git</code>, and <code>gh</code> (logged in) for Projects that track work in GitHub Issues</li>
+          <li>The agent CLIs you want to use</li>
+          <li>Node, only for Claude Code</li>
+        </ul>
+        <p class="other">Then add a Project and open the Software factory: file an Idea, or start a Session on a Ticket. The <a href="https://github.com/philipsahli/fullharness#software-factory">README</a> has the details.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="sp">fullharness (fh) · MIT licence</span>
+    <a href="https://github.com/philipsahli/fullharness">GitHub</a>
+    <a href="https://github.com/philipsahli/fullharness/releases/latest">Releases</a>
+    <a href="https://github.com/philipsahli/fullharness/blob/main/GLOSSARY.md">Glossary</a>
+    <a href="https://github.com/philipsahli/fullharness/tree/main/docs/adr">Decisions (ADRs)</a>
+    <a href="https://github.com/philipsahli/fullharness/issues">Issues</a>
+  </div>
+</footer>
+
+<script>
+// The mockup is laid out for a desktop window. On a wide screen the iframe is
+// rendered at 1400 px and scaled down to fit, so visitors see the three-pane
+// layout. Below 720 px scaling would make the text unreadable, so the mockup
+// gets the real width and uses its own phone layout.
+(function () {
+  var view = document.getElementById("demo-view");
+  var frame = view.querySelector("iframe");
+  var W = 1400, H = 880, PHONE = 720;
+  function fit() {
+    var w = view.clientWidth;
+    if (w < PHONE) {
+      frame.style.width = "100%"; frame.style.height = "720px"; frame.style.transform = "none";
+      view.style.height = "720px";
+      return;
+    }
+    var s = Math.min(1, w / W);
+    frame.style.width = W + "px"; frame.style.height = H + "px"; frame.style.transform = "scale(" + s + ")";
+    view.style.height = Math.round(H * s) + "px";
+  }
+  new ResizeObserver(fit).observe(view);
+  fit();
+})();
+
+// Jump buttons: the mockup opens a screen when its hash changes
+// (openFromHash in docs/design/fh-mockup.html). Only the hash changes, so the
+// frame doesn't reload and keeps what the visitor did in it.
+(function () {
+  var frame = document.getElementById("demo-frame");
+  var buttons = document.querySelectorAll("#hints button");
+  buttons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      frame.src = "demo/?embed=1#" + btn.dataset.go;
+      buttons.forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });
+    });
+  });
+})();
+
+// Factory floor. Each lane lists what its Feature does, one entry per beat:
+// [Stage position (0 = Idea … 5 = Shipped, .5 = between two), status, chip text].
+// Every lane has the same number of beats, so they share one clock and loop
+// together. Under reduced motion the first frame in the markup stays.
+(function () {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  var R = "running", W = "waiting", D = "done";
+  var beats = [
+    [[3, R, "/implement #212"], [3.5, W, "Merge PR #214"], [4, R, "/code-review"], [4.5, W, "Close Spec #201"], [5, D, "Shipped"], [5, R, "/retro"], [5, D, "Done"]],
+    [[1, W, "Approve spec"], [1, W, "Approve spec"], [2, R, "/to-tickets"], [3, R, "/implement #231"], [3, R, "/implement #232"], [3.5, W, "Merge PR #233"], [3.5, W, "Merge PR #233"]],
+    [[0, R, "Grilling the Idea"], [0, W, "Asks you a question"], [0, R, "Grilling the Idea"], [1, R, "/to-spec"], [1, W, "Approve spec"], [1, W, "Approve spec"], [2, R, "/to-tickets"]],
+    [[4, R, "/code-review"], [4, R, "Rework round 1"], [4, R, "/code-review"], [4.5, W, "Close Spec #180"], [5, D, "Shipped"], [5, R, "/retro"], [5, D, "Done"]]
+  ];
+  var floor = document.getElementById("floor-card");
+  var lanes = floor.querySelectorAll(".lane");
+  var n = 0;
+  function show(i) {
+    lanes.forEach(function (lane, k) {
+      var b = beats[k][i], chip = lane.querySelector(".ap");
+      lane.style.setProperty("--at", b[0]);
+      lane.dataset.ap = b[1];
+      if (chip.textContent !== b[2]) {
+        chip.textContent = b[2];
+        chip.classList.remove("pop"); void chip.offsetWidth; chip.classList.add("pop");
+      }
+    });
+  }
+  setInterval(function () {
+    n = (n + 1) % beats[0].length;
+    if (n > 0) return show(n);
+    // Loop: fade out, put every token back without a slide, fade in.
+    floor.classList.add("is-reset");
+    setTimeout(function () { show(0); }, 500);
+    setTimeout(function () { floor.classList.remove("is-reset"); }, 650);
+  }, 2400);
+})();
+
+document.querySelectorAll("[data-copy]").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    navigator.clipboard.writeText(document.getElementById(btn.dataset.copy).textContent).then(function () {
+      btn.textContent = "Copied";
+      setTimeout(function () { btn.textContent = "Copy"; }, 1600);
+    });
+  });
+});
+</script>
+</body>
+</html>
