@@ -31,7 +31,7 @@ A Session that belongs to no Feature, because it was started outside the Softwar
 _Avoid_: orphan, ad-hoc session, scratch session
 
 **Inbox**:
-The single list of everything waiting for the user's answer across all Sessions: permission requests, requests to start a Child Session, the Autopilot Stop points Approve spec and Screenshot review, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, and **Close Spec #N** once every Ticket of a Spec is closed. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's.
+The single list of everything waiting for the user's answer across all Sessions: permission requests, requests to start a Child Session, the Autopilot Stop points Approve spec and Screenshot review, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, and **Close Spec #N** once every Ticket of a Spec is closed. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's, and also offers Review. A finished Review adds no item of its own.
 _Avoid_: queue (that is a Queued message), notifications, approvals
 
 **Session state**:
@@ -127,6 +127,10 @@ _Avoid_: status alone (say Autopilot status), state (that is a Session state), s
 **Screenshot review**:
 The Stop point for a PR that changes a screen, which fullharness tells from the PR's changed files: a file under one of the Project's UI paths (by default `web/src/**`), unless its description says "No visible UI change". The user sees the Agent's screenshot of the changed screen in the Inbox and picks Looks good or Request changes; merging waits until then.
 _Avoid_: UI review, visual check, design review
+
+**Review**:
+The findings of one `mattpocock-skills:code-review` run on an Unmerged PR or on a Feature's branch, in two parts: **Standards** (the repo's coding standards) and **Spec** (what the PR's Ticket or the Feature's Spec asked for). The Agent writes them to `.fh/reviews/<ref>.md` in its Worktree, and fullharness shows them as a findings card on the PR or Feature. A Review is **Stale** once the PR's head commit, or the head of the Feature's branch, differs from the commit it saw. A Review never blocks Merge; the Merge dialog only warns. The Review Stage is where a Feature gets its Review, but a PR can get one at any Stage. See ADR 0018.
+_Avoid_: code review alone (the Agent's built-in `/code-review` has a different job), audit, Assessment (that is a verdict on a Spec's Readiness)
 
 ## Planning
 
