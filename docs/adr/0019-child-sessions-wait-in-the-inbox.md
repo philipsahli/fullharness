@@ -11,17 +11,19 @@ ADR-0006 planned Child Sessions but left open how the request reaches the user, 
 - **fh's MCP server.** fh serves an MCP server on its own localhost server, never on another address. Each Session gets its own token. fh passes the server and the token in `session/new` and in `session/load`. The server has two tools:
   - `start_session(prompt, agent?, branch?)`: asks for a Child Session. `branch` names the new branch and Worktree. It answers at once with "pending approval", or with the reason it was refused.
   - `get_session(id)`: answers with the Child's Session state and its Agent's last reply, so the Parent can wait for it.
-- **The token decides who asks.** A request is from the Session whose token it carries. A tool call without a known token is refused. A token gives access only to that Session's own requests and Children.
-- **Every request waits for the user.** Each `start_session` call becomes an Inbox item **Child Session request** with Approve and Deny. This holds for Autopilot's Sessions too, so a Child Session request is a new Stop point for Autopilot. Auto-approve never covers it (ADR-0006).
+- **The token decides who asks.** A request is from the Session whose token it carries. A tool call without a known token is refused. A token gives access only to that Session's own requests and Children. fh makes a new token at each `session/new` and `session/load` and keeps it in memory only, so a restart ends every old token.
+- **Every request waits for the user.** Each `start_session` call becomes an Inbox item **Child Session request** with Approve and Deny. This holds for Autopilot's Sessions too, so a Child Session request is a new Stop point for Autopilot. Auto-approve never covers it (ADR-0006). The user can't change the prompt, Agent or branch: Approve or Deny only. Deny takes an optional note, which `get_session` returns to the Agent.
 - **The Agent.** The Child runs the Parent's Agent, unless the request names another installed Agent. The Inbox item names the Agent the Child will run.
 - **Limits stay as ADR-0006 set them:**
   - same Project as the Parent;
-  - always a new Worktree;
+  - always a new Worktree, from the same base as a new Worktree from the Start dialog. The Parent's uncommitted work does not go with it. A request that names a branch that already exists is refused;
   - one level deep: a Child Session's `start_session` is refused;
   - at most 3 open Child Sessions per Parent. A Child is open until it is Closed, Exited ones included.
+- **A Child's Feature.** A Child belongs to its Parent's Feature, or is Loose when its Parent is Loose.
+- **A Child of an Autopilot Session is not an Autopilot Session.** Autopilot doesn't send it turns or classify its turn ends, and it doesn't hold the Project. Its permission requests go to the Inbox as for any Session.
 - **Refused with a reason.** A request over a limit never reaches the Inbox. The tool answers with the reason, for example "this Session already has 3 open Child Sessions", and the Agent reads it as the tool's answer. A Deny reaches the Agent the same way, through `get_session`.
 - **The rail.** A Child Session shows under its Parent. An Agent worktree whose folder lies inside a Session's Worktree shows under that Session too, collapsed. fh never starts or stops anything in an Agent worktree (GLOSSARY: Worktree).
-- **Close a Parent with open Children.** The Close dialog lists the open Children with **Also close them**, unticked. Children the user keeps go on running and stay in the Parent's Feature.
+- **Close a Parent with open Children.** The Close dialog lists the open Children with **Also close them**, unticked. Children the user keeps go on running and stay in the Parent's Feature. In the rail they move to the top level of that Feature, and their Parent Session section says "Parent closed". The Parent's pending requests leave the Inbox and count as denied, with the reason "Parent closed".
 
 This amends ADR-0006: the Child's Agent is optional in `start_session`, the limit counts open Children, not running ones, and a request over a limit is refused before the Inbox. It amends ADR-0009: a Child Session request is a Stop point.
 
