@@ -1,5 +1,5 @@
 ---
-status: accepted, amends ADR-0009 and ADR-0013
+status: accepted, amends ADR-0009 and ADR-0013, amended by ADR-0020
 ---
 
 # Autopilot says why a Feature is idle, resumes a branch with no Session, and fh fetches

@@ -1,5 +1,5 @@
 ---
-status: accepted, amends ADR-0008, amended by ADR-0013, ADR-0014, ADR-0016, ADR-0017 and ADR-0019
+status: accepted, amends ADR-0008, amended by ADR-0013, ADR-0014, ADR-0016, ADR-0017, ADR-0019 and ADR-0020
 ---
 
 # Autopilot starts skills and tracker writes itself, and stops only at Stop points
@@ -10,7 +10,7 @@ Every Software factory step in fh is started by the user, so a Feature stands st
 
 - Autopilot works only on Features in the Roadmap group Now, in Projects where the user turned it on. Moving a Feature into Now is how the user steers it.
 - The next skill comes from a fixed table in Go, keyed by Stage, which the Board and ⌘K also read. Stage is still derived from the Issue tracker (ADR-0004).
-- At most one Autopilot Session runs per Project at a time.
+- Up to the Project's setting of Autopilot turns run per Project at a time (1 to 4, default 2), at most one per Feature, and at most the config's cap across all Projects (default 3) (ADR-0020).
 - Autopilot may start the ADR-0008 label writes (`ready-for-agent`, `needs-info`, `needs-triage`) itself. This amends ADR-0008's "every write is started by the user".
 - Autopilot may run Update branch on a PR from a Session it started, when the PR is only behind `main` (ADR-0016).
 - Autopilot waits at these Stop points:
