@@ -185,6 +185,11 @@ test("Merge in the Session header merges the Session's PR", async ({ page }) => 
 
     await expect(page.getByRole("heading", { name: "Merged PR #5" })).toBeVisible();
     expect(fakeGhMerges(PATH).trim()).toBe("pr merge 5 --squash --match-head-commit c0ffee5");
+
+    // Closing the Session takes its page away; the dialog stays to say so.
+    const dialog = page.getByRole("dialog", { name: "Merge PR #5" });
+    await dialog.getByRole("button", { name: "Close Session and remove Worktree" }).click();
+    await expect(dialog).toContainText("Closed the Session and removed the Worktree");
   } finally {
     await fh.dispose();
   }

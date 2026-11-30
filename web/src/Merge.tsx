@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { command, get } from "./api";
 import type { Project, SessionSummary } from "./events";
@@ -48,9 +48,6 @@ export function MergeButton({
   // shows nothing until its own read is back.
   const key = `${project}#${pr.number}@${pr.head ?? ""}`;
   const [read, setRead] = useState<{ key: string; view?: MergeView | Hold }>();
-  // The dialog keeps the view it opened with: after the merge the PR reads
-  // Merged and the button goes, but the success message stays.
-  const [open, setOpen] = useState<MergeView>();
   useEffect(() => {
     if (!green) return;
     let live = true;
@@ -60,32 +57,54 @@ export function MergeButton({
     };
   }, [green, key, project, pr.number]);
   const view = green && read?.key === key ? read.view : undefined;
-  const dialog = open && (
-    <MergeDialog
-      project={project}
-      view={open}
-      onClose={() => setOpen(undefined)}
-      onMerged={onMerged}
-    />
-  );
-  if (!view || "reason" in view)
-    return (
-      <>
-        {view?.reason === "screenshot-review" && (
-          <span className="chain" title={view.error}>
-            Screenshot review first
-          </span>
-        )}
-        {dialog}
-      </>
-    );
+  if (!view) return null;
+  if ("reason" in view)
+    return view.reason === "screenshot-review" ? (
+      <span className="chain" title={view.error}>
+        Screenshot review first
+      </span>
+    ) : null;
   return (
-    <>
-      <button type="button" className="btn primary small" onClick={() => setOpen(view)}>
-        {label}
-      </button>
-      {dialog}
-    </>
+    <button
+      type="button"
+      className="btn primary small"
+      onClick={() => showDialog({ project, view, onMerged })}
+    >
+      {label}
+    </button>
+  );
+}
+
+// The open Merge dialog lives in MergeDialogHost, mounted once in App, not
+// beside its button: after a merge the PR reads Merged and the button goes,
+// and Close Session removes the Session page the button was on, yet the
+// success message must stay until the user closes it.
+type Shown = { project: string; view: MergeView; onMerged?: () => void; n: number };
+let shown: Shown | undefined;
+let opened = 0;
+const listeners = new Set<() => void>();
+
+function showDialog(d?: Omit<Shown, "n">) {
+  shown = d && { ...d, n: ++opened };
+  listeners.forEach((l) => l());
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function MergeDialogHost() {
+  const d = useSyncExternalStore(subscribe, () => shown);
+  if (!d) return null;
+  return (
+    <MergeDialog
+      key={d.n}
+      project={d.project}
+      view={d.view}
+      onClose={() => showDialog(undefined)}
+      onMerged={d.onMerged}
+    />
   );
 }
 
