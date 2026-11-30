@@ -1,7 +1,8 @@
 //go:build !race
 
 // The race detector slows everything 2-10x, which would make this timing
-// meaningless; make test runs it in a separate pass without -race.
+// meaningless; make load runs it without -race, and CI's make check runs
+// make load.
 
 package app_test
 
