@@ -1,5 +1,5 @@
 ---
-status: accepted, amends ADR-0009 and ADR-0013
+status: accepted, amends ADR-0009, ADR-0013 and ADR-0017
 ---
 
 # Autopilot runs up to N turns per Project, one per Feature
@@ -16,7 +16,7 @@ Autopilot runs one turn per Project at a time. While any Autopilot turn runs, `h
 - **Racing for `main` needs nothing new.** When two parallel PRs touch the same lines, the second one is behind or conflicts. Autopilot runs Update branch on its own PRs and asks the Agent to fix a conflict, as ADR-0016 says.
 - **A turn holds its Feature, not the Project.** A Feature's Stop point never holds the Project. A turn that ends anywhere but done holds only its own Feature: Autopilot starts nothing new for that Feature until the user answers. Today a turn that ended at a question still holds the whole Project while its Feature is in Now (`holding`); this ADR ends that.
 
-This amends ADR-0009: "At most one Autopilot Session runs per Project at a time" becomes "up to the Project's setting, at most one per Feature, and at most the config's cap across Projects". It amends ADR-0013: where it says the Project is held, read the Feature is held, and "a Project never has two Autopilot turns at once" becomes "a Feature never has two". It also changes ADR-0017's reason "Project busy with #N" to list every Feature whose turn runs, and adds "Machine busy".
+This amends ADR-0009: "At most one Autopilot Session runs per Project at a time" becomes "up to the Project's setting, at most one per Feature, and at most the config's cap across Projects". It amends ADR-0013: where it says the Project is held, read the Feature is held, and "a Project never has two Autopilot turns at once" becomes "a Feature never has two". It amends ADR-0017: the reason "Project busy with #N" lists every Feature whose turn runs, "Machine busy" follows it in the order, and a Resume takes one of the Project's turns instead of holding the Project.
 
 ## Considered options
 
