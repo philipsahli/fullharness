@@ -15,7 +15,6 @@ import (
 	"github.com/philipsahli/fullharness/internal/server"
 	"github.com/philipsahli/fullharness/internal/starter"
 	"github.com/philipsahli/fullharness/internal/tracker"
-	"github.com/philipsahli/fullharness/internal/worktree"
 )
 
 // defaultAutopilotAgent is the Agent Autopilot starts in a Project that
@@ -59,9 +58,7 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			if branch == "" {
 				branch = featureBranch(s.Project, s.Link.Feature)
 			}
-			if req.Worktree, req.Branch, err = d.worktreeFor(s.Project, branch); err != nil {
-				return "", err
-			}
+			req.Worktree, req.Branch = d.worktreeFor(s.Project, branch)
 			sum, err := d.start.Start(req)
 			return sum.ID, err
 		},
@@ -135,25 +132,21 @@ func featureBranch(project, feature string) string {
 }
 
 // worktreeFor picks where a step runs: the main tree for no branch, the
-// branch's Worktree when it has one, the branch's Worktree made again when
-// the branch exists without one, else a new Worktree on the branch
-// (newBranch).
-func (d sessionDeps) worktreeFor(project, branch string) (wt, newBranch string, err error) {
+// branch's Worktree when it has one, else a new Worktree on the branch,
+// which worktree.Create makes on the branch if it exists already (its
+// Worktree's folder is gone, or it never had one) or else on a new branch.
+func (d sessionDeps) worktreeFor(project, branch string) (wt, onBranch string) {
 	if branch == "" {
-		return project, "", nil
+		return project, ""
 	}
 	if p, ok := d.projects.Get(project); ok {
 		for _, w := range p.Worktrees {
 			if w.Branch == branch && !w.Missing && !w.Agent {
-				return w.Path, "", nil
+				return w.Path, ""
 			}
 		}
 	}
-	if worktree.BranchExists(project, branch) {
-		wt, err = d.start.RestoreWorktree(project, branch)
-		return wt, "", err
-	}
-	return "", branch, nil
+	return "", branch
 }
 
 func autopilotProjects(reg *project.Registry) []autopilot.Project {

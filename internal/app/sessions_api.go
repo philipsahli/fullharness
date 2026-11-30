@@ -38,7 +38,8 @@ type agentInfo struct {
 }
 
 // newSession is a New Session request: an existing Worktree, or a new one on
-// Branch. It has starter.Request's fields, so it converts to one.
+// Branch, which may be a new branch or one with no Worktree yet (#327). It
+// has starter.Request's fields, so it converts to one.
 type newSession struct {
 	Project  string `json:"project"`
 	Worktree string `json:"worktree"`

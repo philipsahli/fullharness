@@ -65,3 +65,10 @@ export function withRemoteBranch(dir: string, branch: string): string {
   });
   return dir;
 }
+
+// withWorktree adds a git worktree on a new branch at dir, the way an Agent
+// makes its own (an Agent worktree to fh, which didn't create it).
+export function withWorktree(repo: string, branch: string, dir: string): string {
+  execFileSync("git", ["worktree", "add", "-q", "-b", branch, dir], { cwd: repo, env: gitEnv });
+  return dir;
+}

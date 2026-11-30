@@ -293,18 +293,106 @@ func TestNewWorktreeIsCreatedNextToTheProjectAndIsNotAnAgentWorktree(t *testing.
 	}
 }
 
-func TestNewWorktreeRejectsBadAndExistingBranches(t *testing.T) {
+func TestNewWorktreeRejectsABadBranchName(t *testing.T) {
 	t.Parallel()
 	f := startFhWithAgent(t, script{})
 	c := f.authorisedClient()
 	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
-	git(t, repo, "branch", "taken")
 	f.addProject(c, repo)
 
-	for branch, want := range map[string]string{"bad..name": "not a valid branch name", "taken": "already exists"} {
+	status, body := f.post(c, "/api/sessions", map[string]any{"project": repo, "branch": "bad..name", "agent": "claude"})
+	if status != http.StatusBadRequest || !strings.Contains(body["error"].(string), "not a valid branch name") {
+		t.Errorf("status %d (%v), want 400 with not a valid branch name", status, body)
+	}
+}
+
+// A Review of a PR whose branch has no Worktree (#315, story 5) and Resume
+// (#313) start a Session on a branch that already exists (#327).
+func TestAWorktreeOnAnExistingLocalBranchKeepsItsCommits(t *testing.T) {
+	t.Parallel()
+	f := startFhWithAgent(t, script{})
+	c := f.authorisedClient()
+	parent := realPath(t, t.TempDir())
+	repo := newRepo(t, parent, "shop")
+	git(t, repo, "checkout", "-q", "-b", "fix/typo")
+	commitFile(t, repo, "typo.txt", "fixed\n")
+	head := git(t, repo, "rev-parse", "HEAD")
+	git(t, repo, "checkout", "-q", "main")
+	f.addProject(c, repo)
+
+	status, body := f.post(c, "/api/sessions", map[string]any{"project": repo, "branch": "fix/typo", "agent": "claude"})
+	if status != http.StatusCreated {
+		t.Fatalf("status %d (%v), want 201", status, body)
+	}
+
+	want := filepath.Join(parent, "shop.worktrees", "fix", "typo")
+	if body["worktree"] != want {
+		t.Errorf("worktree = %v, want %s", body["worktree"], want)
+	}
+	if got := git(t, want, "rev-parse", "HEAD"); got != head {
+		t.Errorf("Worktree HEAD = %s, want the branch's commit %s", got, head)
+	}
+	if got := git(t, want, "branch", "--show-current"); got != "fix/typo" {
+		t.Errorf("Worktree on branch %q, want fix/typo", got)
+	}
+	if w := worktreeAt(t, projects(t, f.state(c))[0], want); w["agent"] != false {
+		t.Errorf("Worktree = %v, want one fh created, not an Agent worktree", w)
+	}
+}
+
+func TestAWorktreeOnABranchOnlyOnOriginTracksIt(t *testing.T) {
+	t.Parallel()
+	f := startFhWithAgent(t, script{})
+	c := f.authorisedClient()
+	parent := realPath(t, t.TempDir())
+	origin := newRepo(t, parent, "origin")
+	repo := filepath.Join(parent, "shop")
+	git(t, parent, "clone", "-q", origin, repo)
+	// A PR opened by hand from another machine: its branch is on origin only.
+	git(t, origin, "checkout", "-q", "-b", "hand/opened")
+	commitFile(t, origin, "hand.txt", "from elsewhere\n")
+	head := git(t, origin, "rev-parse", "HEAD")
+	git(t, origin, "checkout", "-q", "main")
+	git(t, repo, "fetch", "-q")
+	f.addProject(c, repo)
+
+	status, body := f.post(c, "/api/sessions", map[string]any{"project": repo, "branch": "hand/opened", "agent": "claude"})
+	if status != http.StatusCreated {
+		t.Fatalf("status %d (%v), want 201", status, body)
+	}
+
+	want := filepath.Join(parent, "shop.worktrees", "hand", "opened")
+	if got := git(t, want, "rev-parse", "HEAD"); got != head {
+		t.Errorf("Worktree HEAD = %s, want origin's commit %s", got, head)
+	}
+	if got := git(t, want, "rev-parse", "--abbrev-ref", "hand/opened@{upstream}"); got != "origin/hand/opened" {
+		t.Errorf("local branch tracks %q, want origin/hand/opened", got)
+	}
+}
+
+func TestAWorktreeOnABranchCheckedOutElsewhereIsRefused(t *testing.T) {
+	t.Parallel()
+	f := startFhWithAgent(t, script{})
+	c := f.authorisedClient()
+	parent := realPath(t, t.TempDir())
+	repo := newRepo(t, parent, "shop")
+	other := filepath.Join(parent, "elsewhere")
+	git(t, repo, "worktree", "add", "-q", "-b", "busy", other)
+	f.addProject(c, repo)
+
+	for branch, where := range map[string]string{"busy": other, "main": repo} {
 		status, body := f.post(c, "/api/sessions", map[string]any{"project": repo, "branch": branch, "agent": "claude"})
-		if status != http.StatusBadRequest || !strings.Contains(body["error"].(string), want) {
-			t.Errorf("branch %q: status %d (%v), want 400 with %q", branch, status, body, want)
+		msg, _ := body["error"].(string)
+		if status != http.StatusBadRequest || !strings.Contains(msg, "checked out in "+where) {
+			t.Errorf("branch %s: status %d (%v), want 400 naming %s", branch, status, body, where)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(parent, "shop.worktrees")); err == nil {
+		t.Error("a refused branch left a Worktree folder behind")
+	}
+	for _, w := range projects(t, f.state(c))[0]["worktrees"].([]any) {
+		if p := w.(map[string]any)["path"]; strings.HasPrefix(p.(string), filepath.Join(parent, "shop.worktrees")) {
+			t.Errorf("a refused branch left Worktree %v", p)
 		}
 	}
 }

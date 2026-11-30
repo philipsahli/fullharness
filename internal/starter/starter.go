@@ -29,7 +29,7 @@ type Starter struct {
 }
 
 // Request is a Session to start: in an existing Worktree, or in a new one
-// on Branch.
+// on Branch, which may be a new branch or one with no Worktree yet (#327).
 type Request struct {
 	Project  string
 	Worktree string
@@ -101,6 +101,10 @@ func (s *Starter) Start(req Request) (session.Summary, error) {
 			return session.Summary{}, refused(BadIdea, "an Idea gets its own Worktree on "+branch+"; leave out worktree and branch")
 		case req.Link != nil:
 			return session.Summary{}, refused(BadIdea, "an Idea links to its Spec later, once it has one")
+		case worktree.HasBranch(p.Path, branch):
+			// Checking out an old Idea's branch would mix its grilling into
+			// this one.
+			return session.Summary{}, refused(BadIdea, "branch "+branch+" already exists; give the Idea another name")
 		}
 		prompt, err := s.grillPrompt(def, req.Prompt)
 		if err != nil {
@@ -111,7 +115,7 @@ func (s *Starter) Start(req Request) (session.Summary, error) {
 		launch.Idea.KnownSpecs, launch.Idea.SpecsRead = s.Specs(p.Path)
 	}
 	if (req.Worktree == "") == (req.Branch == "") {
-		return session.Summary{}, refused(WorktreeOrBranch, "pick an existing Worktree or a new branch, not both")
+		return session.Summary{}, refused(WorktreeOrBranch, "pick an existing Worktree or a branch, not both")
 	}
 	wtPath, branch := req.Worktree, req.Branch
 	if branch != "" {
@@ -195,32 +199,20 @@ func findSkill(names []string, skill string) (string, bool) {
 	return "", false
 }
 
-// createWorktree adds a Worktree on a new branch.
+// createWorktree records the new Worktree in state.json before git creates
+// it, so it can never exist unrecorded and show up as an Agent worktree.
 func (s *Starter) createWorktree(repo, branch string) (string, error) {
-	return s.addWorktree(repo, branch, worktree.Create, "worktree created")
-}
-
-// RestoreWorktree is createWorktree for a branch that exists already, whose
-// Worktree's folder is gone or that never had one. Autopilot uses it for a
-// Feature's Worktree (ADR-0020).
-func (s *Starter) RestoreWorktree(repo, branch string) (string, error) {
-	return s.addWorktree(repo, branch, worktree.Restore, "worktree restored")
-}
-
-// addWorktree records the Worktree in state.json before git adds it, so
-// it can never exist unrecorded and show up as an Agent worktree.
-func (s *Starter) addWorktree(repo, branch string, add func(repo, branch string) (string, error), msg string) (string, error) {
 	path := worktree.NewPath(repo, branch)
 	if err := s.State.AddWorktree(path); err != nil {
 		return "", err
 	}
-	if _, err := add(repo, branch); err != nil {
+	if _, err := worktree.Create(repo, branch); err != nil {
 		if rmErr := s.State.RemoveWorktree(path); rmErr != nil {
 			s.Log.Info("forget failed worktree", "path", path, "err", rmErr)
 		}
 		return "", err
 	}
-	s.Log.Info(msg, "path", path, "branch", branch)
+	s.Log.Info("worktree created", "path", path)
 	s.Projects.Refresh()
 	return path, nil
 }
