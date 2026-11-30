@@ -51,6 +51,8 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 
 .mock-note { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin: 0 auto 12px; max-width: 1400px; color: var(--muted); font-size: 12.5px; }
 .mock-note strong { color: var(--fg); font-weight: 600; }
+/* ?embed=1 (the landing page's demo frame, site/index.html): visitors get the app without the designers' state list and the stand-in browser tab. An explicit flag, not "am I in a frame", because the mockup is also reviewed inside frames. */
+.embed .mock-note label, .embed .browser-tab { display: none; }
 /* A stand-in for the browser tab (#251): a screenshot of the page can't show the real one. */
 .browser-tab { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 9px; border: 1px solid var(--line); border-bottom: 0; border-radius: 9px 9px 0 0; background: var(--surface); color: var(--fg); font-size: 12.5px; align-self: end; }
 .browser-tab img { width: 16px; height: 16px; display: block; }
@@ -918,11 +920,135 @@ svg.burst { width: 84px; height: 84px; overflow: visible; }
   .gg .gg-sync.draw { stroke-dashoffset: 0; } .burst .b-tick { stroke-dashoffset: 0; } .burst .b-ray { display: none; }
 }
 @media (max-width: 720px) { .actd-kv { grid-template-columns: minmax(0,1fr); gap: 3px; } .actd-kv dd { margin-bottom: 6px; } .prstrip, .spec-done { max-width: none; } }
+
+/* Review in fh (#326, Spec #315, ADR 0018).
+   The findings card takes the Autopilot status colours: running while the review turn runs, waiting when it found
+   something for you to read, done for no findings, idle when the Agent wrote no findings file, off (grey, dashed) once it is Stale. */
+.rv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 14px; padding: 14px; }
+.rv-card { position: relative; isolation: isolate; overflow: hidden; display: grid; gap: 12px; min-width: 0; padding: 14px 16px 14px 19px; border-radius: 12px;
+  background: var(--surface); border: 1px solid color-mix(in srgb, var(--c) 40%, var(--line)); box-shadow: 0 16px 36px -26px var(--g);
+  animation: stop-in .45s cubic-bezier(.2,.8,.3,1.1); scroll-margin: 16px; }
+.rv-card.still { animation: none; }
+.rv-card.landed { animation: rv-land 1.3s ease-out; }
+.rv-card.flash { animation: rv-land 1.1s ease-out; }
+.rv-card::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--c); box-shadow: 0 0 10px var(--g); }
+.rv-card .rv-glow { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--t) 92%, transparent), transparent 58%); }
+.rv-card[data-ap="running"]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: conic-gradient(from var(--ap-angle), transparent 0 62%, color-mix(in srgb, var(--c) 35%, transparent) 78%, var(--c) 92%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: ap-spin 3s linear infinite; }
+.rv-card[data-ap="off"] { border-style: dashed; box-shadow: none; }
+.rv-card[data-ap="off"] .rv-axes, .rv-card[data-ap="off"] .rv-list { opacity: .5; filter: saturate(.35); }
+.rv-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-width: 0; }
+.rv-head > div { display: grid; gap: 1px; min-width: 0; flex: 1 1 260px; }
+.rv-kind { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .09em; color: var(--c); }
+.rv-head strong { font-family: var(--f-display); font-size: 16px; letter-spacing: -.01em; }
+.rv-head .crumb { font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.rv-pill { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; padding: 3px 11px 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  color: var(--c); background: var(--t); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent), 0 2px 12px -4px var(--g); }
+.rv-card[data-ap="waiting"] .rv-pill { animation: ap-breathe 3.2s ease-in-out infinite; }
+.rv-by { display: inline-flex; gap: 5px; align-items: center; font-size: 11px; font-weight: 600; color: var(--ap-running); }
+.rv-by::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.rv-axes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; transition: opacity .3s; }
+.rv-axis { position: relative; overflow: hidden; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; align-items: center;
+  padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 70%, var(--surface)); }
+.rv-axis b { grid-row: span 2; font-family: var(--f-display); font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--muted); }
+.rv-axis.has { border-color: color-mix(in srgb, var(--ap-waiting) 45%, var(--line)); background: linear-gradient(120deg, var(--ap-waiting-tint), color-mix(in srgb, var(--bg) 70%, var(--surface)) 75%); }
+.rv-axis.has b { color: var(--ap-waiting); text-shadow: 0 0 18px var(--ap-waiting-glow); }
+.rv-axis.zero b { color: var(--ap-done); }
+.rv-axis span { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--fg); }
+.rv-axis small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-axis.pop b { animation: ap-in .7s cubic-bezier(.2,.9,.25,1.25) both; }
+.rv-axis.pop:nth-child(2) b { animation-delay: .15s; }
+/* running: each axis is its own sub-agent, so each tile scans on its own */
+.rv-axis.scan { border-color: color-mix(in srgb, var(--ap-running) 35%, var(--line)); }
+.rv-axis.scan::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 25%, color-mix(in srgb, var(--ap-running) 22%, transparent) 50%, transparent 75%); animation: rv-scan 1.8s ease-in-out infinite; }
+.rv-axis.scan:nth-child(2)::after { animation-delay: .6s; }
+.rv-axis.scan b { width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(from var(--ap-angle), transparent 0 45%, var(--ap-running) 100%);
+  -webkit-mask: radial-gradient(circle, transparent 9px, #000 10px); mask: radial-gradient(circle, transparent 9px, #000 10px); animation: ap-spin 1s linear infinite; }
+.rv-list { display: grid; gap: 10px; }
+.rv-list h5 { margin: 0 0 5px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.rv-list h5 em { font-style: normal; font-family: var(--f-mono); font-size: 10.5px; padding: 0 6px; border-radius: 999px; background: var(--ap-waiting-tint); color: var(--ap-waiting); letter-spacing: 0; }
+.rv-list ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; counter-reset: rv; }
+.rv-list li { counter-increment: rv; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 13px; padding: 7px 10px; border-radius: 8px;
+  background: var(--bg); border: 1px solid var(--line); animation: ap-slide .45s cubic-bezier(.2,.7,.2,1) both; }
+.rv-list li::before { content: counter(rv); font-family: var(--f-mono); font-size: 10.5px; font-weight: 500; text-align: center; border-radius: 5px; color: var(--ap-waiting); background: var(--ap-waiting-tint); }
+.rv-list li code { font-size: 11.5px; background: var(--sunken); padding: 0 4px; border-radius: 4px; }
+.rv-list .none { font-size: 12.5px; color: var(--ap-done); }
+.rv-card.still .rv-list li { animation: none; }
+.rv-live { display: flex; gap: 8px; align-items: center; min-width: 0; font-size: 12.5px; color: var(--muted); }
+.rv-live .ap-live { flex: 1; }
+.rv-foot { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding-top: 10px; border-top: 1px dashed var(--line); }
+.rv-foot .rv-file { font-family: var(--f-mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.rv-foot .acts { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.rv-done { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 7px; color: var(--ap-done); background: var(--ap-done-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-done) 30%, transparent); animation: btn-spring .7s cubic-bezier(.2,.9,.25,1.3); }
+.rv-done.sent { color: var(--ap-running); background: var(--ap-running-tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ap-running) 30%, transparent); }
+.rv-card.still .rv-done { animation: none; }
+.rv-msg { font-size: 13px; margin: 0; }
+.rv-msg .mono { font-size: 11.5px; }
+/* Stale: the commit the Review saw, the commits since, and the head now */
+.rv-stale { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 9px 12px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--ap-waiting) 40%, var(--line));
+  background: linear-gradient(100deg, var(--ap-waiting-tint), color-mix(in srgb, var(--bg) 70%, var(--surface)) 70%); font-size: 12.5px; }
+.rv-stale b { color: var(--ap-waiting); }
+svg.rvg { width: 190px; max-width: 100%; height: auto; flex: none; overflow: visible; }
+.rvg .rvg-line { fill: none; stroke: color-mix(in srgb, var(--muted) 45%, var(--line)); stroke-width: 2.5; stroke-linecap: round; }
+.rvg .rvg-new { fill: none; stroke: var(--ap-waiting); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 5 5; animation: fl-flow .9s linear infinite; }
+.rvg .rvg-old { fill: var(--surface); stroke: var(--muted); stroke-width: 2; }
+.rvg .rvg-c { fill: var(--ap-waiting); stroke: var(--surface); stroke-width: 1.5; transform-box: fill-box; transform-origin: center; animation: gg-pop 2.4s ease-in-out infinite; }
+.rvg .rvg-c:nth-of-type(2) { animation-delay: .3s; }
+.rvg .rvg-head { fill: var(--ap-waiting); filter: drop-shadow(0 0 5px var(--ap-waiting-glow)); }
+.rvg text { font-family: var(--f-mono); font-size: 9.5px; fill: var(--muted); }
+.rvg text.c { fill: var(--ap-waiting); font-weight: 500; }
+/* the Review chip: the Ticket row's Review column, the Inbox item and the Merge dialog */
+.rv-chip { display: inline-flex; gap: 5px; align-items: center; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; border: 0; line-height: 18px;
+  color: var(--c); background: var(--t); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 28%, transparent); }
+button.rv-chip:hover { box-shadow: inset 0 0 0 1px var(--c), 0 0 12px -2px var(--g); }
+.rv-chip[data-ap="off"] { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.rv-chip .stale { color: var(--ap-waiting); }
+.rv-chip i { font-style: normal; }
+.rv-chip .bspin { width: 8px; height: 8px; }
+.rv-gh { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.rv-why { flex-basis: 100%; text-align: right; font-size: 12px; color: var(--muted); }
+.rv-why b { color: var(--fg); font-weight: 600; font-family: var(--f-mono); font-size: 11.5px; }
+.rv-note { font-size: 12px; color: var(--muted); padding: 8px 14px 0; display: flex; gap: 6px; align-items: baseline; }
+/* the Start dialog for Review */
+.modal.act.rv-dlg { width: min(640px, 100%); }
+.rv-agents { display: grid; gap: 6px; }
+.rv-agents label { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; cursor: pointer; background: var(--surface); }
+.rv-agents label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.rv-agents label.dis { cursor: not-allowed; background: repeating-linear-gradient(135deg, transparent 0 7px, color-mix(in srgb, var(--line) 35%, transparent) 7px 8px); }
+.rv-agents label.dis > span:first-of-type { opacity: .55; }
+.rv-agents label small { margin-left: auto; font-size: 12px; color: var(--muted); }
+.rv-agents label small.no { color: var(--ap-failed); font-weight: 600; }
+.rv-route { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 10px 12px; border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--ap-running) 35%, var(--line)); background: linear-gradient(100deg, var(--ap-running-tint), var(--surface) 75%); font-size: 13px; }
+.rv-route svg { grid-row: span 2; width: 92px; height: 34px; overflow: visible; }
+.rv-route small { color: var(--muted); font-size: 12px; }
+.rv-route .rr-line { fill: none; stroke: var(--ap-running); stroke-width: 2; stroke-dasharray: 4 4; animation: fl-flow .9s linear infinite; }
+.rv-route .rr-box { fill: var(--surface); stroke: color-mix(in srgb, var(--ap-running) 60%, var(--line)); stroke-width: 1.5; }
+.rv-route .rr-new { stroke-dasharray: 3 3; }
+.rv-route .rr-dot { fill: var(--ap-running); filter: drop-shadow(0 0 4px var(--ap-running-glow)); }
+.rv-route text { font-family: var(--f-mono); font-size: 8.5px; fill: var(--muted); }
+.rv-prompt { width: 100%; min-height: 108px; resize: vertical; border: 0; border-radius: 8px; padding: 10px 12px; background: var(--term-bg); color: var(--term-fg); font-family: var(--f-mono); font-size: 12px; line-height: 1.55; }
+.rv-blocked { border-radius: 9px; padding: 9px 12px; font-size: 12.5px; background: var(--ap-failed-tint); border: 1px solid color-mix(in srgb, var(--ap-failed) 35%, transparent); }
+.rv-blocked b { color: var(--ap-failed); }
+@keyframes rv-scan { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes rv-land { 0% { box-shadow: 0 0 0 2px var(--c), 0 0 38px 8px var(--g); } 100% { box-shadow: 0 16px 36px -26px var(--g); } }
+@media (prefers-reduced-motion: reduce) {
+  .rv-card, .rv-card *, .rv-card::after, .rv-chip *, .rv-done, svg.rvg *, .rv-route * { animation: none !important; transition: none !important; }
+  .rv-card[data-ap="running"]::after { background: color-mix(in srgb, var(--c) 45%, transparent); }
+}
+@media (max-width: 720px) { .rv-grid { padding: 10px; } .rv-axis b { font-size: 24px; } .rv-why { text-align: left; } }
+.detail .rv-card { padding: 12px 12px 12px 15px; gap: 10px; }
+.detail .rv-axes { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.detail .rv-axis { padding: 7px 10px; }
+.detail .rv-axis b { font-size: 22px; }
+.detail .rv-head strong { font-size: 14px; }
 </style>
 
 <p class="mock-note"><strong>fullharness (fh) — design mockup, factory first.</strong> <span>All Projects, Sessions and issues are example data. Start on the Software factory board, open a Feature to follow each Ticket from Session to PR, checks and merge, then open a Session from the rail. Press ⌘K / Ctrl+K to jump.</span>
   <label>Show state <select class="demo" id="demo">
-    <option value="">Normal</option><option value="loading">Board loading</option><option value="error">Tracker read failed</option><option value="lost">Connection lost</option><option value="restarted">fh restarted</option><option value="apflow">Autopilot: play status changes</option><option value="rmfail">Roadmap: the next move fails</option><option value="nospecs">No Specs, 7 issues need triage</option><option value="sp-reject">Inbox: Reject a Spec, note open</option><option value="sp-changes">Inbox: Request changes, note open</option><option value="sp-shot">Inbox: a screenshot at full size</option><option value="sp-approved">Inbox: after Approve and Looks good</option><option value="sp-rejected">Inbox: after Reject and Request changes</option><option value="sp-back">Inbox: Screenshot review back with a new screenshot</option><option value="sp-paths">Projects: edit UI paths</option><option value="mg-update">Inbox: Update branch done, checks running</option><option value="mg-fixed">Inbox: after Ask the Agent to fix</option><option value="mg-row">Feature page: Update branch on a behind PR</option><option value="mg-closes">Merge dialog: Merging closes #10</option><option value="mg-also">Merge dialog: Also close #16</option><option value="mg-fail">Merge dialog: gh's error</option><option value="mg-ok">Merge dialog: merged, Close Session offered</option><option value="cs-dlg">Close Spec dialog</option><option value="cs-ok">Close Spec dialog: closed, retro started</option><option value="rs-dlg">Reopen Spec dialog</option>
+    <option value="">Normal</option><option value="loading">Board loading</option><option value="error">Tracker read failed</option><option value="lost">Connection lost</option><option value="restarted">fh restarted</option><option value="apflow">Autopilot: play status changes</option><option value="rmfail">Roadmap: the next move fails</option><option value="nospecs">No Specs, 7 issues need triage</option><option value="sp-reject">Inbox: Reject a Spec, note open</option><option value="sp-changes">Inbox: Request changes, note open</option><option value="sp-shot">Inbox: a screenshot at full size</option><option value="sp-approved">Inbox: after Approve and Looks good</option><option value="sp-rejected">Inbox: after Reject and Request changes</option><option value="sp-back">Inbox: Screenshot review back with a new screenshot</option><option value="sp-paths">Projects: edit UI paths</option><option value="mg-update">Inbox: Update branch done, checks running</option><option value="mg-fixed">Inbox: after Ask the Agent to fix</option><option value="mg-row">Feature page: Update branch on a behind PR</option><option value="mg-closes">Merge dialog: Merging closes #10</option><option value="mg-also">Merge dialog: Also close #16</option><option value="mg-fail">Merge dialog: gh's error</option><option value="mg-ok">Merge dialog: merged, Close Session offered</option><option value="cs-dlg">Close Spec dialog</option><option value="cs-ok">Close Spec dialog: closed, retro started</option><option value="rs-dlg">Reopen Spec dialog</option><option value="rv-feature">Review: Feature page, Review in place of Implement spec</option><option value="rv-noskill">Review: no Agent has code-review, Review off</option><option value="rv-dlg">Review dialog: PR #21, queued to its Session</option><option value="rv-dlg-wt">Review dialog: PR #28, fh creates a Worktree</option><option value="rv-dlg-feat">Review dialog: the whole Feature, Spec #4</option><option value="rv-running">Findings card: Reviewing…</option><option value="rv-play">Findings card: play Reviewing… to findings</option><option value="rv-findings">Findings card: 3 findings, Post to PR</option><option value="rv-posted">Findings card: Posted</option><option value="rv-fixed">Findings card: after Ask the Agent to fix</option><option value="rv-stale">Findings card: Stale, Review again</option><option value="rv-nofile">Findings card: no findings file</option><option value="rv-spec">Findings card: Post to Spec on a Feature</option><option value="rv-session">Worktree panel: Review for the Session's PR</option><option value="rv-inbox">Inbox: Review on Merge PR #27 and #28</option><option value="rv-merge-none">Merge dialog: Review, No findings</option><option value="rv-merge-n">Merge dialog: Review, 3 findings</option><option value="rv-merge-not">Merge dialog: Review, Not reviewed</option><option value="rv-merge-stale">Merge dialog: Review, Stale</option>
   </select></label>
   <span class="browser-tab" id="browser-tab" title="The browser tab: the Waiting indicator and the Waiting count (#251). Answer a Waiting Session to see them change."><img id="browser-tab-icon" alt="" src="../../web/public/favicon.svg"><span id="browser-tab-title">fullharness</span></span></p>
 
@@ -992,6 +1118,7 @@ const projects = [
     { path: "inventory-operator", branch: "main" },
     { path: "flaky-reconcile", branch: "flaky-reconcile" },
     { path: "97-drift-metrics", branch: "97-drift-metrics" },
+    { path: "review-spec-87", branch: "review-spec-87" },
   ]},
   { id: "hf", name: "heroflow", tracker: "Local markdown", path: "/Users/you/code/heroflow", worktrees: [
     { path: "heroflow", branch: "main" },
@@ -1082,22 +1209,31 @@ let sessions = [
       { r: "user", t: "/grill-with-docs Idea: first-run onboarding for heroflow" },
       { r: "agent", t: "Recorded **Hero** and **Flow** in `GLOSSARY.md`. Next round: does onboarding create a sample Flow, or start empty?" },
     ] },
-  { id: "s13", title: "#97 Drift metrics", project: "io", wt: "97-drift-metrics", agent: "claude", state: "idle", fid: "f-io5", ticket: 97,
+  /* #326: was a second "s13", which sess() never found. */
+  { id: "s15", title: "#97 Drift metrics", project: "io", wt: "97-drift-metrics", agent: "claude", state: "idle", fid: "f-io5", ticket: 97,
     acp: "sess_5be0…a19", started: "2 h ago", mode: "default", model: "Opus 5.5", usage: "71% context · $3.40",
     git: { ahead: 5, behind: 0, files: [], pr: { n: 98, ci: "pass", checks: "4 of 4 passed", review: "No review" } },
     msgs: [
       { r: "user", t: "/implement #97" },
       { r: "agent", t: "Opened PR [#98](#): drift metrics on /metrics." },
-      { r: "user", t: "/code-review #97" },
+      { r: "user", t: "/mattpocock-skills:code-review PR #98 (97-drift-metrics) since its merge-base with main, head 3e1b0c4. Spec axis: Ticket #97. Write your findings to .fh/reviews/98.md …" },
       { r: "agent", t: "Spec: the counter resets on every reconcile, so drift_total never grows. 1 finding." },
       { r: "user", t: "Fix the problems the review above found in #97, then push the fixes to the PR." },
       { r: "agent", t: "Pushed: the counter now lives on the controller." },
-      { r: "user", t: "/code-review #97" },
+      { r: "user", t: "/mattpocock-skills:code-review PR #98, head 8f20d6a …" },
       { r: "agent", t: "Spec: drift_total still counts one cluster twice when it drifts and recovers in one reconcile. 1 finding." },
       { r: "user", t: "Fix the problems the review above found in #97, then push the fixes to the PR." },
       { r: "agent", t: "Pushed: drift is counted once per change." },
-      { r: "user", t: "/code-review #97" },
+      { r: "user", t: "/mattpocock-skills:code-review PR #98, head 5d1c7aa …" },
       { r: "agent", t: "Spec: a recovered cluster still counts as drifted until the next full reconcile. 1 finding." },
+    ] },
+  /* #326: the whole-Feature Review of Spec #87 ran in a new Worktree on a new branch from main (ADR 0018). */
+  { id: "s16", title: "Review Spec #87", project: "io", wt: "review-spec-87", agent: "claude", state: "idle", fid: "f-io1",
+    acp: "sess_a41d…7e2", started: "25 min ago", mode: "default", model: "Opus 5.5", usage: "19% context · $0.38",
+    git: { ahead: 0, behind: 0, files: [], pr: null },
+    msgs: [
+      { r: "user", t: "/mattpocock-skills:code-review the combined diff of PR #88 into main. Spec axis: Spec #87. Write your findings to .fh/reviews/87.md with two sections, ## Standards and ## Spec, one list item per finding." },
+      { r: "agent", t: L("Wrote `.fh/reviews/87.md`.", "", "- **Standards** · 1 finding", "- **Spec** · 1 finding") },
     ] },
   { id: "s9", title: "#89 Requeue with exponential backoff", project: "io", wt: "89-requeue-backoff", agent: "claude", state: "exited", exit: "fh quit", canReopen: false, folderGone: true, fid: "f-io1", ticket: 89,
     acp: "ses_77a2…c41", started: "2 days ago", git: { ahead: 0, behind: 0, files: [], pr: { n: 88, state: "merged" } },
@@ -1126,7 +1262,7 @@ const factory = {
         { n: 8,  t: "Start an Agent over ACP and stream messages", stage: "Shipped", pr: { n: 16, state: "merged" } },
         { n: 9,  t: "Render tool calls as collapsible cards", stage: "Shipped", pr: { n: 18, state: "merged" } },
         { n: 10, t: "Permission request card with Allow / Deny", stage: "Review", sid: "s10", pr: { n: 21, state: "open", ci: "pass", checks: "4 of 4 passed", review: "Approved", screens: "wait", closes: true, head: "a41c9e0", branch: "10-permission-card", since: "just now" }, older: [{ n: 17, state: "closed", ci: "fail" }] },
-        { n: 12, t: "Token usage in the Session header", stage: "Review", sid: "s2", pr: { n: 24, state: "draft", ci: "run", checks: "2 of 4 running" } },
+        { n: 12, t: "Token usage in the Session header", stage: "Review", sid: "s2", pr: { n: 24, state: "draft", ci: "run", checks: "2 of 4 running", head: "c03e9d1", branch: "12-session-usage" } },
         { n: 11, t: "Reopen a Session via session/load", stage: "Tickets", startable: true },
         { n: 13, t: "Waiting state from ACP turn-end events", stage: "Tickets", label: "needs-info", blockedBy: [11] },
       ] },
@@ -1140,9 +1276,9 @@ const factory = {
         { n: 17, t: "Sort Worktrees by last commit", stage: "Review", pr: { n: 28, state: "open", ci: "pass", checks: "4 of 4 passed", review: "Approved", by: "hand", closes: true, head: "9b07d15", branch: "17-sort-worktrees", merge: "behind", behind: 3, since: "20 min ago" } },
         { n: 15, t: "Rename a Worktree's branch", stage: "Tickets", label: "needs-triage", blockedBy: [16], readyFail: "gh issue: could not add label: 'ready-for-agent' not found" },
       ] },
-    { id: "f-clean", name: "Worktree removal offer", stage: "Review", ref: "Spec #4", next: "Review all", skill: "/code-review",
+    { id: "f-clean", name: "Worktree removal offer", stage: "Review", ref: "Spec #4", next: "Review", skill: "/mattpocock-skills:code-review",
       tickets: [
-        { n: 19, t: "Offer Remove once the branch is merged", stage: "Review", pr: { n: 20, state: "open", ci: "fail", checks: "e2e (macos) failed", review: "No review" } },
+        { n: 19, t: "Offer Remove once the branch is merged", stage: "Review", pr: { n: 20, state: "open", ci: "fail", checks: "e2e (macos) failed", review: "No review", head: "7a2c4f8", branch: "19-offer-remove" } },
         { n: 22, t: "List ignored files before removing", stage: "Shipped", pr: { n: 23, state: "merged" } },
         /* #289: Autopilot's PR still conflicts with main after its two fix turns, so it is a Stop point. */
         { n: 25, t: "Keep the branch when removal fails", stage: "Review", sid: "s14", pr: { n: 29, state: "open", ci: "pass", checks: "4 of 4 passed", review: "Approved", closes: true, head: "c55e1a2", branch: "25-keep-branch", merge: "dirty", attempts: 2,
@@ -1163,8 +1299,8 @@ const factory = {
       tickets: [ { n: 92, t: "Read labels from the cluster API", stage: "Shipped", pr: { n: 94, state: "merged" } }, { n: 93, t: "Filter inventory by label", stage: "Implementing", note: "Spec closed by `Closes #91` in PR #94" } ] },
     { id: "f-io2", name: "Multi-cluster inventory", stage: "Spec", ref: "Spec #90", next: "Make tickets", skill: "/to-tickets" },
     { id: "f-io4", name: "Drift alerts", stage: "Spec", ref: "Spec #96", next: "Make tickets", skill: "/to-tickets", unapproved: "needs-triage" },
-    { id: "f-io5", name: "Drift metrics", stage: "Review", ref: "Spec #95", next: "Review all", skill: "/code-review",
-      tickets: [ { n: 97, t: "Count drift on /metrics", stage: "Review", sid: "s13", rework: 2, pr: { n: 98, state: "open", ci: "pass", checks: "4 of 4 passed", review: "No review" } } ] },
+    { id: "f-io5", name: "Drift metrics", stage: "Review", ref: "Spec #95", next: "Review", skill: "/mattpocock-skills:code-review",
+      tickets: [ { n: 97, t: "Count drift on /metrics", stage: "Review", sid: "s15", rework: 2, pr: { n: 98, state: "open", ci: "pass", checks: "4 of 4 passed", review: "No review", head: "5d1c7aa", branch: "97-drift-metrics" } } ] },
   ],
   hf: [
     { id: "f-hf1", name: "Onboarding", stage: "Idea", ref: "ideas/onboarding.md", trackerIdea: true, next: "Open grilling Session", skill: "", body: "First-run onboarding: sample Flow or empty start?" },
@@ -1237,7 +1373,7 @@ const UNTRIAGED_MANY = [
   { n: 69, t: "Export to CSV", labels: ["ready-for-human"] },
   { n: 68, t: "Flaky login", labels: ["needs-triage"] },
 ];
-const STAGES = [["Idea","/grill-with-docs"],["Spec","/to-spec"],["Tickets","/to-tickets"],["Implementing","/implement"],["Review","/code-review"],["Shipped","/retro"]];
+const STAGES = [["Idea","/grill-with-docs"],["Spec","/to-spec"],["Tickets","/to-tickets"],["Implementing","/implement"],["Review","/mattpocock-skills:code-review"],["Shipped","/retro"]];
 const BD_COLORS = { shipped: "var(--good)", review: "var(--accent)", implementing: "var(--working)", todo: "var(--idle)" };
 
 const ui = { view: "factory", current: "s1", factoryProject: "fh", feature: "f-acp", rmProject: "", demo: "", open: {}, triageOpen: {} };
@@ -1412,8 +1548,10 @@ function renderSession() {
       <dt>Branch</dt><dd class="mono">${s.wt}</dd>${gone ? "" : `<dt>vs main</dt><dd>${s.git.ahead} ahead · ${s.git.behind} behind</dd>`}
       <dt>PR</dt>${prLine(pr)}</dl>
       ${gone ? `<p class="hint">The folder is gone (removed after the merge). Close the Session to drop it from the list.</p><p class="hint">Proposed in #156: with the folder gone, this panel hides ahead/behind, Uncommitted and Remove Worktree.</p>` : ""}
-      ${tk && pr && pr.state === "open" && (pr.ci === "pass" || pr.updating) ? `<p class="hint">${mergeAct(s.fid, tk, pr, `Merge #${pr.n}`)} <button class="btn small" data-toast="Session started: /code-review on PR #${pr.n}">Review</button></p>`
-        : tk && pr && pr.state === "open" && pr.ci === "run" && pr.justUpdated ? `<p class="hint"><span class="mstate run">checks running</span> Merge shows again once they pass.</p>` : ""}</section>
+      ${tk && pr && pr.state === "open" && (pr.ci === "pass" || pr.updating) ? `<p class="hint">${mergeAct(s.fid, tk, pr, `Merge #${pr.n}`)} ${rvBtn(rvKey(s.project, pr.n))}</p>`
+        : tk && pr && pr.state === "open" && pr.ci === "run" && pr.justUpdated ? `<p class="hint"><span class="mstate run">checks running</span> Merge shows again once they pass. ${rvBtn(rvKey(s.project, pr.n))}</p>`
+        : tk && pr && (pr.state === "open" || pr.state === "draft") ? `<p class="hint">${rvBtn(rvKey(s.project, pr.n))}</p>` : ""}
+      ${tk && pr && pr.n && REVIEWS[rvKey(s.project, pr.n)] ? rvCard(rvKey(s.project, pr.n), { compact: true }) : ""}</section>
     ${gone ? "" : `<section><h3>Uncommitted · ${s.git.files.length}</h3>${files}</section>`}
     ${fx ? `<section><h3>${tk ? "Ticket" : "Feature"}</h3><div class="ticketcard">${tk ? `<span class="mono">#${tk.n}</span><strong>${esc(tk.t)}</strong>` : `<strong>${esc(fx.f.name)}</strong>`}<span class="crumb">${esc(fx.f.name)} · Stage: ${tk ? tk.stage : fx.f.stage}</span><button class="btn small" data-feat="${s.fid}" style="justify-self:start">Open Feature</button></div></section>`
       : `<section><h3>Feature</h3><p class="hint" style="margin:0 0 6px">Not part of a Feature.</p><button class="btn small" data-toast="Pick a Feature, or file this as a new Idea">Attach to a Feature…</button></section>`}
@@ -1531,12 +1669,15 @@ function ticketRow(fid, t) {
   const sessCell = s ? `<button class="btn small" data-open="${s.id}"><span class="dot ${s.state}" style="display:inline-block;margin-right:5px"></span>${STATE_LABEL[s.state]}</button>` : `<span class="chain">—</span>`;
   const prCell = prs.length ? prs.map(prPart).join("<br>") : `<span class="ci none">No PR yet</span>`;
   let act = "";
+  // #326: Review on every Unmerged PR, Drafts included, next to Merge or Update branch (ADR 0018).
+  const pid = feat(fid).pid, rk = pr && (pr.state === "open" || pr.state === "draft") ? rvKey(pid, pr.n) : null;
   if (t.startable) act = `<button class="btn primary small" data-start="${fid}:${t.n}">Start Session</button>`;
-  else if (pr && pr.state === "open" && (pr.ci === "pass" || pr.updating)) act = `${pr.merge === "dirty" ? "" : `<button class="btn small" data-toast="Session started: /code-review on PR #${pr.n}">Review</button> `}${mergeAct(fid, t, pr)}`;
+  else if (pr && pr.state === "open" && (pr.ci === "pass" || pr.updating)) act = mergeAct(fid, t, pr);
   else if (pr && pr.state === "open" && pr.ci === "run" && pr.justUpdated) act = `<span class="chain">checks running · ${pr.runDone || 0} of 4</span>`;
   else if (pr && pr.state === "open" && pr.ci === "fail") act = `<button class="btn small" data-toast="Session started on ${pr.checks.split(" ")[0]} failure of PR #${pr.n}">Fix checks</button>`;
   else if (t.label === "needs-info" || t.label === "needs-triage") act = `<button class="btn small" data-ready="${fid}:${t.n}">Mark ready-for-agent</button>${t.readyErr ? `<div class="error" role="alert">${esc(t.readyErr)}</div>` : ""}`;
-  return `<tr data-tn="${t.n}"${pr && pr.fresh ? ' class="fresh-row"' : ""}><td class="mono">${t.file ? fileLink(feat(fid).pid, t.file, `#${t.n}`) : issueLink(feat(fid).pid, t.n)}</td><td>${esc(t.t)}${t.blockedBy || t.note ? `<br><span class="chain">${[t.blockedBy && `blocked by ${t.blockedBy.map(n => issueLink(feat(fid).pid, n)).join(", ")}`, t.note && inline(t.note)].filter(Boolean).join(" · ")}</span>` : ""}</td><td><span class="stage ${t.stage.toLowerCase()}">${t.stage}</span>${t.startable ? ` <span class="stage startable">Startable</span>` : ""}${t.label ? ` <span class="lbl">${t.label}</span>` : ""}</td><td>${sessCell}</td><td>${prCell}</td><td class="chain">${pr && pr.review || "—"}</td><td style="white-space:nowrap">${act}</td></tr>`;
+  if (rk) act = `${rvBtn(rk)} ${act}`;
+  return `<tr data-tn="${t.n}"${pr && pr.fresh ? ' class="fresh-row"' : ""}><td class="mono">${t.file ? fileLink(feat(fid).pid, t.file, `#${t.n}`) : issueLink(feat(fid).pid, t.n)}</td><td>${esc(t.t)}${t.blockedBy || t.note ? `<br><span class="chain">${[t.blockedBy && `blocked by ${t.blockedBy.map(n => issueLink(feat(fid).pid, n)).join(", ")}`, t.note && inline(t.note)].filter(Boolean).join(" · ")}</span>` : ""}</td><td><span class="stage ${t.stage.toLowerCase()}">${t.stage}</span>${t.startable ? ` <span class="stage startable">Startable</span>` : ""}${t.label ? ` <span class="lbl">${t.label}</span>` : ""}</td><td>${sessCell}</td><td>${prCell}</td><td class="chain">${rk ? `${rvChip(rk)}${pr.review ? `<span class="rv-gh">GitHub: ${esc(pr.review)}</span>` : ""}` : pr && pr.review || "—"}</td><td style="white-space:nowrap">${act}</td></tr>`;
 }
 function renderFeature() {
   const { pid, f } = feat(ui.feature), p = proj(pid), r = RD[f.id], v = verdict(f.id);
@@ -1545,7 +1686,8 @@ function renderFeature() {
   const live = featSessions(f.id);
   let mainBtn;
   if (f.stage === "Idea") mainBtn = live.length ? `<button class="btn primary" data-open="${live[0].id}">Open grilling Session</button>` : `<button class="btn primary" data-grillidea="${f.id}">Grill</button>`;
-  else if (f.allClosed) mainBtn = `<button class="btn primary" data-closespec="${f.id}">Close ${f.ref} → Shipped</button>`;
+  else if (f.allClosed) mainBtn = `${rvBtn(rvFeatKey(pid, f), { label: "Review the Feature" })}<button class="btn primary" data-closespec="${f.id}">Close ${f.ref} → Shipped</button>`;
+  else if (f.stage === "Review" && f.tickets) mainBtn = rvBtn(rvFeatKey(pid, f), { primary: true }); // #326: Review in place of Implement spec
   else if (f.skill === "/implement-spec" && v === "Not ready") mainBtn = `<button class="btn primary" data-confirm="${f.id}">${f.next} · Not ready</button>`;
   else if (f.skill) mainBtn = `<button class="btn primary" data-toast="Session started: ${f.skill} for ${f.name}">${f.next}</button>`;
   else mainBtn = live[0] ? `<button class="btn primary" data-open="${live[0].id}">${f.next}</button>` : "";
@@ -1566,8 +1708,8 @@ function renderFeature() {
   const fups = f.followups ? `<section class="card"><h3><span>Retro follow-ups · ${f.followups.length}</span></h3><ul class="fups">${f.followups.map((x, i) => `<li><span>${esc(x.t)}</span>${x.filed ? `<span class="tag">Filed as ${x.filed}</span>` : `<button class="btn small" data-fileup="${f.id}:${i}">File as Idea</button>`}</li>`).join("")}</ul></section>` : "";
   $("#main").innerHTML = `<div class="fpage">
     <span class="crumb"><button class="btn small" data-tabgo="factory">← Software factory</button> ${p.name}</span>
-    <div class="fphead"><h2>${esc(f.name)}</h2>${f.file ? fileLink(pid, f.file, f.ref, "ext") : issueLink(pid, (f.ref.match(/#(\d+)/) || [])[1], f.ref, "ext")}<span class="stage ${f.stage.toLowerCase()}">${f.stage}</span>${rdBadge(f.id)}<div class="acts">${f.unapproved ? `<span class="lbl">${f.unapproved}</span><button class="btn small" data-readyspec="${f.id}">Mark ready-for-agent</button>` : ""}${mainBtn}</div></div>
-    ${stepper}${apPanel(pid, f)}${callout}${tickets}${fups}${checks}${doc}</div>`;
+    <div class="fphead"><h2>${esc(f.name)}</h2>${f.file ? fileLink(pid, f.file, f.ref, "ext") : issueLink(pid, (f.ref.match(/#(\d+)/) || [])[1], f.ref, "ext")}<span class="stage ${f.stage.toLowerCase()}">${f.stage}</span>${rdBadge(f.id)}<div class="acts">${f.unapproved ? `<span class="lbl">${f.unapproved}</span><button class="btn small" data-readyspec="${f.id}">Mark ready-for-agent</button>` : ""}${mainBtn}</div>${f.stage === "Review" && f.tickets ? rvWhyLine(rvFeatKey(pid, f)) : ""}</div>
+    ${stepper}${apPanel(pid, f)}${callout}${tickets}${rvSection(pid, f)}${fups}${checks}${doc}</div>`;
 }
 
 /* ---------- Roadmap ---------- */
@@ -1667,7 +1809,7 @@ const AP = {
                tools: ["Read internal/acp/client.go", "Edit internal/acp/load.go (+42 −3)", "Run go test ./internal/acp/", "Edit web/src/Board.tsx (+12 −1)", "Run make check"] },
   "f-board": { st: "running", skill: "/to-tickets", on: "Spec #15", tools: ["Read Spec #15", "Write .scratch/tickets/01-board-columns.md", "Run gh issue create"] },
   "f-wt":    { st: "waiting", stop: "Agent asking", t: 14, on: "#14", note: "OpenCode asks to edit internal/worktree/list.go. Answer it in the Inbox or the Session." },
-  "f-clean": { st: "failed", skill: "/code-review", t: 19, on: "PR #20", note: "Copilot CLI exited before its first turn: session/new not supported." },
+  "f-clean": { st: "failed", skill: "/mattpocock-skills:code-review", t: 19, on: "PR #20", note: "Copilot CLI exited before its first turn: session/new not supported." },
   "f-io1":   { st: "idle", note: "Nothing to start: every Ticket is closed. Closing Spec #87 is yours." },
   "f-io4":   { st: "waiting", stop: "Approve spec", on: "Spec #96", note: "Autopilot wrote Spec #96. Approve or Reject it in the Inbox." },
   "f-io5":   { st: "waiting", stop: "Stuck after rework", t: 97, on: "PR #98", note: "The review of #97 still found problems after 2 Rework rounds. Take it over in its Session." },
@@ -1877,7 +2019,7 @@ const STOPS = () => [
   { id: "sp2", kind: "screens", pid: "fh", fid: "f-acp", t: 10, pr: 21, sid: "s10", since: "11 min ago",
     files: [["web/src/PermissionCard.tsx", true], ["web/src/styles.css", true], ["internal/acp/permission.go", false]] },
   /* Stuck after rework (#113): nothing to answer here; the user takes the Ticket over in its Session. */
-  { id: "sp3", kind: "stuck", pid: "io", fid: "f-io5", t: 97, pr: 98, sid: "s13", since: "26 min ago" },
+  { id: "sp3", kind: "stuck", pid: "io", fid: "f-io5", t: 97, pr: 98, sid: "s15", since: "26 min ago" },
 ];
 let stops = STOPS(), justNow = [];
 const stopNote = {}; // a Stop point item's open note box (Reject, Request changes): id -> text
@@ -2338,13 +2480,14 @@ function prItem(x) {
     upd: `Running <span class="mono">gh pr update-branch ${pr.n}</span>…`,
     run: `Branch updated with a merge commit. The checks run again: ${pr.runDone || 0} of 4 passed. Merge shows once all of them pass.`,
   }[state];
-  const acts = state === "ready" ? `<button class="btn primary${pr.fresh ? " spring" : ""}" data-merge="${key}">Merge</button>`
+  const rk = rvKey(x.pid, pr.n);
+  const acts = (state === "ready" ? `<button class="btn primary${pr.fresh ? " spring" : ""}" data-merge="${key}">Merge</button>`
     : state === "behind" ? `<button class="btn primary" data-update="${key}">Update branch</button>`
     : state === "upd" ? `<button class="btn primary busy" disabled><span class="bspin" aria-hidden="true"></span>Updating…</button>`
-    : `<span class="resolved">Checks running…</span>`;
+    : `<span class="resolved">Checks running…</span>`) + rvBtn(rk, { inbox: true }); // #326
   return `<div class="ibox stop${still}${state === "run" || state === "upd" ? " is-run" : ""}${pr.fresh ? " flip" : ""}" data-stop="${x.id}" data-kind="merge" data-ap="waiting"><div>${meta}${head(`Merge PR #${pr.n}`)}
     <div class="why" aria-live="polite">${why}</div>
-    <div class="prstrip">${checkChips(pr)}${gitGraph(state, pr)}</div></div><div class="acts">${acts}</div></div>`;
+    <div class="prstrip"><span style="display:grid;gap:7px;min-width:0">${checkChips(pr)}<span class="chks">${rvChip(rk)}</span></span>${gitGraph(state, pr)}</div></div><div class="acts">${acts}</div></div>`;
 }
 
 /* Update branch: no confirm (decided 2026-11-29). gh pr update-branch adds a merge commit, the checks start again,
@@ -2450,8 +2593,9 @@ function openMerge(fid, n, o = {}) {
       return `<dl class="actd-kv">
         <dt>Method</dt><dd>${["squash", "merge", "rebase"].map(m => `<span class="meth${m === method ? " on" : allowed.includes(m) ? "" : " no"}"${allowed.includes(m) ? "" : ' title="Not allowed in this repo"'}>${METHOD_WORD[m]}</span>`).join("")}<small>${esc(p.name)} allows ${allowed.map(m => METHOD_WORD[m].toLowerCase()).join(" and ")}. fh takes squash first, then a merge commit, then rebase.</small></dd>
         <dt>Checks</dt><dd>${checkChips(pr, false)}${pr.screens === "ok" ? `<span class="chk ok">✓ Looks good</span>` : ""}</dd>
-        <dt>Review</dt><dd>${esc(pr.review)}</dd>
+        <dt>Review</dt><dd>${rvChip(rvKey(pid, pr.n), { plain: true })}<small>GitHub: ${esc(pr.review)}. fh's Review is advice; Merge never waits for it.</small></dd>
         <dt>Commit</dt><dd><code>${pr.head}</code><small>fh merges only this commit. If ${esc(pr.branch)} moved since fh read it, gh refuses and nothing is merged.</small></dd></dl>
+      ${rvMergeWarn(pid, pr)}
       ${pr.closes ? `<div class="actd-note yes"><span><b>✓ Merging closes #${t.n}.</b> PR #${pr.n}'s description says <span class="mono">Closes #${t.n}</span>.</span></div>`
         : `<div class="actd-note caution"><span><b>PR #${pr.n} doesn't close #${t.n}.</b> Its description has no <span class="mono">Closes #${t.n}</span>, so #${t.n} would stay open${blocks.length ? ` and ${blocks.map(b => `#${b.n}`).join(", ")}, which it blocks, can't become Startable` : ""}.</span>
           <label class="toggle"><input type="checkbox" id="act-also"${this.alsoClose ? " checked" : ""}><span>Also close #${t.n}<small>After the merge, fh closes #${t.n} as completed with the comment “Merged in PR #${pr.n}.” Untick it when the PR is only one part of #${t.n}.</small></span></label></div>`}`;
@@ -2546,6 +2690,7 @@ function mgReset() {
   sessions = c.sessions; projects.forEach((p, i) => { p.worktrees = c.wts[i]; });
   for (const k in c.ap) { if (c.ap[k]) AP[k] = c.ap[k]; else delete AP[k]; }
   seenItems.clear(); dlg = null;
+  rvReset(); // #326: the Review example data too
 }
 $("#demo").addEventListener("change", e => {
   const v = e.target.value; if (!/^(mg|cs|rs)-/.test(v)) return;
@@ -2564,6 +2709,325 @@ $("#demo").addEventListener("change", e => {
   if (v === "cs-dlg") openCloseSpec("f-io1");
   if (v === "cs-ok") { openCloseSpec("f-io1"); done(); }
   if (v === "rs-dlg") openReopenSpec("f-io3");
+});
+
+/* ---------- Review in fh (#326, Spec #315, ADR 0018) ----------
+   Review starts mattpocock-skills:code-review on an Unmerged PR or on a Feature at Review, in the Session that wrote the code.
+   The Agent writes .fh/reviews/<ref>.md with ## Standards and ## Spec; fh reads it and draws the findings card.
+   fh records the commit the review saw (or, for a Feature without its own branch, the list of merged Ticket PRs);
+   once that differs, the Review is Stale. Here REVIEWS is example data. */
+const RV_SKILL = "mattpocock-skills:code-review";
+// Whether each Agent lists the skill in its available commands. Copilot CLI doesn't, in this example.
+const AGENT_SKILL = { claude: true, copilot: false, opencode: true };
+const AGENT_SKILL_SEED = { ...AGENT_SKILL };
+const rvKey = (pid, n) => `${pid}:${n}`;
+const specNo = f => (f.ref.match(/#(\d+)/) || [])[1];
+const rvFeatKey = (pid, f) => `${pid}:spec${specNo(f)}`;
+const REVIEWS = {
+  "fh:21": { sid: "s10", commit: "a41c9e0", when: "14 min ago", by: "Autopilot", file: true,
+    standards: ["`PermissionCard` reads `perm.answer` twice; the second read can see the answer to the next request (`web/src/PermissionCard.tsx:41`).",
+      "`Manager.Answer` has no test for a second answer after the first settled. CODING_STANDARDS.md asks for one test per exported method."],
+    spec: ["#10 asks for keyboard answers: Enter allows, Esc denies. The card reacts to clicks only."] },
+  "fh:27": { sid: "s13", commit: "2b7c1e0", when: "1 h ago", by: "you", file: true,
+    standards: ["`baseOf` runs git once per Worktree, inside the list loop (`internal/worktree/base.go:18`)."], spec: [] },
+  "io:98": { sid: "s15", commit: "5d1c7aa", when: "26 min ago", by: "Autopilot", round: 3, file: true, standards: [],
+    spec: ["A recovered cluster still counts as drifted until the next full reconcile. #97 asks for `drift_total` to drop at once."] },
+  "io:spec87": { sid: "s16", merged: [88], when: "25 min ago", by: "you", file: true,
+    standards: ["The 5 min cap is in two places: `controllers/requeue.go:12` and `controllers/backoff.go:7`."],
+    spec: ["Spec #87 asks for the backoff to reset once the CRD appears. Nothing resets it after a reconcile that worked."] },
+};
+const RV_SEED = structuredClone(REVIEWS);
+// What a review started here finds when its turn ends.
+const RV_RESULT = {
+  "fh:28": { standards: ["`sortByCommit` reads each Worktree's log; one `git for-each-ref --sort=-committerdate` call does it (`internal/worktree/sort.go:22`)."], spec: [] },
+  "fh:spec4": { standards: [], spec: ["Spec #4 asks Remove to list ignored files first. PR #23 adds the list, but nothing calls it yet: #19's PR #20 is still open."] },
+  default: { standards: ["A new exported function has no doc comment."], spec: [] },
+};
+const RV_TONE = { none: "off", running: "running", findings: "waiting", clean: "done", stale: "off", nofile: "idle" };
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+/* The thing a Review looks at: a PR (its Ticket is the Spec axis) or a Feature without its own branch (the combined diff of its merged Ticket PRs). */
+function rvTarget(key) {
+  const [pid, ref] = key.split(":"), p = proj(pid);
+  if (ref.startsWith("spec")) {
+    const n = ref.slice(4), f = factory[pid].find(x => specNo(x) === n);
+    const merged = (f.tickets || []).filter(t => t.pr && t.pr.state === "merged").map(t => t.pr.n);
+    return { key, pid, p, kind: "feature", f, n, ref: n, label: f.ref, merged, specAxis: f.ref, post: "Spec" };
+  }
+  const n = +ref;
+  for (const f of factory[pid] || []) for (const t of f.tickets || []) if (t.pr && t.pr.n === n)
+    return { key, pid, p, kind: "pr", f, t, pr: t.pr, n, ref: String(n), label: `PR #${n}`, head: t.pr.head, branch: t.pr.branch, specAxis: `Ticket #${t.n}`, s: t.sid && sess(t.sid), post: "PR" };
+}
+function rvState(key) {
+  const r = REVIEWS[key]; if (!r) return "none";
+  if (r.running) return "running";
+  const x = rvTarget(key);
+  if (x.kind === "pr" ? x.head !== r.commit : x.merged.join() !== r.merged.join()) return "stale";
+  if (!r.file) return "nofile";
+  return r.standards.length + r.spec.length ? "findings" : "clean";
+}
+/* Where it runs (ADR 0018): the Session that wrote the code as a Queued message; a new Session in its Worktree if it exited;
+   a new Worktree on the branch if fh has none. A Feature without its own branch gets a new Worktree on a new branch from main. */
+function rvRoute(x) {
+  const r = REVIEWS[x.key], s = x.kind === "pr" ? x.s : r && r.sid && sess(r.sid);
+  if (s && s.state !== "exited") return { how: "queue", s, wt: s.wt };
+  if (s) return { how: "reopen", s, wt: s.wt };
+  return x.kind === "pr" ? { how: "worktree", wt: x.branch } : { how: "branch", wt: `review-spec-${x.n}` };
+}
+const sessName = s => s.ticket ? `#${s.ticket}'s Session` : `the Session “${esc(s.title)}”`;
+function rvAgentWhy(k, route) {
+  if (!AGENT_SKILL[k]) return `isn't installed for ${agentOf(k).name}`;
+  if (route.how === "queue" && route.s.agent !== k) return `the Review goes to the live Session, which runs ${agentOf(route.s.agent).name}`;
+  return "";
+}
+const orList = a => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} or ${a[a.length - 1]}`;
+/* Why Review can't start, or "". With no Agent that has the skill, the button is disabled and says so (#90 brief). */
+function rvBlock(key) {
+  const x = rvTarget(key); if (!x) return "";
+  if (x.kind === "feature" && !x.merged.length) return `No Ticket PR of ${x.f.ref} is merged yet, so there is no combined diff. Review each PR on its Ticket row.`;
+  const route = rvRoute(x), ks = Object.keys(AGENTS);
+  if (ks.some(k => !rvAgentWhy(k, route))) return "";
+  if (route.how === "queue" && ks.some(k => AGENT_SKILL[k])) return `${RV_SKILL} isn't installed for ${agentOf(route.s.agent).name}, the Agent of ${sessName(route.s)}`;
+  return `${RV_SKILL} isn't installed for ${orList(ks.map(k => agentOf(k).name))}`;
+}
+function rvBtn(key, o = {}) {
+  const st = rvState(key), small = o.small || !(o.inbox || o.primary || o.label);
+  const cls = `btn${o.primary ? " primary" : ""}${small ? " small" : ""}`;
+  if (st === "running") return `<button type="button" class="${cls} busy" disabled><span class="bspin" aria-hidden="true"></span>Reviewing…</button>`;
+  const why = rvBlock(key), label = st === "stale" ? "Review again" : o.label || "Review";
+  return why ? `<button type="button" class="${cls}" aria-disabled="true" title="${esc(why)}" data-rvwhy="${esc(why)}">${label}</button>`
+    : `<button type="button" class="${cls}" data-rvstart="${key}">${label}</button>`;
+}
+const rvWhyLine = key => { const why = rvBlock(key); return why ? `<span class="rv-why" role="note">Review is off: ${why.replace(RV_SKILL, `<b>${RV_SKILL}</b>`)}</span>` : ""; };
+/* The Review chip: the Ticket row's Review column, the Inbox item and the Merge dialog. A click goes to the card. */
+function rvChip(key, o = {}) {
+  const st = rvState(key), r = REVIEWS[key], n = r ? r.standards.length + r.spec.length : 0;
+  const txt = { none: "Not reviewed", running: `<span class="bspin" aria-hidden="true"></span>Reviewing…`, findings: `<i aria-hidden="true">◉</i>${plural(n, "finding")}`,
+    clean: `<i aria-hidden="true">✓</i>No findings`, stale: `${n ? plural(n, "finding") : "No findings"} · <span class="stale">Stale</span>`, nofile: "No findings file" }[st];
+  return o.plain || st === "none" ? `<span class="rv-chip" data-ap="${RV_TONE[st]}">${txt}</span>`
+    : `<button type="button" class="rv-chip" data-ap="${RV_TONE[st]}" data-rvgo="${key}" title="Show the findings card">${txt}</button>`;
+}
+/* The Merge dialog warns on anything but a current "No findings" and never disables Merge. */
+function rvMergeWarn(pid, pr) {
+  const key = rvKey(pid, pr.n), st = rvState(key), r = REVIEWS[key], n = r ? r.standards.length + r.spec.length : 0;
+  if (st === "clean") return `<div class="actd-note yes"><span><b>✓ Review: no findings</b> on <code>${pr.head}</code>, the commit fh merges.</span></div>`;
+  const msg = {
+    none: `<b>PR #${pr.n} was not reviewed.</b> Review runs <span class="mono">${RV_SKILL}</span> on it first.`,
+    running: `<b>A Review of PR #${pr.n} is still running.</b> Its findings show on the card when the turn ends.`,
+    findings: `<b>The Review found ${plural(n, "finding")}</b> on <code>${pr.head}</code>: ${r && r.standards.length} Standards, ${r && r.spec.length} Spec.`,
+    stale: `<b>The Review is Stale.</b> It saw <code>${r && r.commit}</code>, and PR #${pr.n} is at <code>${pr.head}</code> now, so its ${n ? plural(n, "finding") : "result"} may be out of date.`,
+    nofile: `<b>The Review wrote no findings file.</b> Its reply is in the Session.`,
+  }[st];
+  const btn = st === "none" || st === "stale" ? rvBtn(key, { label: st === "none" ? "Review first" : "Review again", small: true }) : st === "findings" ? `<button type="button" class="btn small" data-rvgo="${key}">Read the findings</button>` : "";
+  return `<div class="actd-note caution"><span>${msg} Merge stays enabled: the Review is advice.</span>${btn ? `<span>${btn}</span>` : ""}</div>`;
+}
+let rvTick = 0;
+const rvTools = x => ["Read CODING_STANDARDS.md", x.kind === "pr" ? `Run git diff --merge-base main ${x.head}` : `Run gh pr diff ${x.merged.join(" ")}`, "Agent · Standards axis", `Agent · Spec axis: ${x.specAxis}`, `Write .fh/reviews/${x.ref}.md`];
+/* The stale strip: the commit the Review saw, the commits since, the head now. */
+function rvStaleGraph(from, to) {
+  return `<svg class="rvg" viewBox="0 0 190 36" role="img" aria-label="Reviewed ${from}, head now ${to}"><path class="rvg-line" d="M4 16 H40"/><path class="rvg-new" d="M40 16 H160"/>
+    <circle class="rvg-old" cx="34" cy="16" r="5"/><circle class="rvg-c" cx="82" cy="16" r="4"/><circle class="rvg-c" cx="118" cy="16" r="4"/><circle class="rvg-head" cx="160" cy="16" r="6"/>
+    <text x="34" y="34" text-anchor="middle">${from}</text><text class="c" x="160" y="34" text-anchor="middle">${to}</text></svg>`;
+}
+function rvCard(key, o = {}) {
+  const x = rvTarget(key), r = REVIEWS[key], st = rvState(key); if (!r) return "";
+  const s = r.sid && sess(r.sid), n = r.standards.length + r.spec.length, seen = entered(`rv:${key}:${st}:${o.compact ? 1 : 0}`);
+  const pill = { running: `<span class="bspin" aria-hidden="true"></span>Reviewing…`, findings: `◉ ${plural(n, "finding")}`, clean: "✓ No findings", stale: "Stale", nofile: "No findings file" }[st];
+  const what = x.kind === "pr" ? esc(x.t.t) : `${esc(x.f.name)} · ${x.merged.map(m => `PR #${m}`).join(", ")} merged`;
+  const meta = st === "running" ? `started ${r.when}` : `${x.kind === "pr" ? `<span class="mono">${r.commit}</span> · ` : ""}${r.when}`;
+  const head = `<div class="rv-head"><div><span class="rv-kind">Review${x.kind === "feature" ? " · whole Feature" : ""}</span><strong>${x.label}</strong>
+    <span class="crumb">${what} · ${meta}${r.by === "Autopilot" ? ` · <span class="rv-by">Autopilot${r.round ? `, round ${r.round}` : ""}</span>` : ""}</span></div><span class="rv-pill">${pill}</span></div>`;
+  const axis = (name, list, sub) => st === "running" ? `<div class="rv-axis scan"><b aria-hidden="true"></b><span>${name}</span><small>sub-agent reading the diff…</small></div>`
+    : `<div class="rv-axis ${list.length ? "has" : "zero"}${r.landed ? " pop" : ""}"><b>${list.length}</b><span>${name}</span><small>${sub}</small></div>`;
+  const axes = `<div class="rv-axes">${axis("Standards", r.standards, "CODING_STANDARDS.md")}${axis("Spec", r.spec, x.specAxis)}</div>`;
+  const list = n && !o.compact ? `<div class="rv-list">${[["Standards", r.standards], ["Spec", r.spec]].filter(([, l]) => l.length).map(([h, l], j) =>
+    `<div><h5>${h} <em>${l.length}</em></h5><ol>${l.map((t, i) => `<li style="animation-delay:${(.25 + (j * 2 + i) * .09).toFixed(2)}s"><span>${inline(t)}</span></li>`).join("")}</ol></div>`).join("")}</div>` : "";
+  let body;
+  if (st === "running") body = `${axes}<div class="rv-live"><span class="ap-live" data-ap="running"><span class="ap-eq" aria-hidden="true"><span></span><span></span><span></span></span><span class="ap-tool" data-rvtool="${key}">${esc(rvTools(x)[rvTick % 5])}</span></span></div>
+    <p class="rv-msg">Reviewing… in ${s ? sessName(s) : "its Session"}. When the turn ends, fh reads <span class="mono">.fh/reviews/${x.ref}.md</span> and shows the findings here.</p>`;
+  else if (st === "nofile") body = `<p class="rv-msg">The Agent wrote no <span class="mono">.fh/reviews/${x.ref}.md</span>, so fh has no findings to count. Its reply is in the Session.</p>`;
+  else if (st === "stale") body = `<div class="rv-stale">${rvStaleGraph(x.kind === "pr" ? r.commit : r.merged.map(m => "#" + m).join(","), x.kind === "pr" ? x.head : x.merged.map(m => "#" + m).join(","))}
+      <span>${x.kind === "pr" ? `<b>Stale.</b> This Review saw <span class="mono">${r.commit}</span>. PR #${x.n} is at <span class="mono">${x.head}</span> now.` : `<b>Stale.</b> Another Ticket PR of ${x.f.ref} merged after this Review.`}</span></div>${axes}${list}`;
+  else body = `${axes}${list}${st === "clean" ? `<p class="rv-msg" style="color:var(--ap-done)">No findings on either axis.</p>` : ""}`;
+  let acts = s && !o.compact && st !== "running" ? `<button type="button" class="btn small" data-open="${s.id}">Open Session</button>` : "";
+  if (st === "running") acts = s ? `<button type="button" class="btn small" data-open="${s.id}">Open Session</button>` : "";
+  if (st === "findings") {
+    if (o.compact) acts += `<button type="button" class="btn small" data-rvgo="${key}">Read the findings</button>`;
+    acts += r.posted ? `<span class="rv-done">✓ Posted to ${x.kind === "pr" ? `PR #${x.n}` : x.f.ref}</span>`
+      : r.posting ? `<button type="button" class="btn small busy" disabled><span class="bspin" aria-hidden="true"></span>Posting…</button>`
+      : `<button type="button" class="btn small" data-rvpost="${key}">Post to ${x.post}</button>`;
+    acts += r.fixSent ? `<span class="rv-done sent">↻ Sent to ${s ? sessName(s) : "the Session"}</span>` : `<button type="button" class="btn small primary" data-rvfix="${key}">Ask the Agent to fix</button>`;
+  }
+  if (st === "stale") acts += rvBtn(key, { primary: true, small: true });
+  const file = st === "nofile" ? "" : `<span class="rv-file" title=".fh/ is in .git/info/exclude, so the file is never committed">.fh/reviews/${x.ref}.md</span>`;
+  const anim = r.landed ? " landed" : seen ? " still" : "";
+  return `<article class="rv-card${anim}" data-rv="${key}" data-ap="${RV_TONE[st]}" aria-label="Review of ${x.label}: ${pill.replace(/<[^>]+>/g, "")}"><div class="rv-glow"></div>${head}${body}
+    <div class="rv-foot">${file}<div class="acts">${acts}</div></div></article>`;
+}
+/* The Feature page's Reviews: the Feature's own Review first, then each Ticket PR's. */
+function rvSection(pid, f) {
+  const keys = [];
+  if (f.stage === "Review" && specNo(f) && REVIEWS[rvFeatKey(pid, f)]) keys.push(rvFeatKey(pid, f));
+  (f.tickets || []).forEach(t => { if (t.pr && t.pr.n && REVIEWS[rvKey(pid, t.pr.n)]) keys.push(rvKey(pid, t.pr.n)); });
+  if (!keys.length) return "";
+  return `<section class="card" aria-label="Reviews"><h3><span>Reviews · ${keys.length}</span><span class="chain" style="text-transform:none;letter-spacing:0;white-space:normal">Each card reads <span class="mono">.fh/reviews/&lt;ref&gt;.md</span> from its Session's Worktree</span></h3>
+    <div class="rv-grid">${keys.map(k => rvCard(k)).join("")}</div></section>`;
+}
+/* One prompt builder for the Start dialog and Autopilot's review step (Go in the app). */
+function rvPrompt(x) {
+  const what = x.kind === "pr" ? `PR #${x.n} (branch ${x.branch}) since its merge-base with main, head ${x.head}` : `the combined diff of ${x.merged.map(m => `PR #${m}`).join(" and ")} into main`;
+  return L(`/${RV_SKILL} ${what}.`, `Spec axis: ${x.specAxis}.`, `Write your findings to .fh/reviews/${x.ref}.md with two sections, ## Standards and ## Spec, one list item per finding.`);
+}
+function rvRouteBox(route, x) {
+  const newWt = route.how === "worktree" || route.how === "branch", newS = route.how !== "queue";
+  const svg = `<svg viewBox="0 0 92 34" aria-hidden="true"><rect class="rr-box${newWt ? " rr-new" : ""}" x="1" y="6" width="38" height="22" rx="5"/><text x="20" y="20" text-anchor="middle">wt</text>
+    <path class="rr-line" d="M40 17 H58"/><rect class="rr-box${newS ? " rr-new" : ""}" x="58" y="6" width="33" height="22" rx="11"/><circle class="rr-dot" cx="74.5" cy="17" r="4.5"/></svg>`;
+  const s = route.s, t = {
+    queue: () => [`Queued message to ${sessName(s)}`, `${agentOf(s.agent).name} · ${STATE_LABEL[s.state]} in <span class="mono">${esc(route.wt)}</span>. The Review runs after its current turn, in the Session that wrote the code.`],
+    reopen: () => [`New Session in <span class="mono">${esc(route.wt)}</span>`, `${sessName(s)} has exited. fh closes it and starts a new Session in the same Worktree with the Agent above.`],
+    worktree: () => [`New Worktree on <span class="mono">${esc(route.wt)}</span>`, `fh has no Worktree on this branch yet. It creates one, so a fix can follow in the same Session.`],
+    branch: () => [`New Worktree on a new branch <span class="mono">${esc(route.wt)}</span>`, `From main. ${esc(x.f.name)} has no branch of its own, so a fix becomes a PR of its own.`],
+  }[route.how]();
+  return `<div class="rv-route">${svg}<b>${t[0]}</b><small>${t[1]}</small></div>`;
+}
+function openReview(key) {
+  const x = rvTarget(key), route = rvRoute(x), st = rvState(key);
+  dlg = null;
+  const agents = Object.keys(AGENTS).map(k => [k, rvAgentWhy(k, route)]);
+  const first = (agents.find(([k, w]) => !w && k === (route.s ? route.s.agent : "claude")) || agents.find(([, w]) => !w) || [])[0];
+  const what = x.kind === "pr" ? `<span class="mono">${esc(x.branch)}</span> since its merge-base with <span class="mono">main</span>${x.pr.state === "draft" ? ` <span class="chain">· Draft</span>` : ""}`
+    : `The combined diff of ${x.merged.map(m => `PR #${m}`).join(", ")}<small>The Tickets of ${x.f.ref} merged into main one PR at a time: a check of the whole Feature before Close Spec.</small>`;
+  const headRow = x.kind === "pr" ? `<dt>Head</dt><dd><code>${x.head}</code><small>fh records this commit. The Review turns Stale once PR #${x.n}'s head moves.</small></dd>`
+    : `<dt>Merged</dt><dd>${x.merged.map(m => `<code>PR #${m}</code>`).join(" ")}<small>fh records this list. The Review turns Stale once another Ticket PR of ${x.f.ref} merges.</small></dd>`;
+  $("#overlay").innerHTML = `<div class="scrim" data-close="1"><div class="modal act rv-dlg" role="dialog" aria-modal="true" aria-label="Review ${x.label}"><div class="actd-glow"></div>
+    <form id="rv-form"><div class="actd-head"><span class="actd-kind">Start Session · Review</span><h3>${st === "stale" ? "Review again: " : "Review "}${x.label}</h3>
+      <span class="crumb">${x.kind === "pr" ? `#${x.t.n} ${esc(x.t.t)}` : esc(x.f.name)} · ${esc(x.p.name)}</span></div>
+      <dl class="actd-kv"><dt>Reviews</dt><dd>${what}</dd>${headRow}
+        <dt>Spec axis</dt><dd>${x.specAxis}<small>${x.kind === "pr" ? `The Ticket PR #${x.n} belongs to.` : "The Spec of the whole Feature."}</small></dd>
+        <dt>Findings</dt><dd><code>.fh/reviews/${x.ref}.md</code><small>Two sections, ## Standards and ## Spec, one list item per finding. .fh/ is in .git/info/exclude, so it is never committed.</small></dd></dl>
+      <div class="field"><span>Agent</span><div class="rv-agents">${agents.map(([k, w]) => `<label class="${w ? "dis" : ""}"><input type="radio" name="agent" value="${k}" ${w ? "disabled" : ""} ${k === first ? "checked" : ""}><span>${agentTag(k)}</span><small${w.startsWith("isn't") ? ' class="no"' : ""}>${w ? esc(w) : route.s && route.s.agent === k && route.how === "queue" ? "the Session's Agent" : `has ${RV_SKILL}`}</small></label>`).join("")}</div></div>
+      <div class="field"><span>Where it runs</span>${rvRouteBox(route, x)}</div>
+      <label class="field"><span>Starting prompt</span><textarea class="rv-prompt" id="rv-prompt" spellcheck="false">${esc(rvPrompt(x))}</textarea></label>
+      ${first ? "" : `<div class="rv-blocked" role="alert"><b>No Agent can run this Review.</b> ${esc(rvBlock(key))}.</div>`}
+      <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary"${first ? "" : " disabled"}>${route.how === "queue" ? "Queue Review" : "Start Session"}</button></div>
+    </form></div></div>`;
+  $("#rv-form").addEventListener("submit", e => { e.preventDefault(); const agent = new FormData(e.target).get("agent"); if (!agent) return; const prompt = $("#rv-prompt").value; closeOverlay(); rvStart(key, agent, prompt); });
+  $("#rv-form .btn.primary:not([disabled])")?.focus();
+}
+const rvTimers = {};
+function rvStart(key, agent, prompt, o = {}) {
+  const x = rvTarget(key), route = rvRoute(x);
+  let s;
+  if (route.how === "queue") { s = route.s; s.msgs.push({ r: "user", t: prompt }); s.state = "working"; s.turnDone = false; }
+  else {
+    const id = "rv" + Date.now();
+    if (route.s) sessions = sessions.filter(y => y !== route.s); // the exited Session hands its Worktree to the new one
+    if (!x.p.worktrees.some(w => w.path === route.wt)) x.p.worktrees.push({ path: route.wt, branch: route.wt });
+    s = { id, title: x.kind === "pr" ? `#${x.t.n} ${x.t.t}` : `Review ${x.f.ref}`, project: x.pid, wt: route.wt, agent, state: "working", fid: x.f.id, ticket: x.kind === "pr" ? x.t.n : undefined,
+      acp: "sess_7c2e…a90", started: "just now", git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: prompt }] };
+    sessions.push(s);
+    if (x.kind === "pr") x.t.sid = id;
+  }
+  clearTimeout(rvTimers[key]);
+  REVIEWS[key] = { sid: s.id, commit: x.kind === "pr" ? x.head : undefined, merged: x.kind === "feature" ? [...x.merged] : undefined, when: "just now", by: "you", file: true, standards: [], spec: [], running: true };
+  toast(route.how === "queue" ? `Review queued for ${s.title}` : `Session started in ${route.wt}: ${RV_SKILL} on ${x.label}`);
+  if (!o.hold) rvTimers[key] = setTimeout(() => rvFinish(key), o.ms || 5200);
+  render();
+}
+function rvFinish(key) {
+  const r = REVIEWS[key]; if (!r || !r.running) return;
+  const x = rvTarget(key), res = RV_RESULT[key] || (RV_SEED[key] && RV_SEED[key].file ? RV_SEED[key] : RV_RESULT.default);
+  Object.assign(r, { running: false, standards: [...res.standards], spec: [...res.spec], landed: true });
+  const s = sess(r.sid), n = r.standards.length + r.spec.length;
+  // A finished review turn makes the Session Waiting, as any turn does; no Inbox item of its own.
+  if (s) { s.state = "waiting"; s.turnDone = true; s.msgs.push({ r: "agent", t: `Wrote \`.fh/reviews/${x.ref}.md\`: ${r.standards.length} Standards, ${r.spec.length} Spec.` }); }
+  toast(`Review of ${x.label} ended · ${n ? plural(n, "finding") : "no findings"}`);
+  if (!document.activeElement?.matches("textarea")) render();
+  setTimeout(() => { r.landed = false; }, 1500);
+}
+/* Post to PR (gh pr comment) or Post to Spec (gh issue comment; on local markdown, ## Review notes in spec.md). The click starts it; no confirmation. */
+function rvPost(key) {
+  const x = rvTarget(key), r = REVIEWS[key]; r.posting = true; render();
+  setTimeout(() => {
+    r.posting = false; r.posted = true;
+    toast(x.kind === "pr" ? `Posted on PR #${x.n} · gh pr comment ${x.n} --body-file -` : x.p.tracker === "GitHub" ? `Posted on ${x.f.ref} · gh issue comment ${x.n} --body-file -` : `Quoted under ## Review notes in spec.md`);
+    render();
+  }, REDUCED() ? 0 : 900);
+}
+/* Ask the Agent to fix: the findings go as a Queued message to the Session of the reviewed branch, or a new Session in its Worktree if it exited. */
+function rvFix(key) {
+  const x = rvTarget(key), r = REVIEWS[key];
+  let s = r.sid && sess(r.sid);
+  const msg = `Fix the findings of the Review of ${x.label} (.fh/reviews/${x.ref}.md), then push the fixes${x.kind === "pr" ? ` to PR #${x.n}` : ""}: ${[...r.standards, ...r.spec].map((t, i) => `${i + 1}. ${t}`).join(" ")}`;
+  if (s && s.state !== "exited") { s.msgs.push({ r: "user", t: msg }); s.state = "working"; s.turnDone = false; }
+  else {
+    const id = "fx" + Date.now(), wt = s ? s.wt : x.kind === "pr" ? x.branch : `review-spec-${x.n}`;
+    sessions = sessions.filter(y => y !== s);
+    s = { id, title: x.kind === "pr" ? `#${x.t.n} ${x.t.t}` : `Review ${x.f.ref}`, project: x.pid, wt, agent: "claude", state: "working", fid: x.f.id, ticket: x.kind === "pr" ? x.t.n : undefined,
+      acp: "sess_e3f7…19c", started: "just now", git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: msg }] };
+    sessions.push(s); r.sid = id; if (x.kind === "pr") x.t.sid = id;
+  }
+  r.fixSent = true;
+  justNow.unshift({ id: "j" + Date.now(), fid: x.f.id, mark: "↻", text: `Asked the Agent to fix ${x.label}`, what: `${plural(r.standards.length + r.spec.length, "finding")} sent to ${sessName(s)} · Autopilot steps ${x.p.name} when the turn ends` });
+  toast(`Findings sent to ${s.title} as its next turn`);
+  render();
+}
+/* A chip or "Read the findings": go to the Feature page and light up the card. */
+function rvGo(key) {
+  const x = rvTarget(key); closeOverlay(); dlg = null;
+  if (!(ui.view === "feature" && ui.feature === x.f.id)) openFeature(x.f.id);
+  const c = document.querySelector(`.main .rv-card[data-rv="${key}"]`); if (!c) return;
+  c.scrollIntoView({ block: "center", behavior: REDUCED() ? "auto" : "smooth" });
+  c.classList.remove("flash", "still", "landed"); void c.offsetWidth; c.classList.add("flash");
+}
+setInterval(() => {
+  rvTick++;
+  document.querySelectorAll("[data-rvtool]").forEach(el => { const x = rvTarget(el.dataset.rvtool); if (!x) return;
+    el.textContent = rvTools(x)[rvTick % 5]; el.classList.remove("tick"); void el.offsetWidth; el.classList.add("tick"); });
+}, 1500);
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-rvstart], [data-rvpost], [data-rvfix], [data-rvgo], [data-rvwhy]"); if (!b) return;
+  const d = b.dataset;
+  if (d.rvwhy) return toast(d.rvwhy);
+  if (d.rvstart) return openReview(d.rvstart);
+  if (d.rvpost) return rvPost(d.rvpost);
+  if (d.rvfix) return rvFix(d.rvfix);
+  if (d.rvgo) return rvGo(d.rvgo);
+});
+function rvReset() {
+  Object.values(rvTimers).forEach(clearTimeout);
+  for (const k in REVIEWS) delete REVIEWS[k];
+  Object.assign(REVIEWS, structuredClone(RV_SEED));
+  Object.assign(AGENT_SKILL, AGENT_SKILL_SEED);
+}
+/* Show state: each Review screen, reached the same way a click would. */
+$("#demo").addEventListener("change", e => {
+  const v = e.target.value; if (!v.startsWith("rv-")) return;
+  const fp = fid => { ui.view = "feature"; ui.feature = fid; ui.factoryProject = feat(fid).pid; };
+  const cleanPrompt = key => rvPrompt(rvTarget(key));
+  if (v === "rv-feature") fp("f-clean");
+  if (v === "rv-noskill") { for (const k in AGENT_SKILL) AGENT_SKILL[k] = false; fp("f-clean"); }
+  if (v === "rv-dlg") fp("f-acp");
+  if (v === "rv-dlg-wt" || v === "rv-stale" || v === "rv-merge-not" || v === "rv-merge-stale") fp("f-wt");
+  if (v === "rv-dlg-feat") fp("f-clean");
+  if (v === "rv-running") { fp("f-wt"); rvStart("fh:28", "claude", cleanPrompt("fh:28"), { hold: true }); }
+  if (v === "rv-play") { fp("f-wt"); rvStart("fh:28", "claude", cleanPrompt("fh:28"), { ms: 4200 }); }
+  if (v === "rv-findings") fp("f-acp");
+  if (v === "rv-posted") { REVIEWS["fh:21"].posted = true; fp("f-acp"); }
+  if (v === "rv-fixed") { fp("f-acp"); rvFix("fh:21"); }
+  if (v === "rv-nofile") { REVIEWS["fh:21"].file = false; fp("f-acp"); }
+  if (v === "rv-spec") fp("f-io1");
+  if (v === "rv-session") { ui.view = "sessions"; ui.current = "s10"; }
+  if (v === "rv-inbox") ui.view = "inbox";
+  if (v === "rv-merge-none") { REVIEWS["fh:21"].standards = []; REVIEWS["fh:21"].spec = []; }
+  if (v === "rv-merge-none" || v === "rv-merge-n") { T10().pr.screens = "ok"; fp("f-acp"); }
+  if (v === "rv-merge-not") delete REVIEWS["fh:27"];
+  render();
+  if (v === "rv-dlg") openReview("fh:21");
+  if (v === "rv-dlg-wt") openReview("fh:28");
+  if (v === "rv-dlg-feat") openReview("fh:spec4");
+  if (v === "rv-merge-none" || v === "rv-merge-n") openMerge("f-acp", 10);
+  if (v === "rv-merge-not" || v === "rv-merge-stale") openMerge("f-wt", 16);
 });
 
 /* ---------- actions ---------- */
@@ -2852,5 +3316,17 @@ document.addEventListener("keydown", e => {
   }
 });
 $("#demo").addEventListener("change", e => { ui.demo = e.target.value; if (ui.demo === "loading" || ui.demo === "error" || ui.demo === "nospecs") ui.view = "factory"; if (ui.demo === "rmfail") ui.view = "roadmap"; render(); });
-render();
+// Deep links, so the landing page's buttons can open a screen in its demo frame:
+// #factory, #roadmap, #inbox, #feature/<Feature id>, #session/<Session id>.
+// An unknown hash or id changes nothing.
+function openFromHash() {
+  const [kind, id] = location.hash.slice(1).split("/");
+  if (kind === "factory" || kind === "roadmap" || kind === "inbox") { ui.view = kind; closeOverlay(); render(); return true; }
+  if (kind === "feature" && feat(id)) { openFeature(id); return true; }
+  if (kind === "session" && sess(id)) { go(id); return true; }
+  return false;
+}
+if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");
+window.addEventListener("hashchange", openFromHash);
+if (!openFromHash()) render();
 </script>

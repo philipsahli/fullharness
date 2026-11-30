@@ -35,6 +35,12 @@ type Worktree struct {
 	// Agent marks a Worktree fh didn't create (and isn't the main tree); fh
 	// never starts a Session in one or removes it.
 	Agent bool `json:"agent"`
+	// Inside is, for an Agent worktree whose folder lies inside the folder
+	// of a Worktree with a Session (such as Claude Code's
+	// .claude/worktrees/agent-*), that Worktree's path; the rail lists it
+	// under the Session (ADR 0019). Package project fills it in, because
+	// it depends on Sessions.
+	Inside string `json:"inside,omitempty"`
 	// Missing means git still lists the Worktree but its folder is gone
 	// (`git worktree prune` would drop it). Its counts stay zero.
 	Missing bool `json:"missing"`
@@ -400,7 +406,7 @@ func Origin(repo string) string {
 }
 
 // RefusedError explains why fh refused what the user typed: a path that
-// can't become a Project, or a branch name a new Worktree can't use. Its
+// can't become a Project, or a branch a new Worktree can't use. Its
 // message is shown to the user as is.
 type RefusedError struct{ Reason string }
 
@@ -442,30 +448,93 @@ func NewPath(repo, branch string) string {
 	return filepath.Join(filepath.Dir(repo), filepath.Base(repo)+".worktrees", filepath.FromSlash(branch))
 }
 
-// Create adds a Worktree on a new branch at NewPath. The branch starts from
-// the same base ahead/behind uses, so a new Worktree starts from what is
-// shipped, not from whatever the main tree has checked out. It doesn't track
-// that base: a plain `git push` should create the branch upstream, not push
-// to main. It returns the Worktree's path.
+// Create adds a Worktree on branch at NewPath and returns its path.
+//   - A local branch is checked out as it is, with its commits. A Worktree
+//     on it whose folder is gone still holds the branch in git, and git
+//     refuses a second checkout, so Create drops that registration first.
+//   - A branch only on origin, as of the last fetch (a PR opened by hand on
+//     another machine), gets a local branch that tracks origin's.
+//   - Any other name becomes a new branch from the same base ahead/behind
+//     uses, so a new Worktree starts from what is shipped, not from whatever
+//     the main tree has checked out. It doesn't track that base: a plain
+//     `git push` should create the branch upstream, not push to main.
+//
+// Git checks a branch out in one Worktree at most, so a branch checked out
+// in another Worktree whose folder exists, the main tree included, is
+// refused with its path.
 func Create(repo, branch string) (string, error) {
 	if _, err := run(repo, "check-ref-format", "--branch", branch); err != nil {
 		return "", &RefusedError{Reason: fmt.Sprintf("%q is not a valid branch name", branch)}
 	}
-	if _, err := run(repo, "rev-parse", "--verify", "-q", "refs/heads/"+branch); err == nil {
-		return "", &RefusedError{Reason: fmt.Sprintf("branch %q already exists; pick its Worktree instead, or another name", branch)}
+	local := localBranch(repo, branch)
+	if local {
+		if err := freeBranch(repo, branch); err != nil {
+			return "", err
+		}
 	}
 	path := NewPath(repo, branch)
 	if _, err := os.Stat(path); err == nil {
 		return "", &RefusedError{Reason: path + " already exists"}
 	}
-	args := []string{"worktree", "add", "-q", "--no-track", "-b", branch, path}
-	if base := defaultBase(repo); base != "" {
-		args = append(args, base)
+	var args []string
+	switch {
+	case local:
+		args = []string{"worktree", "add", "-q", path, branch}
+	case hasRef(repo, "refs/remotes/origin/"+branch):
+		args = []string{"worktree", "add", "-q", "--track", "-b", branch, path, "origin/" + branch}
+	default:
+		args = []string{"worktree", "add", "-q", "--no-track", "-b", branch, path}
+		if base := defaultBase(repo); base != "" {
+			args = append(args, base)
+		}
 	}
 	if _, err := run(repo, args...); err != nil {
 		return "", err
 	}
 	return path, nil
+}
+
+// freeBranch refuses branch when a Worktree whose folder exists has it
+// checked out, and drops the registration of one whose folder is gone.
+func freeBranch(repo, branch string) error {
+	out, err := run(repo, "worktree", "list", "--porcelain")
+	if err != nil {
+		return err
+	}
+	var path string
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimRight(line, "\n")
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			path = p
+			continue
+		}
+		if line != "branch refs/heads/"+branch {
+			continue
+		}
+		if _, err := os.Stat(path); err == nil {
+			return &RefusedError{Reason: fmt.Sprintf("branch %q is checked out in %s; pick that Worktree instead", branch, path)}
+		}
+		if _, err := run(repo, "worktree", "remove", "--force", path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// localBranch reports whether the repo has a local branch named branch.
+func localBranch(repo, branch string) bool {
+	return hasRef(repo, "refs/heads/"+branch)
+}
+
+// HasBranch reports whether branch exists locally or, as of the last fetch,
+// on origin: whether Create would check out an existing branch.
+func HasBranch(repo, branch string) bool {
+	return localBranch(repo, branch) || hasRef(repo, "refs/remotes/origin/"+branch)
+}
+
+func hasRef(repo, ref string) bool {
+	_, err := run(repo, "rev-parse", "--verify", "-q", ref)
+	return err == nil
 }
 
 // BranchesAhead lists the repo's local branches that have commits the

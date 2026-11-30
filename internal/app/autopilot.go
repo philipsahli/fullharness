@@ -53,7 +53,11 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			prompt = withReviewNote(prompt, s.Skill, s.Note)
 			link := s.Link
 			req := newSession{Project: s.Project, Agent: s.Agent, Prompt: prompt, Link: &link, autopilot: true}
-			req.Worktree, req.Branch = d.worktreeFor(s.Project, s.Branch)
+			branch := s.Branch
+			if branch == "" {
+				branch = featureBranch(s.Project, s.Link.Feature)
+			}
+			req.Worktree, req.Branch = d.worktreeFor(s.Project, branch)
 			sum, err := d.start(req)
 			return sum.ID, err
 		},
@@ -110,9 +114,27 @@ func withReviewNote(prompt, skill, note string) string {
 	}
 }
 
+// featureBranchPrefix starts the branch of a Feature's Worktree.
+const featureBranchPrefix = "fh/feature-"
+
+// featureBranch is the branch of the Worktree where a turn of feature with
+// no Ticket branch runs (to-tickets, retro, a Spec's revision), so the doc
+// PRs of two Features never mix (ADR-0020). "" keeps the main tree for a
+// Project on the local tracker: its .scratch files live there, uncommitted,
+// and fh reads the board from there, so a skill writing them in another
+// Worktree would write where fh never looks.
+func featureBranch(project, feature string) string {
+	if kind, _ := tracker.Detect(project); kind != tracker.KindGitHub || feature == "" {
+		return ""
+	}
+	return featureBranchPrefix + feature
+}
+
 // worktreeFor picks where a step runs: the main tree for no branch, the
-// branch's Worktree when it has one, else a new Worktree on the branch.
-func (d sessionDeps) worktreeFor(project, branch string) (worktree, newBranch string) {
+// branch's Worktree when it has one, else a new Worktree on the branch,
+// which worktree.Create makes on the branch if it exists already (its
+// Worktree's folder is gone, or it never had one) or else on a new branch.
+func (d sessionDeps) worktreeFor(project, branch string) (wt, onBranch string) {
 	if branch == "" {
 		return project, ""
 	}

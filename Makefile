@@ -24,6 +24,9 @@
 # make smoke: the release smoke test against the real Claude Code, Copilot CLI
 #             and OpenCode (scripts/smoke). Needs them installed and logged in,
 #             spends real tokens, never runs in CI (ADR 0007). Run before tagging.
+# make site:  the GitHub Pages site in dist/site: the landing page (site/) with
+#             the design mockup as its demo. Open dist/site/index.html to look
+#             at it; .github/workflows/pages.yml publishes it from main.
 
 DEV_PORT ?= 4816
 DEV_DIR  ?= $(CURDIR)/.dev
@@ -38,7 +41,7 @@ PLAYWRIGHT_INSTALL_FLAGS ?=
 STRESS_COUNT ?= 5
 STRESS_CPU   ?= 1,2
 
-.PHONY: ui build dev lint test stress e2e e2e-bins e2e-visual e2e-visual-update check smoke web-deps install
+.PHONY: ui build dev lint test stress e2e e2e-bins e2e-visual e2e-visual-update check smoke web-deps install site
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci
@@ -105,3 +108,6 @@ check: lint test e2e
 
 smoke:
 	go run ./scripts/smoke
+
+site:
+	./scripts/build-site.sh

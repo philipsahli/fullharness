@@ -13,6 +13,9 @@ export type Worktree = {
   noPR?: boolean;
   main: boolean; // the Project's own tree
   agent: boolean; // not created by fh: fh never starts a Session in it
+  // An Agent worktree inside a Session's Worktree names that Worktree's
+  // path; the rail lists it under the Session, not here (ADR 0019).
+  inside?: string;
   missing: boolean; // git lists it, but its folder is gone
   uncommitted: number;
   ahead: number;
