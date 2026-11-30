@@ -13,7 +13,7 @@ One git repository the user has added to fullharness.
 _Avoid_: repo (in UI and docs), workspace
 
 **Worktree**:
-A git worktree of a Project; the working directory a Session runs in. An **Agent worktree** is one an Agent created itself (for example `/implement-spec`'s subagents); fullharness shows it but never starts a Session in it or removes it. A Worktree's branch is **merged** when its PR is Merged (while the branch's head is still the PR's head commit) or when its commits are in `origin/main` as of the last fetch; fullharness runs `git fetch --prune` in each Project every 5 minutes (ADR 0017).
+A git worktree of a Project; the working directory a Session runs in. An **Agent worktree** is one an Agent created itself (for example `/implement-spec`'s subagents); fullharness shows it but never starts a Session in it, stops anything in it or removes it. An Agent worktree whose folder lies inside a Session's Worktree (such as `.claude/worktrees/agent-*`) shows under that Session in the rail, collapsed. A Worktree's branch is **merged** when its PR is Merged (while the branch's head is still the PR's head commit) or when its commits are in `origin/main` as of the last fetch; fullharness runs `git fetch --prune` in each Project every 5 minutes (ADR 0017).
 _Avoid_: checkout, branch (a Worktree has a branch, but is not one)
 
 ## Sessions
@@ -23,15 +23,19 @@ One running conversation of one Agent, inside exactly one Worktree, started by f
 _Avoid_: chat, run, terminal, instance
 
 **Child Session**:
-A Session that another Session's Agent asked fullharness to start, and the user approved. The Session that asked is its **Parent Session**. A Child Session runs in its own new Worktree of the same Project and belongs to its Parent's Feature unless the user changes it.
+A Session that another Session's Agent asked fullharness to start, through fh's `start_session` tool, and the user approved in the Inbox. The Session that asked is its **Parent Session**. A Child Session runs in its own new Worktree of the same Project, with the Parent's Agent or another installed Agent the request names. It belongs to its Parent's Feature unless the user changes it, and shows under its Parent in the rail. A Child Session can't ask for Children of its own, and a Parent has at most 3 open Children (not yet Closed, Exited ones included). A Child keeps running when its Parent is Closed, unless the user ticks Also close them.
 _Avoid_: subagent (that runs inside one Session), spawned session, sub-session
+
+**Child Session request**:
+An Agent's call to `start_session`, waiting in the Inbox for Approve or Deny. The item names the Parent Session, the Agent the Child will run, its branch and its prompt. Every request waits for the user, also from Autopilot's Sessions, and auto-approve never covers one. A request over a limit (another Project, a Child asking, a fourth open Child) never reaches the Inbox: fh refuses it and the Agent gets the reason as the tool's answer.
+_Avoid_: spawn request, Child approval
 
 **Loose Session**:
 A Session that belongs to no Feature, because it was started outside the Software factory. The user can attach it to a Feature or turn it into a new Idea; until then it stays Loose.
 _Avoid_: orphan, ad-hoc session, scratch session
 
 **Inbox**:
-The single list of everything waiting for the user's answer across all Sessions: permission requests, requests to start a Child Session, the Autopilot Stop points Approve spec and Screenshot review, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, **Close Spec #N** once every Ticket of a Spec is closed, and **#N has a branch but no Session** (with Resume and Discard branch) for a Ticket whose Feature is outside Now or whose Project has Autopilot off. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's, and also offers Review. A finished Review adds no item of its own.
+The single list of everything waiting for the user's answer across all Sessions: permission requests, Child Session requests, the Autopilot Stop points Approve spec and Screenshot review, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, **Close Spec #N** once every Ticket of a Spec is closed, and **#N has a branch but no Session** (with Resume and Discard branch) for a Ticket whose Feature is outside Now or whose Project has Autopilot off. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's, and also offers Review. A finished Review adds no item of its own.
 _Avoid_: queue (that is a Queued message), notifications, approvals
 
 **Session state**:
@@ -55,7 +59,7 @@ The dot on the fh tab's favicon while any Session is Waiting. The page title the
 _Avoid_: badge, unread count, notification dot
 
 **Close (a Session)**:
-Remove a Session from fullharness and free its Worktree; a live Session's Agent is stopped first. The Agent keeps its own history.
+Remove a Session from fullharness and free its Worktree; a live Session's Agent is stopped first. The Agent keeps its own history. Closing a Parent Session with open Child Sessions lists them in the Close dialog with **Also close them**, unticked; the Children the user keeps go on running in the Parent's Feature.
 _Avoid_: delete, kill, end
 
 ## Software factory
@@ -113,7 +117,7 @@ fullharness starting the next skill for a Feature by itself, for Features in the
 _Avoid_: pipeline, automation, bot, agent (an Agent is a CLI)
 
 **Stop point**:
-A place where Autopilot waits for the user instead of going on: an answer to a grilling question, approving a Spec (Approve spec), reviewing the screen of a PR that changes a screen, merging a PR (Merge PR #N), a PR that still conflicts with `main` after Autopilot asked its Agent twice to fix it, closing a Spec (Close Spec #N), a permission request, or a Feature that failed review twice. A permission request is a Stop point while the turn still runs: from the moment the Session is Waiting on it until the user answers, the Autopilot status is waiting, not running. Each one is a Waiting Session or an Inbox item. A PR that is only behind `main` is not a Stop point: Autopilot runs Update branch on its own PRs itself.
+A place where Autopilot waits for the user instead of going on: an answer to a grilling question, approving a Spec (Approve spec), reviewing the screen of a PR that changes a screen, merging a PR (Merge PR #N), a PR that still conflicts with `main` after Autopilot asked its Agent twice to fix it, closing a Spec (Close Spec #N), a permission request, a Child Session request, or a Feature that failed review twice. A permission request is a Stop point while the turn still runs: from the moment the Session is Waiting on it until the user answers, the Autopilot status is waiting, not running. Each one is a Waiting Session or an Inbox item. A PR that is only behind `main` is not a Stop point: Autopilot runs Update branch on its own PRs itself.
 _Avoid_: gate, checkpoint, pause
 
 **Autopilot history**:
