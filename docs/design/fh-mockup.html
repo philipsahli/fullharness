@@ -3057,12 +3057,13 @@ function toast(t) {
   el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.hidden = true, 2800);
 }
 /* In-app confirmation; replaces window.confirm so focus, wording and the action's consequences are under fh's control. */
-function confirmModal(title, bodyHtml, actionLabel, onOk, danger) {
+function confirmModal(title, bodyHtml, actionLabel, onOk, danger, enterCancels) {
   $("#overlay").innerHTML = `<div class="scrim" data-close="1"><div class="modal confirm" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <form id="cf-form"><h3>${title}</h3>${bodyHtml}
       <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary${danger ? " danger" : ""}">${actionLabel}</button></div>
     </form></div></div>`;
-  $("#cf-form button[type=submit]").focus();
+  /* Focus starts on the action, so Enter goes ahead. enterCancels starts it on Cancel instead, for a question a key press can raise by accident (the Quit warning). */
+  $(enterCancels ? "#cf-form button[data-close]" : "#cf-form button[type=submit]").focus();
   $("#cf-form").addEventListener("submit", e => { e.preventDefault(); closeOverlay(); onOk(); });
 }
 function answer(id, ok, always) {
@@ -3074,7 +3075,8 @@ function answer(id, ok, always) {
 /* ---------- Quit warning (#386, the macOS app) ----------
    Quit fh in the menu-bar menu and Cmd+Q stop every Session. While a Session is Starting, Working or Waiting, or an Autopilot
    turn runs, fh shows its window with this dialog: each running Session with its Project and Session state, and each Feature
-   whose Autopilot turn runs. Quit quits; Cancel and Escape keep fh running. With nothing running, fh quits without asking.
+   whose Autopilot turn runs. Quit quits; Cancel and Escape keep fh running. Focus starts on Cancel, so Enter cancels:
+   Cmd+Q then Enter must not stop the Sessions. Quit stays the one primary button. With nothing running, fh quits without asking.
    A signal from the terminal (Ctrl+C) never asks. The menu is native and has no screen here: Show state → Quit warning. */
 function runningNow() {
   return {
@@ -3093,7 +3095,7 @@ function quitWarning() {
   const r = runningNow(), n = (k, one) => k ? `${k} ${one}${k === 1 ? "" : "s"}` : "";
   if (!r.sessions.length && !r.turns.length) return toast("Nothing is running: fh quits without asking");
   confirmModal("Quit fh?", `<p style="margin:0">Quitting stops ${[n(r.sessions.length, "Session"), n(r.turns.length, "Autopilot turn")].filter(Boolean).join(" and ")}.</p>${runningList(r)}`,
-    "Quit", () => toast("fh quit: its Sessions show as Exited (fh quit) at the next start"));
+    "Quit", () => toast("fh quit: its Sessions show as Exited (fh quit) at the next start"), false, true);
 }
 $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="macOS app (#382)"><option value="app-quit">Quit warning: Quit fh while Sessions run</option></optgroup>`);
 $("#demo").addEventListener("change", e => { if (e.target.value === "app-quit") { render(); quitWarning(); } });

@@ -13,6 +13,10 @@ export type Question = {
   details?: ReactNode;
   action: string; // the label of the button that goes ahead, e.g. "Close Session"
   danger?: boolean; // the action deletes something
+  // Focus starts on Cancel, so Enter cancels. For a question that a key
+  // press can raise by accident, such as the Quit warning after Cmd+Q. The
+  // action keeps its look; Tab reaches it.
+  enterCancels?: boolean;
 };
 
 type Pending = Question & { answer: (ok: boolean) => void; opener: Element | null };
@@ -149,14 +153,20 @@ function ConfirmDialog({
         <p id={bodyId}>{question.body}</p>
         {question.details}
         <div className="row">
-          <button type="button" className="btn" onClick={() => settle(false)}>
+          <button
+            type="button"
+            className="btn"
+            autoFocus={question.enterCancels}
+            onClick={() => settle(false)}
+          >
             Cancel
           </button>
-          {/* Focus starts on the action, as in the mockup, so Enter goes ahead. */}
+          {/* Focus starts on the action, as in the mockup, so Enter goes
+              ahead; with enterCancels it starts on Cancel. */}
           <button
             type="submit"
             className={question.danger ? "btn primary danger" : "btn primary"}
-            autoFocus
+            autoFocus={!question.enterCancels}
           >
             {question.action}
           </button>

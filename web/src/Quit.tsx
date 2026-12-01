@@ -51,7 +51,8 @@ export function QuitWarning() {
                 details: listed && <RunningList running={listed} />,
                 action: "Quit",
               };
-          if (!(await ask(question))) return;
+          // Enter cancels: Cmd+Q then Enter must not stop the Sessions.
+          if (!(await ask({ ...question, enterCancels: true }))) return;
           failed = await quit();
           if (!failed) return;
         }

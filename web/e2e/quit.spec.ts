@@ -68,8 +68,18 @@ test("Quit fh lists the running Sessions and quits only on Quit", async ({ page 
     await expect(row).toContainText("main");
     await expect(row).toContainText("shop");
     await expect(row).toContainText("Working");
-    await expect(warning.getByRole("button", { name: "Quit", exact: true })).toBeFocused();
 
+    // Enter cancels: Cmd+Q then Enter must not stop the Sessions. The
+    // dialog is there to stop a quit nobody meant.
+    await expect(warning.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(warning).toHaveCount(0);
+    expect(app.quits).toEqual([]);
+    // fh still runs, and so does the Session.
+    await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
+    await expect(conversation.locator(".mhead .state")).toHaveText("Working");
+
+    app.quitFh();
     await warning.getByRole("button", { name: "Cancel" }).click();
     await expect(warning).toHaveCount(0);
     expect(app.quits).toEqual([]);
