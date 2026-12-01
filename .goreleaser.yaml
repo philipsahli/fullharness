@@ -1,8 +1,10 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 # Release build (#16): a version tag (v*) runs this in
-# .github/workflows/release.yml. Check it locally with
+# .github/workflows/release.yml. Check it locally on a Mac with
 #   goreleaser check
 #   goreleaser release --snapshot --clean
+# The second builds dist/fh_darwin_*.tar.gz, bin/release/fh_<version>.dmg and
+# dist/checksums.txt, and uploads nothing.
 version: 2
 
 project_name: fh
@@ -11,6 +13,14 @@ before:
   hooks:
     # The UI is embedded in the binary (go:embed web/dist), so build it first.
     - make ui
+    # The DMG with fh.app (ADR 0011, #393). make dmg builds it, because
+    # GoReleaser's own DMG feature is assumed to be Pro-only; the extra_files
+    # below add it to checksums.txt and to the GitHub Release.
+    # -o ui: the hook above built the UI already.
+    # VERSION: the tag without its "v", the version the tar.gz binaries get;
+    # make's own default (git describe) would keep the "v".
+    # DMG: not under dist/, which GoReleaser wants empty when the hooks end.
+    - make -o ui dmg VERSION={{ .Version }} DMG=bin/release/fh_{{ .Version }}.dmg
 
 builds:
   - id: fh
@@ -36,6 +46,17 @@ archives:
 
 checksum:
   name_template: checksums.txt
+  extra_files:
+    - glob: bin/release/fh_{{ .Version }}.dmg
+
+release:
+  # A tag with a prerelease suffix (v0.3.0-beta.2) becomes a GitHub
+  # prerelease. GitHub never shows a prerelease as "latest", so
+  # .../releases/latest and the stable Release channel stay on the last
+  # normal tag.
+  prerelease: auto
+  extra_files:
+    - glob: bin/release/fh_{{ .Version }}.dmg
 
 changelog:
   use: github
@@ -54,6 +75,9 @@ homebrew_casks:
     homepage: https://github.com/philipsahli/fullharness
     description: Run coding agents in parallel and take Features from idea to shipped
     license: MIT
+    # A prerelease tag leaves this cask alone: it is the stable channel's.
+    # The beta channel gets its own cask, fh@beta (#394).
+    skip_upload: auto
     commit_author:
       name: fh-release
       email: fh-release@users.noreply.github.com

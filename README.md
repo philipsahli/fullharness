@@ -183,7 +183,7 @@ fh --browser   # opens the UI in a browser tab instead, with the app running or 
 
 An `fh` built without the app (`make install`, the release archives) opens a browser tab for both commands.
 
-Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-bar menu stops them. The app is new ([#382](https://github.com/philipsahli/fullharness/issues/382)): releases and Homebrew still install the browser-tab `fh`.
+Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-bar menu stops them. The app is new ([#382](https://github.com/philipsahli/fullharness/issues/382)): Homebrew and the release archives still install the browser-tab `fh`. A release made after v0.2.2 also holds the app as `fh_<version>.dmg`.
 
 While a Session is Starting, Working or Waiting, or an Autopilot turn runs, **Quit fh** and Cmd+Q first show the window with a list of them; fh quits when you pick **Quit**. With nothing running it quits at once. Ctrl+C in the terminal that started the app never asks.
 
@@ -593,10 +593,31 @@ Development follows [Matt Pocock's engineering skills](https://github.com/mattpo
 Pushing a version tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml). GoReleaser ([`.goreleaser.yaml`](.goreleaser.yaml)) then:
 
 - builds `fh` for Apple Silicon and Intel;
-- attaches both archives and `checksums.txt` to a GitHub Release;
+- runs `make dmg`, which packs `fh.app` for both into `fh_<version>.dmg`;
+- attaches both archives, the DMG and `checksums.txt` to a GitHub Release;
 - updates the `fh` cask in [`philipsahli/homebrew-tap`](https://github.com/philipsahli/homebrew-tap).
 
 The binaries are unsigned in v1. Go's linker ad-hoc signs the Apple Silicon build, which is enough for it to run, and the cask removes the quarantine flag on install.
+
+The tag decides the [Release channel](GLOSSARY.md#distribution):
+
+| Release | Tag | What the tag does |
+| --- | --- | --- |
+| Stable | `v0.3.0` | A normal GitHub Release, which becomes "latest". The `fh` cask moves to it. |
+| Beta | `v0.3.0-beta.2` | A GitHub prerelease. "Latest" and the `fh` cask stay on the last stable release. |
+
+Write a beta tag as `-beta.N` with a dot. fh reads `v0.3.0-beta-2` as a source build, which has no Release channel ([ADR 0011](docs/adr/0011-macos-app-wails-brew-updates.md)).
+
+The tag starts with `v`; the version that fh reports and the DMG's name leave it out: the tag `v0.3.0-beta.2` gives `fh 0.3.0-beta.2` and `fh_0.3.0-beta.2.dmg`.
+
+To try the release build without a tag, run GoReleaser as a snapshot on your Mac. It uploads nothing:
+
+```bash
+goreleaser release --snapshot --clean
+ls dist/*.tar.gz bin/release/*.dmg
+# bin/release/fh_0.2.2-SNAPSHOT-f655c0d.dmg  dist/fh_darwin_amd64.tar.gz  dist/fh_darwin_arm64.tar.gz
+cat dist/checksums.txt   # one line for the DMG and one for each archive
+```
 
 Before each release, on your Mac:
 
@@ -610,11 +631,18 @@ Before each release, on your Mac:
 
 2. Log in to Claude Code, Copilot CLI and OpenCode, and set a model in your OpenCode config (see [Agents](#agents)).
 3. Run `make smoke` from `main`. It must end with `smoke: PASS`.
-4. Tag and push:
+4. Tag and push. For a stable release:
 
    ```bash
    git tag v0.1.0 && git push origin v0.1.0
    # * [new tag]         v0.1.0 -> v0.1.0
+   ```
+
+   For a beta release:
+
+   ```bash
+   git tag v0.2.0-beta.1 && git push origin v0.2.0-beta.1
+   # * [new tag]         v0.2.0-beta.1 -> v0.2.0-beta.1
    ```
 
 5. Watch the release build until it completes with `success`:
@@ -625,7 +653,18 @@ Before each release, on your Mac:
    # ✓ Run Release (45144662355) completed with 'success'
    ```
 
-6. Check the install. The version must be the tag without its `v`:
+6. Check the release. It must hold the DMG, and only a beta release says `true`:
+
+   ```bash
+   gh release view v0.1.0 --json isPrerelease,assets --jq '.isPrerelease, .assets[].name'
+   # false
+   # checksums.txt
+   # fh_0.1.0.dmg
+   # fh_darwin_amd64.tar.gz
+   # fh_darwin_arm64.tar.gz
+   ```
+
+7. After a stable release, check the install. The version must be the tag without its `v`:
 
    ```bash
    brew update && brew install philipsahli/tap/fh && fh --version

@@ -1,8 +1,11 @@
 # Release (#16): pushing a version tag (v1.2.3) builds the macOS binaries with
 # GoReleaser (.goreleaser.yaml), attaches them and checksums.txt to a GitHub
-# Release, and updates the cask in philipsahli/homebrew-tap. The real-Agent
-# smoke test (make smoke) runs on the maintainer's Mac before tagging, never
-# here (ADR 0007). The README's "Releasing" section has the full checklist.
+# Release, and updates the cask in philipsahli/homebrew-tap. GoReleaser also
+# runs make dmg and attaches the DMG with fh.app (#393). A tag with a
+# prerelease suffix (v1.2.3-beta.1) becomes a GitHub prerelease and leaves the
+# cask alone. The real-Agent smoke test (make smoke) runs on the maintainer's
+# Mac before tagging, never here (ADR 0007). The README's "Releasing" section
+# has the full checklist.
 name: Release
 
 on:
@@ -16,7 +19,10 @@ jobs:
   release:
     # macOS, fh's only target OS; a release is rare, so the 10x minutes don't matter.
     runs-on: macos-latest
-    timeout-minutes: 15
+    # make dmg compiles Wails with cgo once per architecture, and this job has
+    # no cache for it. The macOS CI job compiles it once and takes 7 to 10
+    # minutes in all (ci.yml), so 30 leaves room for two compiles.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
