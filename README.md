@@ -178,6 +178,26 @@ Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-b
 
 While a Session is Starting, Working or Waiting, or an Autopilot turn runs, **Quit fh** and Cmd+Q first show the window with a list of them; fh quits when you pick **Quit**. With nothing running it quits at once. Ctrl+C in the terminal that started the app never asks.
 
+To put the app on another Mac, pack it into a disk image. The `fh.app` inside runs on Apple Silicon and Intel:
+
+```bash
+make dmg   # built dist/fh_0.2.2.dmg   (at the tag v0.2.2; between tags the name is longer)
+```
+
+Open the DMG and drag `fh.app` onto **Applications**. The app is not signed with an Apple Developer ID, so macOS blocks a copy that came from another Mac or a download the first time you open it. On macOS 15 or later:
+
+1. Open `fh.app`. macOS says it could not verify the app. Choose **Done**.
+2. Open **System Settings → Privacy & Security** and scroll down to **Security**.
+3. Choose **Open Anyway** next to the note about fh, and confirm with your password or Touch ID.
+
+On macOS 14, Control-click `fh.app` and choose **Open** instead.
+
+On either version, you can also remove the quarantine flag in a terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/fh.app   # prints nothing; fh.app now opens
+```
+
 ## Configuration / Usage
 
 fh reads `~/.config/fullharness/config.toml`. fh never writes this file, so your comments stay.

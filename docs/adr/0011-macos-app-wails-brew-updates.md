@@ -24,7 +24,13 @@ This changes one part of [ADR 0001](./0001-go-binary-with-browser-ui.md): the UI
 - **Release channels**: stable uses normal tags (`v0.3.0`); beta uses prerelease tags (`v0.3.0-beta.2`). Each channel has its own cask: `fh` and `fh@beta`. To switch channel, the user installs the other cask.
 - **Channel of a running app**: read from its own version. A prerelease suffix means beta. There is no setting.
 - **Downgrade safety**: `state.json` gets a `schema_version`. An older fh refuses to start on newer state and says why, instead of silently dropping fields it does not know.
-- **DMG build**: a new `make dmg` target will pack the universal (arm64 + amd64) `.app` with `hdiutil`, and `release.yml` will upload the DMG to the GitHub Release.
+- **DMG build**: `make dmg` builds the `.app` once per architecture (arm64 and amd64), joins the two binaries with `lipo`, signs the bundle ad hoc and packs it with `hdiutil` into `dist/fh_<version>.dmg`, next to a link to `/Applications`. `release.yml` will upload the DMG to the GitHub Release (#393).
+- **Both architectures use Wails' cgo backend**, not its CGO-free `purego` backend. Decided in #392, which tried both on an Apple Silicon Mac with Wails v3.1.0:
+  - The cgo build needs no cross C toolchain on a Mac: `clang` from the Xcode command-line tools compiles the other architecture too, and release builds run on macOS runners anyway. That was the one thing `purego` would have bought.
+  - The `purego` build (`CGO_ENABLED=0 -tags purego`) also compiled for both architectures, started, and its window loaded the UI from fh's server. Nothing more of it was tried: no menu, no menu-bar icon, no dialog.
+  - Wails calls that backend experimental in its build file, and its notes (`pkg/application/PUREGO_MACOS.md`) ask for more interactive testing before production.
+  - `make app`, `make lint` and `make test` use the cgo backend. A `purego` DMG would ship code that no CI job and no source build runs.
+  - Look again when Wails drops the "experimental" label, or when the DMG has to build on a host that is not a Mac.
 - **CLI**: the `fh` binary ships inside the `.app`. `fh` will open or focus the app window, and a planned `fh --browser` flag will keep today's browser-tab behaviour.
 - **tar.gz binaries**: `fh_darwin_*.tar.gz` keep being published next to the DMG for users who only want the CLI.
 
@@ -52,5 +58,4 @@ This changes one part of [ADR 0001](./0001-go-binary-with-browser-ui.md): the UI
 
 - Paying for an Apple Developer ID and notarizing the `.app` before any public audience.
 - Whether GoReleaser's DMG and app-bundle features are Pro-only. That assumption is why `make dmg` uses `hdiutil`.
-- Whether Wails' CGO-free `purego` backend is good enough for the universal build. It would let both architectures build without a C cross toolchain. The DMG Ticket (#392) tries it.
 - A Wails update can break the window build, and only the macOS CI job compiles it. Wails moves by hand, not with the weekly dependency group.
