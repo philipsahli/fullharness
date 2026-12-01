@@ -7,6 +7,7 @@ export type PR = {
   url: string;
   state: "draft" | "open" | "merged" | "closed";
   checks: "passed" | "failed" | "running" | "";
+  head?: string; // the head commit
 };
 
 // The glossary words for PR states and the marks for checks results.

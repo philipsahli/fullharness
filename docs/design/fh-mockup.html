@@ -141,6 +141,8 @@ span.agent i { width: 8px; height: 8px; border-radius: 2px; display: inline-bloc
 .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 7px; padding: 5px 12px; font-weight: 500; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+/* The action of a confirm that deletes something (Remove Worktree). */
+.btn.primary.danger { background: var(--bad); border-color: var(--bad); }
 .btn.small { padding: 2px 9px; font-size: 12.5px; }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; } /* aria-disabled: a button that explains in its title why it can't act */
 .resolved { font-size: 12.5px; color: var(--muted); }
@@ -246,6 +248,12 @@ tr:last-child td { border-bottom: 0; }
 @keyframes sw-flash { 0%, 35% { box-shadow: 0 0 0 3px var(--accent); background: var(--accent-soft); } 100% { box-shadow: 0 0 0 3px transparent; } }
 @media (prefers-reduced-motion: reduce) { .palette li.fresh, .palette .pal-foot .spin, .sw-flash { animation: none; } .sw-flash { box-shadow: 0 0 0 3px var(--accent); } }
 .modal form { padding: 18px; display: grid; gap: 14px; }
+/* A confirm arrives with a short fade and drop, so it reads as a question about what was just clicked. */
+.scrim:has(.modal.confirm) { animation: confirm-scrim .12s ease-out; }
+.modal.confirm { animation: confirm-in .16s ease-out; }
+@keyframes confirm-scrim { from { opacity: 0; } }
+@keyframes confirm-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .scrim:has(.modal.confirm), .modal.confirm { animation: none; } }
 .modal h3 { font-family: var(--f-display); font-size: 18px; }
 .field { display: grid; gap: 6px; }
 .field > span { font-size: 12px; font-weight: 600; color: var(--muted); }
@@ -1520,7 +1528,10 @@ function branchLine(s) {
   const branch = pr || s.git.pushed ? `<a class="ext" href="#">${esc(s.wt)} ↗</a>` : `<span class="mono">${esc(s.wt)}</span>`;
   if (!pr) return `${branch} · <span class="ci none">No PR yet</span>`;
   const state = pr.state || "open", ci = pr.ci;
-  return `${branch} · <a class="ext" href="#">PR #${pr.n} ↗</a> ${PR_STATE[state]}${ci ? ` · checks <span class="ci ${ci}" title="checks ${ci}">${CI_MARK[ci]}</span>` : ""}`;
+  // Until the Worktree panel is built (#127), its Merge shows here, after the PR (#290): the same rule as the Ticket row.
+  const tk = s.fid && s.ticket ? (feat(s.fid).f.tickets || []).find(t => t.n === s.ticket) : null;
+  const merge = tk && state === "open" && (ci === "pass" || pr.updating) ? ` ${mergeAct(s.fid, tk, pr, `Merge #${pr.n}`)}` : "";
+  return `${branch} · <a class="ext" href="#">PR #${pr.n} ↗</a> ${PR_STATE[state]}${ci ? ` · checks <span class="ci ${ci}" title="checks ${ci}">${CI_MARK[ci]}</span>` : ""}${merge}`;
 }
 function renderSession() {
   const s = sess(ui.current), p = proj(s.project), fx = s.fid && feat(s.fid);
@@ -1542,7 +1553,7 @@ function renderSession() {
   const tk = fx && s.ticket ? (fx.f.tickets || []).find(t => t.n === s.ticket) : null;
   const pr = prOf(s), gone = s.folderGone;
   $("#detail").innerHTML = `
-    <p class="later-note" role="note"><b>Later</b> This pane isn't built yet (#127, Out of Scope). The branch and PR show in the Session header line.</p>
+    <p class="later-note" role="note"><b>Later</b> This pane isn't built yet (#127, Out of Scope). The branch, the PR and its Merge button show in the Session header line (#290).</p>
     <section><h3>Worktree${gone ? ` <span class="tag">Proposed — #156</span>` : ""}</h3>
       <dl class="kv"><dt>Path</dt><dd class="mono">${p.name}.worktrees/${s.wt}</dd>
       <dt>Branch</dt><dd class="mono">${s.wt}</dd>${gone ? "" : `<dt>vs main</dt><dd>${s.git.ahead} ahead · ${s.git.behind} behind</dd>`}
@@ -3038,9 +3049,9 @@ function toast(t) {
 }
 /* In-app confirmation; replaces window.confirm so focus, wording and the action's consequences are under fh's control. */
 function confirmModal(title, bodyHtml, actionLabel, onOk, danger) {
-  $("#overlay").innerHTML = `<div class="scrim" data-close="1"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+  $("#overlay").innerHTML = `<div class="scrim" data-close="1"><div class="modal confirm" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <form id="cf-form"><h3>${title}</h3>${bodyHtml}
-      <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary"${danger ? ' style="background:var(--bad);border-color:var(--bad)"' : ""}>${actionLabel}</button></div>
+      <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary${danger ? " danger" : ""}">${actionLabel}</button></div>
     </form></div></div>`;
   $("#cf-form button[type=submit]").focus();
   $("#cf-form").addEventListener("submit", e => { e.preventDefault(); closeOverlay(); onOk(); });
@@ -3066,16 +3077,17 @@ const SW_EXTRA = { fh: [
   { n: 61, type: "Issue", t: "Board read fails behind a proxy", state: "Closed" },
   { n: 59, type: "PR", t: "Try a YAML parser for spec.md", state: "Closed" },
 ] };
-const SW_TYPES = { pr: "PR", spec: "Spec", ticket: "Ticket", issue: "Issue", idea: "Idea" };
+const SW_TYPES = { pr: "PR", spec: "Spec", ticket: "Ticket", issue: "Issue" };
 const swLooked = {}; /* number → already looked up on GitHub (the 5 min cache) */
 function swNumbered() {
   const out = [];
   for (const p of projects) {
     const add = x => out.push({ kind: "num", pid: p.id, ...x });
     for (const f of factory[p.id] || []) {
-      const m = /^(Spec|Idea) #(\d+)$/.exec(f.ref);
-      if (m) add({ n: +m[2], type: m[1], title: f.name, closed: f.stage === "Shipped", state: f.stage,
-        where: m[1] === "Spec" ? "Feature page" : "Idea card", to: m[1] === "Spec" ? { feat: f.id } : { card: f.id } });
+      /* An Idea has no number in fh, so only Specs are found by number; Ideas by words. */
+      const m = /^Spec #(\d+)$/.exec(f.ref);
+      if (m) add({ n: +m[1], type: "Spec", title: f.name, closed: f.stage === "Shipped", state: f.stage,
+        where: "Feature page", to: { feat: f.id } });
       for (const t of f.tickets || []) {
         add({ n: t.n, type: "Ticket", title: t.t, closed: t.stage === "Shipped", state: t.stage === "Shipped" ? "Closed" : t.stage, sub: f.name, where: "Ticket row", to: { feat: f.id, ticket: t.n } });
         for (const pr of t.pr ? [t.pr, ...(t.older || [])] : [])
@@ -3092,7 +3104,7 @@ function swNumbered() {
 function swParse(q) {
   let m;
   if ((m = /^#?(\d+)$/.exec(q))) return { n: +m[1] };
-  if ((m = /^(pr|spec|ticket|issue|idea)\s+#?(\d+)$/i.exec(q))) return { n: +m[2], type: SW_TYPES[m[1].toLowerCase()] };
+  if ((m = /^(pr|spec|ticket|issue)\s+#?(\d+)$/i.exec(q))) return { n: +m[2], type: SW_TYPES[m[1].toLowerCase()] };
   if ((m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(q))) return { n: +m[2], repo: m[1] };
   if ((m = /^https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(issues|pull)\/(\d+)/.exec(q))) return { n: +m[3], repo: m[1], type: m[2] === "pull" ? "PR" : null };
   return null;

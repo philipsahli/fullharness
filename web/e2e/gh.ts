@@ -25,7 +25,31 @@ export type GhPR = {
   body?: string;
   state?: "OPEN" | "CLOSED" | "MERGED";
   url?: string;
+  isDraft?: boolean;
+  headRefOid?: string; // the head commit fh merges (#290)
+  statusCheckRollup?: GhCheck[];
 };
+
+// GhCheck is one GitHub Actions check of a PR's statusCheckRollup.
+export type GhCheck = { name: string; status: "COMPLETED" | "IN_PROGRESS"; conclusion: string };
+
+// setFakeGhAfterMerge sets the PRs `pr list` answers with once a `pr
+// merge` ran, as GitHub would show them.
+export function setFakeGhAfterMerge(PATH: string, prs: GhPR[]) {
+  writeFileSync(
+    path.join(fakeGhDir(PATH), "prs-after-merge.json"),
+    JSON.stringify(prs.map((p) => ({ ...p, body: p.body ?? "" }))),
+  );
+}
+
+// fakeGhMerges are the `gh pr merge` commands the fake got, one per line.
+export function fakeGhMerges(PATH: string): string {
+  try {
+    return readFileSync(path.join(fakeGhDir(PATH), "merges"), "utf8");
+  } catch {
+    return ""; // no file yet means none
+  }
+}
 
 // GhPRView is what `gh pr view <n> --json files,body` answers (#226).
 export type GhPRView = { files: string[]; body?: string };
@@ -89,7 +113,9 @@ function issuesPage(issues: GhIssue[], repo: string) {
 // An `issue edit` succeeds and makes the issues read afterEdit from then
 // on, as GitHub would show them; with editFails it fails with that
 // message on stderr instead. numbered answers the REST read of one number;
-// any other number is GitHub's 404.
+// any other number is GitHub's 404. A `pr merge` succeeds and makes the
+// PRs read afterMerge from then on; with mergeFails it fails with that
+// message on stderr instead. `repo view` allows squash and merge commits.
 export function fakeGhPath(
   issues: GhIssue[],
   {
@@ -99,6 +125,8 @@ export function fakeGhPath(
     editFails = undefined as string | undefined,
     prViews = {} as Record<number, GhPRView>,
     numbered = {} as Record<number, GhNumbered>,
+    afterMerge = undefined as GhPR[] | undefined,
+    mergeFails = undefined as string | undefined,
   } = {},
 ): string {
   const dir = mkdtempSync(path.join(tmpdir(), "fh-e2e-gh-"));
@@ -124,6 +152,20 @@ export function fakeGhPath(
   if (afterEdit)
     writeFileSync(path.join(dir, "after.json"), JSON.stringify(issuesPage(afterEdit, repo)));
   if (editFails !== undefined) writeFileSync(path.join(dir, "edit-fails"), editFails + "\n");
+  if (afterMerge)
+    writeFileSync(
+      path.join(dir, "prs-after-merge.json"),
+      JSON.stringify(afterMerge.map((p) => ({ ...p, body: p.body ?? "" }))),
+    );
+  if (mergeFails !== undefined) writeFileSync(path.join(dir, "merge-fails"), mergeFails + "\n");
+  writeFileSync(
+    path.join(dir, "repo.json"),
+    JSON.stringify({
+      squashMergeAllowed: true,
+      mergeCommitAllowed: true,
+      rebaseMergeAllowed: false,
+    }),
+  );
   writeFileSync(
     path.join(dir, "prs.json"),
     JSON.stringify(prs.map((p) => ({ ...p, body: p.body ?? "" }))),
@@ -139,6 +181,10 @@ export function fakeGhPath(
       `  *"pr list"*) cat "${dir}/prs.json" ;;`,
       `  "pr view "*) if [ -f "${dir}/pr-$3.json" ]; then cat "${dir}/pr-$3.json"; else echo '{"files":[],"body":""}'; fi ;;`,
       `  "pr comment "*) echo "$*" >> "${dir}/comments" ;;`,
+      `  "repo view "*) cat "${dir}/repo.json" ;;`,
+      `  "pr merge "*) echo "$*" >> "${dir}/merges"`,
+      `    if [ -f "${dir}/merge-fails" ]; then cat "${dir}/merge-fails" >&2; exit 1; fi`,
+      `    if [ -f "${dir}/prs-after-merge.json" ]; then mv "${dir}/prs-after-merge.json" "${dir}/prs.json"; fi ;;`,
       `  "api repos/"*) n="\${2##*/}"; if [ -f "${dir}/issue-$n.json" ]; then cat "${dir}/issue-$n.json"; else echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi ;;`,
       `  "issue edit "*) if [ -f "${dir}/edit-fails" ]; then cat "${dir}/edit-fails" >&2; exit 1; fi`,
       `    if [ -f "${dir}/after.json" ]; then mv "${dir}/after.json" "${dir}/issues.json"; fi ;;`,

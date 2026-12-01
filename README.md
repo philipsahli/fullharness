@@ -176,6 +176,26 @@ open bin/fh.app   # a window with the fh UI opens, and "fh" shows in the menu ba
 
 Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-bar menu stops them. The app is new ([#382](https://github.com/philipsahli/fullharness/issues/382)): releases and Homebrew still install the browser-tab `fh`.
 
+To put the app on another Mac, pack it into a disk image. The `fh.app` inside runs on Apple Silicon and Intel:
+
+```bash
+make dmg   # built dist/fh_0.2.2.dmg   (at the tag v0.2.2; between tags the name is longer)
+```
+
+Open the DMG and drag `fh.app` onto **Applications**. The app is not signed with an Apple Developer ID, so macOS blocks a copy that came from another Mac or a download the first time you open it. On macOS 15 or later:
+
+1. Open `fh.app`. macOS says it could not verify the app. Choose **Done**.
+2. Open **System Settings → Privacy & Security** and scroll down to **Security**.
+3. Choose **Open Anyway** next to the note about fh, and confirm with your password or Touch ID.
+
+On macOS 14, Control-click `fh.app` and choose **Open** instead.
+
+On either version, you can also remove the quarantine flag in a terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/fh.app   # prints nothing; fh.app now opens
+```
+
 ## Configuration / Usage
 
 fh reads `~/.config/fullharness/config.toml`. fh never writes this file, so your comments stay.
@@ -186,6 +206,8 @@ scan_folder = "~/work"    # where Add Project looks for git repositories to sugg
 ```
 
 `scan_folder` suggestions go two levels deep, so both `~/work/<name>` and `~/work/<org>/<name>` show up. fh never adds a Project on its own.
+
+fh keeps what it needs across restarts in `~/.config/fullharness/state.json`, which has a `schema_version`. An fh older than the one that wrote the file refuses to start and names both versions: update fh, or start it with `--dir` on another folder.
 
 ### Projects
 

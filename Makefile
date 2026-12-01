@@ -3,21 +3,28 @@
 #             icon (ADR 0011). The same cmd/fh, built with the tag "app",
 #             which compiles in internal/desktop and Wails; needs cgo (Xcode
 #             command-line tools). Open it with `open bin/fh.app`.
+# make dmg:   macOS only. dist/fh_<version>.dmg: a universal fh.app (arm64 and
+#             x86_64) next to a link to /Applications, packed with hdiutil
+#             (ADR 0011). Builds on either kind of Mac; the Xcode
+#             command-line tools compile both architectures.
 # make dev:   Vite dev server on 127.0.0.1:5173 proxied to a Go server on
 #             DEV_PORT, with its own state folder so it never touches a running fh.
 #             scripts/devwatch rebuilds and restarts fh (--dev) on Go changes;
 #             open tabs reload by themselves.
 # make lint:  Go and UI linters, including the UI typecheck (ADR 0007). Versions
 #             are pinned in tools/go.mod (Go) and web/package.json (UI).
-# make test:  Go tests with the race detector (the API tests in internal/app),
-#             then the 10-Session load test without it.
+# make test:  Go tests with the race detector (the API tests in internal/app).
+# make load:  the 10-Session load test, without the race detector (ADR 0007).
+#             make check runs it only in CI: it adds a second build and about
+#             20 s, and a latency test means little on a busy dev Mac.
 # make e2e:   Playwright smoke tests in Chromium against a fresh bin/fh. The
 #             first run downloads Chromium; CI sets PLAYWRIGHT_INSTALL_FLAGS=--with-deps
 #             to also install its system libraries on Linux.
 # make e2e-visual: local pixel tests (ADR 0012) of ten screens in light and
 #             dark against your own last baseline. Mac only, never in CI.
 # make e2e-visual-update: take new baselines after a deliberate look change.
-# make check: everything CI runs. Run it before opening a PR.
+# make check: everything CI runs, but make load only in CI. Run it before
+#             opening a PR.
 #             make check and make stress take one lock for all Worktrees of
 #             this repo, so only one of them runs at a time; the other prints
 #             "waiting for another make check (pid N)" (scripts/one-at-a-time.sh).
@@ -66,7 +73,7 @@ APP_TAGS  := app,production
 # the last tag's.
 APP_VERSION := $(shell echo "$(VERSION)" | grep -oE '^v?[0-9]+\.[0-9]+\.[0-9]+' | tr -d v || true)
 
-.PHONY: ui build app dev lint test stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke web-deps install site
+.PHONY: ui build app dev lint test load stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke web-deps install site
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci
@@ -106,6 +113,42 @@ install: build
 	install -m 0755 bin/fh "$(PREFIX)/fh"
 	@case ":$$PATH:" in *":$(PREFIX):"*) echo "installed $(PREFIX)/fh" ;; *) echo "installed $(PREFIX)/fh; $(PREFIX) is not on your PATH, add it to run fh" ;; esac
 
+# dmg runs make app once per architecture, so one recipe says what a bundle
+# is, then joins the two binaries with lipo. Both use the cgo backend of
+# Wails: clang from the Xcode command-line tools builds x86_64 on Apple
+# Silicon and arm64 on Intel, so the build needs no cross C toolchain, which
+# was the one reason to try Wails' "purego" backend (ADR 0011).
+#
+# DMG_STAGE is under bin/ and the image under dist/; git ignores both.
+# DMG_ROOT is the folder that becomes the image's content.
+# The file name has the version without its "v", as GoReleaser names versions.
+# dist/ is also GoReleaser's output folder, which `goreleaser --clean` empties:
+# a release that runs both sets DMG to another path or builds the DMG second.
+DMG_STAGE := bin/dmg
+DMG_ROOT  := $(DMG_STAGE)/root
+DMG       ?= dist/fh_$(patsubst v%,%,$(VERSION)).dmg
+
+.PHONY: dmg
+dmg: ui
+	@[ "$(UNAME)" = Darwin ] || { echo "make dmg needs macOS"; exit 1; }
+	rm -rf $(DMG_STAGE)
+	# -o ui: this target built the UI already; both binaries embed that one build.
+	# GOARCH as an argument, not in the environment: it then also wins over a
+	# GOARCH given to make dmg itself.
+	$(MAKE) --no-print-directory -o ui app APP=$(DMG_STAGE)/arm64/fh.app GOARCH=arm64
+	$(MAKE) --no-print-directory -o ui app APP=$(DMG_STAGE)/amd64/fh.app GOARCH=amd64
+	mkdir -p $(DMG_ROOT) $(dir $(DMG))
+	cp -R $(DMG_STAGE)/arm64/fh.app $(DMG_ROOT)/fh.app
+	lipo -create -output $(DMG_ROOT)/fh.app/Contents/MacOS/fh $(DMG_STAGE)/arm64/fh.app/Contents/MacOS/fh $(DMG_STAGE)/amd64/fh.app/Contents/MacOS/fh
+	lipo $(DMG_ROOT)/fh.app/Contents/MacOS/fh -verify_arch arm64 x86_64
+	# lipo changed the binary, so the signature copied with the bundle no longer matches it.
+	codesign --force --deep --sign - $(DMG_ROOT)/fh.app
+	codesign --verify --deep --strict $(DMG_ROOT)/fh.app
+	# The link is what the user drags fh.app onto in the mounted image.
+	ln -s /Applications $(DMG_ROOT)/Applications
+	hdiutil create -volname fh -srcfolder $(DMG_ROOT) -format UDZO -ov $(DMG)
+	@echo "built $(DMG)"
+
 dev: web-deps
 	@trap 'kill 0' EXIT; \
 	(cd web && FH_PORT=$(DEV_PORT) npm run dev) & \
@@ -130,12 +173,14 @@ endif
 test:
 	sh scripts/one-at-a-time_test.sh
 	go test -race ./...
-	# The load test is built only without -race (see internal/app/load_test.go).
-	go test -count=1 -v -run TestTenStreamingSessions ./internal/app/
 ifeq ($(UNAME),Darwin)
 	# Nothing tests the window build, so at least prove that it compiles.
 	$(APP_ENV) go build -tags $(APP_TAGS) -o /dev/null ./cmd/fh
 endif
+
+# The load test is built only without -race (see internal/app/load_test.go).
+load:
+	go test -count=1 -v -run TestTenStreamingSessions ./internal/app/
 
 stress:
 	@scripts/one-at-a-time.sh "make stress" $(MAKE) --no-print-directory stress-unlocked
@@ -162,7 +207,7 @@ e2e-visual-update: e2e-bins
 check:
 	@scripts/one-at-a-time.sh "make check" $(MAKE) --no-print-directory check-unlocked
 
-check-unlocked: lint test e2e
+check-unlocked: lint test e2e $(if $(CI),load)
 
 smoke:
 	go run ./scripts/smoke

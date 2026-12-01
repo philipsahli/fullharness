@@ -22,7 +22,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    # The macOS job compiles Wails for the app build (#384) and takes 7 to 10
+    # minutes; ubuntu takes 2 to 4.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

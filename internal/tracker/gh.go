@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/philipsahli/fullharness/internal/gitcache"
 )
 
 // ghTimeout bounds one gh call, so a hung gh can't hold a board forever.
@@ -96,7 +98,7 @@ const prLimit = "500"
 // recent, with what a PRRecord needs.
 func FetchPRs(ctx context.Context, repo string) ([]PR, error) {
 	out, err := gh(ctx, repo, "pr", "list", "--state", "all", "--limit", prLimit,
-		"--json", "number,title,headRefName,body,state,isDraft,url,statusCheckRollup")
+		"--json", "number,title,headRefName,headRefOid,body,state,isDraft,url,statusCheckRollup")
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +164,16 @@ func FetchNumbered(ctx context.Context, repo string, n int) (Numbered, bool, err
 	return v, true, nil
 }
 
+// GhError is gh failing with a message on stderr. Its Error names the gh
+// command; Stderr is gh's own words, for a write that shows them unchanged
+// (ADR-0016).
+type GhError struct {
+	Command string // gh's first argument, such as "pr"
+	Stderr  string
+}
+
+func (e *GhError) Error() string { return "gh " + e.Command + ": " + e.Stderr }
+
 func gh(ctx context.Context, repo string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, ghTimeout)
 	defer cancel()
@@ -175,7 +187,7 @@ func gh(ctx context.Context, repo string, args ...string) ([]byte, error) {
 	out, err := cmd.Output()
 	if err != nil {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, fmt.Errorf("gh %s: %s", args[0], msg)
+			return nil, &GhError{Command: args[0], Stderr: msg}
 		}
 		return nil, fmt.Errorf("gh %s: %w", args[0], err)
 	}
@@ -183,7 +195,10 @@ func gh(ctx context.Context, repo string, args ...string) ([]byte, error) {
 }
 
 // HasGitHubRemote reports whether one of the repo's remotes is on GitHub.
+// git is asked again only when the repo's config changed.
 func HasGitHubRemote(repo string) bool {
-	out, err := exec.Command("git", "-C", repo, "remote", "-v").Output()
-	return err == nil && strings.Contains(string(out), "github.com")
+	return gitcache.Get(repo, "github-remote", gitcache.ConfigFiles, func() bool {
+		out, err := exec.Command("git", "-C", repo, "remote", "-v").Output()
+		return err == nil && strings.Contains(string(out), "github.com")
+	})
 }

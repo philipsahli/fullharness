@@ -38,6 +38,10 @@ _Avoid_: orphan, ad-hoc session, scratch session
 The single list of everything waiting for the user's answer across all Sessions: permission requests, Child Session requests, the Autopilot Stop points Approve spec, Screenshot review and Stuck after rework, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, **Close Spec #N** once every Ticket of a Spec is closed, and **#N has a branch but no Session** (with Resume and Discard branch) for a Ticket whose Feature is outside Now or whose Project has Autopilot off. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's, and also offers Review. A finished Review adds no item of its own.
 _Avoid_: queue (that is a Queued message), notifications, approvals
 
+**Switcher**:
+The dialog that ⌘K (Ctrl+K off macOS) opens. It finds a Session or an Idea by words, and a Spec, Ticket, PR or issue by its number across all Projects, and goes to it in fullharness. Closed and merged items show dimmed.
+_Avoid_: command palette, search, ⌘K menu, jump bar
+
 **Session state**:
 Where a Session is in its life: **Starting** (the Agent is launching, not ready yet), **Working** (producing output), **Waiting** (the Agent wants input from the user: a permission request is open, or it finished a turn the user hasn't looked at), **Idle** (quiet, not asking for anything), or **Exited** (the Agent process is gone). An Exited Session always carries its reason: fh quit, Agent crashed, or login needed. (Closing a Session removes it, so "closed" is never shown as a reason.)
 _Avoid_: status, busy, blocked, error (an error is an Exited reason)
@@ -51,7 +55,7 @@ The button in the Session composer that ends the running turn. If the prompt has
 _Avoid_: stop, abort, kill
 
 **Notification**:
-A desktop alert that a Session started Waiting while nobody was looking at it: shown by an fh tab, or natively by macOS when no tab can. It points to the Session; answering happens there or in the Inbox.
+A desktop alert that a Session started Waiting while nobody was looking at it: shown by an fh tab, or natively by the OS when no tab can (macOS today; a Windows toast per ADR 0021). It points to the Session; answering happens there or in the Inbox.
 _Avoid_: alert, ping; and never "notifications" for the Inbox
 
 **Waiting indicator**:
@@ -177,5 +181,5 @@ Which releases an installed fullharness follows: **stable** (tags like `v0.3.0`)
 _Avoid_: track, ring, edition, branch (a branch is git)
 
 **Update notice**:
-The menu-bar item and the UI banner saying that a newer release exists on the user's Release channel. The user can dismiss the banner, or pick "Skip this version", which fh saves in its state. The update itself runs through Homebrew; fullharness never replaces itself.
+The menu-bar item and the UI banner saying that a newer release exists on the user's Release channel. The user can dismiss the banner, or pick "Skip this version", which fh saves in its state. The update itself runs through Homebrew (through winget on Windows, ADR 0021); fullharness never replaces itself.
 _Avoid_: notification (that is a Session's Notification), auto-update, updater

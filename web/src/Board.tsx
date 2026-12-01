@@ -4,6 +4,7 @@ import type { AutopilotStatus, Project } from "./events";
 import { AutopilotBadge, AutopilotLive, goToSwitch, OutsideNow, showsBadge } from "./Autopilot";
 import { FeatureFlow } from "./Flow";
 import { PRPart, type PR } from "./PR";
+import { MergeButton } from "./Merge";
 import { LinkOrText } from "./LinkOrText";
 import type { StartFrom } from "./Sessions";
 
@@ -581,6 +582,7 @@ function FeatureDetail({
         {feature.tickets.map((t) => {
           // The Board offers a Ticket's next step only while it's Startable.
           const next = t.startable ? t.next : undefined;
+          const open = t.prs.find((p) => p.state === "open");
           const cls = [t.closed && "closed", t.number === focusTicket && "sw-flash"].filter(
             Boolean,
           );
@@ -619,6 +621,8 @@ function FeatureDetail({
                   ? "No PR yet"
                   : t.prs.map((p) => <PRPart key={p.number} pr={p} />)}
               </span>
+              {/* Merge for the Ticket's Open PR, the newest one (#290). */}
+              {open && <MergeButton project={project} pr={open} onMerged={onWritten} />}
               {t.blockers.some((b) => b.open) && (
                 <span className="s">
                   blocked by {/* One element per blocker, so each number is its own link. */}

@@ -6,6 +6,7 @@ import { LinkOrText } from "./LinkOrText";
 import { AgentMarkdown } from "./Markdown";
 import { optionIds } from "./optionIds";
 import { PRPart } from "./PR";
+import { MergeButton } from "./Merge";
 import {
   byListOrder,
   loadedConversation,
@@ -15,6 +16,7 @@ import {
   tabID,
 } from "./events";
 import { AgentChip, stateNames } from "./Chips";
+import { useConfirm } from "./Confirm";
 import { StopPoints, awaitingUser } from "./StopPoints";
 import type {
   AutopilotStatus,
@@ -517,6 +519,9 @@ export function Conversation(props: {
     end.current?.scrollIntoView({ block: "end" });
   }, [items?.length]);
 
+  // Tied to the Session: if another Session is shown while fh asks, the
+  // question goes away with the one it was about.
+  const [ask, confirmDialog] = useConfirm(session.id);
   const reopen = async () => {
     const r = await command(`/api/sessions/${session.id}/reopen`);
     setError(r.ok ? "" : r.error);
@@ -524,7 +529,21 @@ export function Conversation(props: {
   const close = async () => {
     const live = session.state !== "exited";
     // A live Session's Agent is stopped by Close (#1, story 57): ask first.
-    if (live && !window.confirm(`Stop ${session.agentName} and close "${session.title}"?`)) return;
+    if (
+      live &&
+      !(await ask({
+        title: `Close “${session.title}”?`,
+        body: (
+          <>
+            {session.agentName} is stopped first. The Worktree{" "}
+            <span className="mono">{session.worktree}</span> and its commits stay;{" "}
+            {session.agentName} keeps its own history.
+          </>
+        ),
+        action: "Close Session",
+      }))
+    )
+      return;
     const r = await command(`/api/sessions/${session.id}/close`, { confirm: live });
     setError(r.ok ? "" : r.error);
   };
@@ -623,6 +642,7 @@ export function Conversation(props: {
               : ` · started from ${linkText(session.link)}`)}
         </span>
         <BranchLine
+          project={session.project}
           worktree={props.snapshot.projects
             .flatMap((p) => p.worktrees)
             .find((w) => w.path === session.worktree)}
@@ -759,6 +779,7 @@ export function Conversation(props: {
           {error}
         </p>
       )}
+      {confirmDialog}
     </section>
   );
 }
@@ -766,7 +787,7 @@ export function Conversation(props: {
 // BranchLine is the Session header's branch and PR (#129): the branch
 // links to GitHub once origin has it, then the branch's Pull request, or
 // No PR yet. When fh can't know the PR, the PR part is left out.
-function BranchLine({ worktree: w }: { worktree?: Worktree }) {
+function BranchLine({ worktree: w, project }: { worktree?: Worktree; project: string }) {
   if (!w?.branch) return null;
   return (
     <span className="crumb branchline">
@@ -777,7 +798,9 @@ function BranchLine({ worktree: w }: { worktree?: Worktree }) {
       {w.pr && (
         <>
           {" · "}
-          <PRPart pr={w.pr} labelled />
+          <PRPart pr={w.pr} labelled />{" "}
+          {/* The Worktree panel's Merge (#290); the panel itself is #127. */}
+          <MergeButton project={project} pr={w.pr} label={`Merge #${w.pr.number}`} />
         </>
       )}
       {w.noPR && " · No PR yet"}

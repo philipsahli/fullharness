@@ -104,6 +104,15 @@ type ghFake struct {
 	setIssue   func(n int, v map[string]any)
 	issueCalls func() int
 	failIssues func()
+	// merges are the `pr merge` commands, one per line (#290); unexpected
+	// lists them too, so a test that doesn't merge still catches one.
+	// failMerges makes every merge fail with msg on stderr. afterMerge sets
+	// the issues and PRs gh answers with once a merge ran, as GitHub would.
+	// setMergeMethods sets what `repo view` says the repo allows.
+	merges          func() string
+	failMerges      func(msg string)
+	afterMerge      func(issues []ghIssue, prs []map[string]any)
+	setMergeMethods func(squash, merge, rebase bool)
 }
 
 // newFakeGh writes this test's fake gh. gh runs it in the repos linkFakeGh
@@ -140,6 +149,9 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	issueCommentsFile := filepath.Join(dir, "issue-comments")
 	issueCallsFile := filepath.Join(dir, "issue-calls")
 	issueFails := filepath.Join(dir, "issue-fails")
+	mergesFile := filepath.Join(dir, "merges")
+	mergeFails := filepath.Join(dir, "merge-fails")
+	write("repo.json", map[string]bool{"squashMergeAllowed": true, "mergeCommitAllowed": true, "rebaseMergeAllowed": true})
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
 		"  *\"auth status\"*) [ " + auth + " = 0 ] || echo 'You are not logged into any GitHub hosts' >&2; exit " + auth + " ;;\n" +
 		"  *graphql*) echo x >> \"" + callsFile + "\"; cat \"" + dir + "/issues.json\" ;;\n" +
@@ -151,6 +163,11 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		"    if [ -f \"" + missing + "\" ]; then grep -vxF \"$3\" \"" + missing + "\" > \"" + missing + ".new\"; mv \"" + missing + ".new\" \"" + missing + "\"; fi ;;\n" +
 		"  \"pr view \"*) if [ -f \"" + dir + "/pr-$3.json\" ]; then cat \"" + dir + "/pr-$3.json\"; else echo '{\"files\":[],\"body\":\"\"}'; fi ;;\n" +
 		"  \"pr comment \"*) echo \"$*\" >> \"" + commentsFile + "\" ;;\n" +
+		"  \"repo view \"*) cat \"" + dir + "/repo.json\" ;;\n" +
+		"  \"pr merge \"*) echo \"$*\" >> \"" + mergesFile + "\"\n" +
+		"    if [ -f \"" + mergeFails + "\" ]; then cat \"" + mergeFails + "\" >&2; exit 1; fi\n" +
+		"    if [ -f \"" + dir + "/issues-after-merge.json\" ]; then mv \"" + dir + "/issues-after-merge.json\" \"" + dir + "/issues.json\"; fi\n" +
+		"    if [ -f \"" + dir + "/prs-after-merge.json\" ]; then mv \"" + dir + "/prs-after-merge.json\" \"" + dir + "/prs.json\"; fi ;;\n" +
 		"  \"issue comment \"*) echo \"$*\" >> \"" + issueCommentsFile + "\" ;;\n" +
 		"  \"api repos/\"*) echo x >> \"" + issueCallsFile + "\"; n=\"${2##*/}\"\n" +
 		"    if [ -f \"" + issueFails + "\" ]; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n" +
@@ -177,7 +194,20 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		prListCalls:  count(prCallsFile),
 		unexpected: func() string {
 			b, _ := os.ReadFile(unexpectedFile) // no file yet means none
+			m, _ := os.ReadFile(mergesFile)     // no file yet means none
+			return string(b) + string(m)
+		},
+		merges: func() string {
+			b, _ := os.ReadFile(mergesFile) // no file yet means none
 			return string(b)
+		},
+		failMerges: func(msg string) { writeFile(t, mergeFails, msg+"\n") },
+		afterMerge: func(issues []ghIssue, prs []map[string]any) {
+			write("issues-after-merge.json", issuesPage(issues))
+			write("prs-after-merge.json", prs)
+		},
+		setMergeMethods: func(squash, merge, rebase bool) {
+			write("repo.json", map[string]bool{"squashMergeAllowed": squash, "mergeCommitAllowed": merge, "rebaseMergeAllowed": rebase})
 		},
 		setPRs: func(prs []map[string]any) { write("prs.json", prs) },
 		edits: func() string {

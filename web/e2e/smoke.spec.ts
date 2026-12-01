@@ -850,8 +850,51 @@ test("after a restart a Session can be reopened with its history, then closed", 
     await expect(conversation.getByText("Done, login works.")).toBeVisible();
     await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
 
-    page.once("dialog", (d) => void d.accept()); // confirm stopping the live Agent
-    await conversation.getByRole("button", { name: "Close" }).click();
+    // Closing a live Session asks first, in fh's own dialog (#385): the
+    // macOS app's window has no browser confirm box.
+    const close = conversation.getByRole("button", { name: "Close" });
+    const confirm = page.getByRole("dialog", { name: /^Close “.+”\?$/ });
+    await close.click();
+    await expect(confirm).toContainText("is stopped first. The Worktree");
+    await expect(confirm.getByRole("button", { name: "Close Session" })).toBeFocused();
+
+    // Cancel, Escape and a click outside each leave the Session running and
+    // put focus back on Close.
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(close).toBeFocused();
+
+    // Escape also works after a click on the dialog's text took focus off
+    // its buttons, and Tab brings focus back inside.
+    await close.click();
+    await confirm.getByRole("heading").click();
+    await page.keyboard.press("Tab");
+    await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(confirm).toHaveCount(0);
+    await expect(close).toBeFocused();
+
+    await close.click();
+    await expect(confirm).toBeVisible();
+    await page.mouse.click(5, 5); // the scrim, outside the dialog
+    await expect(confirm).toHaveCount(0);
+    await expect(close).toBeFocused();
+
+    // A drag that starts on the text and ends outside is not a cancel.
+    await close.click();
+    const box = (await confirm.boundingBox())!;
+    await page.mouse.move(box.x + 40, box.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    await expect(confirm).toBeVisible();
+    await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
+
+    // Enter goes ahead: focus starts on the action, and Tab wraps back to it.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(confirm.getByRole("button", { name: "Close Session" })).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(page.getByText("No Sessions yet.")).toBeVisible();
   } finally {
     await fh.dispose();
@@ -1348,6 +1391,49 @@ test("a Worktree fh created is not labelled an Agent worktree", async ({ page })
     await expect(row).toBeVisible();
     await expect(row).not.toContainText("Agent worktree");
     await expect(row.getByRole("button", { name: /^Remove Worktree .*7-login/ })).toBeVisible();
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("removing a Worktree asks first, in fh's own dialog", async ({ page }) => {
+  const fh = await Fh.start({ agentScript: {} });
+  try {
+    await page.goto(fh.launchURL);
+    await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
+    const projects = page.getByRole("region", { name: "Projects" });
+    await projects.getByRole("button", { name: "+ Add Project" }).click();
+    await projects.getByLabel("Path to a git repository").fill(tempRepo("shop"));
+    await projects.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(projects).toContainText("main tree");
+
+    await page.getByRole("button", { name: "+ New Session" }).click();
+    const form = page.getByRole("form", { name: "New Session" });
+    await form.getByLabel("New branch name").fill("7-login");
+    await form.getByRole("button", { name: "Start Session" }).click();
+    const conversation = page.getByRole("region", { name: /^Session / });
+    await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
+
+    // fh refuses to remove a Worktree with an open Session, so close it first.
+    await conversation.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Close Session" }).click();
+    await expect(page.getByText("No Sessions yet.")).toBeVisible();
+
+    const row = projects.locator(".wt").filter({ hasText: "7-login" });
+    const remove = row.getByRole("button", { name: /^Remove Worktree .*7-login/ });
+    const confirm = page.getByRole("dialog", { name: "Remove Worktree?" });
+    await expect(remove).not.toHaveAttribute("aria-disabled", "true");
+    await remove.click();
+    await expect(confirm).toContainText("Its branch 7-login stays.");
+    // The action deletes a folder, so it is the red button.
+    await expect(confirm.getByRole("button", { name: "Remove Worktree" })).toHaveClass(/danger/);
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(row).toBeVisible();
+
+    await remove.click();
+    await confirm.getByRole("button", { name: "Remove Worktree" }).click();
+    await expect(row).toHaveCount(0);
   } finally {
     await fh.dispose();
   }
