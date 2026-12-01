@@ -120,7 +120,10 @@ install: build
 # was the one reason to try Wails' "purego" backend (ADR 0011).
 #
 # DMG_STAGE is under bin/ and the image under dist/; git ignores both.
+# DMG_ROOT is the folder that becomes the image's content.
 # The file name has the version without its "v", as GoReleaser names versions.
+# dist/ is also GoReleaser's output folder, which `goreleaser --clean` empties:
+# a release that runs both sets DMG to another path or builds the DMG second.
 DMG_STAGE := bin/dmg
 DMG_ROOT  := $(DMG_STAGE)/root
 DMG       ?= dist/fh_$(patsubst v%,%,$(VERSION)).dmg
@@ -130,8 +133,10 @@ dmg: ui
 	@[ "$(UNAME)" = Darwin ] || { echo "make dmg needs macOS"; exit 1; }
 	rm -rf $(DMG_STAGE)
 	# -o ui: this target built the UI already; both binaries embed that one build.
-	GOARCH=arm64 $(MAKE) --no-print-directory -o ui app APP=$(DMG_STAGE)/arm64/fh.app
-	GOARCH=amd64 $(MAKE) --no-print-directory -o ui app APP=$(DMG_STAGE)/amd64/fh.app
+	# GOARCH as an argument, not in the environment: it then also wins over a
+	# GOARCH given to make dmg itself.
+	$(MAKE) --no-print-directory -o ui app APP=$(DMG_STAGE)/arm64/fh.app GOARCH=arm64
+	$(MAKE) --no-print-directory -o ui app APP=$(DMG_STAGE)/amd64/fh.app GOARCH=amd64
 	mkdir -p $(DMG_ROOT) $(dir $(DMG))
 	cp -R $(DMG_STAGE)/arm64/fh.app $(DMG_ROOT)/fh.app
 	lipo -create -output $(DMG_ROOT)/fh.app/Contents/MacOS/fh $(DMG_STAGE)/arm64/fh.app/Contents/MacOS/fh $(DMG_STAGE)/amd64/fh.app/Contents/MacOS/fh
