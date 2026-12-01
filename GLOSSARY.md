@@ -173,7 +173,7 @@ _Avoid_: review (that is `/code-review`), audit, evaluation
 ## Distribution
 
 **Release channel**:
-Which releases an installed fullharness follows: **stable** (tags like `v0.3.0`) or **beta** (prerelease tags like `v0.3.0-beta.2`). See ADR 0011 for how a channel is installed and switched.
+Which releases an installed fullharness follows: **stable** (tags like `v0.3.0`) or **beta** (prerelease tags like `v0.3.0-beta.2`). fh reads it from its own version. A source build (`dev`, or a build between two tags) has no Release channel. See ADR 0011 for how a channel is installed and switched.
 _Avoid_: track, ring, edition, branch (a branch is git)
 
 **Update notice**:

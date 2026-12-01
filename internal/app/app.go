@@ -43,9 +43,10 @@ type Options struct {
 	// Port overrides config.toml's port. nil means config.toml, else
 	// DefaultPort; 0 picks a free port.
 	Port *int
-	// Version is what this build was stamped with: a release tag, a git
-	// describe of a source build, or "" when nothing stamped it, which fh
-	// reports as "dev". fh reads its Release channel from it (ADR 0011).
+	// Version is what this build was stamped with: a release's tag without
+	// its v (0.3.0), a git describe of a source build, or "" when nothing
+	// stamped it, which fh reports as "dev". fh reads its Release channel
+	// from it (ADR 0011).
 	Version string
 	// OpenBrowser opens a URL in the user's browser.
 	OpenBrowser func(url string)
@@ -263,12 +264,11 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	})
 	sessions.SweepLogs()
 	ver := cmp.Or(opts.Version, "dev")
+	channel := version.ChannelOf(ver)
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
-		snap := map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev}
-		// "channel" is the Release channel, "" for a source build.
-		snap["version"], snap["channel"] = ver, version.ChannelOf(ver)
-		return snap
+		// channel is the Release channel, "" for a source build.
+		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev, "version": ver, "channel": channel}
 	})
 	reg.Relabel() // broadcasts, so only once srv exists
 	notes = newNotifier(srv, log)

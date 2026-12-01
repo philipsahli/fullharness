@@ -153,6 +153,7 @@ stress-unlocked:
 
 e2e-bins: build
 	go build -o bin/fakeagent ./internal/acp/fakeagent  # the Agent the e2e Sessions talk to
+	go build -ldflags "-X main.version=0.3.0-beta.2" -o bin/fh-beta ./cmd/fh  # fh as a beta release, for the rail's beta tag (#389)
 	cd web && npx playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium
 
 e2e: e2e-bins

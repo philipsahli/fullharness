@@ -19,19 +19,21 @@ const (
 	None Channel = ""
 )
 
-// release matches a release tag, with the v as git has it or without it as
-// GoReleaser stamps it. The prerelease part allows no hyphen and must start
-// with a letter, which keeps out what git describe appends between tags
-// ("-69-gbe55a39") and GoReleaser's snapshot builds ("-SNAPSHOT-be55a39"):
-// both are source builds, and semver alone would read them as prereleases.
-var release = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(?:-([A-Za-z][0-9A-Za-z]*(?:\.[0-9A-Za-z]+)*))?$`)
+// releaseTag matches a release's version: the tag without its v, as
+// GoReleaser stamps a release (README, Releasing), or with it, as make build
+// stamps a build on a tagged commit. The prerelease part allows no hyphen and must start with a letter, which keeps out what
+// git describe appends between tags ("-69-gbe55a39") and GoReleaser's
+// snapshot builds ("-SNAPSHOT-be55a39"): both are source builds, and semver
+// alone would read them as prereleases. The price is that a beta tag must
+// have the shape v0.3.0-beta.2 (ADR 0011); v0.3.0-beta-2 reads as no release.
+var releaseTag = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(?:-([A-Za-z][0-9A-Za-z]*(?:\.[0-9A-Za-z]+)*))?$`)
 
 // ChannelOf returns the Release channel of the fh that reports version v: Beta
 // for a release with a prerelease suffix, Stable for any other release, and
 // None for a source build ("dev", a git describe between tags, a commit) or
 // a string that is no version.
 func ChannelOf(v string) Channel {
-	m := release.FindStringSubmatch(v)
+	m := releaseTag.FindStringSubmatch(v)
 	switch {
 	case m == nil:
 		return None

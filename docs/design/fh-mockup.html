@@ -2190,8 +2190,10 @@ $("#demo").addEventListener("change", e => {
 
 /* ---------- fh's version and Release channel (#389, ADR 0011) ----------
    fh reads the channel from its own version: a prerelease suffix means beta, any other release stable, and a source
-   build (a git describe between tags, or "dev") has none. Only beta is named; there is no setting. */
-const VERSIONS = { "": ["v0.3.0", "stable"], "ver-beta": ["v0.3.0-beta.2", "beta"], "ver-dev": ["v0.3.0-12-g4f9c2ab", ""] };
+   build (a git describe between tags, or "dev") has none. Only beta is named; there is no setting. A release is stamped
+   with its tag without the v, a source build with git describe, so the two read differently. The channel sits beside
+   each example version here because the mockup has no Go; fh works it out (internal/version). */
+const VERSIONS = { "": ["0.3.0", "stable"], "ver-beta": ["0.3.0-beta.2", "beta"], "ver-dev": ["v0.3.0-12-g4f9c2ab", ""] };
 function showVersion(state) {
   const [v, channel] = VERSIONS[state] || VERSIONS[""];
   $("#version").innerHTML = `fh ${esc(v)}${channel === "beta" ? ' <span class="tag">beta</span>' : ""}`;

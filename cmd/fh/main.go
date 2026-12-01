@@ -16,9 +16,9 @@ import (
 )
 
 // version is stamped at build time (-X main.version): GoReleaser sets the
-// release tag without its v, make build and make app set git describe. A
-// plain go build says "dev". fh reads its Release channel from it
-// (internal/version).
+// release's tag without its v (0.3.0), make build and make app set git
+// describe (v0.3.0-12-g4f9c2ab). A plain go build says "dev". fh reads its
+// Release channel from it (internal/version).
 var version = "dev"
 
 func main() {

@@ -12,8 +12,8 @@ func TestChannelOf(t *testing.T) {
 		name, version string
 		want          version.Channel
 	}{
-		// Releases: a tag as git names it, and as GoReleaser stamps it
-		// (without the v).
+		// Releases: the tag as git has it (make build on a tagged commit),
+		// and without its v, as GoReleaser stamps a release.
 		{"release tag", "v0.3.0", version.Stable},
 		{"release as GoReleaser stamps it", "0.3.0", version.Stable},
 		{"release with large numbers", "v10.20.30", version.Stable},
@@ -32,6 +32,7 @@ func TestChannelOf(t *testing.T) {
 		{"uncommitted changes after a tag", "v0.2.2-69-gbe55a39-dirty", version.None},
 		{"a commit with no tag in reach", "be55a39", version.None},
 		{"GoReleaser snapshot", "0.2.3-SNAPSHOT-be55a39", version.None},
+		{"prerelease with a hyphen in place of the dot", "v0.3.0-beta-2", version.None},
 
 		// Malformed.
 		{"two numbers", "v0.3", version.None},
