@@ -689,6 +689,39 @@ func TestAReadyTicketWhoseParentIsOutsideTheIssueSetIsUntriagedWithANote(t *test
 	}
 }
 
+// #430: only a line that starts with "Part of #N" names a parent. The same
+// words inside a sentence are prose about another issue.
+func TestPartOfInsideASentenceDoesNotMakeAnIssueATicket(t *testing.T) {
+	t.Parallel()
+	repo := githubRepo(t)
+	fakeGh(t, []ghIssue{
+		{Number: 3, Title: "Old crash", State: "OPEN", Labels: []string{"bug"}},
+		{Number: 24, Title: "Says why", State: "OPEN", Labels: []string{"spec", "ready-for-agent"},
+			Body: "Grilled today. It also takes the first part of #3 (the permission half).\n\nNext-step rule (part of #3; later)."},
+		// The written forms that do name a parent: a full stop or more text
+		// after the number, a list item, bold.
+		{Number: 30, Title: "Login", State: "OPEN", Labels: []string{"spec"}},
+		{Number: 31, Title: "Form", State: "OPEN", Labels: []string{"ready-for-agent"}, Body: "Part of #30. See ADR 0015."},
+		{Number: 32, Title: "Session", State: "OPEN", Labels: []string{"ready-for-agent"}, Body: "Intro.\n\n- part of #30"},
+		{Number: 33, Title: "Logout", State: "OPEN", Labels: []string{"ready-for-agent"}, Body: "**Part of #30**"},
+	}, nil, true)
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+
+	b := f.board(c, repo)
+
+	if got := len(objects(t, featureByID(t, b, "24"), "tickets")); got != 0 {
+		t.Errorf("Spec #24 has %d Tickets, want it as a Feature of its own with none", got)
+	}
+	if got := len(objects(t, featureByID(t, b, "30"), "tickets")); got != 3 {
+		t.Errorf("Spec #30 has %d Tickets, want #31, #32 and #33", got)
+	}
+	if got := len(objects(t, b, "features")); got != 2 {
+		t.Errorf("features = %s, want #24 and #30 only: bug #3 is no Spec", asJSON(b["features"]))
+	}
+}
+
 func TestAWayfinderChildOfAWayfinderIssueIsNowhereOnTheBoard(t *testing.T) {
 	t.Parallel()
 	repo := githubRepo(t)
