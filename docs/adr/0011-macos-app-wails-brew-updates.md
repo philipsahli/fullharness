@@ -23,6 +23,11 @@ This changes one part of [ADR 0001](./0001-go-binary-with-browser-ui.md): the UI
 - **Updating mid-Session**: the update button lists the running Sessions and Autopilot. The user confirms the update, or picks "Update when idle".
 - **Release channels**: stable uses normal tags (`v0.3.0`); beta uses prerelease tags (`v0.3.0-beta.2`). Each channel has its own cask: `fh` and `fh@beta`. To switch channel, the user installs the other cask.
 - **Channel of a running app**: read from its own version. A prerelease suffix means beta. There is no setting.
+  - Every build is stamped with a version: a release with its tag without the `v` (`0.3.0`, as GoReleaser does it), `make build` and `make app` with `git describe`, a plain `go build` with `dev`.
+  - A source build has no Release channel, so it gets no Update notice. fh takes a version for a source build when it is `dev`, a `git describe` between tags (`v0.3.0-12-g4f9c2ab`), a tree with uncommitted changes (`-dirty`), a GoReleaser snapshot, or no version at all.
+  - fh reads the channel from either form, with or without the `v`.
+  - A beta tag has the shape `v0.3.0-beta.2`: after the hyphen come a name that starts with a letter and dot-separated parts, with no second hyphen. `-rc.1` and `-alpha` count as beta too. A tag like `v0.3.0-beta-2` would read as a source build, because `git describe` output has the same shape.
+  - A source build made on the exact commit of a release tag reports that tag, and fh can't tell it from the release. Decided with #389.
 - **Downgrade safety**: `state.json` gets a `schema_version`. An older fh refuses to start on newer state and says why, instead of silently dropping fields it does not know.
 - **DMG build**: `make dmg` builds the `.app` once per architecture (arm64 and amd64), joins the two binaries with `lipo`, signs the bundle ad hoc and packs it with `hdiutil` into `dist/fh_<version>.dmg`, next to a link to `/Applications`. `release.yml` will upload the DMG to the GitHub Release (#393).
 - **Both architectures use Wails' cgo backend**, not its CGO-free `purego` backend. Decided in #392, which tried both on an Apple Silicon Mac with Wails v3.1.0:

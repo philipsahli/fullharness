@@ -3397,3 +3397,17 @@ svg.burst {
     margin-bottom: 6px;
   }
 }
+
+/* fh's version, as the mockup's .version: the last line of the rail, pushed
+   to its bottom so it stays clear of the lists above it. */
+.version {
+  margin: auto 0 0;
+  padding: 0 8px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

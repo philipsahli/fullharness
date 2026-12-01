@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -29,6 +30,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/session"
 	"github.com/philipsahli/fullharness/internal/starter"
 	"github.com/philipsahli/fullharness/internal/state"
+	"github.com/philipsahli/fullharness/internal/version"
 	"github.com/philipsahli/fullharness/web"
 )
 
@@ -42,6 +44,11 @@ type Options struct {
 	// Port overrides config.toml's port. nil means config.toml, else
 	// DefaultPort; 0 picks a free port.
 	Port *int
+	// Version is what this build was stamped with: a release's tag without
+	// its v (0.3.0), a git describe of a source build, or "" when nothing
+	// stamped it, which fh reports as "dev". fh reads its Release channel
+	// from it (ADR 0011).
+	Version string
 	// OpenBrowser opens a URL in the user's browser.
 	OpenBrowser func(url string)
 	// OpenExternal opens a URL with the system: a web link in the default
@@ -265,9 +272,12 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return agents[i], true
 	})
 	sessions.SweepLogs()
+	ver := cmp.Or(opts.Version, "dev")
+	channel := version.ChannelOf(ver)
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
-		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev}
+		// channel is the Release channel, "" for a source build.
+		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev, "version": ver, "channel": channel}
 	})
 	reg.Relabel() // broadcasts, so only once srv exists
 	notes = newNotifier(srv, log)
@@ -313,7 +323,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	if opts.Quit != nil {
 		registerQuitRoute(srv, opts.Quit, log)
 	}
-	log.Info("fh started", "port", port, "dir", opts.Dir, "dev", opts.Dev)
+	log.Info("fh started", "version", ver, "port", port, "dir", opts.Dir, "dev", opts.Dev)
 	// Nothing refreshes while no tab is open, so a tab that connects after a
 	// quiet spell gets the last state read, then the current one at once.
 	srv.OnConnect(reg.Refresh)
