@@ -172,6 +172,7 @@ endif
 
 test:
 	sh scripts/one-at-a-time_test.sh
+	sh scripts/wait-ci_test.sh
 	go test -race ./...
 ifeq ($(UNAME),Darwin)
 	# Nothing tests the window build, so at least prove that it compiles.
