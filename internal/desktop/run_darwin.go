@@ -41,6 +41,7 @@ func Run(cfg Config) error {
 	var url string
 	opts := cfg.Options
 	opts.OpenBrowser = func(u string) { url = cfg.MapURL(u) }
+	notes := notifyThroughApp(&opts)
 	inst, err := app.Start(context.Background(), opts)
 	if err != nil {
 		alert(err)
@@ -76,7 +77,7 @@ func Run(cfg Config) error {
 		MinWidth:  720,
 		MinHeight: 480,
 		URL:       url,
-		JS:        markWindow,
+		JS:        markWindow + announceWindow,
 		Hidden:    cfg.Hidden,
 	})
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -87,6 +88,11 @@ func Run(cfg Config) error {
 		window.Show()
 		window.Focus()
 	}
+	// A click on a Notification shows the window on that Session.
+	notes.onClick(func(session string) {
+		show()
+		window.ExecJS(openSessionJS(session))
+	})
 	// A click on the Dock icon while the window is hidden.
 	wails.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
 		show()

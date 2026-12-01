@@ -1,14 +1,21 @@
 package app_test
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/philipsahli/fullharness/internal/app"
 )
 
 // connectNotifyingTab opens an event channel the way a tab with browser
@@ -148,5 +155,143 @@ func TestANativeNotificationQuotesTheTitle(t *testing.T) {
 
 	if want := `with title "fh: Fix \"login\" \\ page"`; !strings.Contains(calls(), want) {
 		t.Fatalf("osascript calls don't contain %q", want)
+	}
+}
+
+// appNotes starts fh the way the macOS app does: with a hook that shows
+// Notifications itself. It returns the Notifications the hook got; the hook
+// answers each with showErr. A stderr gets fh's log lines, debug included.
+func appNotes(t *testing.T, s script, showErr error, stderr io.Writer) (*fh, <-chan app.Notification) {
+	t.Helper()
+	dir := t.TempDir()
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, dir, fmt.Sprintf("[agents.claude]\ncommand = [%q]\nenv = { FH_FAKE_SCRIPT = %q }\n", fakeAgentBin, raw))
+	got := make(chan app.Notification, 8)
+	opts := appOptions(dir)
+	if stderr != nil {
+		opts.Stderr, opts.Verbose = stderr, true
+	}
+	opts.Notify = func(n app.Notification) error {
+		got <- n
+		return showErr
+	}
+	return startFhWith(t, opts), got
+}
+
+// nextNote waits for the next Notification the app's hook got.
+func nextNote(t *testing.T, got <-chan app.Notification) app.Notification {
+	t.Helper()
+	select {
+	case n := <-got:
+		return n
+	case <-time.After(waitBudget):
+		t.Fatal("no Notification reached the app")
+		return app.Notification{}
+	}
+}
+
+func TestTheAppShowsNotificationsItselfAlsoWithATabThatCan(t *testing.T) {
+	t.Parallel()
+	f, got := appNotes(t, script{"default": []any{map[string]any{"say": "done"}}}, nil, nil)
+	c, _, id, _ := newSessionIn(t, f, "")
+	tab := f.connectNotifyingTab(c)
+	f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "go"})
+
+	if n := notifyOnWaiting(t, tab, id); n != nil {
+		t.Fatalf("the tab got %v, want the app alone to show the Notification", n)
+	}
+	n := nextNote(t, got)
+	if n.Session != id || n.Title == "" || strings.HasPrefix(n.Title, "fh: ") || !strings.Contains(n.Body, "finished") {
+		t.Fatalf("Notification = %+v, want Session %s, its title without \"fh: \", and a body saying the turn finished", n, id)
+	}
+}
+
+// anotherSession starts a second Session, in a Project of its own.
+func anotherSession(t *testing.T, f *fh, c *http.Client, tab *websocket.Conn) string {
+	t.Helper()
+	repo := realPath(t, newRepo(t, t.TempDir(), "site"))
+	f.addProject(c, repo)
+	id := f.startSession(c, map[string]any{"project": repo, "worktree": repo, "agent": "claude"})
+	waitState(t, tab, id, "idle")
+	return id
+}
+
+// The window says it stopped looking when it hides, as a tab does when
+// another tab covers it (web/src/Sessions.tsx).
+func TestAHiddenWindowDoesNotCountAsLookingAtTheSession(t *testing.T) {
+	t.Parallel()
+	f, got := appNotes(t, askScript(nil), nil, nil)
+	c, _, id, _ := newSessionIn(t, f, "")
+	f.viewing(c, id, "window", true)
+	f.viewing(c, id, "window", false) // the window hides
+
+	f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "ask"})
+
+	if n := nextNote(t, got); n.Session != id || !strings.Contains(n.Body, "asks to run rm -rf build") {
+		t.Fatalf("Notification = %+v, want one for Session %s naming the request", n, id)
+	}
+}
+
+func TestTheAppShowsNoNotificationForTheSessionInView(t *testing.T) {
+	t.Parallel()
+	f, got := appNotes(t, askScript(nil), nil, nil)
+	c, tab, viewed, _ := newSessionIn(t, f, "")
+	other := anotherSession(t, f, c, tab)
+	f.viewing(c, viewed, "window", true)
+
+	// The viewed Session waits first, so its Notification would come first.
+	f.post(c, "/api/sessions/"+viewed+"/prompt", map[string]string{"text": "ask"})
+	waitState(t, tab, viewed, "waiting")
+	f.post(c, "/api/sessions/"+other+"/prompt", map[string]string{"text": "ask"})
+
+	if n := nextNote(t, got); n.Session != other {
+		t.Fatalf("first Notification is for Session %s, want only the one nobody looks at (%s)", n.Session, other)
+	}
+}
+
+// lockedBuffer collects fh's log lines; fh writes them from many goroutines.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func TestRefusedNotificationsAreLoggedOnceAndFhGoesOn(t *testing.T) {
+	t.Parallel()
+	var logs lockedBuffer
+	f, got := appNotes(t, script{"default": []any{map[string]any{"say": "done"}}}, errors.New("the user refused"), &logs)
+	c, tab, first, _ := newSessionIn(t, f, "")
+	second := anotherSession(t, f, c, tab)
+
+	for _, id := range []string{first, second} {
+		f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "go"})
+		if n := nextNote(t, got); n.Session != id {
+			t.Fatalf("Notification for Session %s, want %s: fh must go on asking the app", n.Session, id)
+		}
+	}
+
+	// Every Notification the app did not show leaves a debug line, written
+	// after the line that is logged once; two of them mean both are through.
+	for deadline := time.Now().Add(waitBudget); strings.Count(logs.String(), "did not show a Notification") < 2; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("no debug line per Notification in:\n%s", logs.String())
+		}
+	}
+	if n := strings.Count(logs.String(), "fh shows no Notifications"); n != 1 {
+		t.Fatalf("the refusal is logged %d times, want once:\n%s", n, logs.String())
 	}
 }

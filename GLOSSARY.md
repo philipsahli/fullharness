@@ -51,7 +51,7 @@ The button in the Session composer that ends the running turn. If the prompt has
 _Avoid_: stop, abort, kill
 
 **Notification**:
-A desktop alert that a Session started Waiting while nobody was looking at it: shown by an fh tab, or natively by the OS when no tab can (macOS today; a Windows toast per ADR 0021). It points to the Session; answering happens there or in the Inbox.
+A desktop alert that a Session started Waiting while nobody was looking at it: shown by an fh tab, or natively by the OS when no tab can (macOS today; a Windows toast per ADR 0021). The macOS app shows every Notification itself, under fh's name, and a click shows the window on the Session (ADR 0011). A Session in a hidden window counts as not looked at. It points to the Session; answering happens there or in the Inbox.
 _Avoid_: alert, ping; and never "notifications" for the Inbox
 
 **Waiting indicator**:

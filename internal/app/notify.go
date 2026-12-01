@@ -16,19 +16,34 @@ import (
 // Sessions working in parallel don't flood you (#1, story 50).
 const notifyEvery = time.Minute
 
+// Notification is what Options.Notify shows.
+type Notification struct {
+	// Session is the ID of the Session that started Waiting. A click on the
+	// Notification opens it.
+	Session string
+	// Title is the Session's title.
+	Title string
+	// Body says what the Session waits for.
+	Body string
+}
+
 // notifier tells you when a Session starts Waiting: through the open tabs
 // as a browser notification, or, with no tab open, as a native macOS
-// notification. Nothing for the Session you're looking at.
+// notification. The macOS app shows them all itself (Options.Notify).
+// Nothing for the Session you're looking at.
 type notifier struct {
 	srv *server.Server
 	log *slog.Logger
+	app func(Notification) error // nil outside the macOS app
+
+	appOff sync.Once // logs the first Notification the app did not show
 
 	mu   sync.Mutex
 	last map[string]time.Time // Session ID → last notification
 }
 
-func newNotifier(srv *server.Server, log *slog.Logger) *notifier {
-	return &notifier{srv: srv, log: log, last: map[string]time.Time{}}
+func newNotifier(srv *server.Server, log *slog.Logger, app func(Notification) error) *notifier {
+	return &notifier{srv: srv, log: log, app: app, last: map[string]time.Time{}}
 }
 
 func (n *notifier) enteredWaiting(sum session.Summary, what string, viewed bool) {
@@ -43,6 +58,12 @@ func (n *notifier) enteredWaiting(sum session.Summary, what string, viewed bool)
 	n.last[sum.ID] = time.Now()
 	n.mu.Unlock()
 
+	if n.app != nil {
+		// Its own goroutine: the first Notification asks macOS for
+		// permission and waits for the user's answer.
+		go n.throughApp(Notification{Session: sum.ID, Title: sum.Title, Body: what})
+		return
+	}
 	title := "fh: " + sum.Title
 	if n.srv.NotifyingTabs() > 0 {
 		// Every tab that can shows it with the Session ID as its tag; the
@@ -53,6 +74,22 @@ func (n *notifier) enteredWaiting(sum session.Summary, what string, viewed bool)
 		return
 	}
 	go n.native(title, what)
+}
+
+// throughApp hands note to the macOS app.
+func (n *notifier) throughApp(note Notification) {
+	n.log.Debug("Notification goes to the app", "session", note.Session)
+	err := n.app(note)
+	if err == nil {
+		return
+	}
+	// Mostly the user refused Notifications in System Settings. That is
+	// their choice, so it is said once, not once per Notification. fh goes
+	// on asking the app, because the user can allow them at any time.
+	n.appOff.Do(func() {
+		n.log.Info("fh shows no Notifications; allow them for fh in System Settings > Notifications", "err", err)
+	})
+	n.log.Debug("the app did not show a Notification", "session", note.Session, "err", err)
 }
 
 // native shows a macOS notification with osascript.

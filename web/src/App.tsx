@@ -14,6 +14,7 @@ import { Board, boardProject, type BoardFocus } from "./Board";
 import { Roadmap } from "./Roadmap";
 import { awaitingUser } from "./StopPoints";
 import { openExternal, useExternalLinks } from "./external";
+import { useInAppWindow, useOpenSessionFromApp } from "./appWindow";
 
 // The header tabs in screen order: the header renders them from this list,
 // ArrowLeft/ArrowRight step through it, and View comes from it, so a new
@@ -54,6 +55,16 @@ export function App() {
     };
   }, []);
   const [conn, update, reconnect] = useEventChannel(showNotification);
+  // In fh's own window the app shows the Notifications, under fh's name. The
+  // webview has a Notification API too, so without this the button would
+  // offer a second, browser-style permission that nothing uses.
+  const inAppWindow = useInAppWindow();
+  useOpenSessionFromApp(
+    useCallback((session: string) => {
+      setView("sessions");
+      setOpened(session);
+    }, []),
+  );
 
   const [switcher, setSwitcher] = useState(false);
   // A Feature the Roadmap's Open, or a Ticket a Switcher pick, asked the
@@ -106,7 +117,7 @@ export function App() {
           <b>fh</b>
           <span>fullharness</span>
         </div>
-        {notifyPermission === "default" && (
+        {notifyPermission === "default" && !inAppWindow && (
           <button
             className="notify-on"
             type="button"

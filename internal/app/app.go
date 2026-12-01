@@ -48,6 +48,10 @@ type Options struct {
 	// app) asks for it through POST /api/open-external, because a webview
 	// follows no link that asks for a new tab. nil leaves that route out.
 	OpenExternal func(url string) error
+	// Notify shows a Notification. The macOS app sets it and shows every
+	// Notification itself, under fh's name, where a click can open the
+	// Session. nil keeps the tabs first and osascript after them.
+	Notify func(Notification) error
 	// Dev keeps the token of the previous launch in Dir across restarts, so
 	// an open tab stays authorised and only reloads (make dev). The token
 	// still lives only in the 0600 launch file. cmd/fh allows it only with an
@@ -261,7 +265,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev}
 	})
 	reg.Relabel() // broadcasts, so only once srv exists
-	notes = newNotifier(srv, log)
+	notes = newNotifier(srv, log, opts.Notify)
 	registerProjectRoutes(srv, reg, cfg.ScanFolder)
 	if opts.OpenExternal != nil {
 		registerExternalRoute(srv, opts.OpenExternal)
