@@ -54,7 +54,7 @@ chmod +x "$tmp/bin/gh"
 PATH=$tmp/bin:$PATH
 WAIT_CI_INTERVAL=0
 export PATH WAIT_CI_INTERVAL
-unset WAIT_CI_JOBS WAIT_CI_NO_CHECK_LIMIT WAIT_CI_TIME_LIMIT WAIT_CI_GH_FAILURES GH_REPO
+unset WAIT_CI_NO_CHECK_LIMIT WAIT_CI_TIME_LIMIT WAIT_CI_GH_FAILURES
 
 A=aaaaaaa1111111111111111111111111111111aa
 B=bbbbbbb2222222222222222222222222222222bb
@@ -146,7 +146,7 @@ echo "ok: exit 0 when both jobs passed"
 new_case conflict
 answer OPEN $A CONFLICTING DIRTY
 wait_ci 10
-err_is "PR 7 conflicts with main: no CI run starts until the conflict is resolved"
+err_is "PR 7 conflicts with main: GitHub starts no CI run until the conflict is resolved"
 echo "ok: exit 10 on a conflict"
 
 # 3. No check appears within the limit.
@@ -258,18 +258,31 @@ answer OPEN $A MERGEABLE CLEAN \
 wait_ci 0
 echo "ok: the latest run of a job counts"
 
-# 14. Wrong usage.
+# 14. A re-run that waits for a runner has no start time yet; the finished
+# run next to it must not count.
+new_case rerun-queued
+answer OPEN $A MERGEABLE BLOCKED \
+	"$(check "$macos" COMPLETED SUCCESS 100 2026-01-01T00:00:00Z)" \
+	"$(check "$ubuntu" COMPLETED SUCCESS)" \
+	"$(check "$macos" QUEUED "" 101 0001-01-01T00:00:00Z)"
+wait_ci 14 WAIT_CI_TIME_LIMIT=0
+err_is "time limit of 0s passed on aaaaaaa, still waiting for check (macos-latest)"
+echo "ok: an unfinished run of a job counts before a finished one"
+
+# 15. Wrong usage, and a limit that is no number.
 new_case usage
 status=0
 "$run" abc >/dev/null 2>&1 || status=$?
 [ "$status" = 2 ] || fail "exit code $status for a PR number that is no number, want 2"
 [ ! -e "$FAKE_GH/count" ] || fail "gh was called for a wrong PR number"
+wait_ci 2 WAIT_CI_TIME_LIMIT=5m
+[ ! -e "$FAKE_GH/count" ] || fail "gh was called with a limit that is no number"
 echo "ok: exit 2 on wrong usage"
 
-# 15. The defaults follow .github/workflows/ci.yml: the required jobs are
+# 16. The defaults follow .github/workflows/ci.yml: the required jobs are
 # its matrix, and the time limit is above the job's timeout.
 want=$(sed -n 's/^ *os: \[\(.*\)\]$/\1/p' "$ci_yml" | sed 's/, */),check (/g; s/^/check (/; s/$/)/')
-grep -qF "jobs=\${WAIT_CI_JOBS:-$want}" "$run" || fail "default jobs differ from the matrix in ci.yml: $want"
+grep -qFx "jobs='$want'" "$run" || fail "default jobs differ from the matrix in ci.yml: $want"
 timeout=$(sed -n 's/^ *timeout-minutes: *//p' "$ci_yml")
 # shellcheck disable=SC2016 # the script's text, not a variable of this test
 limit=$(sed -n 's/^time_limit=\${WAIT_CI_TIME_LIMIT:-\([0-9]*\)}$/\1/p' "$run")
