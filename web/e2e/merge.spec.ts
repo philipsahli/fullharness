@@ -11,7 +11,7 @@ import {
   type GhCheck,
   type GhPR,
 } from "./gh";
-import { tempRepo, withOrigin } from "./repo";
+import { gitEnv, tempRepo, withOrigin } from "./repo";
 
 // Merge a PR from the Ticket row and the Worktree panel (#290, ADR-0016).
 
@@ -125,9 +125,11 @@ test("after a merge, Close Session and remove Worktree does both", async ({ page
     expect(status).toBe(201);
     const wt = path.join(path.dirname(repo), path.basename(repo) + ".worktrees", "11-login-form");
     writeFileSync(path.join(wt, "form.txt"), "form\n");
-    execFileSync("git", ["-C", wt, "add", "form.txt"]);
-    execFileSync("git", ["-C", wt, "commit", "-q", "-m", "Login form"]);
-    const head = execFileSync("git", ["-C", wt, "rev-parse", "HEAD"]).toString().trim();
+    execFileSync("git", ["-C", wt, "add", "form.txt"], { env: gitEnv });
+    execFileSync("git", ["-C", wt, "commit", "-q", "-m", "Login form"], { env: gitEnv });
+    const head = execFileSync("git", ["-C", wt, "rev-parse", "HEAD"], { env: gitEnv })
+      .toString()
+      .trim();
     setFakeGhPRs(PATH, [pr([passed("ubuntu")], head)]);
     setFakeGhAfterMerge(PATH, [pr([passed("ubuntu")], head, "MERGED")]);
     const board = page.getByRole("region", { name: "Software factory" });

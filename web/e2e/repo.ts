@@ -3,8 +3,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-// Git without the developer's own config (signing, hooks, default branch).
-const gitEnv = {
+// Git without the developer's own config (signing, hooks, default branch),
+// and with an identity of its own: a CI runner has none, and git refuses to
+// commit without one.
+export const gitEnv = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
