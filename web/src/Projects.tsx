@@ -9,6 +9,7 @@ import {
   type Worktree,
 } from "./events";
 import { WorktreeDot, mostUrgent } from "./Chips";
+import { useConfirm } from "./Confirm";
 import { LinkOrText } from "./LinkOrText";
 
 // Suggestion matches internal/project.Suggestion.
@@ -271,6 +272,7 @@ function RemoveWorktree({
 }) {
   const name = wt.branch || wt.path;
   const state = mergeNote(wt);
+  const [ask, confirmDialog] = useConfirm();
   const remove = async () => {
     // The button stays focusable when refused, so the reason is reachable
     // by keyboard and screen reader, not only as a hover tooltip.
@@ -280,40 +282,52 @@ function RemoveWorktree({
     }
     // Asking without confirm returns what removal would delete that git
     // doesn't track, for the question below.
-    const ask = await command("/api/worktrees/remove", { project, path: wt.path });
-    const body = (ask.ok ? undefined : ask.body) as
+    const probe = await command("/api/worktrees/remove", { project, path: wt.path });
+    const body = (probe.ok ? undefined : probe.body) as
       { confirm?: boolean; ignored?: string[] } | undefined;
-    if (!ask.ok && !body?.confirm) {
-      onError(ask.error);
+    if (!probe.ok && !body?.confirm) {
+      onError(probe.error);
       return;
     }
-    const ignored = body?.ignored?.length
-      ? `\n\nThese ignored files will be deleted: ${body.ignored.join(", ")}`
-      : "";
-    if (
-      !window.confirm(
-        `Remove the Worktree ${wt.path}? ${state} Its branch ${name} stays.${ignored}`,
-      )
-    )
-      return;
+    const ok = await ask({
+      title: "Remove Worktree?",
+      body: (
+        <>
+          Deletes <span className="mono">{wt.path}</span>. {state} Its branch{" "}
+          <span className="mono">{name}</span> stays.
+          {body?.ignored?.length ? (
+            <>
+              {" "}
+              Ignored files deleted with it: <span className="mono">{body.ignored.join(", ")}</span>
+            </>
+          ) : null}
+        </>
+      ),
+      action: "Remove Worktree",
+      danger: true,
+    });
+    if (!ok) return;
     const r = await command("/api/worktrees/remove", { project, path: wt.path, confirm: true });
     onError(r.ok ? "" : r.error);
   };
   return (
-    <button
-      type="button"
-      className="btn small"
-      aria-disabled={wt.removal !== ""}
-      onClick={() => void remove()}
-      aria-label={`Remove Worktree ${name}`}
-      title={
-        wt.removal
-          ? `Can't remove: ${wt.removal}`
-          : `${state} Run git worktree remove; the branch stays`
-      }
-    >
-      Remove
-    </button>
+    <>
+      <button
+        type="button"
+        className="btn small"
+        aria-disabled={wt.removal !== ""}
+        onClick={() => void remove()}
+        aria-label={`Remove Worktree ${name}`}
+        title={
+          wt.removal
+            ? `Can't remove: ${wt.removal}`
+            : `${state} Run git worktree remove; the branch stays`
+        }
+      >
+        Remove
+      </button>
+      {confirmDialog}
+    </>
   );
 }
 
