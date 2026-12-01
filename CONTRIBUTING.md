@@ -10,13 +10,15 @@ You need Go 1.27.2 or later, and Node 22.12 or later with npm.
 | --- | --- |
 | `make build` | Builds the UI into `web/dist` and a binary at `bin/fh` that embeds it. |
 | `make install` | Runs `make build` and copies `bin/fh` to `~/.local/bin` (set `PREFIX` for another folder), so `fh` runs from any terminal. |
+| `make app` | macOS only. Builds `bin/fh.app`: fh in its own window with a menu-bar icon ([ADR 0011](docs/adr/0011-macos-app-wails-brew-updates.md)). It compiles `cmd/fh` with the build tag `app`, which needs cgo. On macOS, `make lint` and `make test` also check and build this variant. |
 | `make dev` | Starts the Vite dev server on `127.0.0.1:5173`, proxied to a Go server on port 4816 with its own state folder `.dev/`, and opens the UI. The UI reloads on web changes; fh rebuilds and restarts on Go changes, and the open tab reloads by itself. A failed build is printed, and the last good build keeps running. |
 | `make lint` | Runs golangci-lint, a gofmt check and govulncheck on the Go code, and `tsc`, ESLint and a Prettier check on the UI. |
 | `make test` | Runs the Go tests with the race detector. |
+| `make load` | Runs the 10-Session load test without the race detector. CI runs it as part of `make check`; your local `make check` skips it. |
 | `make e2e` | Builds `bin/fh` and runs the Playwright smoke tests in Chromium. The first run downloads Chromium (about 150 MB). |
-| `make check` | Runs `lint`, `test` and `e2e`, the same as CI. Run it before you open a PR. |
+| `make check` | Runs `lint`, `test` and `e2e`, the same as CI; CI also runs `load`. Run it before you open a PR. Only one `make check` or `make stress` runs at a time across your Worktrees of this repo; a second one prints `waiting for another make check (pid N)` and starts when the first ends. |
 | `make stress` | Runs the Go tests that depend on what you changed against `origin/main`, 5 times each at `-cpu 1,2` with the race detector, to catch tests that fail on timing. A change outside `internal/` runs every package; `STRESS_PKGS=./...` does too. CI runs it nightly on `main` 20 times each (`STRESS_COUNT=20`) and opens a `needs-triage` issue when a test fails. |
-| `make e2e-visual` | Takes screenshots of twelve screens in light and dark (among them the Software factory board with Autopilot badges in two states, the Switcher with results by number and with a closed item, the Roadmap, the Inbox with Approve spec, the Inbox with Screenshot review, and the Feature page with its flow graph) and compares them with your last baselines. Mac only; CI never runs it. |
+| `make e2e-visual` | Takes screenshots of fourteen screens in light and dark (among them the rail with Agent worktrees under a Session, the Software factory board with Autopilot badges in two states, the Switcher with results by number and with a closed item, the Roadmap, the Inbox with Approve spec, the Inbox with Screenshot review, the Feature page with its flow graph, and the Merge dialog) and compares them with your last baselines. Mac only; CI never runs it. |
 | `make e2e-visual-update` | Takes new baselines in `web/e2e/__visual__/`, which git ignores. |
 | `make smoke` | Runs the release smoke test against the real Claude Code, Copilot CLI and OpenCode. It needs all three installed and logged in, and spends real tokens, so CI never runs it. See [Releasing](README.md#releasing). |
 

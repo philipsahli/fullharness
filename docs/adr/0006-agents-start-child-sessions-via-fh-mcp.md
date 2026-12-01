@@ -1,3 +1,7 @@
+---
+status: accepted, amended by ADR-0019
+---
+
 # Agents start Child Sessions only through fh's MCP tool, and only with the user's approval
 
 An Agent can hand work to another Agent by asking fullharness to start a Child Session. fh runs a local MCP server, configured into every Session it starts with a token per Session, offering two tools: `start_session(agent, branch, prompt)` and `get_session(id)`. `start_session` returns at once with status `pending approval`; the request waits in the user's Inbox until they allow or deny it, and the Parent checks back with `get_session`, which returns the Child's Session state and its Agent's last message. We route every request through the Inbox, and the per-Session auto-approve toggle never covers it, because starting a Session launches a new process that costs money, while auto-approve only hands over the Agent's own tools.

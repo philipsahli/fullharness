@@ -1,5 +1,6 @@
 // Package classify decides how a Session's turn ended, for Autopilot
-// (ADR-0010): is the Agent asking the user something, done, or stuck? Rules
+// (ADR-0010): is the Agent asking the user something, done, stuck, or did
+// its review find changes to make? Rules
 // decide when they can; otherwise a Provider reads the Agent's last message.
 // Every Provider call is recorded, with its latency and cost, in a replay
 // set that also counts the user's overrides.
@@ -32,6 +33,10 @@ const (
 	Asking Verdict = "asking" // the Agent asks a question or waits for a decision
 	Done   Verdict = "done"   // the Agent finished and needs nothing
 	Stuck  Verdict = "stuck"  // the Agent failed or can't go on
+	// Changes: the Agent reviewed code and found problems to fix. After a
+	// code review Autopilot starts a Rework round (#113); after anything
+	// else it is a Stop point.
+	Changes Verdict = "changes"
 	// Unsure: no rule decided and the Provider failed or gave another
 	// answer. Autopilot stops and asks the user.
 	Unsure Verdict = "unsure"
@@ -73,7 +78,7 @@ type Answer struct {
 }
 
 // Provider classifies an Agent's last message. Its answer should be one of
-// asking, done or stuck; Classifier checks.
+// asking, done, stuck or changes; Classifier checks.
 type Provider interface {
 	Name() string
 	Classify(ctx context.Context, message string) (Answer, error)
@@ -82,7 +87,7 @@ type Provider interface {
 // Errors Override returns.
 var (
 	ErrNoCall  = errors.New("no such classifier call")
-	ErrVerdict = errors.New("an override is asking, done or stuck")
+	ErrVerdict = errors.New("an override is asking, done, stuck or changes")
 )
 
 // Classifier is the rules plus one Provider, recording each Provider call.
@@ -176,7 +181,7 @@ func tail(s string, max int) string {
 	return s
 }
 
-// parse reads a provider's answer: one of the three words, any case, with
+// parse reads a provider's answer: one of the four words, any case, with
 // surrounding space and a full stop allowed; anything else is Unsure.
 func parse(text string) Verdict {
 	v := Verdict(strings.ToLower(strings.TrimSuffix(strings.TrimSpace(text), ".")))
@@ -186,8 +191,8 @@ func parse(text string) Verdict {
 	return Unsure
 }
 
-// valid reports whether v is one of the three answers; Unsure is not one.
-func (v Verdict) valid() bool { return v == Asking || v == Done || v == Stuck }
+// valid reports whether v is one of the four answers; Unsure is not one.
+func (v Verdict) valid() bool { return v == Asking || v == Done || v == Stuck || v == Changes }
 
 // Provider names the Classifier's Provider.
 func (c *Classifier) Provider() string { return c.provider.Name() }

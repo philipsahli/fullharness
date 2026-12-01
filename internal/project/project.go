@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/BurntSushi/toml"
@@ -258,26 +259,47 @@ func (r *Registry) Refresh() {
 	_ = r.set(fresh, false) // returns an error only when saving
 }
 
-// Relabel recomputes each Worktree's Removal without calling git, for when
-// a Session was added or closed, and tells onChange if one changed.
+// Relabel recomputes each Worktree's Removal and Inside without calling
+// git, for when a Session was added or closed, and tells onChange if one
+// changed.
 func (r *Registry) Relabel() {
 	r.change.Lock()
 	defer r.change.Unlock()
 	old := r.List()
 	fresh := make([]Project, len(old))
-	changed := false
 	for i, p := range old {
 		p.Worktrees = slices.Clone(p.Worktrees)
-		for j := range p.Worktrees {
-			w := &p.Worktrees[j]
-			if reason := r.removal(*w); reason != w.Removal {
-				w.Removal, changed = reason, true
-			}
-		}
+		r.label(p.Worktrees)
 		fresh[i] = p
 	}
-	if changed {
+	if !reflect.DeepEqual(old, fresh) {
 		_ = r.set(fresh, false) // returns an error only when saving
+	}
+}
+
+// label sets the parts of a Project's Worktrees that depend on Sessions:
+// Removal, and Inside for each Agent worktree.
+func (r *Registry) label(wts []worktree.Worktree) {
+	var held []string // folders of Worktrees with a Session
+	for _, w := range wts {
+		if !w.Agent && r.linked(w.Path) {
+			held = append(held, w.Path)
+		}
+	}
+	for i := range wts {
+		w := &wts[i]
+		w.Removal = r.removal(*w)
+		w.Inside = ""
+		if !w.Agent {
+			continue
+		}
+		// The innermost one wins, for a Session in the main tree that
+		// holds a Worktree with its own Session.
+		for _, h := range held {
+			if strings.HasPrefix(w.Path, h+string(filepath.Separator)) && len(h) > len(w.Inside) {
+				w.Inside = h
+			}
+		}
 	}
 }
 
@@ -378,9 +400,7 @@ func (r *Registry) read(path string, settings Settings) Project {
 		r.fetchPRs(path)
 	}
 	// After the PRs: a PR merged at HEAD makes a Worktree removable.
-	for i := range p.Worktrees {
-		p.Worktrees[i].Removal = r.removal(p.Worktrees[i])
-	}
+	r.label(p.Worktrees)
 	return p
 }
 

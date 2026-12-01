@@ -26,6 +26,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/project"
 	"github.com/philipsahli/fullharness/internal/server"
 	"github.com/philipsahli/fullharness/internal/session"
+	"github.com/philipsahli/fullharness/internal/starter"
 	"github.com/philipsahli/fullharness/internal/state"
 	"github.com/philipsahli/fullharness/web"
 )
@@ -42,6 +43,11 @@ type Options struct {
 	Port *int
 	// OpenBrowser opens a URL in the user's browser.
 	OpenBrowser func(url string)
+	// OpenExternal opens a URL with the system: a web link in the default
+	// browser, a vscode://file/ link in VS Code. fh's own window (the macOS
+	// app) asks for it through POST /api/open-external, because a webview
+	// follows no link that asks for a new tab. nil leaves that route out.
+	OpenExternal func(url string) error
 	// Dev keeps the token of the previous launch in Dir across restarts, so
 	// an open tab stays authorised and only reloads (make dev). The token
 	// still lives only in the 0600 launch file. cmd/fh allows it only with an
@@ -257,6 +263,9 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	reg.Relabel() // broadcasts, so only once srv exists
 	notes = newNotifier(srv, log)
 	registerProjectRoutes(srv, reg, cfg.ScanFolder)
+	if opts.OpenExternal != nil {
+		registerExternalRoute(srv, opts.OpenExternal)
+	}
 	boards := &boards{cache: map[string]*ghEntry{}}
 	reg.ReadPRs(boards.prs)
 	registerBoardRoutes(srv, reg, boards, sessions)
@@ -273,8 +282,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		projects: reg,
 		sessions: sessions,
 		state:    st,
-		agents:   agents,
-		specs:    boards.specs,
+		start:    &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Log: log},
 		log:      log,
 	}
 	registerSessionRoutes(srv, deps)

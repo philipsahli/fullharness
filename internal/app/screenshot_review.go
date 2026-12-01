@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/philipsahli/fullharness/internal/autopilot"
+	"github.com/philipsahli/fullharness/internal/gitcache"
 	"github.com/philipsahli/fullharness/internal/project"
 	"github.com/philipsahli/fullharness/internal/server"
 	"github.com/philipsahli/fullharness/internal/session"
@@ -75,11 +75,11 @@ const screenshotNote = "\n\nIf you change a screen, save a PNG screenshot of eac
 // share, so screenshots are never committed. It runs before Autopilot
 // starts a Session; a failure is logged and the Session starts anyway.
 func excludeFh(repo string) error {
-	out, err := exec.Command("git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	dir, err := gitcache.CommonDir(repo)
 	if err != nil {
 		return err
 	}
-	file := filepath.Join(strings.TrimSpace(string(out)), "info", "exclude")
+	file := filepath.Join(dir, "info", "exclude")
 	b, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

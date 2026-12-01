@@ -21,7 +21,8 @@ import (
 const Instruction = `You read the last message a coding agent wrote at the end of its turn. Answer with exactly one word:
 asking - it asks the user a question, or waits for their decision or approval;
 done - it finished what it was asked and needs nothing from the user;
-stuck - it failed, hit an error it can't get past, or says it can't continue.`
+stuck - it failed, hit an error it can't get past, or says it can't continue;
+changes - it reviewed code and found problems that must be fixed before the change can be merged.`
 
 // DefaultName is what the replay set records DefaultCommand as.
 const DefaultName = "claude -p claude-haiku-5-5"

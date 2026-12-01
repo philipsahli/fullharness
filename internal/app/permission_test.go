@@ -263,6 +263,24 @@ func TestTheInboxListsRequestsOldestFirst(t *testing.T) {
 	}
 }
 
+// The Inbox is a list of typed items (#341), so a Child Session request can
+// join it as a second type (#318). A permission request is type
+// "permission", in the inbox event and in the snapshot, and its "kind" stays
+// the tool call's kind.
+func TestAPermissionRequestIsAnInboxItemOfTypePermission(t *testing.T) {
+	t.Parallel()
+	f := startFhWithAgent(t, askScript(nil))
+	c, _, _, req := askAndWait(t, f)
+
+	if req["type"] != "permission" || req["kind"] != "execute" {
+		t.Errorf("inbox event item: type=%v kind=%v, want permission and execute", req["type"], req["kind"])
+	}
+	inbox := objects(t, f.state(c), "inbox")
+	if len(inbox) != 1 || inbox[0]["type"] != "permission" || inbox[0]["id"] != req["id"] {
+		t.Errorf("snapshot inbox = %v, want the request as type permission", inbox)
+	}
+}
+
 func TestAutoApproveStartsTheAgentInAutoMode(t *testing.T) {
 	t.Parallel()
 	f := startFhWithAgent(t, script{"default": []any{map[string]any{"sayMode": true}}})

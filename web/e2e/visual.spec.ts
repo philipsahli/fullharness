@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { tempRepo, tempRepoWith, withOrigin } from "./repo";
 import { fakeGhPath } from "./gh";
-import { reachScreenshotReview, startScreenshotReview } from "./screens";
+import { reachScreenshotReview, startScreenshotReview, startWithAgentWorktrees } from "./screens";
 
-// Local pixel tests (ADR 0012): thirteen screens in light and dark, compared with
+// Local pixel tests (ADR 0012): fourteen screens in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -374,6 +374,26 @@ for (const scheme of ["light", "dark"] as const) {
         ).toBeVisible();
         await expect(conversation.locator(".mhead .state")).toHaveText("Waiting");
         await expect(page).toHaveScreenshot(`session-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // The mockup's "Rail: Agent worktrees under #10, expanded" (#345).
+    test("Rail with Agent worktrees under a Session", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [], agentScript: {} });
+      try {
+        await page.goto(fh.launchURL);
+        await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
+        await startWithAgentWorktrees(page, shopRepo());
+        const sessions = page.getByRole("region", { name: "Sessions" });
+        await expect(sessions.locator(".srow .state")).toHaveText("Idle");
+        await sessions.getByRole("button", { name: /2 Agent worktrees/ }).click();
+        await expect(sessions.getByRole("list", { name: /^Agent worktrees of / })).toBeVisible();
+        await page.mouse.move(900, 700); // no hover on the toggle
+        await expect(
+          page.getByRole("navigation", { name: "Sessions and Projects" }),
+        ).toHaveScreenshot(`rail-agent-worktrees-${scheme}.png`, { mask: dynamic(page) });
       } finally {
         await fh.dispose();
       }

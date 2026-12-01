@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { command, get } from "./api";
 import { AutopilotBadge, AutopilotLive } from "./Autopilot";
-import type { AutopilotStatus } from "./events";
+import type { AutopilotStatus, SessionSummary } from "./events";
 import { ScreenshotReview, awaitingScreens } from "./ScreenshotReview";
 
 // Autopilot's Stop points in the Inbox (#199, ADR-0014), as the mockup
@@ -20,9 +20,20 @@ export function awaitingApproval(statuses: AutopilotStatus[]): AutopilotStatus[]
   return statuses.filter((s) => s.kind === "waiting" && s.reason === "spec-approval");
 }
 
+// stuckAfterRework is every Feature whose Ticket's review still found
+// problems after 2 Rework rounds (#113): Autopilot starts nothing more for
+// that Ticket.
+export function stuckAfterRework(statuses: AutopilotStatus[]): AutopilotStatus[] {
+  return statuses.filter((s) => s.kind === "waiting" && s.reason === "stuck-after-rework");
+}
+
 // awaitingUser is every Stop point item the Inbox shows.
 export function awaitingUser(statuses: AutopilotStatus[]): AutopilotStatus[] {
-  return [...awaitingApproval(statuses), ...awaitingScreens(statuses)];
+  return [
+    ...awaitingApproval(statuses),
+    ...awaitingScreens(statuses),
+    ...stuckAfterRework(statuses),
+  ];
 }
 
 // What the user did just now, under the items: the row keeps the Feature's
@@ -38,12 +49,21 @@ type Done = {
 
 const keyOf = (s: { project: string; feature: string }) => `${s.project}\n${s.feature}`;
 
-export function StopPoints({ statuses }: { statuses: AutopilotStatus[] }) {
+export function StopPoints({
+  statuses,
+  sessions,
+  onOpen,
+}: {
+  statuses: AutopilotStatus[];
+  sessions: SessionSummary[];
+  onOpen: (session: string) => void;
+}) {
   const waiting = awaitingApproval(statuses);
   const screens = awaitingScreens(statuses);
+  const stuck = stuckAfterRework(statuses);
   const [names, setNames] = useState<RoadmapData>();
   const [done, setDone] = useState<Done[]>([]);
-  const want = [...waiting, ...screens].map(keyOf).join("|");
+  const want = awaitingUser(statuses).map(keyOf).join("|");
   // Read the names again whenever another Feature starts to wait.
   useEffect(() => {
     if (!want) return;
@@ -58,7 +78,7 @@ export function StopPoints({ statuses }: { statuses: AutopilotStatus[] }) {
     names?.projects.find((p) => p.path === path)?.name ?? path.split("/").pop() ?? path;
   const statusOf = (d: Done) => statuses.find((s) => keyOf(s) === d.key);
 
-  if (waiting.length === 0 && screens.length === 0 && done.length === 0) return null;
+  if (awaitingUser(statuses).length === 0 && done.length === 0) return null;
   return (
     <>
       {waiting.map((s) => {
@@ -135,6 +155,20 @@ export function StopPoints({ statuses }: { statuses: AutopilotStatus[] }) {
           />
         );
       })}
+      {stuck.map((s) => (
+        <StuckAfterRework
+          key={keyOf(s)}
+          status={s}
+          title={feature(s)?.title ?? s.feature}
+          project={projectName(s.project)}
+          // A Session the user closed can't be opened any more.
+          onOpen={
+            s.session && sessions.some((x) => x.id === s.session)
+              ? () => onOpen(s.session ?? "")
+              : undefined
+          }
+        />
+      ))}
       {done.length > 0 && (
         <div className="justnow">
           <h3>Just now</h3>
@@ -287,6 +321,51 @@ function ApproveSpec(props: {
           Reject
         </button>
       </div>
+    </div>
+  );
+}
+
+// StuckAfterRework is one "Stuck after rework" item (#113): the review of a
+// Ticket still found problems after 2 Rework rounds. It has nothing to
+// click but the Session, where the user takes the Ticket over.
+function StuckAfterRework(props: {
+  status: AutopilotStatus;
+  title: string;
+  project: string;
+  onOpen?: () => void;
+}) {
+  const ticket = props.status.ticket ? `#${props.status.ticket}` : "";
+  return (
+    <div
+      className="ibox stop"
+      data-ap="waiting"
+      role="group"
+      aria-label={`Stuck after rework: ${props.title} ${ticket}`.trim()}
+    >
+      <div>
+        <div className="meta">
+          <AutopilotBadge status={props.status} />
+          <span>
+            {props.project} · {props.title}
+          </span>
+        </div>
+        <div className="kind">
+          <strong>Stuck after rework</strong>
+          <span className="mono">{ticket}</span>
+        </div>
+        <div className="why">
+          The review of {ticket} still found problems after 2 Rework rounds, so Autopilot starts
+          nothing more for this Ticket. Take it over in its Session, then merge or close its PR.
+        </div>
+        {!props.onOpen && <div className="why">Its Session is closed.</div>}
+      </div>
+      {props.onOpen && (
+        <div className="acts">
+          <button type="button" className="btn primary" onClick={props.onOpen}>
+            Open Session
+          </button>
+        </div>
+      )}
     </div>
   );
 }

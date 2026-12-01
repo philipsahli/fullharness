@@ -195,7 +195,7 @@ function Mark({ n, x, y, label }: { n: FlowNode; x: number; y: number; label: bo
           {text}
           {n.state === "waiting" &&
           !n.current &&
-          (n.name === "merge" || n.name === "screenshot-review")
+          (n.name === "merge" || n.name === "screenshot-review" || n.name === "stuck-after-rework")
             ? " · yours"
             : ""}
         </text>

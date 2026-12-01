@@ -50,6 +50,16 @@ func (c classifierConfig) provider() classify.Provider {
 	return classify.NewCommand(name, c.Command)
 }
 
+// DefaultDir is the folder fh keeps its config and state in when the user
+// names none: ~/.config/fullharness.
+func DefaultDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "fullharness"), nil
+}
+
 // loadConfig reads config.toml from dir. A missing file is an empty config.
 func loadConfig(dir string) (config, error) {
 	var c config

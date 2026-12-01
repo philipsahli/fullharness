@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>fh</string>
+	<key>CFBundleDisplayName</key>
+	<string>fh</string>
+	<key>CFBundleExecutable</key>
+	<string>fh</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.philipsahli.fullharness</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleIconFile</key>
+	<string>icon</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<!-- make app sets both from the last git tag. -->
+	<key>CFBundleShortVersionString</key>
+	<string>0.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>0.0.0</string>
+	<!-- make app sets this from APP_MACOS in the Makefile. -->
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- The window loads fh's own server on http://127.0.0.1. Since macOS 14,
+	     App Transport Security refuses plain HTTP to an IP address unless
+	     local networking is allowed. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<!-- No LSUIElement: fh is a regular app with a Dock icon and the standard
+	     app menu, which is what gives the window copy and paste (ADR 0011). -->
+</dict>
+</plist>

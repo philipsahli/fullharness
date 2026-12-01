@@ -1,19 +1,30 @@
 # make build: build the UI into web/dist, then a binary at bin/fh that embeds it.
+# make app:   macOS only. bin/fh.app: fh in its own window with a menu-bar
+#             icon (ADR 0011). The same cmd/fh, built with the tag "app",
+#             which compiles in internal/desktop and Wails; needs cgo (Xcode
+#             command-line tools). Open it with `open bin/fh.app`.
 # make dev:   Vite dev server on 127.0.0.1:5173 proxied to a Go server on
 #             DEV_PORT, with its own state folder so it never touches a running fh.
 #             scripts/devwatch rebuilds and restarts fh (--dev) on Go changes;
 #             open tabs reload by themselves.
 # make lint:  Go and UI linters, including the UI typecheck (ADR 0007). Versions
 #             are pinned in tools/go.mod (Go) and web/package.json (UI).
-# make test:  Go tests with the race detector (the API tests in internal/app),
-#             then the 10-Session load test without it.
+# make test:  Go tests with the race detector (the API tests in internal/app).
+# make load:  the 10-Session load test, without the race detector (ADR 0007).
+#             make check runs it only in CI: it adds a second build and about
+#             20 s, and a latency test means little on a busy dev Mac.
 # make e2e:   Playwright smoke tests in Chromium against a fresh bin/fh. The
 #             first run downloads Chromium; CI sets PLAYWRIGHT_INSTALL_FLAGS=--with-deps
 #             to also install its system libraries on Linux.
 # make e2e-visual: local pixel tests (ADR 0012) of ten screens in light and
 #             dark against your own last baseline. Mac only, never in CI.
 # make e2e-visual-update: take new baselines after a deliberate look change.
-# make check: everything CI runs. Run it before opening a PR.
+# make check: everything CI runs, but make load only in CI. Run it before
+#             opening a PR.
+#             make check and make stress take one lock for all Worktrees of
+#             this repo, so only one of them runs at a time; the other prints
+#             "waiting for another make check (pid N)" (scripts/one-at-a-time.sh).
+#             CI skips the lock.
 # make stress: the Go tests that depend on what you changed against
 #             origin/main, under -race -count=5 -cpu 1,2, to catch tests that
 #             fail on timing (#134, #153). Run it before pushing a change to
@@ -24,6 +35,9 @@
 # make smoke: the release smoke test against the real Claude Code, Copilot CLI
 #             and OpenCode (scripts/smoke). Needs them installed and logged in,
 #             spends real tokens, never runs in CI (ADR 0007). Run before tagging.
+# make site:  the GitHub Pages site in dist/site: the landing page (site/) with
+#             the design mockup as its demo. Open dist/site/index.html to look
+#             at it; .github/workflows/pages.yml publishes it from main.
 
 DEV_PORT ?= 4816
 DEV_DIR  ?= $(CURDIR)/.dev
@@ -38,7 +52,24 @@ PLAYWRIGHT_INSTALL_FLAGS ?=
 STRESS_COUNT ?= 5
 STRESS_CPU   ?= 1,2
 
-.PHONY: ui build dev lint test stress e2e e2e-bins e2e-visual e2e-visual-update check smoke web-deps install
+# VERSION is what a source build reports; GoReleaser sets its own at release.
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+APP     := bin/fh.app
+# The app build exists only on macOS, so only there do lint and test cover it.
+UNAME   := $(shell uname -s)
+# APP_MACOS is the oldest macOS fh.app runs on. The C parts, the link and the
+# bundle's LSMinimumSystemVersion all take it from here; when they differ, the
+# linker warns on every object that it "was built for newer macOS".
+APP_MACOS := 14.0
+APP_ENV   := CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=$(APP_MACOS) CGO_CFLAGS=-mmacosx-version-min=$(APP_MACOS) CGO_LDFLAGS=-mmacosx-version-min=$(APP_MACOS)
+# What make app ships: "production" is Wails' own tag; without it the window
+# has the web inspector. Lint and test use the same tags.
+APP_TAGS  := app,production
+# A bundle's version must be three numbers; a source build between tags says
+# the last tag's.
+APP_VERSION := $(shell echo "$(VERSION)" | grep -oE '^v?[0-9]+\.[0-9]+\.[0-9]+' | tr -d v || true)
+
+.PHONY: ui build app dev lint test load stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke web-deps install site
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci
@@ -53,6 +84,23 @@ ui: web-deps
 
 build: ui
 	go build -o bin/fh ./cmd/fh
+
+# app packs the window build of fh into a bundle by hand: a binary, an
+# Info.plist and an icon are all a .app needs, so the wails3 CLI stays out of
+# the toolchain. The ad-hoc signature is what lets an Apple Silicon
+# Mac run the bundle at all; it is not a Developer ID (ADR 0011).
+app: ui
+	@[ "$(UNAME)" = Darwin ] || { echo "make app needs macOS"; exit 1; }
+	rm -rf $(APP)
+	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
+	$(APP_ENV) go build -tags $(APP_TAGS) -trimpath -ldflags "-X main.version=$(VERSION)" -o $(APP)/Contents/MacOS/fh ./cmd/fh
+	cp build/darwin/Info.plist $(APP)/Contents/Info.plist
+	plutil -replace CFBundleShortVersionString -string "$(or $(APP_VERSION),0.0.0)" $(APP)/Contents/Info.plist
+	plutil -replace CFBundleVersion -string "$(or $(APP_VERSION),0.0.0)" $(APP)/Contents/Info.plist
+	plutil -replace LSMinimumSystemVersion -string "$(APP_MACOS)" $(APP)/Contents/Info.plist
+	cp build/darwin/icon.icns $(APP)/Contents/Resources/icon.icns
+	codesign --force --deep --sign - $(APP)
+	@echo "built $(APP); open it with: open $(APP)"
 
 # install copies fh onto PATH, to run it from source.
 PREFIX ?= $(HOME)/.local/bin
@@ -75,14 +123,29 @@ lint: web-deps $(TOOLS)/golangci-lint $(TOOLS)/govulncheck
 	$(TOOLS)/golangci-lint run ./...
 	$(TOOLS)/golangci-lint fmt --diff ./...
 	$(TOOLS)/govulncheck ./...
+ifeq ($(UNAME),Darwin)
+	# The window build (make app): its files compile only with the tag.
+	$(TOOLS)/golangci-lint run --build-tags $(APP_TAGS) ./cmd/fh/... ./internal/desktop/...
+	$(TOOLS)/govulncheck -tags $(APP_TAGS) ./cmd/fh
+endif
 	cd web && npm run typecheck && npm run lint && npm run format:check
 
 test:
+	sh scripts/one-at-a-time_test.sh
 	go test -race ./...
-	# The load test is built only without -race (see internal/app/load_test.go).
+ifeq ($(UNAME),Darwin)
+	# Nothing tests the window build, so at least prove that it compiles.
+	$(APP_ENV) go build -tags $(APP_TAGS) -o /dev/null ./cmd/fh
+endif
+
+# The load test is built only without -race (see internal/app/load_test.go).
+load:
 	go test -count=1 -v -run TestTenStreamingSessions ./internal/app/
 
 stress:
+	@scripts/one-at-a-time.sh "make stress" $(MAKE) --no-print-directory stress-unlocked
+
+stress-unlocked:
 	@pkgs="$${STRESS_PKGS:-$$(scripts/stress-packages.sh)}"; \
 	if [ -z "$$pkgs" ]; then echo "stress: no Go package changed against origin/main"; exit 0; fi; \
 	echo "stress:" $$pkgs; \
@@ -101,7 +164,13 @@ e2e-visual: e2e-bins
 e2e-visual-update: e2e-bins
 	cd web && npm run e2e:visual -- --update-snapshots
 
-check: lint test e2e
+check:
+	@scripts/one-at-a-time.sh "make check" $(MAKE) --no-print-directory check-unlocked
+
+check-unlocked: lint test e2e $(if $(CI),load)
 
 smoke:
 	go run ./scripts/smoke
+
+site:
+	./scripts/build-site.sh

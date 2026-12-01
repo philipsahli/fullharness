@@ -1,17 +1,16 @@
 // Command fh starts the fullharness server on 127.0.0.1 and opens its UI in
 // the browser. If fh already runs, it opens a new tab on that instance.
+//
+// Built with the tag "app" on macOS (make app), it shows the UI in its own
+// window with a menu-bar icon instead (ADR 0011); see window.go.
 package main
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
-	"os/signal"
-	"path/filepath"
-	"syscall"
 
 	"github.com/philipsahli/fullharness/internal/app"
 )
@@ -49,49 +48,50 @@ func run() error {
 	}
 
 	if *dir == "" {
-		home, err := os.UserHomeDir()
+		d, err := app.DefaultDir()
 		if err != nil {
 			return err
 		}
-		*dir = filepath.Join(home, ".config", "fullharness")
+		*dir = d
 	}
 	opts := app.Options{
-		Dir:     *dir,
-		Dev:     *dev,
-		Verbose: *verbose,
-		Stderr:  os.Stderr,
-		OpenBrowser: func(u string) {
-			if *uiURL != "" {
-				u = withOrigin(u, *uiURL)
-			}
-			if *noOpen {
-				fmt.Println(u)
-				return
-			}
-			if err := exec.Command("open", u).Run(); err != nil {
-				fmt.Fprintf(os.Stderr, "fh: could not open the browser (%v); open this URL:\n%s\n", err, u)
-			}
-		},
+		Dir:          *dir,
+		Dev:          *dev,
+		Verbose:      *verbose,
+		Stderr:       os.Stderr,
+		OpenExternal: openURL,
 	}
 	flag.Visit(func(f *flag.Flag) {
 		if f.Name == "port" {
 			opts.Port = port
 		}
 	})
+	return launch(launchConfig{
+		opts:   opts,
+		noOpen: *noOpen,
+		mapURL: func(u string) string {
+			if *uiURL != "" {
+				return withOrigin(u, *uiURL)
+			}
+			return u
+		},
+	})
+}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	inst, err := app.Start(ctx, opts)
-	if err != nil {
-		return err
-	}
-	go func() {
-		<-ctx.Done()
-		if err := inst.Close(); err != nil {
-			fmt.Fprintln(os.Stderr, "fh: stop:", err)
-		}
-	}()
-	return inst.Wait()
+// launchConfig is what either way to show the UI needs: a browser tab
+// (browser.go) or fh's own window (window.go, build tag "app").
+type launchConfig struct {
+	opts app.Options
+	// mapURL moves the UI's URL to another origin (--ui-url).
+	mapURL func(url string) string
+	// noOpen prints the URL instead of showing the UI (--no-open).
+	noOpen bool
+}
+
+// openURL hands a URL to macOS, which opens it in the default browser or
+// the app registered for its scheme.
+func openURL(u string) error {
+	return exec.Command("open", u).Run()
 }
 
 // withOrigin moves u onto origin, keeping its path and query.
