@@ -1,5 +1,3 @@
-//go:build !(darwin && app)
-
 package main
 
 import (
@@ -12,9 +10,10 @@ import (
 	"github.com/philipsahli/fullharness/internal/app"
 )
 
-// launch starts fh and opens its UI in a browser tab, or prints the URL with
-// --no-open. It returns when fh stops.
-func launch(cfg launchConfig) error {
+// launchBrowser starts fh and opens its UI in a browser tab, or prints the
+// URL with --no-open. It returns when fh stops. When fh already runs, the
+// app included, it opens the tab on that one and returns at once.
+func launchBrowser(cfg launchConfig) error {
 	opts := cfg.opts
 	opts.OpenBrowser = func(u string) {
 		u = cfg.mapURL(u)

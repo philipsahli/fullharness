@@ -201,13 +201,18 @@ function freePort(): Promise<number> {
   });
 }
 
-// runFh runs the fh binary with args to completion and returns its exit code
-// and stderr, for checking flag errors.
-export function runFh(args: string[]): Promise<{ code: number | null; stderr: string }> {
+// runFh runs the fh binary with args to completion and returns its exit
+// code, stdout and stderr, for checking flag errors and what a second launch
+// prints.
+export function runFh(
+  args: string[],
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const proc = spawn(binary, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const proc = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
     let stderr = "";
+    proc.stdout!.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
     proc.stderr!.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
-    proc.once("exit", (code) => resolve({ code, stderr }));
+    proc.once("close", (code) => resolve({ code, stdout, stderr }));
   });
 }

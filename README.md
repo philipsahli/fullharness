@@ -174,6 +174,15 @@ make app          # builds bin/fh.app
 open bin/fh.app   # a window with the fh UI opens, and "fh" shows in the menu bar
 ```
 
+The binary inside the app is also the `fh` command. **Install command-line tool** in the menu-bar menu links it as `~/.local/bin/fh` and tells you when that folder is not on your `PATH`. It replaces a link that is already there, and leaves a real `fh` file alone.
+
+```bash
+fh             # opens the app window; while the app runs, brings its window to the front and exits
+fh --browser   # opens the UI in a browser tab instead, with the app running or not
+```
+
+An `fh` built without the app (`make install`, the release archives) opens a browser tab for both commands.
+
 Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-bar menu stops them. The app is new ([#382](https://github.com/philipsahli/fullharness/issues/382)): releases and Homebrew still install the browser-tab `fh`.
 
 ## Configuration / Usage

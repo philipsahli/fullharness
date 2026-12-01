@@ -48,6 +48,11 @@ type Options struct {
 	// app) asks for it through POST /api/open-external, because a webview
 	// follows no link that asks for a new tab. nil leaves that route out.
 	OpenExternal func(url string) error
+	// ShowWindow brings fh's own window to the front (the macOS app). The fh
+	// command asks for it through POST /api/show-window when this fh already
+	// runs (ShowRunningWindow). nil leaves that route out: this fh has no
+	// window.
+	ShowWindow func()
 	// Dev keeps the token of the previous launch in Dir across restarts, so
 	// an open tab stays authorised and only reloads (make dev). The token
 	// still lives only in the 0600 launch file. cmd/fh allows it only with an
@@ -265,6 +270,9 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerProjectRoutes(srv, reg, cfg.ScanFolder)
 	if opts.OpenExternal != nil {
 		registerExternalRoute(srv, opts.OpenExternal)
+	}
+	if opts.ShowWindow != nil {
+		registerWindowRoute(srv, opts.ShowWindow)
 	}
 	boards := &boards{cache: map[string]*ghEntry{}}
 	reg.ReadPRs(boards.prs)

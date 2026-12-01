@@ -24,7 +24,7 @@ This changes one part of [ADR 0001](./0001-go-binary-with-browser-ui.md): the UI
 - **Channel of a running app**: read from its own version. A prerelease suffix means beta. There is no setting.
 - **Downgrade safety**: `state.json` gets a `schema_version`. An older fh refuses to start on newer state and says why, instead of silently dropping fields it does not know.
 - **DMG build**: a new `make dmg` target will pack the universal (arm64 + amd64) `.app` with `hdiutil`, and `release.yml` will upload the DMG to the GitHub Release.
-- **CLI**: the `fh` binary ships inside the `.app`. `fh` will open or focus the app window, and a planned `fh --browser` flag will keep today's browser-tab behaviour.
+- **CLI**: the `fh` binary ships inside the `.app`. `fh` opens the app window, or, when the app already runs, asks it over `POST /api/show-window` to bring its window to the front and exits. `fh --browser` keeps the browser-tab behaviour.
 - **tar.gz binaries**: `fh_darwin_*.tar.gz` keep being published next to the DMG for users who only want the CLI.
 
 ## Considered options
