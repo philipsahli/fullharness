@@ -17,11 +17,16 @@ import path from "node:path";
 // agent (internal/acp/fakeagent) that stands in for Claude Code.
 const binary = path.resolve(import.meta.dirname, "../../bin/fh");
 const fakeAgent = path.resolve(import.meta.dirname, "../../bin/fakeagent");
+// The same fh stamped as a beta release (make e2e-bins), because the binary
+// make build stamps from git is a beta only on a beta tag.
+export const betaVersion = "0.3.0-beta.2";
+const betaBinary = path.resolve(import.meta.dirname, "../../bin/fh-beta");
 
 // Fh runs the real fh binary on a free port with its own temp state folder,
 // the way a user runs it, minus opening the browser.
 export class Fh {
   private proc?: ChildProcess;
+  private binary = binary;
   launchURL = "";
 
   private constructor(
@@ -41,8 +46,10 @@ export class Fh {
   // real Claude Code. autopilotHistory seeds Autopilot's history in
   // state.json (internal/autopilot Event, oldest first), for screens that
   // draw a history no fake turn can reach quickly, such as a failed start.
+  // beta runs the fh stamped as the beta release betaVersion.
   static async start({
     dev = false,
+    beta = false,
     agentScript = undefined as object | undefined,
     ghPRs = undefined as object[] | undefined,
     env = {} as Record<string, string>,
@@ -50,6 +57,7 @@ export class Fh {
     autopilotHistory = undefined as object[] | undefined,
   } = {}): Promise<Fh> {
     const fh = new Fh(await freePort(), mkdtempSync(path.join(tmpdir(), "fh-e2e-")), dev, env);
+    if (beta) fh.binary = betaBinary;
     if (autopilotHistory) {
       writeFileSync(
         path.join(fh.dir, "state.json"),
@@ -133,7 +141,7 @@ export class Fh {
   private launch(): Promise<void> {
     const args = ["--no-open", "--port", String(this.port), "--dir", this.dir];
     if (this.dev) args.push("--dev");
-    const proc = spawn(binary, args, {
+    const proc = spawn(this.binary, args, {
       stdio: ["ignore", "pipe", "inherit"],
       env: { ...process.env, ...this.env },
     });
