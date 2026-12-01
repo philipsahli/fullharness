@@ -458,6 +458,22 @@ test("--dev without --dir is refused", async () => {
   expect(stderr).toContain("--dev needs --dir");
 });
 
+// The build without a window takes --browser too, so one command line works
+// with the macOS app and with the CLI (#387).
+test("fh --browser on a running fh hands off to it and starts no second server", async ({ fh }) => {
+  const { code, stdout } = await runFh([
+    "--browser",
+    "--no-open",
+    "--port",
+    String(fh.port),
+    "--dir",
+    fh.dir,
+  ]);
+
+  expect(code).toBe(0); // it exited: the running fh keeps serving
+  expect(stdout.trim()).toBe(fh.launchURL);
+});
+
 test("a New Session in a Project's main tree streams the Agent's reply and its tool call", async ({
   page,
 }) => {

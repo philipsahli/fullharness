@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PR } from "./PR";
+import { quitWarningAsked } from "./Quit";
 
 // Worktree and Project match the JSON from internal/worktree and
 // internal/project.
@@ -202,6 +203,8 @@ export type Snapshot = {
   type: "snapshot";
   launch: string; // random ID of the fh launch; changes on restart
   dev: boolean; // fh --dev: the token survives restarts, so a tab reloads
+  version: string; // what the build was stamped with: a release's tag without its v (0.3.0), a git describe, or "dev"
+  channel: "stable" | "beta" | ""; // the Release channel fh reads from version; "" for a source build
   sessions: SessionSummary[];
   inbox: InboxItem[]; // open items, oldest first
   projects: Project[];
@@ -309,6 +312,10 @@ export function useEventChannel(onNotify?: (n: Notify) => void): [Connection, Up
         const ev = JSON.parse(e.data);
         if (ev.type === "notify") {
           notify.current?.(ev as Notify);
+          return;
+        }
+        if (ev.type === "quit-warning") {
+          quitWarningAsked();
           return;
         }
         if (ev.type !== "snapshot") {
