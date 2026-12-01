@@ -122,7 +122,11 @@ func TestInstallRefusesToReplaceARealFile(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), own) {
 		t.Fatalf("err = %v, want one that names %s", err, own)
 	}
-	if b, _ := os.ReadFile(own); string(b) != "the user's own fh" {
+	b, rerr := os.ReadFile(own)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if string(b) != "the user's own fh" {
 		t.Errorf("the file now holds %q", b)
 	}
 	if _, lerr := os.Readlink(own); lerr == nil {

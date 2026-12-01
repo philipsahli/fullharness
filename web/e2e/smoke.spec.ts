@@ -460,7 +460,7 @@ test("--dev without --dir is refused", async () => {
 
 // The build without a window takes --browser too, so one command line works
 // with the macOS app and with the CLI (#387).
-test("fh --browser on a running fh opens a tab there and starts no second server", async ({
+test("fh --browser on a running fh hands off to it and starts no second server", async ({
   fh,
 }) => {
   const { code, stdout } = await runFh([

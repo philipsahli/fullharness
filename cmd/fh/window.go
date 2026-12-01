@@ -9,7 +9,9 @@ import (
 
 // launch starts fh and shows its UI in fh's own window; it returns when the
 // user quits fh. When the app already runs, it brings that window to the
-// front and returns at once, so the fh command opens no second window.
+// front and returns at once, so the fh command opens no second window. An fh
+// that runs without a window (started with --browser, or the build without
+// the app) can show none; this launch then opens a window on that fh.
 // --no-open starts with the window hidden and prints the URL. --browser opens
 // a browser tab as the build without a window does.
 func launch(cfg launchConfig) error {

@@ -553,7 +553,8 @@ Flags override the config file:
 | Flag | Effect |
 | --- | --- |
 | `--port N` | Listen on port `N` instead. |
-| `--no-open` | Print the URL instead of opening the browser. |
+| `--no-open` | Print the URL instead of opening the browser. The app starts with its window hidden. |
+| `--browser` | Open the UI in a browser tab, also when this `fh` is the app. |
 | `--dir PATH` | Use another config and state folder. |
 | `--verbose` | Log at debug level. |
 

@@ -5,28 +5,11 @@ package desktop
 import (
 	"os"
 	"path/filepath"
-	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/philipsahli/fullharness/internal/clilink"
 )
-
-// windowShower is the server's way to bring the window to the front when a
-// second fh launch asks for it (app.Options.ShowWindow). The server has to
-// get it before it starts, and the window exists only after: until set, show
-// does nothing, and by then the window is about to appear anyway.
-type windowShower struct {
-	f atomic.Pointer[func()]
-}
-
-func (s *windowShower) set(f func()) { s.f.Store(&f) }
-
-func (s *windowShower) show() {
-	if f := s.f.Load(); f != nil {
-		(*f)()
-	}
-}
 
 // installCLI runs the menu item "Install command-line tool": it links this
 // binary into ~/.local/bin and says in a dialog what it did, or why it could

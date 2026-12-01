@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 )
 
-// Name is the command's name in the folder.
-const Name = "fh"
+// command is the link's name in the folder: what the user types.
+const command = "fh"
 
 // Result says what Install did.
 type Result struct {
@@ -46,7 +46,7 @@ func Install(target, binDir, pathEnv string) (Result, error) {
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return Result{}, err
 	}
-	link := filepath.Join(binDir, Name)
+	link := filepath.Join(binDir, command)
 	switch info, err := os.Lstat(link); {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
@@ -57,7 +57,11 @@ func Install(target, binDir, pathEnv string) (Result, error) {
 	// A new link under another name, then a rename: the rename replaces an
 	// old link in one step, so there is no moment without an fh command.
 	tmp := link + ".new"
-	_ = os.Remove(tmp) // left by an Install that was interrupted; usually absent
+	// A link of that name was left by an Install that was interrupted.
+	// Anything else there is the user's, and Symlink then fails on it.
+	if info, err := os.Lstat(tmp); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		_ = os.Remove(tmp) // if it stays, Symlink reports it
+	}
 	if err := os.Symlink(target, tmp); err != nil {
 		return Result{}, err
 	}
