@@ -14,7 +14,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 
 ## Pull requests
 
-Run `make check` before opening a PR; it runs exactly what CI runs. A PR is done when `scripts/wait-ci.sh <number>` exits 0: the ubuntu and the macOS job both passed on the head commit; ubuntu alone is not done (#37). A non-zero exit prints the fault on one line; the exit codes are at the top of the script. A last line `behind main` means: update the branch before the merge.
+Run `make check` before opening a PR; it runs exactly what CI runs. A PR is done when `scripts/wait-ci.sh <number>` exits 0: the ubuntu and the macOS job both passed on the head commit. GitHub refuses the merge until both passed and the branch is up to date with `main`. A non-zero exit prints the fault on one line; the exit codes are at the top of the script. A last line `behind main` means: update the branch before the merge.
 
 A PR that changes Go code under `internal/` also runs `make stress` before it is pushed, and its description says what it ran and whether anything failed. It runs the tests that depend on the change many times under `-race`, which catches tests that fail on timing (#153).
 
