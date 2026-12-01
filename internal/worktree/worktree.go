@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/philipsahli/fullharness/internal/gitcache"
 	"github.com/philipsahli/fullharness/internal/tracker"
 )
 
@@ -160,10 +161,14 @@ const parallelGit = 8
 // or by fetch since git 2.48), else origin/main or origin/master. Without a
 // remote it is local main, else local master, else "".
 func defaultBase(repo string) string {
-	// One git call instead of up to five: every Worktree refresh asks, and
-	// the processes added up (in internal/app's tests, about 40% of all git
-	// calls). for-each-ref lists only the candidates that exist, and
-	// origin/HEAD with the ref it points to.
+	// Every Worktree refresh and board read asks; git is asked again only
+	// when a candidate ref changed.
+	return gitcache.Get(repo, "default-base", gitcache.DefaultBranchFiles, func() string { return readDefaultBase(repo) })
+}
+
+func readDefaultBase(repo string) string {
+	// One git call instead of up to five. for-each-ref lists only the
+	// candidates that exist, and origin/HEAD with the ref it points to.
 	out, err := run(repo, "for-each-ref", "--format=%(refname) %(symref)",
 		"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master",
 		"refs/heads/main", "refs/heads/master")
@@ -188,11 +193,11 @@ func defaultBase(repo string) string {
 
 // lastFetch is FETCH_HEAD's time in the repo's shared git folder.
 func lastFetch(repo string) *time.Time {
-	out, err := run(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	dir, err := gitcache.CommonDir(repo)
 	if err != nil {
 		return nil
 	}
-	info, err := os.Stat(filepath.Join(strings.TrimSpace(string(out)), "FETCH_HEAD"))
+	info, err := os.Stat(filepath.Join(dir, "FETCH_HEAD"))
 	if err != nil {
 		return nil
 	}
@@ -411,13 +416,16 @@ func RemoteBranches(repo string) map[string]bool {
 }
 
 // Origin returns the URL of the repo's origin remote, or "" when it has none.
-// It reads the local config only; there is no network call.
+// It reads the local config only; there is no network call. git is asked
+// again only when the repo's config changed.
 func Origin(repo string) string {
-	out, err := run(repo, "remote", "get-url", "origin")
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
+	return gitcache.Get(repo, "origin-url", gitcache.ConfigFiles, func() string {
+		out, err := run(repo, "remote", "get-url", "origin")
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(out))
+	})
 }
 
 // RefusedError explains why fh refused what the user typed: a path that
@@ -556,11 +564,24 @@ func hasRef(repo, ref string) bool {
 // Project's base doesn't, for the board's Implementing Stage. One
 // for-each-ref call counts them all (git 2.41+); older git falls back to
 // one rev-list per branch.
+//
+// Every board read asks; git is asked again only when a local branch or
+// the base moved. Commits never change, so the counts can't change
+// otherwise.
 func BranchesAhead(repo string) []string {
 	base := defaultBase(repo)
 	if base == "" {
 		return nil
 	}
+	baseRef := "refs/heads/" + base
+	if strings.HasPrefix(base, "origin/") {
+		baseRef = "refs/remotes/" + base
+	}
+	files := append(slices.Clone(gitcache.RefStores), "refs/heads/", baseRef)
+	return slices.Clone(gitcache.Get(repo, "branches-ahead "+base, files, func() []string { return readBranchesAhead(repo, base) }))
+}
+
+func readBranchesAhead(repo, base string) []string {
 	var ahead []string
 	if out, err := run(repo, "for-each-ref", "--format=%(refname:short) %(ahead-behind:"+base+")", "refs/heads/"); err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
