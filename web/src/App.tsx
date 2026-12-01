@@ -14,6 +14,7 @@ import { Board, boardProject, type BoardFocus } from "./Board";
 import { Roadmap } from "./Roadmap";
 import { awaitingUser } from "./StopPoints";
 import { openExternal, useExternalLinks } from "./external";
+import { QuitWarning } from "./Quit";
 
 // The header tabs in screen order: the header renders them from this list,
 // ArrowLeft/ArrowRight step through it, and View comes from it, so a new
@@ -142,6 +143,7 @@ export function App() {
       </header>
       <ConnectionBanner conn={conn} />
       <MergeDialogHost />
+      <QuitWarning />
       {switcher && snapshot && (
         <Switcher
           sessions={snapshot.sessions}

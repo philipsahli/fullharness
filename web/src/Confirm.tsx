@@ -8,6 +8,9 @@ import { createPortal } from "react-dom";
 export type Question = {
   title: string;
   body: ReactNode;
+  // More than a sentence, such as a list, between the body and the buttons:
+  // the body is a <p>, which can't hold one.
+  details?: ReactNode;
   action: string; // the label of the button that goes ahead, e.g. "Close Session"
   danger?: boolean; // the action deletes something
 };
@@ -144,6 +147,7 @@ function ConfirmDialog({
       >
         <h3 id={titleId}>{question.title}</h3>
         <p id={bodyId}>{question.body}</p>
+        {question.details}
         <div className="row">
           <button type="button" className="btn" onClick={() => settle(false)}>
             Cancel
