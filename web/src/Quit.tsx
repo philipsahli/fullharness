@@ -16,11 +16,10 @@ export function quitWarningAsked() {
   listener?.();
 }
 
-async function quit() {
+// quit is the Quit button; it returns why fh did not quit, if it didn't.
+async function quit(): Promise<string | undefined> {
   const r = await command("/api/quit");
-  // fh stays open, and the user can pick Quit fh again; the reason goes to
-  // the console because the dialog is closed by now.
-  if (!r.ok) console.error(`fh could not quit: ${r.error}`);
+  return r.ok ? undefined : r.error;
 }
 
 // QuitWarning renders nothing until fh asks. App mounts it once.
@@ -32,18 +31,30 @@ export function QuitWarning() {
       // tab. The quit was asked of the window, so only the window answers.
       if (!window.fhWindow) return;
       void (async () => {
-        const running = await fetchRunning();
+        // listed is undefined when fh did not answer; the warning then shows
+        // without a list.
+        const listed = await fetchRunning();
         // What made fh ask has ended since: nothing is left to warn of.
-        if (running && !anyRunning(running)) return quit();
-        const ok = await ask({
-          title: "Quit fh?",
-          body: running
-            ? `Quitting stops ${runningCount(running)}.`
-            : "Quitting stops every running Session and Autopilot turn.",
-          details: running && <RunningList running={running} />,
-          action: "Quit",
-        });
-        if (ok) await quit();
+        const nothing = listed !== undefined && !anyRunning(listed);
+        let failed = nothing ? await quit() : undefined;
+        if (nothing && !failed) return;
+        // A quit that failed asks again with the reason, so the user is not
+        // left with a closed dialog and an fh that still runs.
+        for (;;) {
+          const question = failed
+            ? { title: "fh could not quit", body: `${failed}.`, action: "Try again" }
+            : {
+                title: "Quit fh?",
+                body: listed
+                  ? `Quitting stops ${runningCount(listed)}.`
+                  : "Quitting stops every running Session and Autopilot turn.",
+                details: listed && <RunningList running={listed} />,
+                action: "Quit",
+              };
+          if (!(await ask(question))) return;
+          failed = await quit();
+          if (!failed) return;
+        }
       })();
     };
     return () => {

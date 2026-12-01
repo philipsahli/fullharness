@@ -94,7 +94,7 @@ func Run(cfg Config) error {
 		window.Show()
 		window.Focus()
 	}
-	quit.show, quit.quit = show, wails.Quit
+	quit.ready(wails.Quit, show)
 	quit.onSignals()
 	// A click on the Dock icon while the window is hidden.
 	wails.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {

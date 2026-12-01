@@ -3087,7 +3087,7 @@ function runningList(r) {
   return `<div class="running">${group("Sessions", r.sessions.map(s =>
     `<li><span class="dot ${s.state}"></span><b>${esc(s.title)}</b><span class="running-project">${esc(proj(s.project).name)}</span><span class="state ${s.state}">${STATE_LABEL[s.state]}</span></li>`))}${
     group("Autopilot turns", r.turns.map(t =>
-    `<li><b>${esc(t.f.name)}</b><span class="running-project">${esc(proj(t.pid).name)}</span>${apBadge(t.ap)}</li>`))}</div>`;
+    `<li><b>${esc(t.f.name)}</b><span class="running-project">${esc(proj(t.pid).name)}${t.f.ref ? ` · ${esc(t.f.ref.replace(/^Spec /, ""))}` : ""}</span>${apBadge(t.ap)}</li>`))}</div>`;
 }
 function quitWarning() {
   const r = runningNow(), n = (k, one) => k ? `${k} ${one}${k === 1 ? "" : "s"}` : "";

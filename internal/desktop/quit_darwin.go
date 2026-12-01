@@ -21,10 +21,17 @@ type quitter struct {
 	// should then lets the next quit through.
 	confirmed atomic.Bool
 	// quit quits the app (Wails' Quit) and show brings the window to the
-	// front. Run sets both once the app and the window exist; nothing can
-	// ask for a quit before that.
-	quit func()
-	show func()
+	// front. Run sets both with ready once the app and the window exist.
+	// The server answers POST /api/quit before that, so both are read
+	// through atomic pointers and may still be nil.
+	quit atomic.Pointer[func()]
+	show atomic.Pointer[func()]
+}
+
+// ready gives the quitter the app's Quit and the way to show the window.
+func (q *quitter) ready(quit, show func()) {
+	q.quit.Store(&quit)
+	q.show.Store(&show)
 }
 
 // should answers Wails' ShouldQuit. macOS calls it on the main thread, so it
@@ -34,15 +41,21 @@ func (q *quitter) should(inst *app.Instance) bool {
 	if q.confirmed.Load() || inst.RequestQuit() {
 		return true
 	}
-	go q.show()
+	if show := q.show.Load(); show != nil {
+		go (*show)()
+	}
 	return false
 }
 
 // now quits without asking. It returns at once: it runs inside the request
 // of the Quit button, and the quit closes the server that answers it.
+// Before the app exists there is nothing to quit yet; the confirmation
+// stays, so the first Quit fh goes through.
 func (q *quitter) now() {
 	q.confirmed.Store(true)
-	go q.quit()
+	if quit := q.quit.Load(); quit != nil {
+		go (*quit)()
+	}
 }
 
 // onSignals quits without asking on Ctrl+C and SIGTERM, as fh in a terminal

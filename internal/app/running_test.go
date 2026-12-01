@@ -55,6 +55,28 @@ func TestAWorkingSessionIsRunningWithItsProjectAndState(t *testing.T) {
 	}
 }
 
+func TestAStartingSessionIsRunning(t *testing.T) {
+	t.Parallel()
+	// The Agent's start holds until the test has read the list, so the
+	// Session is still Starting then, however slow the machine (#220).
+	gate, openGate := turnGate(t)
+	f := startFhWithAgent(t, script{"onStart": []any{map[string]any{"waitFile": gate}}})
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	f.addProject(c, repo)
+	tab := f.connectTab(c)
+	id := f.startSession(c, map[string]any{"project": repo, "worktree": repo, "agent": "claude"})
+
+	sessions := objects(t, f.running(c), "sessions")
+
+	if len(sessions) != 1 || sessions[0]["id"] != id || sessions[0]["state"] != "starting" {
+		t.Errorf("running Sessions %v, want the Starting one", sessions)
+	}
+	// Let the Agent start, so fh stops a ready Agent and not a held one.
+	openGate()
+	waitState(t, tab, id, "idle")
+}
+
 func TestAFeatureWhoseAutopilotTurnRunsIsRunning(t *testing.T) {
 	t.Parallel()
 	gate, openGate := turnGate(t)

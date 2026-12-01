@@ -21,8 +21,11 @@ async function asFhWindow(page: Page) {
     server.onMessage((msg) => ws.send(msg));
   });
   const quits: string[] = [];
+  // refuse makes the next quit commands fail with this reason.
+  const answer = { refuse: undefined as string | undefined };
   await page.route("**/api/quit", (route) => {
     quits.push(route.request().method());
+    if (answer.refuse) return route.fulfill({ status: 500, json: { error: answer.refuse } });
     return route.fulfill({ status: 204 });
   });
   await page.addInitScript(() => {
@@ -30,6 +33,7 @@ async function asFhWindow(page: Page) {
   });
   return {
     quits,
+    answer,
     quitFh: () => channel!.send(JSON.stringify({ type: "quit-warning" })),
   };
 }
@@ -181,6 +185,27 @@ test("with nothing running any more, the Quit warning quits without asking", asy
 
     await expect.poll(() => app.quits).toEqual(["POST"]);
     await expect(page.getByRole("dialog", { name: "Quit fh?" })).toHaveCount(0);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("a quit that fails says why and can be tried again", async ({ page }) => {
+  const fh = await Fh.start();
+  try {
+    const app = await asFhWindow(page);
+    app.answer.refuse = "the app is still starting";
+    await page.goto(fh.launchURL);
+    await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
+
+    app.quitFh();
+
+    const failed = page.getByRole("dialog", { name: "fh could not quit" });
+    await expect(failed).toContainText("the app is still starting.");
+    app.answer.refuse = undefined;
+    await failed.getByRole("button", { name: "Try again" }).click();
+    await expect(failed).toHaveCount(0);
+    await expect.poll(() => app.quits).toEqual(["POST", "POST"]);
   } finally {
     await fh.dispose();
   }
