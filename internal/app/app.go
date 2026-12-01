@@ -4,12 +4,14 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -28,6 +30,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/session"
 	"github.com/philipsahli/fullharness/internal/starter"
 	"github.com/philipsahli/fullharness/internal/state"
+	"github.com/philipsahli/fullharness/internal/version"
 	"github.com/philipsahli/fullharness/web"
 )
 
@@ -41,6 +44,11 @@ type Options struct {
 	// Port overrides config.toml's port. nil means config.toml, else
 	// DefaultPort; 0 picks a free port.
 	Port *int
+	// Version is what this build was stamped with: a release's tag without
+	// its v (0.3.0), a git describe of a source build, or "" when nothing
+	// stamped it, which fh reports as "dev". fh reads its Release channel
+	// from it (ADR 0011).
+	Version string
 	// OpenBrowser opens a URL in the user's browser.
 	OpenBrowser func(url string)
 	// OpenExternal opens a URL with the system: a web link in the default
@@ -52,6 +60,16 @@ type Options struct {
 	// Notification itself, under fh's name, where a click can open the
 	// Session. nil keeps the tabs first and osascript after them.
 	Notify func(Notification) error
+	// Quit quits fh once the user confirmed the Quit warning (#386). Only
+	// the macOS app sets it: POST /api/quit calls it, and it must return
+	// without waiting for fh to stop. nil leaves that route out; fh started
+	// from a terminal stops on Ctrl+C.
+	Quit func()
+	// ShowWindow brings fh's own window to the front (the macOS app). The fh
+	// command asks for it through POST /api/show-window when this fh already
+	// runs (ShowRunningWindow). nil leaves that route out: this fh has no
+	// window.
+	ShowWindow func()
 	// Dev keeps the token of the previous launch in Dir across restarts, so
 	// an open tab stays authorised and only reloads (make dev). The token
 	// still lives only in the 0600 launch file. cmd/fh allows it only with an
@@ -99,6 +117,8 @@ type Instance struct {
 	sessions *session.Manager
 	projects *project.Registry // waited on at Close for its PR fetches
 	logFile  io.Closer
+	log      *slog.Logger
+	running  func() Running // what a quit would stop (running.go)
 
 	done      chan struct{}
 	stop      chan struct{} // ends the refresh loop
@@ -182,6 +202,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return fail(fmt.Errorf("open fh.log: %w", err))
 	}
 	inst.logFile = logFile
+	inst.log = log
 	logDir := filepath.Join(opts.Dir, "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return fail(err)
@@ -260,15 +281,21 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return agents[i], true
 	})
 	sessions.SweepLogs()
+	ver := cmp.Or(opts.Version, "dev")
+	channel := version.ChannelOf(ver)
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
-		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev}
+		// channel is the Release channel, "" for a source build.
+		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev, "version": ver, "channel": channel}
 	})
 	reg.Relabel() // broadcasts, so only once srv exists
 	notes = newNotifier(srv, log, opts.Notify)
 	registerProjectRoutes(srv, reg, cfg.ScanFolder)
 	if opts.OpenExternal != nil {
 		registerExternalRoute(srv, opts.OpenExternal)
+	}
+	if opts.ShowWindow != nil {
+		registerWindowRoute(srv, opts.ShowWindow)
 	}
 	boards := &boards{cache: map[string]*ghEntry{}}
 	reg.ReadPRs(boards.prs)
@@ -302,7 +329,13 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
 	registerMergeRoutes(srv, merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground})
 	registerAutopilotFlowRoute(srv, reg, boards, sessions, pilot, statuses)
-	log.Info("fh started", "port", port, "dir", opts.Dir, "dev", opts.Dev)
+	titles := &featureTitles{}
+	inst.running = func() Running { return runningNow(reg, sessions, statuses, titles) }
+	registerRunningRoute(srv, inst.running)
+	if opts.Quit != nil {
+		registerQuitRoute(srv, opts.Quit, log)
+	}
+	log.Info("fh started", "version", ver, "port", port, "dir", opts.Dir, "dev", opts.Dev)
 	// Nothing refreshes while no tab is open, so a tab that connects after a
 	// quiet spell gets the last state read, then the current one at once.
 	srv.OnConnect(reg.Refresh)
@@ -320,7 +353,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	inst.goBackground(func(ctx context.Context) { pilot.Run(ctx, pilotInterval) })
 	inst.goBackground(func(ctx context.Context) {
 		statuses.run(ctx, pilotInterval, func(prev []status.Status) []status.Status {
-			return computeAutopilotStatuses(reg, boards, sessions, pilot, prev)
+			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, prev)
 		}, srv.Broadcast)
 	})
 	statuses.Kick()

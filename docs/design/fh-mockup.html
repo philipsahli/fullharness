@@ -77,6 +77,8 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .shell:not([data-view="sessions"]) { grid-template-columns: 270px minmax(0,1fr); }
 .shell:not([data-view="sessions"]) .detail { display: none; }
 .rail { border-right: 1px solid var(--line); background: var(--bg); padding: 12px 8px; display: flex; flex-direction: column; gap: 18px; overflow: auto; }
+/* fh's version (#389): the last line of the rail, pushed to its bottom. The tag shows only on the beta Release channel. */
+.version { margin: auto 0 0; padding: 0 8px; display: flex; align-items: baseline; gap: 6px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .rail h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; padding: 0 8px 6px; display: flex; justify-content: space-between; }
 .slist { display: flex; flex-direction: column; gap: 2px; list-style: none; margin: 0; padding: 0; }
 .srow { width: 100%; display: grid; grid-template-columns: 10px minmax(0,1fr) auto; gap: 2px 10px; align-items: center; text-align: left; background: transparent; border: 0; border-radius: 7px; padding: 7px 8px; }
@@ -254,6 +256,15 @@ tr:last-child td { border-bottom: 0; }
 @keyframes confirm-scrim { from { opacity: 0; } }
 @keyframes confirm-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { .scrim:has(.modal.confirm), .modal.confirm { animation: none; } }
+/* What a quit or an update would stop (#386): one row per Session or Autopilot turn, the name first, its Project and state at the right. A long list scrolls inside the dialog, so the buttons stay in view. */
+.running { display: grid; gap: 12px; max-height: min(44vh, 320px); overflow-y: auto; }
+.running h4 { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
+.running ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.running li { display: flex; align-items: center; gap: 9px; padding: 8px 11px; font-size: 13px; }
+.running li + li { border-top: 1px solid var(--line); }
+.running li .dot { flex: none; }
+.running li b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.running-project { color: var(--muted); font-size: 12.5px; white-space: nowrap; margin-right: auto; }
 .modal h3 { font-family: var(--f-display); font-size: 18px; }
 .field { display: grid; gap: 6px; }
 .field > span { font-size: 12px; font-weight: 600; color: var(--muted); }
@@ -1056,7 +1067,7 @@ button.rv-chip:hover { box-shadow: inset 0 0 0 1px var(--c), 0 0 12px -2px var(-
 
 <p class="mock-note"><strong>fullharness (fh) — design mockup, factory first.</strong> <span>All Projects, Sessions and issues are example data. Start on the Software factory board, open a Feature to follow each Ticket from Session to PR, checks and merge, then open a Session from the rail. Press ⌘K / Ctrl+K to jump.</span>
   <label>Show state <select class="demo" id="demo">
-    <option value="">Normal</option><option value="loading">Board loading</option><option value="error">Tracker read failed</option><option value="lost">Connection lost</option><option value="restarted">fh restarted</option><option value="apflow">Autopilot: play status changes</option><option value="rmfail">Roadmap: the next move fails</option><option value="nospecs">No Specs, 7 issues need triage</option><option value="sp-reject">Inbox: Reject a Spec, note open</option><option value="sp-changes">Inbox: Request changes, note open</option><option value="sp-shot">Inbox: a screenshot at full size</option><option value="sp-approved">Inbox: after Approve and Looks good</option><option value="sp-rejected">Inbox: after Reject and Request changes</option><option value="sp-back">Inbox: Screenshot review back with a new screenshot</option><option value="sp-paths">Projects: edit UI paths</option><option value="mg-update">Inbox: Update branch done, checks running</option><option value="mg-fixed">Inbox: after Ask the Agent to fix</option><option value="mg-row">Feature page: Update branch on a behind PR</option><option value="mg-closes">Merge dialog: Merging closes #10</option><option value="mg-also">Merge dialog: Also close #16</option><option value="mg-fail">Merge dialog: gh's error</option><option value="mg-ok">Merge dialog: merged, Close Session offered</option><option value="cs-dlg">Close Spec dialog</option><option value="cs-ok">Close Spec dialog: closed, retro started</option><option value="rs-dlg">Reopen Spec dialog</option><option value="rv-feature">Review: Feature page, Review in place of Implement spec</option><option value="rv-noskill">Review: no Agent has code-review, Review off</option><option value="rv-dlg">Review dialog: PR #21, queued to its Session</option><option value="rv-dlg-wt">Review dialog: PR #28, fh creates a Worktree</option><option value="rv-dlg-feat">Review dialog: the whole Feature, Spec #4</option><option value="rv-running">Findings card: Reviewing…</option><option value="rv-play">Findings card: play Reviewing… to findings</option><option value="rv-findings">Findings card: 3 findings, Post to PR</option><option value="rv-posted">Findings card: Posted</option><option value="rv-fixed">Findings card: after Ask the Agent to fix</option><option value="rv-stale">Findings card: Stale, Review again</option><option value="rv-nofile">Findings card: no findings file</option><option value="rv-spec">Findings card: Post to Spec on a Feature</option><option value="rv-session">Worktree panel: Review for the Session's PR</option><option value="rv-inbox">Inbox: Review on Merge PR #27 and #28</option><option value="rv-merge-none">Merge dialog: Review, No findings</option><option value="rv-merge-n">Merge dialog: Review, 3 findings</option><option value="rv-merge-not">Merge dialog: Review, Not reviewed</option><option value="rv-merge-stale">Merge dialog: Review, Stale</option>
+    <option value="">Normal</option><option value="loading">Board loading</option><option value="error">Tracker read failed</option><option value="lost">Connection lost</option><option value="restarted">fh restarted</option><option value="apflow">Autopilot: play status changes</option><option value="rmfail">Roadmap: the next move fails</option><option value="nospecs">No Specs, 7 issues need triage</option><option value="sp-reject">Inbox: Reject a Spec, note open</option><option value="sp-changes">Inbox: Request changes, note open</option><option value="sp-shot">Inbox: a screenshot at full size</option><option value="sp-approved">Inbox: after Approve and Looks good</option><option value="sp-rejected">Inbox: after Reject and Request changes</option><option value="sp-back">Inbox: Screenshot review back with a new screenshot</option><option value="sp-paths">Projects: edit UI paths</option><option value="mg-update">Inbox: Update branch done, checks running</option><option value="mg-fixed">Inbox: after Ask the Agent to fix</option><option value="mg-row">Feature page: Update branch on a behind PR</option><option value="mg-closes">Merge dialog: Merging closes #10</option><option value="mg-also">Merge dialog: Also close #16</option><option value="mg-fail">Merge dialog: gh's error</option><option value="mg-ok">Merge dialog: merged, Close Session offered</option><option value="cs-dlg">Close Spec dialog</option><option value="cs-ok">Close Spec dialog: closed, retro started</option><option value="rs-dlg">Reopen Spec dialog</option><option value="rv-feature">Review: Feature page, Review in place of Implement spec</option><option value="rv-noskill">Review: no Agent has code-review, Review off</option><option value="rv-dlg">Review dialog: PR #21, queued to its Session</option><option value="rv-dlg-wt">Review dialog: PR #28, fh creates a Worktree</option><option value="rv-dlg-feat">Review dialog: the whole Feature, Spec #4</option><option value="rv-running">Findings card: Reviewing…</option><option value="rv-play">Findings card: play Reviewing… to findings</option><option value="rv-findings">Findings card: 3 findings, Post to PR</option><option value="rv-posted">Findings card: Posted</option><option value="rv-fixed">Findings card: after Ask the Agent to fix</option><option value="rv-stale">Findings card: Stale, Review again</option><option value="rv-nofile">Findings card: no findings file</option><option value="rv-spec">Findings card: Post to Spec on a Feature</option><option value="rv-session">Worktree panel: Review for the Session's PR</option><option value="rv-inbox">Inbox: Review on Merge PR #27 and #28</option><option value="rv-merge-none">Merge dialog: Review, No findings</option><option value="rv-merge-n">Merge dialog: Review, 3 findings</option><option value="rv-merge-not">Merge dialog: Review, Not reviewed</option><option value="rv-merge-stale">Merge dialog: Review, Stale</option><option value="ver-beta">Version: a beta release, at the foot of the rail</option><option value="ver-dev">Version: a source build</option>
   </select></label>
   <span class="browser-tab" id="browser-tab" title="The browser tab: the Waiting indicator and the Waiting count (#251). Answer a Waiting Session to see them change."><img id="browser-tab-icon" alt="" src="../../web/public/favicon.svg"><span id="browser-tab-title">fullharness</span></span></p>
 
@@ -1088,6 +1099,7 @@ button.rv-chip:hover { box-shadow: inset 0 0 0 1px var(--c), 0 0 12px -2px var(-
         <ul class="ptree" id="ptree"></ul>
         <button class="addp" type="button" style="margin-top:10px;width:calc(100% - 16px)">+ Add Project</button>
       </section>
+      <p class="version" id="version" aria-label="fh version"></p>
     </nav>
     <main class="main" id="main"></main>
     <aside class="detail" id="detail" aria-label="Worktree details"></aside>
@@ -2185,6 +2197,19 @@ $("#demo").addEventListener("change", e => {
   if (v === "sp-paths") openUiPaths("fh");
 });
 
+/* ---------- fh's version and Release channel (#389, ADR 0011) ----------
+   fh reads the channel from its own version: a prerelease suffix means beta, any other release stable, and a source
+   build (a git describe between tags, or "dev") has none. Only beta is named; there is no setting. A release is stamped
+   with its tag without the v, a source build with git describe, so the two read differently. The channel sits beside
+   each example version here because the mockup has no Go; fh works it out (internal/version). */
+const VERSIONS = { "": ["0.3.0", "stable"], "ver-beta": ["0.3.0-beta.2", "beta"], "ver-dev": ["v0.3.0-12-g4f9c2ab", ""] };
+function showVersion(state) {
+  const [v, channel] = VERSIONS[state] || VERSIONS[""];
+  $("#version").innerHTML = `fh ${esc(v)}${channel === "beta" ? ' <span class="tag">beta</span>' : ""}`;
+}
+showVersion("");
+$("#demo").addEventListener("change", e => showVersion(e.target.value));
+
 /* ---------- Child Sessions (#339, Spec #318, ADR 0019) ----------
    An Agent asks for a Child through fh's MCP tool start_session. A request over a limit (another Project, a Child
    asking, a fourth open Child, a branch that exists) never gets here: fh refuses it and the Agent reads the reason as
@@ -3048,12 +3073,13 @@ function toast(t) {
   el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.hidden = true, 2800);
 }
 /* In-app confirmation; replaces window.confirm so focus, wording and the action's consequences are under fh's control. */
-function confirmModal(title, bodyHtml, actionLabel, onOk, danger) {
+function confirmModal(title, bodyHtml, actionLabel, onOk, danger, enterCancels) {
   $("#overlay").innerHTML = `<div class="scrim" data-close="1"><div class="modal confirm" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <form id="cf-form"><h3>${title}</h3>${bodyHtml}
       <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary${danger ? " danger" : ""}">${actionLabel}</button></div>
     </form></div></div>`;
-  $("#cf-form button[type=submit]").focus();
+  /* Focus starts on the action, so Enter goes ahead. enterCancels starts it on Cancel instead, for a question a key press can raise by accident (the Quit warning). */
+  $(enterCancels ? "#cf-form button[data-close]" : "#cf-form button[type=submit]").focus();
   $("#cf-form").addEventListener("submit", e => { e.preventDefault(); closeOverlay(); onOk(); });
 }
 function answer(id, ok, always) {
@@ -3062,6 +3088,33 @@ function answer(id, ok, always) {
   s.state = ok ? "working" : "idle";
   toast(`${s.perm.answer} for ${s.title}`); render();
 }
+/* ---------- Quit warning (#386, the macOS app) ----------
+   Quit fh in the menu-bar menu and Cmd+Q stop every Session. While a Session is Starting, Working or Waiting, or an Autopilot
+   turn runs, fh shows its window with this dialog: each running Session with its Project and Session state, and each Feature
+   whose Autopilot turn runs. Quit quits; Cancel and Escape keep fh running. Focus starts on Cancel, so Enter cancels:
+   Cmd+Q then Enter must not stop the Sessions. Quit stays the one primary button. With nothing running, fh quits without asking.
+   A signal from the terminal (Ctrl+C) never asks. The menu is native and has no screen here: Show state → Quit warning. */
+function runningNow() {
+  return {
+    sessions: sessions.filter(s => ["starting", "working", "waiting"].includes(s.state)),
+    turns: Object.entries(AP).filter(([fid, ap]) => ap.st === "running" && feat(fid)).map(([fid, ap]) => ({ ap, ...feat(fid) })),
+  };
+}
+function runningList(r) {
+  const group = (title, rows) => rows.length ? `<section><h4>${title}</h4><ul aria-label="${title}">${rows.join("")}</ul></section>` : "";
+  return `<div class="running">${group("Sessions", r.sessions.map(s =>
+    `<li><span class="dot ${s.state}"></span><b>${esc(s.title)}</b><span class="running-project">${esc(proj(s.project).name)}</span><span class="state ${s.state}">${STATE_LABEL[s.state]}</span></li>`))}${
+    group("Autopilot turns", r.turns.map(t =>
+    `<li><b>${esc(t.f.name)}</b><span class="running-project">${esc(proj(t.pid).name)}${t.f.ref ? ` · ${esc(t.f.ref.replace(/^Spec /, ""))}` : ""}</span>${apBadge(t.ap)}</li>`))}</div>`;
+}
+function quitWarning() {
+  const r = runningNow(), n = (k, one) => k ? `${k} ${one}${k === 1 ? "" : "s"}` : "";
+  if (!r.sessions.length && !r.turns.length) return toast("Nothing is running: fh quits without asking");
+  confirmModal("Quit fh?", `<p style="margin:0">Quitting stops ${[n(r.sessions.length, "Session"), n(r.turns.length, "Autopilot turn")].filter(Boolean).join(" and ")}.</p>${runningList(r)}`,
+    "Quit", () => toast("fh quit: its Sessions show as Exited (fh quit) at the next start"), false, true);
+}
+$("#demo").insertAdjacentHTML("beforeend", `<optgroup label="macOS app (#382)"><option value="app-quit">Quit warning: Quit fh while Sessions run</option></optgroup>`);
+$("#demo").addEventListener("change", e => { if (e.target.value === "app-quit") { render(); quitWarning(); } });
 /* ---------- Switcher (⌘K, #195, #201) ----------
    Words find Sessions, Features and the current Project's open Tickets (#195).
    A number finds the Spec, Ticket, PR, Idea or issue with that number in every Project, the current Project first.
@@ -3077,16 +3130,17 @@ const SW_EXTRA = { fh: [
   { n: 61, type: "Issue", t: "Board read fails behind a proxy", state: "Closed" },
   { n: 59, type: "PR", t: "Try a YAML parser for spec.md", state: "Closed" },
 ] };
-const SW_TYPES = { pr: "PR", spec: "Spec", ticket: "Ticket", issue: "Issue", idea: "Idea" };
+const SW_TYPES = { pr: "PR", spec: "Spec", ticket: "Ticket", issue: "Issue" };
 const swLooked = {}; /* number → already looked up on GitHub (the 5 min cache) */
 function swNumbered() {
   const out = [];
   for (const p of projects) {
     const add = x => out.push({ kind: "num", pid: p.id, ...x });
     for (const f of factory[p.id] || []) {
-      const m = /^(Spec|Idea) #(\d+)$/.exec(f.ref);
-      if (m) add({ n: +m[2], type: m[1], title: f.name, closed: f.stage === "Shipped", state: f.stage,
-        where: m[1] === "Spec" ? "Feature page" : "Idea card", to: m[1] === "Spec" ? { feat: f.id } : { card: f.id } });
+      /* An Idea has no number in fh, so only Specs are found by number; Ideas by words. */
+      const m = /^Spec #(\d+)$/.exec(f.ref);
+      if (m) add({ n: +m[1], type: "Spec", title: f.name, closed: f.stage === "Shipped", state: f.stage,
+        where: "Feature page", to: { feat: f.id } });
       for (const t of f.tickets || []) {
         add({ n: t.n, type: "Ticket", title: t.t, closed: t.stage === "Shipped", state: t.stage === "Shipped" ? "Closed" : t.stage, sub: f.name, where: "Ticket row", to: { feat: f.id, ticket: t.n } });
         for (const pr of t.pr ? [t.pr, ...(t.older || [])] : [])
@@ -3103,7 +3157,7 @@ function swNumbered() {
 function swParse(q) {
   let m;
   if ((m = /^#?(\d+)$/.exec(q))) return { n: +m[1] };
-  if ((m = /^(pr|spec|ticket|issue|idea)\s+#?(\d+)$/i.exec(q))) return { n: +m[2], type: SW_TYPES[m[1].toLowerCase()] };
+  if ((m = /^(pr|spec|ticket|issue)\s+#?(\d+)$/i.exec(q))) return { n: +m[2], type: SW_TYPES[m[1].toLowerCase()] };
   if ((m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(q))) return { n: +m[2], repo: m[1] };
   if ((m = /^https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(issues|pull)\/(\d+)/.exec(q))) return { n: +m[3], repo: m[1], type: m[2] === "pull" ? "PR" : null };
   return null;

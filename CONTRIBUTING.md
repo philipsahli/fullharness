@@ -11,9 +11,10 @@ You need Go 1.27.2 or later, and Node 22.12 or later with npm.
 | `make build` | Builds the UI into `web/dist` and a binary at `bin/fh` that embeds it. |
 | `make install` | Runs `make build` and copies `bin/fh` to `~/.local/bin` (set `PREFIX` for another folder), so `fh` runs from any terminal. |
 | `make app` | macOS only. Builds `bin/fh.app`: fh in its own window with a menu-bar icon ([ADR 0011](docs/adr/0011-macos-app-wails-brew-updates.md)). It compiles `cmd/fh` with the build tag `app`, which needs cgo. On macOS, `make lint` and `make test` also check and build this variant. |
+| `make dmg` | macOS only. Builds `dist/fh_<version>.dmg`: one `fh.app` for Apple Silicon and Intel, next to a link to Applications, packed with `hdiutil`. It runs `make app` once per architecture and joins the two binaries with `lipo`; the Xcode command-line tools compile both. The app is ad-hoc signed, so see the [README](README.md#from-source) for how to open it the first time. |
 | `make dev` | Starts the Vite dev server on `127.0.0.1:5173`, proxied to a Go server on port 4816 with its own state folder `.dev/`, and opens the UI. The UI reloads on web changes; fh rebuilds and restarts on Go changes, and the open tab reloads by itself. A failed build is printed, and the last good build keeps running. |
 | `make lint` | Runs golangci-lint, a gofmt check and govulncheck on the Go code, and `tsc`, ESLint and a Prettier check on the UI. |
-| `make test` | Runs the Go tests with the race detector. |
+| `make test` | Runs the Go tests with the race detector, and the tests of the shell scripts in `scripts/`. The test of `wait-ci.sh` needs `jq` and prints `skip` without it. |
 | `make load` | Runs the 10-Session load test without the race detector. CI runs it as part of `make check`; your local `make check` skips it. |
 | `make e2e` | Builds `bin/fh` and runs the Playwright smoke tests in Chromium. The first run downloads Chromium (about 150 MB). |
 | `make check` | Runs `lint`, `test` and `e2e`, the same as CI; CI also runs `load`. Run it before you open a PR. Only one `make check` or `make stress` runs at a time across your Worktrees of this repo; a second one prints `waiting for another make check (pid N)` and starts when the first ends. |
@@ -44,7 +45,9 @@ We triage new issues with these labels:
 
 - Branch from `main` and open a PR against it.
 - Run `make check` before you open it. If it changes Go code under `internal/`, run `make stress` too and say in the PR what it ran and whether anything failed.
-- Merge only when the PR's checks are green (`gh pr checks <number>`). GitHub blocks the merge only on the ubuntu job; the macOS job isn't required yet (#37).
+- Merge only when the PR's checks are green: `scripts/wait-ci.sh <number>` waits for both jobs and exits 0 when they passed.
+- If CI cannot finish, for example because the PR conflicts with `main`, the script stops with a one-line reason. Its exit codes are at the top of the script.
+- GitHub blocks the merge only on the ubuntu job; the macOS job isn't required yet (#37).
 - If the PR's branch is checked out in an fh Worktree, merge with `gh pr merge <number> --squash`, then run `git push origin --delete <branch>`. `--delete-branch` also deletes the Worktree, along with its ignored files, and its Sessions can no longer reopen. Remove the Worktree in fh instead.
 - Link the issue the PR closes, for example `Closes #42`.
 - If the PR changes a stylesheet or a screen, run the pixel tests ([ADR 0012](docs/adr/0012-ui-look-follows-the-mockup.md)). Take baselines on `main` with `make e2e-visual-update`, then run `make e2e-visual` on your branch. A failed screen leaves an image of the difference under `web/test-results/`. If every difference is one you meant, run `make e2e-visual-update` on your branch to accept it.

@@ -174,7 +174,38 @@ make app          # builds bin/fh.app
 open bin/fh.app   # a window with the fh UI opens, and "fh" shows in the menu bar
 ```
 
+The binary inside the app is also the `fh` command. **Install command-line tool** in the menu-bar menu links it as `~/.local/bin/fh` and tells you when that folder is not on your `PATH`. It replaces a link that is already there, and leaves a real `fh` file alone.
+
+```bash
+fh             # opens the app window; while the app runs, brings its window to the front and exits
+fh --browser   # opens the UI in a browser tab instead, with the app running or not
+```
+
+An `fh` built without the app (`make install`, the release archives) opens a browser tab for both commands.
+
 Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-bar menu stops them. The app is new ([#382](https://github.com/philipsahli/fullharness/issues/382)): releases and Homebrew still install the browser-tab `fh`.
+
+While a Session is Starting, Working or Waiting, or an Autopilot turn runs, **Quit fh** and Cmd+Q first show the window with a list of them; fh quits when you pick **Quit**. With nothing running it quits at once. Ctrl+C in the terminal that started the app never asks.
+
+To put the app on another Mac, pack it into a disk image. The `fh.app` inside runs on Apple Silicon and Intel:
+
+```bash
+make dmg   # built dist/fh_0.2.2.dmg   (at the tag v0.2.2; between tags the name is longer)
+```
+
+Open the DMG and drag `fh.app` onto **Applications**. The app is not signed with an Apple Developer ID, so macOS blocks a copy that came from another Mac or a download the first time you open it. On macOS 15 or later:
+
+1. Open `fh.app`. macOS says it could not verify the app. Choose **Done**.
+2. Open **System Settings → Privacy & Security** and scroll down to **Security**.
+3. Choose **Open Anyway** next to the note about fh, and confirm with your password or Touch ID.
+
+On macOS 14, Control-click `fh.app` and choose **Open** instead.
+
+On either version, you can also remove the quarantine flag in a terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/fh.app   # prints nothing; fh.app now opens
+```
 
 ## Configuration / Usage
 
@@ -547,7 +578,8 @@ Flags override the config file:
 | Flag | Effect |
 | --- | --- |
 | `--port N` | Listen on port `N` instead. |
-| `--no-open` | Print the URL instead of opening the browser. |
+| `--no-open` | Print the URL instead of opening the browser. The app starts with its window hidden. |
+| `--browser` | Open the UI in a browser tab, also when this `fh` is the app. |
 | `--dir PATH` | Use another config and state folder. |
 | `--verbose` | Log at debug level. |
 

@@ -5,7 +5,13 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import { shortcutLabel, useEventChannel, type Connection, type Notify } from "./events";
+import {
+  shortcutLabel,
+  useEventChannel,
+  type Connection,
+  type Notify,
+  type Snapshot,
+} from "./events";
 import { Projects } from "./Projects";
 import { Conversation, Inbox, NewSession, SessionList, type StartFrom } from "./Sessions";
 import { Switcher } from "./Switcher";
@@ -15,6 +21,7 @@ import { Roadmap } from "./Roadmap";
 import { awaitingUser } from "./StopPoints";
 import { openExternal, useExternalLinks } from "./external";
 import { useInAppWindow, useOpenSessionFromApp } from "./appWindow";
+import { QuitWarning } from "./Quit";
 
 // The header tabs in screen order: the header renders them from this list,
 // ArrowLeft/ArrowRight step through it, and View comes from it, so a new
@@ -155,6 +162,7 @@ export function App() {
       </header>
       <ConnectionBanner conn={conn} />
       <MergeDialogHost />
+      <QuitWarning />
       {switcher && snapshot && (
         <Switcher
           sessions={snapshot.sessions}
@@ -193,6 +201,7 @@ export function App() {
             />
           )}
           {snapshot && <Projects projects={snapshot.projects} sessions={snapshot.sessions} />}
+          {snapshot && <Version version={snapshot.version} channel={snapshot.channel} />}
         </nav>
         <main className="main" role="tabpanel" aria-labelledby={`tab-${view}`}>
           {view === "sessions" && sessionsView()}
@@ -291,6 +300,18 @@ function Tab(props: {
     >
       {props.children}
     </button>
+  );
+}
+
+// Version is the one place the UI says which fh runs: the line a bug report
+// quotes. Only the beta Release channel is named; stable is the default, and
+// a source build's version already says what it is.
+function Version(props: { version: string; channel: Snapshot["channel"] }) {
+  return (
+    <p className="version" aria-label="fh version">
+      fh {props.version}
+      {props.channel === "beta" && <span className="tag">beta</span>}
+    </p>
   );
 }
 

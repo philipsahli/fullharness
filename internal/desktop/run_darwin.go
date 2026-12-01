@@ -42,6 +42,11 @@ func Run(cfg Config) error {
 	opts := cfg.Options
 	opts.OpenBrowser = func(u string) { url = cfg.MapURL(u) }
 	notes := notifyThroughApp(&opts)
+	quit := &quitter{}
+	opts.Quit = quit.now
+	// The fh command, typed while this app runs, asks for the window.
+	var shower windowShower
+	opts.ShowWindow = shower.show
 	inst, err := app.Start(context.Background(), opts)
 	if err != nil {
 		alert(err)
@@ -58,6 +63,11 @@ func Run(cfg Config) error {
 			// Closing the window keeps fh and its Sessions running.
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
+		// Quit fh and Cmd+Q ask first while Sessions run (quit_darwin.go).
+		ShouldQuit: func() bool { return quit.should(inst) },
+		// Wails' own handler quits through ShouldQuit, which would answer
+		// Ctrl+C with the Quit warning; quit.onSignals quits at once.
+		DisableDefaultSignalHandler: true,
 		// Quit fh, Cmd+Q and a signal all end here, once. When Start handed
 		// off to another fh, Close does nothing and that fh keeps running.
 		OnShutdown: func() {
@@ -93,6 +103,9 @@ func Run(cfg Config) error {
 		show()
 		window.ExecJS(openSessionJS(session))
 	})
+	quit.ready(wails.Quit, show)
+	quit.onSignals()
+	shower.set(show)
 	// A click on the Dock icon while the window is hidden.
 	wails.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
 		show()
@@ -100,6 +113,7 @@ func Run(cfg Config) error {
 
 	menu := wails.NewMenu()
 	menu.Add("Open fh").OnClick(func(*application.Context) { show() })
+	menu.Add("Install command-line tool").OnClick(func(*application.Context) { installCLI(wails) })
 	menu.AddSeparator()
 	menu.Add("Quit fh").OnClick(func(*application.Context) { wails.Quit() })
 	wails.SystemTray.New().SetTemplateIcon(trayIcon).SetMenu(menu)
