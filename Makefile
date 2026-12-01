@@ -83,7 +83,7 @@ ui: web-deps
 	touch web/dist/.gitkeep  # vite empties dist/; keep the placeholder go:embed needs
 
 build: ui
-	go build -o bin/fh ./cmd/fh
+	go build -ldflags "-X main.version=$(VERSION)" -o bin/fh ./cmd/fh
 
 # app packs the window build of fh into a bundle by hand: a binary, an
 # Info.plist and an icon are all a .app needs, so the wails3 CLI stays out of

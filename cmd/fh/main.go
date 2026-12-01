@@ -15,8 +15,10 @@ import (
 	"github.com/philipsahli/fullharness/internal/app"
 )
 
-// version is set by GoReleaser at release (-X main.version); a source build
-// says "dev".
+// version is stamped at build time (-X main.version): GoReleaser sets the
+// release tag without its v, make build and make app set git describe. A
+// plain go build says "dev". fh reads its Release channel from it
+// (internal/version).
 var version = "dev"
 
 func main() {
@@ -56,6 +58,7 @@ func run() error {
 	}
 	opts := app.Options{
 		Dir:          *dir,
+		Version:      version,
 		Dev:          *dev,
 		Verbose:      *verbose,
 		Stderr:       os.Stderr,
