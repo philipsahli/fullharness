@@ -27,6 +27,9 @@ type config struct {
 	Agents map[string]agent.Override `toml:"agents"`
 	// Classifier sets the turn-end classifier's Provider (ADR-0010).
 	Classifier classifierConfig `toml:"classifier"`
+	// UpdateCheck = false stops fh from asking GitHub for newer releases, so
+	// it shows no Update notice (#390). Unset means it asks.
+	UpdateCheck *bool `toml:"update_check"`
 }
 
 // classifierConfig is [classifier]. Command runs with the Agent's last

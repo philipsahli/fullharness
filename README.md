@@ -214,9 +214,12 @@ fh reads `~/.config/fullharness/config.toml`. fh never writes this file, so your
 ```toml
 port = 4815               # the port fh listens on
 scan_folder = "~/work"    # where Add Project looks for git repositories to suggest
+update_check = false      # never ask GitHub for newer releases (default: true)
 ```
 
 `scan_folder` suggestions go two levels deep, so both `~/work/<name>` and `~/work/<org>/<name>` show up. fh never adds a Project on its own.
+
+An fh installed from a release asks GitHub at launch and every 24 hours whether a newer release exists. If one does, a banner says "Update to vX"; in the app, the menu-bar menu says it too. The **×** hides both until fh starts again. **Skip this version** hides them until a release newer than that one is out. An fh built from source never asks.
 
 fh keeps what it needs across restarts in `~/.config/fullharness/state.json`, which has a `schema_version`. An fh older than the one that wrote the file refuses to start and names both versions: update fh, or start it with `--dir` on another folder.
 
