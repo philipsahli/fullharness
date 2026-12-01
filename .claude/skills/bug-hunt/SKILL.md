@@ -1,7 +1,7 @@
 ---
 name: bug-hunt
 description: Hunt fh for critical bugs a user would notice (lost work, a wrong action on their behalf, a dead end, a screen that states something false), reproduce each one, and report them ranked. Use when the user asks for a bug hunt or a live pass, or wants fh checked before a release.
-argument-hint: "[journey group, screen, or PR number to focus on]"
+argument-hint: "[journey group, screen, PR number, or a symptom you have seen]"
 ---
 
 # Bug hunt
@@ -43,28 +43,43 @@ Done when you hold the list of open bug titles.
 
 ## 2. Find suspects
 
-Start one read-only subagent per journey group, all in one message. With a focus argument, start only the matching group; for a PR number, the groups its diff touches.
+Start read-only subagents, all in one message. How many depends on the argument:
+
+- **No argument**: one subagent per journey group in the table.
+- **A group or a screen**: three subagents on that group, one per **lens** below. One subagent on one group reads too little: the first Inbox hunt found 2 bugs with one subagent, and three lenses then found 5 more.
+- **A PR number**: one subagent per group its diff touches.
+- **A symptom**, such as "the board does not show all things": two subagents on the group that owns the screen, one on the Go side that reads and builds the data, one on the React side that draws it. Quote the symptom to both.
 
 | Group | Journeys | Start reading in |
 | --- | --- | --- |
 | Sessions | start, prompt, Queued message, Cancel, permission answer, Reopen, Close | `web/src/Sessions.tsx`, `internal/app/sessions_api.go`, `internal/session`, `internal/worktree` |
-| Inbox | Approve spec, Screenshot review, Stuck after rework | `web/src/StopPoints.tsx`, `web/src/ScreenshotReview.tsx`, `internal/app/stop_points.go`, `internal/tracker/write.go` |
+| Inbox | permission requests and the Inbox count, Approve spec, Screenshot review, Stuck after rework | `Inbox` and `PermissionCard` in `web/src/Sessions.tsx`, `web/src/StopPoints.tsx`, `web/src/ScreenshotReview.tsx`, `internal/app/stop_points.go`, `internal/app/screenshot_review.go`, `internal/session` |
 | Autopilot | on and off, unattended turns, Autopilot status and history | `web/src/Projects.tsx`, `internal/app/autopilot.go`, `internal/autopilot` |
 | Factory | board, Mark ready, Roadmap move, Merge PR, Remove Worktree, add and remove Project | `web/src/Board.tsx`, `web/src/Roadmap.tsx`, `web/src/Merge.tsx`, `internal/app/board_api.go`, `internal/app/merge.go` |
 | App shell | launch and second launch, connection banner, Switcher, Notifications, Quit warning, restart with saved state | `web/src/App.tsx`, `web/src/Switcher.tsx`, `web/src/Quit.tsx`, `internal/app/app.go`, `internal/state` |
 
-Give each subagent its row, the whole filter section, the open bug titles, and this list of where user-visible bugs in fh have come from:
+The three lenses for one group:
+
+- **Items and counts**: every kind of item the screen lists, what each button does, and whether counts and statuses agree with the list. Double-clicks belong here.
+- **Time and clients**: the same screen after a reload, in a second tab, after the connection drops, and after fh restarts in the middle of a turn or an action.
+- **Actions that half-fail**: each action as its steps (tracker write, history, the turn it starts), with one step failing, or with the Session it needs busy, Exited or Closed.
+
+Give each subagent its row or lens, the whole filter section, the open bug titles, and this list of where user-visible bugs in fh have come from:
 
 - A failed read shown as empty data: `get()` in `web/src/api.ts` returns `undefined` on every failure (#77).
 - A failed save the user never hears about: persist errors go only to `fh.log`.
 - One fact derived in two places that can disagree, such as a status in the rail and in the Inbox (#307).
 - An action in two steps where the second can fail after the first was saved.
+- A turn end that Autopilot credits to the wrong turn, because the user and Autopilot both use one Session.
 - State after a reload, in a second tab, or after fh restarts in the middle of an action.
 - A Worktree folder or branch that was removed outside fh (#62).
+- A list that is cut or filtered without saying so.
 
-Ask each for at most 5 suspects, strongest first. Each suspect is: the user does X, expects Y, gets Z; the cause at `file:line`; and the steps to reproduce it with a fake Agent and a fake `gh`.
+Ask each for at most 6 suspects, strongest first. Each suspect is: the user does X, expects Y, gets Z; the cause at `file:line`; and the steps to reproduce it with a fake Agent and a fake `gh`, starting from a named existing test.
 
-Done when every subagent has answered and you have dropped the suspects that match an open bug or fail the filter.
+Ask each for its **rejected** candidates too, one line each with the reason, and with BORDERLINE on those where a reasonable person could disagree. A subagent reads the filter more narrowly than the user does. Reproduce a BORDERLINE candidate when it would be a dead end or a wrong action if true.
+
+Done when every subagent has answered and you have dropped the suspects that match an open bug or fail the filter. Start reproducing as soon as the first subagent answers.
 
 ## 3. Reproduce every suspect
 
@@ -82,12 +97,14 @@ For each suspect, write `web/e2e/hunt-<slug>.spec.ts` that walks the suspect's s
 cd web && npx playwright test --project=chromium e2e/hunt-<slug>.spec.ts
 ```
 
-Before `fh.dispose()`, save a screenshot outside the repo and read `fh.log` in `fh.dir` for the matching lines.
+Make one run give all the evidence: assert with `expect.soft`, print the Inbox or row text and the Session states, and before `fh.dispose()` save a screenshot outside the repo, the answer of `/api/autopilot?project=<path>` and the matching lines of `fh.log` in `fh.dir`. A run often shows a different failure than the subagent predicted; report what the run showed.
+
+For a symptom on the board or the Roadmap, also show the user's real tracker data through the fake `gh`. Save the answers of fh's two reads to files outside the repo (the GraphQL issues query in `internal/tracker/gh.go`, run with `gh api graphql --paginate --slurp`, and its `gh pr list` line), copy them over `issues.json` and `prs.json` in the fake's folder, and compare `/api/board` and `/api/roadmap` with the issue list: open issues shown nowhere, issues with the `spec` label that are not a Feature, Features made from issues without it. These two reads are the only real `gh` calls a hunt makes.
 
 Give each suspect one outcome:
 
 - **Reproduced**: the test fails on the expected assertion and the screenshot shows what the user gets. It is a bug.
-- **Likely**: the code path is plain but the harness cannot reach it. This covers the tray menu, the native window, the real Quit path (`quit.spec.ts` only simulates it), and anything that needs a real Agent or a real GitHub write. Say what stopped you and the manual steps that would confirm it.
+- **Likely**: the code path is plain but the harness cannot reach it. This covers the tray menu, the native window, the real Quit path (`quit.spec.ts` only simulates it), and anything that needs a real Agent or a real GitHub write. Say what stopped you and the manual steps that would confirm it. For a suspect that depends on what a real Agent sends, read the Agent's adapter source in the npm cache and reproduce fh's half with the fake Agent.
 - **Dropped**: the test passes, or the behaviour is intended.
 
 Done when every suspect has an outcome and `git status --short web/e2e` prints nothing: delete every `hunt-*.spec.ts`.
@@ -100,6 +117,8 @@ List the bugs in chat, Critical first, then Likely ones. For each:
 - Critical or Major, and one line each for what the user does, expects and gets.
 - Reproduced or Likely, with the screenshot path or the missing manual step.
 - The cause at `file:line`.
+
+Then list the BORDERLINE candidates you did not reproduce, one line each with the reason they were rejected, so the user can overrule the filter.
 
 Close with one line of counts: suspects, reproduced, likely, dropped. A hunt that finds no bug says so in one sentence; that is a valid result.
 
