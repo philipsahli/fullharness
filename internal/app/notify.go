@@ -32,18 +32,18 @@ type Notification struct {
 // notification. The macOS app shows them all itself (Options.Notify).
 // Nothing for the Session you're looking at.
 type notifier struct {
-	srv *server.Server
-	log *slog.Logger
-	app func(Notification) error // nil outside the macOS app
+	srv  *server.Server
+	log  *slog.Logger
+	show func(Notification) error // Options.Notify; nil outside the macOS app
 
-	appOff sync.Once // logs the first Notification the app did not show
+	showFailed sync.Once // logs the first Notification the app did not show
 
 	mu   sync.Mutex
 	last map[string]time.Time // Session ID → last notification
 }
 
-func newNotifier(srv *server.Server, log *slog.Logger, app func(Notification) error) *notifier {
-	return &notifier{srv: srv, log: log, app: app, last: map[string]time.Time{}}
+func newNotifier(srv *server.Server, log *slog.Logger, show func(Notification) error) *notifier {
+	return &notifier{srv: srv, log: log, show: show, last: map[string]time.Time{}}
 }
 
 func (n *notifier) enteredWaiting(sum session.Summary, what string, viewed bool) {
@@ -58,7 +58,7 @@ func (n *notifier) enteredWaiting(sum session.Summary, what string, viewed bool)
 	n.last[sum.ID] = time.Now()
 	n.mu.Unlock()
 
-	if n.app != nil {
+	if n.show != nil {
 		// Its own goroutine: the first Notification asks macOS for
 		// permission and waits for the user's answer.
 		go n.throughApp(Notification{Session: sum.ID, Title: sum.Title, Body: what})
@@ -79,15 +79,15 @@ func (n *notifier) enteredWaiting(sum session.Summary, what string, viewed bool)
 // throughApp hands note to the macOS app.
 func (n *notifier) throughApp(note Notification) {
 	n.log.Debug("Notification goes to the app", "session", note.Session)
-	err := n.app(note)
+	err := n.show(note)
 	if err == nil {
 		return
 	}
 	// Mostly the user refused Notifications in System Settings. That is
 	// their choice, so it is said once, not once per Notification. fh goes
 	// on asking the app, because the user can allow them at any time.
-	n.appOff.Do(func() {
-		n.log.Info("fh shows no Notifications; allow them for fh in System Settings > Notifications", "err", err)
+	n.showFailed.Do(func() {
+		n.log.Info("fh could not show a Notification, and says so only once; if you refused them, allow fh in System Settings > Notifications", "err", err)
 	})
 	n.log.Debug("the app did not show a Notification", "session", note.Session, "err", err)
 }

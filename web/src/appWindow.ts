@@ -7,15 +7,15 @@ import { useEffect, useSyncExternalStore } from "react";
 
 // The app marks its window (window.fhWindow, see external.ts) after the page
 // has loaded, which is after the first render, and sends this event with it.
-const marked = "fh:window";
+const windowMarked = "fh:window";
 
 // The app sends this when the user clicks a Notification; detail is the
 // Session's ID.
 const openSession = "fh:open-session";
 
 function onMarked(changed: () => void) {
-  window.addEventListener(marked, changed);
-  return () => window.removeEventListener(marked, changed);
+  window.addEventListener(windowMarked, changed);
+  return () => window.removeEventListener(windowMarked, changed);
 }
 
 // useInAppWindow reports whether the page runs in fh's own window.

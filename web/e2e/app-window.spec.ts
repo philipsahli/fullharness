@@ -50,8 +50,11 @@ test("a click on the app's Notification opens its Session", async ({ page }) => 
     await form.getByRole("button", { name: "Start Session" }).click();
     const session = page.getByRole("region", { name: /^Session / });
     await expect(session).toBeVisible();
-    await page.getByRole("tab", { name: /Inbox/ }).click(); // look elsewhere
+    // Look elsewhere: the Sessions view now holds the New Session dialog, not
+    // the Session, and another view is in front.
+    await page.getByRole("button", { name: "+ New Session" }).click();
     await expect(session).toBeHidden();
+    await page.getByRole("tab", { name: /Inbox/ }).click();
     const id = await page.evaluate(async () => {
       const state = (await (await fetch("/api/state")).json()) as { sessions: { id: string }[] };
       return state.sessions[0].id;

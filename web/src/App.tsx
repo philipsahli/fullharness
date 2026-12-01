@@ -44,27 +44,29 @@ export function App() {
   );
   // A Session started Waiting while nobody looks at it. Every open tab shows
   // it; the tag makes the browser keep one per Session, not one per tab.
-  const showNotification = useCallback((n: Notify) => {
-    if (!("Notification" in window) || Notification.permission !== "granted") return;
-    const note = new Notification(n.title, { body: n.body, tag: n.session });
-    note.onclick = () => {
-      window.focus();
-      setView("sessions");
-      setOpened(n.session);
-      note.close();
-    };
+  // A click on a Notification shows its Session.
+  const openSession = useCallback((session: string) => {
+    setView("sessions");
+    setOpened(session);
   }, []);
+  const showNotification = useCallback(
+    (n: Notify) => {
+      if (!("Notification" in window) || Notification.permission !== "granted") return;
+      const note = new Notification(n.title, { body: n.body, tag: n.session });
+      note.onclick = () => {
+        window.focus();
+        openSession(n.session);
+        note.close();
+      };
+    },
+    [openSession],
+  );
   const [conn, update, reconnect] = useEventChannel(showNotification);
   // In fh's own window the app shows the Notifications, under fh's name. The
   // webview has a Notification API too, so without this the button would
   // offer a second, browser-style permission that nothing uses.
   const inAppWindow = useInAppWindow();
-  useOpenSessionFromApp(
-    useCallback((session: string) => {
-      setView("sessions");
-      setOpened(session);
-    }, []),
-  );
+  useOpenSessionFromApp(openSession);
 
   const [switcher, setSwitcher] = useState(false);
   // A Feature the Roadmap's Open, or a Ticket a Switcher pick, asked the

@@ -16,10 +16,10 @@ import (
 	"github.com/philipsahli/fullharness/internal/app"
 )
 
-// notes shows Notifications through macOS's notification centre, so they
+// notificationCentre shows Notifications through macOS's notification centre, so they
 // carry fh's name and icon and a click comes back to fh. osascript, which
 // the CLI uses, shows them under Script Editor's name and gets no click.
-type notes struct {
+type notificationCentre struct {
 	svc *notifications.NotificationService
 	// asking is held while macOS asks the user to allow Notifications.
 	asking sync.Mutex
@@ -48,20 +48,20 @@ const announceWindow = `window.dispatchEvent(new Event("fh:window"));` +
 // The service is started here and not as a Wails service: Wails ends the app
 // when a service fails to start, and fh has to know before app.Start whether
 // it shows Notifications itself.
-func notifyThroughApp(opts *app.Options) *notes {
+func notifyThroughApp(opts *app.Options) *notificationCentre {
 	svc := notifications.New()
 	if err := svc.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		fmt.Fprintf(os.Stderr, "fh: Notifications come from osascript, not from the app: %v\n", err)
 		return nil
 	}
-	n := &notes{svc: svc}
+	n := &notificationCentre{svc: svc}
 	opts.Notify = n.show
 	return n
 }
 
 // show is app.Options.Notify. The first call asks the user for permission
 // and waits for the answer, up to three minutes (Wails' limit).
-func (n *notes) show(note app.Notification) error {
+func (n *notificationCentre) show(note app.Notification) error {
 	allowed, err := n.svc.CheckNotificationAuthorization()
 	if err != nil {
 		return err
@@ -95,11 +95,13 @@ func (n *notes) show(note app.Notification) error {
 }
 
 // onClick calls open with the Session ID when the user clicks a Notification.
-func (n *notes) onClick(open func(session string)) {
+func (n *notificationCentre) onClick(open func(session string)) {
 	if n == nil {
 		return
 	}
 	n.svc.OnNotificationResponse(func(r notifications.NotificationResult) {
+		// An error means Wails could not read macOS's answer, so there is
+		// no Session to open; the user opens it from the window instead.
 		if r.Error != nil || r.Response.ActionIdentifier != notifications.DefaultActionIdentifier {
 			return
 		}
@@ -113,9 +115,6 @@ func (n *notes) onClick(open func(session string)) {
 // (web/src/appWindow.ts). The ID goes in as a JSON string, so its text
 // can't change the script.
 func openSessionJS(session string) string {
-	id, err := json.Marshal(session)
-	if err != nil {
-		return ""
-	}
+	id, _ := json.Marshal(session) // a string always encodes
 	return `window.dispatchEvent(new CustomEvent("fh:open-session", {detail: ` + string(id) + `}));`
 }
