@@ -13,6 +13,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/classify"
 	"github.com/philipsahli/fullharness/internal/project"
 	"github.com/philipsahli/fullharness/internal/server"
+	"github.com/philipsahli/fullharness/internal/starter"
 	"github.com/philipsahli/fullharness/internal/tracker"
 )
 
@@ -52,12 +53,19 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			}
 			prompt = withReviewNote(prompt, s.Skill, s.Note)
 			link := s.Link
-			req := newSession{Project: s.Project, Agent: s.Agent, Prompt: prompt, Link: &link, autopilot: true}
-			req.Worktree, req.Branch = d.worktreeFor(s.Project, s.Branch)
-			sum, err := d.start(req)
+			req := starter.Request{Project: s.Project, Agent: s.Agent, Prompt: prompt, Link: &link, Autopilot: true}
+			branch := s.Branch
+			if branch == "" {
+				branch = featureBranch(s.Project, s.Link.Feature)
+			}
+			req.Worktree, req.Branch = d.worktreeFor(s.Project, branch)
+			sum, err := d.start.Start(req)
 			return sum.ID, err
 		},
 		FollowUp: func(id, skill, ref, note string) error {
+			if skill == autopilot.SkillRework {
+				return d.sessions.Prompt(id, autopilot.ReworkPrompt(ref))
+			}
 			det, err := d.sessions.Get(id)
 			if err != nil {
 				return err
@@ -79,11 +87,11 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 // skillPrompt is the prompt that runs skill on ref with Agent agentID, as
 // the board's buttons write it.
 func (d sessionDeps) skillPrompt(agentID, skill, ref string) (string, error) {
-	i := slices.IndexFunc(d.agents, func(a agent.Definition) bool { return a.ID == agentID })
-	if i < 0 {
+	a, ok := d.start.Agent(agentID)
+	if !ok {
 		return "", errors.New("no Agent " + agentID)
 	}
-	cmd, _, err := d.skillCommand(d.agents[i], skill)
+	cmd, _, err := d.start.SkillCommand(a, skill)
 	if err != nil {
 		return "", err
 	}
@@ -107,9 +115,27 @@ func withReviewNote(prompt, skill, note string) string {
 	}
 }
 
+// featureBranchPrefix starts the branch of a Feature's Worktree.
+const featureBranchPrefix = "fh/feature-"
+
+// featureBranch is the branch of the Worktree where a turn of feature with
+// no Ticket branch runs (to-tickets, retro, a Spec's revision), so the doc
+// PRs of two Features never mix (ADR-0020). "" keeps the main tree for a
+// Project on the local tracker: its .scratch files live there, uncommitted,
+// and fh reads the board from there, so a skill writing them in another
+// Worktree would write where fh never looks.
+func featureBranch(project, feature string) string {
+	if kind, _ := tracker.Detect(project); kind != tracker.KindGitHub || feature == "" {
+		return ""
+	}
+	return featureBranchPrefix + feature
+}
+
 // worktreeFor picks where a step runs: the main tree for no branch, the
-// branch's Worktree when it has one, else a new Worktree on the branch.
-func (d sessionDeps) worktreeFor(project, branch string) (worktree, newBranch string) {
+// branch's Worktree when it has one, else a new Worktree on the branch,
+// which worktree.Create makes on the branch if it exists already (its
+// Worktree's folder is gone, or it never had one) or else on a new branch.
+func (d sessionDeps) worktreeFor(project, branch string) (wt, onBranch string) {
 	if branch == "" {
 		return project, ""
 	}

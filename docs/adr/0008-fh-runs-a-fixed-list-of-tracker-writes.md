@@ -1,5 +1,5 @@
 ---
-status: accepted, amends ADR-0004 and ADR-0005, amended by ADR-0009 and ADR-0014
+status: accepted, amends ADR-0004 and ADR-0005, amended by ADR-0009, ADR-0014, ADR-0016 and ADR-0018
 ---
 
 # fullharness runs a fixed list of Issue tracker writes itself
@@ -8,8 +8,10 @@ ADR-0005 allowed one direct write, the Roadmap group. Everything else still mean
 
 | Write | Where in fh |
 |---|---|
-| Merge a PR once every check on it has passed (`gh pr merge` with squash if the repo allows it, else merge, else rebase; no `--delete-branch`, #187) | Ticket row on the Feature page |
-| Close a Spec once all its Tickets are closed | Feature page, Review Stage |
+| Merge a PR once every check on it has passed (`gh pr merge` with squash if the repo allows it, else merge, else rebase; no `--delete-branch`, #187) | Ticket row on the Feature page, the Session's Worktree panel, a Merge PR #N item in the Inbox (from ADR-0016) |
+| Update a PR's branch that is behind (`gh pr update-branch`, from ADR-0016) | Where Merge shows, in place of Merge |
+| Close a Ticket issue that a merged PR doesn't close (from ADR-0016) | Also close #N in the Merge dialog |
+| Close a Spec once all its Tickets are closed | Feature page, Review Stage; a Close Spec #N item in the Inbox (from ADR-0016) |
 | Reopen a Spec that was closed while a Ticket is still open | Feature page warning |
 | Add or remove `ready-for-agent`, `needs-info`, `needs-triage` | Ticket row |
 | Set the Roadmap group (`roadmap:now|next|later`, from ADR-0005) | Roadmap |
@@ -19,6 +21,8 @@ ADR-0005 allowed one direct write, the Roadmap group. Everything else still mean
 | Comment "Screen reviewed in fh" on a PR (`gh pr comment`, from ADR-0014) | Looks good on a Screenshot review Inbox item |
 | Comment on a PR with the user's note (`gh pr comment`, from ADR-0014) | Request changes on a Screenshot review Inbox item |
 | Comment on a Spec issue with the user's note (from ADR-0014) | Reject on an Approve spec item in the Inbox |
+| Comment on a PR with a Review's findings (`gh pr comment`, from ADR-0018) | Post to PR on a Review's findings card |
+| Comment on a Spec issue with a Review's findings (from ADR-0018) | Post to Spec on a Feature's findings card |
 
 Every write is started by the user, and the ones that change code or close work (merge, close or reopen a Spec) ask for confirmation first. Stage is still derived from the tracker, never stored: a write changes the tracker, and the board shows the new Stage on its next read.
 

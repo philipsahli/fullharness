@@ -10,6 +10,11 @@ updates:
     groups:
       go-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # Wails ships a minor release every week, and only the macOS job
+      # compiles the window build (make app). Update it by hand, then run
+      # the app (ADR 0011).
+      - dependency-name: github.com/wailsapp/wails/v3
 
   - package-ecosystem: npm
     directory: /web

@@ -20,7 +20,7 @@ var (
 // Stage (#108, Spec #107). The Feature table is the Board's Feature button;
 // the Ticket table is per Ticket, so Autopilot can run one Ticket at a
 // time. A Stage missing from a table has no next step. Ideas aren't
-// Features yet: they start with grillSkill (internal/app).
+// Features yet: they start with starter.GrillSkill (internal/starter).
 var (
 	featureSteps = map[string]*Step{
 		StageSpec:         {Skill: "to-tickets", Label: "Make tickets"},

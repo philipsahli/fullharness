@@ -1,0 +1,239 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+
+	"github.com/philipsahli/fullharness/internal/autopilot"
+	"github.com/philipsahli/fullharness/internal/project"
+	"github.com/philipsahli/fullharness/internal/server"
+	"github.com/philipsahli/fullharness/internal/tracker"
+)
+
+// Why fh holds Merge back for a PR (ADR-0016), as the API names it.
+const (
+	holdState  = "state"             // not Open, or a Draft
+	holdChecks = "checks"            // checks running, failed, or none
+	holdScreen = "screenshot-review" // a Ticket PR that changes a screen, before Looks good
+	holdHead   = "head"              // the PR moved since the dialog read it
+	holdMethod = "method"            // the repo's merge methods changed since the dialog read them
+	// holdUnknown: fh can't tell yet whether the gates hold (gh or the
+	// board can't be read), so it shows no Merge rather than guess.
+	holdUnknown = "unknown"
+)
+
+// merger merges PRs from the Ticket row and the Session's Worktree panel
+// (#290, ADR-0016).
+type merger struct {
+	reg        *project.Registry
+	boards     *boards
+	changes    *prChanges
+	pilot      *autopilot.Runner
+	background func(func(context.Context))
+}
+
+// hold says why fh won't merge pr in p, with a message for the user;
+// reason is "" when it would. fresh reads the PR's changed files past the
+// cache, as the merge itself does.
+func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fresh bool) (reason, msg string) {
+	name := "PR #" + strconv.Itoa(pr.Number)
+	rec := pr.Record()
+	switch {
+	case rec.State == tracker.PRDraft:
+		return holdState, name + " is a Draft"
+	case rec.State != tracker.PROpen:
+		return holdState, name + " is " + rec.State
+	case rec.Checks == tracker.ChecksRunning:
+		return holdChecks, name + "'s checks are still running"
+	case rec.Checks == tracker.ChecksFailed:
+		return holdChecks, name + " has a failed check"
+	case rec.Checks == "":
+		return holdChecks, name + " has no checks, so none passed"
+	}
+	feature, ticket, ok, read := m.ticketOf(p.Path, pr.Number)
+	switch {
+	case !read:
+		// An unread board can't say whether this is a Ticket PR, which
+		// Screenshot review may hold back.
+		return holdUnknown, "fh can't read this Project's board to tell whether " + name + " is a Ticket's"
+	case !ok:
+		return "", "" // Screenshot review is for Ticket PRs only
+	}
+	var changed tracker.PR
+	if fresh {
+		var err error
+		if changed, err = tracker.FetchPRChanges(ctx, p.Path, pr.Number); err != nil {
+			return holdUnknown, "fh can't tell whether " + name + " changes a screen: " + err.Error()
+		}
+	} else if changed, ok = m.changes.read(ctx, p.Path, pr.Number); !ok {
+		return holdUnknown, "fh can't tell yet whether " + name + " changes a screen"
+	}
+	if changed.ChangesScreen(p.ScreenPaths()) && !m.lookedGood(p.Path, feature, ticket) {
+		return holdScreen, name + " changes a screen: Merge shows after Looks good at Screenshot review"
+	}
+	return "", ""
+}
+
+// ticketOf is the Feature and Ticket whose PRs include PR n, from the
+// cached board; ok is false for a PR of no Ticket. read is false when the
+// Project has a tracker whose board fh can't read now (gh failed), so it
+// can't tell; a Project with no tracker has no Tickets.
+func (m merger) ticketOf(repo string, n int) (feature, ticket string, ok, read bool) {
+	board, read := m.boards.read(repo, false)
+	if !read {
+		kind, _ := tracker.Detect(repo)
+		return "", "", false, kind != tracker.KindGitHub && kind != tracker.KindLocal
+	}
+	for _, f := range board.Features {
+		for _, t := range f.Tickets {
+			if slices.ContainsFunc(t.PRs, func(r tracker.PRRecord) bool { return r.Number == n }) {
+				return f.ID, t.Number, true, true
+			}
+		}
+	}
+	return "", "", false, true
+}
+
+// lookedGood: the user's latest answer at the Ticket's Screenshot review
+// is Looks good, not a later Request changes.
+func (m merger) lookedGood(repo, feature, ticket string) bool {
+	good, ok := m.pilot.AnsweredAt(repo, feature, ticket, autopilot.AnswerLooksGood)
+	changes, asked := m.pilot.AnsweredAt(repo, feature, ticket, autopilot.AnswerRequestChanges)
+	return ok && (!asked || good.After(changes))
+}
+
+// find is PR n among prs.
+func find(prs []tracker.PR, n int) (tracker.PR, bool) {
+	i := slices.IndexFunc(prs, func(p tracker.PR) bool { return p.Number == n })
+	if i < 0 {
+		return tracker.PR{}, false
+	}
+	return prs[i], true
+}
+
+func writeHold(w http.ResponseWriter, reason, msg string) {
+	server.WriteJSON(w, http.StatusConflict, map[string]string{"error": msg, "reason": reason})
+}
+
+func registerMergeRoutes(srv *server.Server, m merger) {
+	// What the Merge dialog shows for PR number: the method, the checks
+	// and the head commit fh merges. A PR fh won't merge answers 409 with
+	// the reason, so the UI shows no Merge button for it.
+	srv.Handle("GET /api/prs/merge", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := m.reg.Get(r.URL.Query().Get("project"))
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		n, err := strconv.Atoi(r.URL.Query().Get("number"))
+		if err != nil {
+			server.WriteError(w, http.StatusBadRequest, "send ?project=…&number=<PR number>")
+			return
+		}
+		prs, ok := m.boards.prs(r.Context(), p.Path)
+		if !ok {
+			server.WriteError(w, http.StatusBadGateway, "fh can't read this Project's PRs")
+			return
+		}
+		pr, ok := find(prs, n)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no PR #"+strconv.Itoa(n))
+			return
+		}
+		if reason, msg := m.hold(r.Context(), p, pr, false); reason != "" {
+			writeHold(w, reason, msg)
+			return
+		}
+		allowed, err := tracker.MergeMethods(r.Context(), p.Path)
+		if err != nil {
+			server.WriteError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		out := map[string]any{"number": pr.Number, "title": pr.Title, "branch": pr.HeadRefName,
+			"head": pr.HeadRefOid, "method": allowed[0], "allowed": allowed, "checks": pr.CheckResults()}
+		if feature, ticket, ok, _ := m.ticketOf(p.Path, n); ok {
+			out["ticket"] = ticket
+			out["looksGood"] = m.lookedGood(p.Path, feature, ticket)
+		}
+		server.WriteJSON(w, http.StatusOK, out)
+	})
+
+	// Merge PR number at head with method, the commit and method the
+	// dialog showed. fh reads the
+	// PR again first and refuses, without calling gh pr merge, unless it
+	// still qualifies. After a merge it steps the Project's Autopilot at
+	// once; it removes no Worktree and closes no Session by itself.
+	srv.Handle("POST /api/prs/merge", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Project string `json:"project"`
+			Number  int    `json:"number"`
+			Head    string `json:"head"`
+			Method  string `json:"method"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Number == 0 || req.Head == "" || req.Method == "" {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>, "head": "<head commit>", "method": "squash|merge|rebase"}`)
+			return
+		}
+		p, ok := m.reg.Get(req.Project)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		// The write runs to the end even if the tab goes away (#215).
+		ctx := context.WithoutCancel(r.Context())
+		prs, err := tracker.FetchPRs(ctx, p.Path)
+		if err != nil {
+			server.WriteError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		pr, ok := find(prs, req.Number)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no PR #"+strconv.Itoa(req.Number))
+			return
+		}
+		if reason, msg := m.hold(ctx, p, pr, true); reason != "" {
+			writeHold(w, reason, msg)
+			return
+		}
+		if pr.HeadRefOid != req.Head {
+			writeHold(w, holdHead, "PR #"+strconv.Itoa(pr.Number)+" has new commits since fh read it: open Merge again")
+			return
+		}
+		allowed, err := tracker.MergeMethods(ctx, p.Path)
+		if err == nil && allowed[0] != req.Method {
+			writeHold(w, holdMethod, "the repo's merge methods changed since fh read them: open Merge again")
+			return
+		}
+		method := req.Method
+		if err == nil {
+			err = tracker.MergePR(ctx, p.Path, pr.Number, method, pr.HeadRefOid)
+		}
+		switch {
+		case errors.Is(err, tracker.ErrNoWrites):
+			server.WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		case err != nil:
+			// A failed merge shows gh's message unchanged (ADR-0016).
+			msg := err.Error()
+			if ge := (*tracker.GhError)(nil); errors.As(err, &ge) {
+				msg = ge.Stderr
+			}
+			server.WriteError(w, http.StatusBadGateway, msg)
+			return
+		}
+		m.boards.expire(p.Path)
+		// The Worktrees show the merged PR before the answer, so "Close
+		// Session and remove Worktree" right after finds the branch merged.
+		if prs, ok := m.boards.prs(ctx, p.Path); ok {
+			m.reg.SetPRs(p.Path, prs)
+		} else {
+			m.reg.FetchPRs(p.Path)
+		}
+		server.WriteJSON(w, http.StatusOK, map[string]any{"method": method, "head": pr.HeadRefOid, "branch": pr.HeadRefName})
+		stepAtOnce(m.reg, m.pilot, m.background, p.Path)
+	})
+}

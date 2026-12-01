@@ -3,8 +3,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-// Git without the developer's own config (signing, hooks, default branch).
-const gitEnv = {
+// Git without the developer's own config (signing, hooks, default branch),
+// and with an identity of its own: a CI runner has none, and git refuses to
+// commit without one.
+export const gitEnv = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
@@ -63,5 +65,12 @@ export function withRemoteBranch(dir: string, branch: string): string {
     cwd: dir,
     env: gitEnv,
   });
+  return dir;
+}
+
+// withWorktree adds a git worktree on a new branch at dir, the way an Agent
+// makes its own (an Agent worktree to fh, which didn't create it).
+export function withWorktree(repo: string, branch: string, dir: string): string {
+  execFileSync("git", ["worktree", "add", "-q", "-b", branch, dir], { cwd: repo, env: gitEnv });
   return dir;
 }

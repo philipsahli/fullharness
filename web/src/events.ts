@@ -13,6 +13,9 @@ export type Worktree = {
   noPR?: boolean;
   main: boolean; // the Project's own tree
   agent: boolean; // not created by fh: fh never starts a Session in it
+  // An Agent worktree inside a Session's Worktree names that Worktree's
+  // path; the rail lists it under the Session, not here (ADR 0019).
+  inside?: string;
   missing: boolean; // git lists it, but its folder is gone
   uncommitted: number;
   ahead: number;
@@ -144,6 +147,13 @@ export type PermissionRequest = {
   createdAt: string;
 };
 
+// InboxItem matches internal/session.InboxItem: one thing that waits for
+// the user's answer. type says which; a permission item carries the
+// request's fields next to it ("kind" there is the tool call's kind). A
+// Child Session request (#318) is to become a second type. Autopilot's Stop
+// points are not here: the Inbox draws them from the Autopilot status.
+export type InboxItem = { type: "permission" } & PermissionRequest;
+
 export type Item =
   | { type: "user" | "agent" | "notice"; text: string }
   | { type: "tool"; tool: Tool }
@@ -152,7 +162,7 @@ export type Item =
 // AutopilotStatus matches internal/autopilot/status.Status: what Autopilot
 // is doing with one Feature (GLOSSARY.md, ADR-0013). fh works out every
 // Feature's Autopilot status, off included; the UI only draws it. The
-// fields the UI doesn't draw yet (session, error, since) are left out.
+// fields the UI doesn't draw yet (error, since) are left out.
 export type AutopilotKind = "off" | "idle" | "running" | "waiting" | "failed" | "done";
 // AutopilotReason is why an Autopilot status is waiting (the Stop point)
 // or off, matching status.Reason.
@@ -164,6 +174,8 @@ export type AutopilotReason =
   | "asking"
   | "stuck"
   | "unsure"
+  | "changes"
+  | "stuck-after-rework"
   | "autopilot-off"
   | "not-in-now";
 export type AutopilotStatus = {
@@ -173,6 +185,7 @@ export type AutopilotStatus = {
   skill?: string;
   ticket?: string;
   reason?: AutopilotReason;
+  session?: string; // the Session the step ran in, or waits in
   tool?: string; // running only: the tool call the turn is on (#205)
   // outsideNow marks a running turn of a Feature that left Roadmap Now
   // (#204): "Session running outside Now" until the turn ends.
@@ -190,7 +203,7 @@ export type Snapshot = {
   launch: string; // random ID of the fh launch; changes on restart
   dev: boolean; // fh --dev: the token survives restarts, so a tab reloads
   sessions: SessionSummary[];
-  inbox: PermissionRequest[]; // open requests, oldest first
+  inbox: InboxItem[]; // open items, oldest first
   projects: Project[];
   autopilot: AutopilotStatus[]; // the Autopilot status of every Feature fh could read
   transcripts: Record<string, Item[]>;
@@ -364,7 +377,7 @@ function apply(snap: Snapshot, ev: Record<string, unknown>): Snapshot {
     case "projects":
       return { ...snap, projects: ev.projects as Project[] };
     case "inbox":
-      return { ...snap, inbox: ev.inbox as PermissionRequest[] };
+      return { ...snap, inbox: ev.inbox as InboxItem[] };
     case "autopilot":
       return { ...snap, autopilot: ev.statuses as AutopilotStatus[] };
     case "reset":

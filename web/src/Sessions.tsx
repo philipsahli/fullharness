@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { command, get } from "./api";
 import { Highlighted, languageOfPath, unfence } from "./Code";
 import { ChangeCounts, Diffs } from "./Diff";
 import { LinkOrText } from "./LinkOrText";
 import { AgentMarkdown } from "./Markdown";
+import { optionIds } from "./optionIds";
 import { PRPart } from "./PR";
+import { MergeButton } from "./Merge";
 import {
   byListOrder,
   loadedConversation,
@@ -14,10 +16,12 @@ import {
   tabID,
 } from "./events";
 import { AgentChip, stateNames } from "./Chips";
+import { useConfirm } from "./Confirm";
 import { StopPoints, awaitingUser } from "./StopPoints";
 import type {
   AutopilotStatus,
   Command,
+  InboxItem,
   Item,
   Link,
   PermissionRequest,
@@ -40,6 +44,7 @@ export function SessionList(props: {
   onNew: () => void;
 }) {
   const sorted = [...props.sessions].sort(byListOrder);
+  const nested = agentWorktreesBySession(sorted, props.projects);
   return (
     <section aria-label="Sessions">
       <h3>Sessions</h3>
@@ -49,7 +54,7 @@ export function SessionList(props: {
       {props.sessions.length === 0 && <p className="empty">No Sessions yet.</p>}
       <ul className="slist">
         {sorted.map((s) => (
-          <li key={s.id}>
+          <li key={s.id} className="fam">
             <button
               type="button"
               className={`srow ${s.state}`}
@@ -66,11 +71,107 @@ export function SessionList(props: {
                 {s.state === "exited" && s.reason && ` · ${s.reason}`}
               </span>
             </button>
+            {nested.has(s.id) && (
+              <ul className="kids">
+                <AgentWorktrees session={s} worktrees={nested.get(s.id)!} />
+              </ul>
+            )}
           </li>
         ))}
       </ul>
     </section>
   );
+}
+
+// agentWorktreesBySession maps a Session id to the Agent worktrees inside
+// its Worktree (Worktree.inside, ADR 0019). When an Exited Session and a
+// new one share the Worktree, they go under the first in list order only,
+// so the rail doesn't list them twice.
+function agentWorktreesBySession(
+  sorted: SessionSummary[],
+  projects: Project[],
+): Map<string, Worktree[]> {
+  const byHolder = new Map<string, Worktree[]>();
+  for (const p of projects) {
+    for (const w of p.worktrees) {
+      if (!w.inside) continue;
+      const key = `${p.path}\n${w.inside}`;
+      byHolder.set(key, [...(byHolder.get(key) ?? []), w]);
+    }
+  }
+  const out = new Map<string, Worktree[]>();
+  for (const s of sorted) {
+    const key = `${s.project}\n${s.worktree}`;
+    const list = byHolder.get(key);
+    if (list) {
+      out.set(s.id, list);
+      byHolder.delete(key);
+    }
+  }
+  return out;
+}
+
+// AgentWorktrees is the collapsed row under a Session for the Agent
+// worktrees its Agent made inside its Worktree, such as Claude Code's
+// .claude/worktrees/agent-*. They are listed only: fh offers no Start, Stop
+// or Remove on them (GLOSSARY: Worktree).
+function AgentWorktrees({
+  session,
+  worktrees,
+}: {
+  session: SessionSummary;
+  worktrees: Worktree[];
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const n = worktrees.length;
+  // Where they sit, relative to the Session's Worktree, when they share one
+  // folder, as they do for Claude Code.
+  const folders = new Set(worktrees.map((w) => dirname(w.path)));
+  const where =
+    folders.size === 1 && dirname(worktrees[0].path).startsWith(`${session.worktree}/`)
+      ? `${basename(session.worktree)}/${dirname(worktrees[0].path).slice(session.worktree.length + 1)}`
+      : basename(session.worktree);
+  return (
+    <li className="awt">
+      <button
+        type="button"
+        className="awt-tog"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="caret" aria-hidden="true">
+          ▸
+        </span>
+        <b>
+          {n} Agent {n === 1 ? "worktree" : "worktrees"}
+        </b>
+        <span>from {session.agentName}</span>
+      </button>
+      {open && (
+        <div id={id}>
+          <ul className="awt-list" aria-label={`Agent worktrees of ${session.title}`}>
+            {worktrees.map((w) => (
+              <li key={w.path} title={w.path}>
+                <i aria-hidden="true" />
+                <span>{basename(w.path)}</span>
+                <span className="tag">read-only</span>
+              </li>
+            ))}
+          </ul>
+          <p className="awt-note">
+            In <span className="mono">{where}</span>. {session.agentName} made them; fh offers no
+            Start, Stop or Remove.
+          </p>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function dirname(path: string): string {
+  return path.slice(0, Math.max(0, path.lastIndexOf("/")));
 }
 
 // linkText names a Session's Feature and Ticket the way its tracker does:
@@ -418,6 +519,9 @@ export function Conversation(props: {
     end.current?.scrollIntoView({ block: "end" });
   }, [items?.length]);
 
+  // Tied to the Session: if another Session is shown while fh asks, the
+  // question goes away with the one it was about.
+  const [ask, confirmDialog] = useConfirm(session.id);
   const reopen = async () => {
     const r = await command(`/api/sessions/${session.id}/reopen`);
     setError(r.ok ? "" : r.error);
@@ -425,7 +529,21 @@ export function Conversation(props: {
   const close = async () => {
     const live = session.state !== "exited";
     // A live Session's Agent is stopped by Close (#1, story 57): ask first.
-    if (live && !window.confirm(`Stop ${session.agentName} and close "${session.title}"?`)) return;
+    if (
+      live &&
+      !(await ask({
+        title: `Close “${session.title}”?`,
+        body: (
+          <>
+            {session.agentName} is stopped first. The Worktree{" "}
+            <span className="mono">{session.worktree}</span> and its commits stay;{" "}
+            {session.agentName} keeps its own history.
+          </>
+        ),
+        action: "Close Session",
+      }))
+    )
+      return;
     const r = await command(`/api/sessions/${session.id}/close`, { confirm: live });
     setError(r.ok ? "" : r.error);
   };
@@ -480,6 +598,17 @@ export function Conversation(props: {
   const [slashOff, setSlashOff] = useState(false); // Escape hides it until the text changes
   const matches = slashMatches(session.commands ?? [], text);
   const showSlash = !slashOff && matches.length > 0;
+  // The Agent can shorten its command list while the list shows; the pick
+  // then falls on the last command left.
+  const picked = Math.min(pick, matches.length - 1);
+  // Option ids let the textarea name the picked option in
+  // aria-activedescendant, so a screen reader hears it while focus stays in
+  // the textarea.
+  const slashId = useId();
+  const slashIds = optionIds(
+    slashId,
+    matches.map((c) => c.name),
+  );
   const choose = (c: Command) => {
     setText(`/${c.name} `);
     setPick(0);
@@ -513,6 +642,7 @@ export function Conversation(props: {
               : ` · started from ${linkText(session.link)}`)}
         </span>
         <BranchLine
+          project={session.project}
           worktree={props.snapshot.projects
             .flatMap((p) => p.worktrees)
             .find((w) => w.path === session.worktree)}
@@ -577,9 +707,10 @@ export function Conversation(props: {
           <ul className="slash" role="listbox" aria-label="Slash commands">
             {matches.map((c, i) => (
               <li
-                key={c.name}
+                key={slashIds[i]}
+                id={slashIds[i]}
                 role="option"
-                aria-selected={i === pick}
+                aria-selected={i === picked}
                 // mousedown, not click: the textarea keeps focus.
                 onMouseDown={(e) => {
                   e.preventDefault();
@@ -604,18 +735,19 @@ export function Conversation(props: {
                 : `Message the Agent${session.commands?.length ? ", or / for its commands" : ""}`
           }
           aria-label="Message"
+          aria-activedescendant={showSlash ? slashIds[picked] : undefined}
           rows={2}
           onKeyDown={(e) => {
             if (showSlash) {
               const n = matches.length;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
-                setPick((pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                setPick((picked + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
                 return;
               }
               if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
                 e.preventDefault();
-                choose(matches[Math.min(pick, n - 1)]);
+                choose(matches[picked]);
                 return;
               }
               if (e.key === "Escape") {
@@ -647,6 +779,7 @@ export function Conversation(props: {
           {error}
         </p>
       )}
+      {confirmDialog}
     </section>
   );
 }
@@ -654,7 +787,7 @@ export function Conversation(props: {
 // BranchLine is the Session header's branch and PR (#129): the branch
 // links to GitHub once origin has it, then the branch's Pull request, or
 // No PR yet. When fh can't know the PR, the PR part is left out.
-function BranchLine({ worktree: w }: { worktree?: Worktree }) {
+function BranchLine({ worktree: w, project }: { worktree?: Worktree; project: string }) {
   if (!w?.branch) return null;
   return (
     <span className="crumb branchline">
@@ -665,7 +798,9 @@ function BranchLine({ worktree: w }: { worktree?: Worktree }) {
       {w.pr && (
         <>
           {" · "}
-          <PRPart pr={w.pr} labelled />
+          <PRPart pr={w.pr} labelled />{" "}
+          {/* The Worktree panel's Merge (#290); the panel itself is #127. */}
+          <MergeButton project={project} pr={w.pr} label={`Merge #${w.pr.number}`} />
         </>
       )}
       {w.noPR && " · No PR yet"}
@@ -866,26 +1001,39 @@ export function PermissionCard({
   );
 }
 
-// Inbox lists every open permission request across Sessions, oldest first.
+// Inbox lists Autopilot's Stop points, then every open Inbox item across
+// Sessions, oldest first.
 export function Inbox(props: {
-  inbox: PermissionRequest[];
+  inbox: InboxItem[];
   autopilot: AutopilotStatus[];
+  sessions: SessionSummary[];
   onOpen: (session: string) => void;
 }) {
-  // Autopilot's Stop points come first: each holds a whole Feature.
+  // Autopilot's Stop points come first: each holds a whole Feature or Ticket.
   const stops = awaitingUser(props.autopilot).length;
   return (
     <section className="panel inbox" aria-label="Inbox">
       <h2>Inbox</h2>
-      <StopPoints statuses={props.autopilot} />
+      <StopPoints statuses={props.autopilot} sessions={props.sessions} onOpen={props.onOpen} />
       {props.inbox.length === 0 && stops === 0 && (
         <p className="empty">Nothing is waiting for your answer.</p>
       )}
-      {props.inbox.map((r) => (
-        <PermissionCard key={r.id} request={r} showSession={() => props.onOpen(r.session)} />
+      {props.inbox.map((item) => (
+        <InboxEntry key={item.id} item={item} onOpen={props.onOpen} />
       ))}
     </section>
   );
+}
+
+// InboxEntry draws one Inbox item by its type. Each type brings its own card
+// and its own answer route.
+function InboxEntry({ item, onOpen }: { item: InboxItem; onOpen: (session: string) => void }) {
+  switch (item.type) {
+    case "permission":
+      return <PermissionCard request={item} showSession={() => onOpen(item.session)} />;
+    default:
+      return null;
+  }
 }
 
 function basename(path: string): string {

@@ -2,10 +2,11 @@ import { test, expect, type Page } from "@playwright/test";
 import { Fh } from "./fh";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { tempRepoWith } from "./repo";
-import { reachScreenshotReview, startScreenshotReview } from "./screens";
+import { tempRepo, tempRepoWith, withOrigin } from "./repo";
+import { fakeGhPath } from "./gh";
+import { reachScreenshotReview, startScreenshotReview, startWithAgentWorktrees } from "./screens";
 
-// Local pixel tests (ADR 0012): ten screens in light and dark, compared with
+// Local pixel tests (ADR 0012): fourteen screens in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -68,7 +69,41 @@ for (const scheme of ["light", "dark"] as const) {
         const dialog = page.getByRole("dialog", { name: "Switcher" });
         await dialog.getByLabel("Find a Session, Ticket or number").fill("#1");
         await expect(dialog.getByRole("option")).toHaveCount(1);
+        await expect(dialog.locator(".pal-foot")).toContainText("cached for 5 min");
         await expect(dialog).toHaveScreenshot(`switcher-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // A closed Ticket after the open one with the same number, dimmed (#255).
+    test("Switcher with a closed item", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = tempRepoWith(
+          "shop",
+          {
+            ".scratch/login/spec.md": "# Login\n",
+            ".scratch/login/issues/01-form.md": ticket("01", "Login form", "None"),
+            ".scratch/search/spec.md": "# Search\n",
+            ".scratch/search/issues/01-box.md":
+              "# 01: Search box\n\n**Blocked by:** None\n\n**Status:** done\n",
+          },
+          path.join(tmpdir(), "fh-visual", slug),
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        await page.keyboard.press("ControlOrMeta+k");
+        const dialog = page.getByRole("dialog", { name: "Switcher" });
+        await dialog.getByLabel("Find a Session, Ticket or number").fill("#1");
+        await expect(dialog.getByRole("option")).toHaveCount(2);
+        await expect(dialog.locator(".pal-foot")).toContainText("1 closed");
+        // The closed row fades in; wait for it to settle.
+        await expect(dialog.locator("li.closed")).toHaveCSS("opacity", "1");
+        await expect(dialog).toHaveScreenshot(`switcher-closed-${scheme}.png`, {
+          mask: dynamic(page),
+        });
       } finally {
         await fh.dispose();
       }
@@ -344,6 +379,26 @@ for (const scheme of ["light", "dark"] as const) {
       }
     });
 
+    // The mockup's "Rail: Agent worktrees under #10, expanded" (#345).
+    test("Rail with Agent worktrees under a Session", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [], agentScript: {} });
+      try {
+        await page.goto(fh.launchURL);
+        await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
+        await startWithAgentWorktrees(page, shopRepo());
+        const sessions = page.getByRole("region", { name: "Sessions" });
+        await expect(sessions.locator(".srow .state")).toHaveText("Idle");
+        await sessions.getByRole("button", { name: /2 Agent worktrees/ }).click();
+        await expect(sessions.getByRole("list", { name: /^Agent worktrees of / })).toBeVisible();
+        await page.mouse.move(900, 700); // no hover on the toggle
+        await expect(
+          page.getByRole("navigation", { name: "Sessions and Projects" }),
+        ).toHaveScreenshot(`rail-agent-worktrees-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
     test("Projects rail with the Add Project form", async ({ page }) => {
       const fh = await Fh.start({ ghPRs: [] });
       try {
@@ -352,6 +407,53 @@ for (const scheme of ["light", "dark"] as const) {
         await projects.getByRole("button", { name: "+ Add Project" }).click();
         await expect(projects.getByRole("form", { name: "Add Project" })).toBeVisible();
         await expect(page).toHaveScreenshot(`projects-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+    test("Merge dialog", async ({ page }) => {
+      // Ticket #11's PR #5, Open with both checks passed (#290).
+      const check = (name: string) => ({
+        name,
+        status: "COMPLETED" as const,
+        conclusion: "SUCCESS",
+      });
+      const PATH = fakeGhPath(
+        [
+          { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
+          { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+        ],
+        {
+          prs: [
+            {
+              number: 5,
+              title: "Login form",
+              headRefName: "11-login-form",
+              state: "OPEN",
+              url: "https://github.com/someone/shop/pull/5",
+              headRefOid: "c0ffee5",
+              statusCheckRollup: [check("ubuntu"), check("macos")],
+            },
+          ],
+        },
+      );
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        await page.locator(".column").getByRole("button", { name: /Login/ }).click();
+        await page.getByRole("button", { name: "Merge", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Merge PR #5" });
+        await expect(dialog.locator(".chk")).toHaveCount(2);
+        await expect(page).toHaveScreenshot(`merge-dialog-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
       } finally {
         await fh.dispose();
       }

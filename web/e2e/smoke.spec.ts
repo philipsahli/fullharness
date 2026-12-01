@@ -28,6 +28,115 @@ test("the token URL opens the empty app shell", async ({ page, fh }) => {
   await expect(page.getByText("No Sessions yet.")).toBeVisible();
 });
 
+// fetchSvg fetches the icon at href from fh and returns its SVG source,
+// failing the test unless fh serves it as SVG.
+async function fetchSvg(page: Page, fh: Fh, href: string): Promise<string> {
+  const res = await page.request.get(new URL(href, fh.origin).toString());
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toContain("image/svg+xml");
+  return res.text();
+}
+
+test("the page links an SVG favicon with a dark variant", async ({ page, fh }) => {
+  await page.goto(fh.launchURL);
+
+  await expect(page).toHaveTitle("fullharness");
+  const icon = page.locator('link[rel="icon"]');
+  await expect(icon).toHaveAttribute("type", "image/svg+xml");
+  const href = await icon.getAttribute("href");
+  expect(href).toBeTruthy();
+
+  const svg = await fetchSvg(page, fh, href!);
+  expect(svg).toContain("#0d6b5f"); // accent
+  expect(svg).toMatch(/@media \(prefers-color-scheme: dark\)[^}]*\{[^}]*#3fb8a5/);
+
+  // The browser can draw it: a malformed SVG is served fine but shows nothing.
+  const width = await page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode().catch(() => {});
+    return img.naturalWidth;
+  }, href!);
+  expect(width).toBeGreaterThan(0);
+});
+
+test("the tab shows the Waiting indicator and count while Sessions are Waiting", async ({
+  page,
+}) => {
+  const fh = await Fh.start({
+    agentScript: {
+      default: [{ permission: { id: "t1", title: "rm -rf build", kind: "execute" } }],
+    },
+  });
+  try {
+    await page.goto(fh.launchURL);
+    await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
+    const icon = page.locator('link[rel="icon"]');
+    await expect(page).toHaveTitle("fullharness");
+    await expect(icon).toHaveAttribute("href", "/favicon.svg");
+
+    // Two Projects, one Session each in its main tree, both asking permission.
+    const started = await page.evaluate(
+      async (repos) => {
+        const post = (path: string, body: unknown) =>
+          fetch(path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+        const codes: number[] = [];
+        for (const repo of repos) {
+          const p = await (await post("/api/projects", { path: repo })).json();
+          const r = await post("/api/sessions", {
+            project: p.path,
+            worktree: p.worktrees[0].path,
+            agent: "claude",
+            prompt: "clean up",
+          });
+          codes.push(r.status);
+        }
+        return codes;
+      },
+      [tempRepo("shop"), tempRepo("billing")],
+    );
+    expect(started).toEqual([201, 201]);
+
+    await expect(page).toHaveTitle("(2) fullharness");
+    await expect(icon).toHaveAttribute("href", "/favicon-waiting.svg");
+    const svg = await fetchSvg(page, fh, "/favicon-waiting.svg");
+    expect(svg).toContain("#ab4f09"); // Waiting colour
+    expect(svg).toMatch(/@media \(prefers-color-scheme: dark\)[\s\S]*#f2a541/); // dark Waiting colour
+
+    // Answered while open, a Session's turn ends seen, so it goes Idle (an
+    // unseen turn end would be Waiting again). Idle Sessions don't count.
+    const conversation = page.getByRole("region", { name: /^Session / });
+    for (const [project, title] of [
+      ["shop", "(1) fullharness"],
+      ["billing", "fullharness"],
+    ]) {
+      await page.getByRole("button", { name: new RegExp(`Waiting ${project}`) }).click();
+      await conversation.getByRole("button", { name: "Allow", exact: true }).click();
+      await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
+      await expect(page).toHaveTitle(title);
+    }
+    await expect(icon).toHaveAttribute("href", "/favicon.svg");
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("an Exited Session leaves the tab without the Waiting indicator", async ({ page }) => {
+  const fh = await Fh.start({ agentScript: { default: [{ exit: 1 }] } });
+  try {
+    const conversation = await startSession(page, fh, "clean up");
+    await expect(conversation.locator(".mhead .state")).toHaveText("Exited");
+    await expect(page).toHaveTitle("fullharness");
+    await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/favicon.svg");
+  } finally {
+    await fh.dispose();
+  }
+});
+
 test("a tab left open across a restart tells the user to run fh", async ({ page, fh }) => {
   await page.goto(fh.launchURL);
   await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
@@ -438,6 +547,116 @@ test("typing / lists the Agent's slash commands; the model and usage show in the
   }
 });
 
+test("the composer's aria-activedescendant names the picked slash command while the list shows", async ({
+  page,
+}) => {
+  const fh = await Fh.start({
+    agentScript: { onStart: [{ commands: ["grill-me", "review", "tdd"] }] },
+  });
+  try {
+    const conversation = await startSession(page, fh);
+
+    const message = conversation.getByLabel("Message");
+    const list = conversation.getByRole("listbox", { name: "Slash commands" });
+    const options = list.getByRole("option");
+    await expect(message).not.toHaveAttribute("aria-activedescendant");
+    await message.fill("/");
+    await expect(options).toHaveCount(3);
+
+    // The picked option is the one the textarea points at.
+    const pointsAt = async (n: number) => {
+      await expect(options.nth(n)).toHaveAttribute("aria-selected", "true");
+      const id = await options.nth(n).getAttribute("id");
+      expect(id).toBeTruthy();
+      await expect(message).toHaveAttribute("aria-activedescendant", id!);
+    };
+    await pointsAt(0);
+    await message.press("ArrowDown");
+    await pointsAt(1);
+    await message.press("ArrowDown");
+    await pointsAt(2);
+    await message.press("ArrowDown"); // wraps
+    await pointsAt(0);
+    await message.press("ArrowUp"); // wraps back
+    await pointsAt(2);
+
+    await message.press("Escape");
+    await expect(list).toHaveCount(0);
+    await expect(message).not.toHaveAttribute("aria-activedescendant");
+
+    await message.fill("/re");
+    await pointsAt(0);
+    await message.press("Enter"); // picking a command hides the list
+    await expect(message).toHaveValue("/review ");
+    await expect(list).toHaveCount(0);
+    await expect(message).not.toHaveAttribute("aria-activedescendant");
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// The Agent can send a shorter command list while the "/" list shows. The
+// pick then falls on the last command left, and aria-activedescendant names
+// that same option, the one with aria-selected="true" (#249).
+test("the picked slash command stays the one the composer names when the Agent's command list shrinks", async ({
+  page,
+}) => {
+  const gate = path.join(tempFolder(), "shrink");
+  const fh = await Fh.start({
+    agentScript: {
+      onStart: [{ commands: ["grill-me", "review", "tdd"] }],
+      default: [{ waitFile: gate }, { commands: ["grill-me"] }],
+    },
+  });
+  try {
+    const conversation = await startSession(page, fh, "go");
+    const message = conversation.getByLabel("Message");
+    const options = conversation
+      .getByRole("listbox", { name: "Slash commands" })
+      .getByRole("option");
+    await message.fill("/");
+    await expect(options).toHaveCount(3);
+    await message.press("ArrowDown");
+    await message.press("ArrowDown");
+    await expect(options.nth(2)).toHaveAttribute("aria-selected", "true");
+
+    writeFileSync(gate, "");
+    await expect(options).toHaveCount(1);
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+    const id = await options.first().getAttribute("id");
+    await expect(message).toHaveAttribute("aria-activedescendant", id!);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// An Agent may list a command name twice; each option still gets its own id,
+// a valid ID reference with no whitespace, so aria-activedescendant names
+// one row.
+test("slash command options have unique ids without whitespace when a name repeats", async ({
+  page,
+}) => {
+  const fh = await Fh.start({
+    agentScript: { onStart: [{ commands: ["review", "review", "tdd"] }] },
+  });
+  try {
+    const conversation = await startSession(page, fh);
+    const message = conversation.getByLabel("Message");
+    const options = conversation
+      .getByRole("listbox", { name: "Slash commands" })
+      .getByRole("option");
+    await message.fill("/");
+    await expect(options).toHaveCount(3);
+    const ids = await options.evaluateAll((els) => els.map((el) => el.id));
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) expect(id).toMatch(/^\S+$/);
+    await message.press("ArrowDown");
+    await expect(message).toHaveAttribute("aria-activedescendant", ids[1]);
+  } finally {
+    await fh.dispose();
+  }
+});
+
 test("a permission request answered in the Inbox is answered in its Session too", async ({
   page,
 }) => {
@@ -631,8 +850,51 @@ test("after a restart a Session can be reopened with its history, then closed", 
     await expect(conversation.getByText("Done, login works.")).toBeVisible();
     await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
 
-    page.once("dialog", (d) => void d.accept()); // confirm stopping the live Agent
-    await conversation.getByRole("button", { name: "Close" }).click();
+    // Closing a live Session asks first, in fh's own dialog (#385): the
+    // macOS app's window has no browser confirm box.
+    const close = conversation.getByRole("button", { name: "Close" });
+    const confirm = page.getByRole("dialog", { name: /^Close “.+”\?$/ });
+    await close.click();
+    await expect(confirm).toContainText("is stopped first. The Worktree");
+    await expect(confirm.getByRole("button", { name: "Close Session" })).toBeFocused();
+
+    // Cancel, Escape and a click outside each leave the Session running and
+    // put focus back on Close.
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(close).toBeFocused();
+
+    // Escape also works after a click on the dialog's text took focus off
+    // its buttons, and Tab brings focus back inside.
+    await close.click();
+    await confirm.getByRole("heading").click();
+    await page.keyboard.press("Tab");
+    await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(confirm).toHaveCount(0);
+    await expect(close).toBeFocused();
+
+    await close.click();
+    await expect(confirm).toBeVisible();
+    await page.mouse.click(5, 5); // the scrim, outside the dialog
+    await expect(confirm).toHaveCount(0);
+    await expect(close).toBeFocused();
+
+    // A drag that starts on the text and ends outside is not a cancel.
+    await close.click();
+    const box = (await confirm.boundingBox())!;
+    await page.mouse.move(box.x + 40, box.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    await expect(confirm).toBeVisible();
+    await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
+
+    // Enter goes ahead: focus starts on the action, and Tab wraps back to it.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(confirm.getByRole("button", { name: "Close Session" })).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(page.getByText("No Sessions yet.")).toBeVisible();
   } finally {
     await fh.dispose();
@@ -1134,6 +1396,49 @@ test("a Worktree fh created is not labelled an Agent worktree", async ({ page })
   }
 });
 
+test("removing a Worktree asks first, in fh's own dialog", async ({ page }) => {
+  const fh = await Fh.start({ agentScript: {} });
+  try {
+    await page.goto(fh.launchURL);
+    await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
+    const projects = page.getByRole("region", { name: "Projects" });
+    await projects.getByRole("button", { name: "+ Add Project" }).click();
+    await projects.getByLabel("Path to a git repository").fill(tempRepo("shop"));
+    await projects.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(projects).toContainText("main tree");
+
+    await page.getByRole("button", { name: "+ New Session" }).click();
+    const form = page.getByRole("form", { name: "New Session" });
+    await form.getByLabel("New branch name").fill("7-login");
+    await form.getByRole("button", { name: "Start Session" }).click();
+    const conversation = page.getByRole("region", { name: /^Session / });
+    await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
+
+    // fh refuses to remove a Worktree with an open Session, so close it first.
+    await conversation.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Close Session" }).click();
+    await expect(page.getByText("No Sessions yet.")).toBeVisible();
+
+    const row = projects.locator(".wt").filter({ hasText: "7-login" });
+    const remove = row.getByRole("button", { name: /^Remove Worktree .*7-login/ });
+    const confirm = page.getByRole("dialog", { name: "Remove Worktree?" });
+    await expect(remove).not.toHaveAttribute("aria-disabled", "true");
+    await remove.click();
+    await expect(confirm).toContainText("Its branch 7-login stays.");
+    // The action deletes a folder, so it is the red button.
+    await expect(confirm.getByRole("button", { name: "Remove Worktree" })).toHaveClass(/danger/);
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(row).toBeVisible();
+
+    await remove.click();
+    await confirm.getByRole("button", { name: "Remove Worktree" }).click();
+    await expect(row).toHaveCount(0);
+  } finally {
+    await fh.dispose();
+  }
+});
+
 test("Start Session on a Startable ticket runs the implement skill, linked to the Ticket", async ({
   page,
 }) => {
@@ -1247,8 +1552,8 @@ test("Grill new idea starts a named Session, and its Spec links in one click", a
 });
 
 // startSession adds a repo as a Project and starts a Session in its main
-// tree with prompt, returning the Session's conversation region.
-async function startSession(page: Page, fh: Fh, prompt: string): Promise<Locator> {
+// tree, with prompt when given, returning the Session's conversation region.
+async function startSession(page: Page, fh: Fh, prompt?: string): Promise<Locator> {
   await page.goto(fh.launchURL);
   await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
   const projects = page.getByRole("region", { name: "Projects" });
@@ -1259,7 +1564,7 @@ async function startSession(page: Page, fh: Fh, prompt: string): Promise<Locator
   await page.getByRole("button", { name: "+ New Session" }).click();
   const form = page.getByRole("form", { name: "New Session" });
   await form.getByRole("radio", { name: /main/ }).check();
-  await form.getByLabel("Starting prompt (optional)").fill(prompt);
+  if (prompt !== undefined) await form.getByLabel("Starting prompt (optional)").fill(prompt);
   await form.getByRole("button", { name: "Start Session" }).click();
   return page.getByRole("region", { name: /^Session / });
 }
