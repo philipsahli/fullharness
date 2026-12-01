@@ -693,7 +693,6 @@ One-time setup, before the first release:
 
 - Create the public repo `philipsahli/homebrew-tap`.
 - Add a fine-grained token with Contents read and write on that repo only, as the Actions secret `HOMEBREW_TAP_GITHUB_TOKEN` on this repo.
-- Require both CI jobs, ubuntu and macOS, in `main`'s branch protection (#37).
 
 ## Community & Support
 
