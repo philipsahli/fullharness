@@ -41,6 +41,8 @@ func Run(cfg Config) error {
 	var url string
 	opts := cfg.Options
 	opts.OpenBrowser = func(u string) { url = cfg.MapURL(u) }
+	quit := &quitter{}
+	opts.Quit = quit.now
 	// The fh command, typed while this app runs, asks for the window.
 	var shower windowShower
 	opts.ShowWindow = shower.show
@@ -60,6 +62,11 @@ func Run(cfg Config) error {
 			// Closing the window keeps fh and its Sessions running.
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
+		// Quit fh and Cmd+Q ask first while Sessions run (quit_darwin.go).
+		ShouldQuit: func() bool { return quit.should(inst) },
+		// Wails' own handler quits through ShouldQuit, which would answer
+		// Ctrl+C with the Quit warning; quit.onSignals quits at once.
+		DisableDefaultSignalHandler: true,
 		// Quit fh, Cmd+Q and a signal all end here, once. When Start handed
 		// off to another fh, Close does nothing and that fh keeps running.
 		OnShutdown: func() {
@@ -90,6 +97,8 @@ func Run(cfg Config) error {
 		window.Show()
 		window.Focus()
 	}
+	quit.ready(wails.Quit, show)
+	quit.onSignals()
 	shower.set(show)
 	// A click on the Dock icon while the window is hidden.
 	wails.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {

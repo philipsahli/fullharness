@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -55,6 +56,11 @@ type Options struct {
 	// app) asks for it through POST /api/open-external, because a webview
 	// follows no link that asks for a new tab. nil leaves that route out.
 	OpenExternal func(url string) error
+	// Quit quits fh once the user confirmed the Quit warning (#386). Only
+	// the macOS app sets it: POST /api/quit calls it, and it must return
+	// without waiting for fh to stop. nil leaves that route out; fh started
+	// from a terminal stops on Ctrl+C.
+	Quit func()
 	// ShowWindow brings fh's own window to the front (the macOS app). The fh
 	// command asks for it through POST /api/show-window when this fh already
 	// runs (ShowRunningWindow). nil leaves that route out: this fh has no
@@ -107,6 +113,8 @@ type Instance struct {
 	sessions *session.Manager
 	projects *project.Registry // waited on at Close for its PR fetches
 	logFile  io.Closer
+	log      *slog.Logger
+	running  func() Running // what a quit would stop (running.go)
 
 	done      chan struct{}
 	stop      chan struct{} // ends the refresh loop
@@ -190,6 +198,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return fail(fmt.Errorf("open fh.log: %w", err))
 	}
 	inst.logFile = logFile
+	inst.log = log
 	logDir := filepath.Join(opts.Dir, "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return fail(err)
@@ -316,6 +325,12 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
 	registerMergeRoutes(srv, merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground})
 	registerAutopilotFlowRoute(srv, reg, boards, sessions, pilot, statuses)
+	titles := &featureTitles{}
+	inst.running = func() Running { return runningNow(reg, sessions, statuses, titles) }
+	registerRunningRoute(srv, inst.running)
+	if opts.Quit != nil {
+		registerQuitRoute(srv, opts.Quit, log)
+	}
 	log.Info("fh started", "version", ver, "port", port, "dir", opts.Dir, "dev", opts.Dev)
 	// Nothing refreshes while no tab is open, so a tab that connects after a
 	// quiet spell gets the last state read, then the current one at once.
@@ -334,7 +349,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	inst.goBackground(func(ctx context.Context) { pilot.Run(ctx, pilotInterval) })
 	inst.goBackground(func(ctx context.Context) {
 		statuses.run(ctx, pilotInterval, func(prev []status.Status) []status.Status {
-			return computeAutopilotStatuses(reg, boards, sessions, pilot, prev)
+			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, prev)
 		}, srv.Broadcast)
 	})
 	statuses.Kick()

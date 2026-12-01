@@ -185,6 +185,8 @@ An `fh` built without the app (`make install`, the release archives) opens a bro
 
 Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-bar menu stops them. The app is new ([#382](https://github.com/philipsahli/fullharness/issues/382)): releases and Homebrew still install the browser-tab `fh`.
 
+While a Session is Starting, Working or Waiting, or an Autopilot turn runs, **Quit fh** and Cmd+Q first show the window with a list of them; fh quits when you pick **Quit**. With nothing running it quits at once. Ctrl+C in the terminal that started the app never asks.
+
 To put the app on another Mac, pack it into a disk image. The `fh.app` inside runs on Apple Silicon and Intel:
 
 ```bash

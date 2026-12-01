@@ -180,6 +180,10 @@ _Avoid_: review (that is `/code-review`), audit, evaluation
 Which releases an installed fullharness follows: **stable** (tags like `v0.3.0`) or **beta** (prerelease tags like `v0.3.0-beta.2`). fh reads it from its own version. A source build (`dev`, or a build between two tags) has no Release channel. See ADR 0011 for how a channel is installed and switched.
 _Avoid_: track, ring, edition, branch (a branch is git)
 
+**Quit warning**:
+The dialog the macOS app shows in its window when the user picks Quit fh or presses Cmd+Q while a Session is Starting, Working or Waiting, or a Feature's Autopilot status is running. It lists those Sessions and Features; fullharness quits only when the user picks Quit; Enter picks Cancel, so Cmd+Q then Enter leaves it running. With nothing running there is no Quit warning, and a signal (Ctrl+C) never shows one. See ADR 0011.
+_Avoid_: quit confirmation, exit dialog, shutdown prompt
+
 **Update notice**:
 The menu-bar item and the UI banner saying that a newer release exists on the user's Release channel. The user can dismiss the banner, or pick "Skip this version", which fh saves in its state. The update itself runs through Homebrew (through winget on Windows, ADR 0021); fullharness never replaces itself.
 _Avoid_: notification (that is a Session's Notification), auto-update, updater

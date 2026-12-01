@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PR } from "./PR";
+import { quitWarningAsked } from "./Quit";
 
 // Worktree and Project match the JSON from internal/worktree and
 // internal/project.
@@ -311,6 +312,10 @@ export function useEventChannel(onNotify?: (n: Notify) => void): [Connection, Up
         const ev = JSON.parse(e.data);
         if (ev.type === "notify") {
           notify.current?.(ev as Notify);
+          return;
+        }
+        if (ev.type === "quit-warning") {
+          quitWarningAsked();
           return;
         }
         if (ev.type !== "snapshot") {
