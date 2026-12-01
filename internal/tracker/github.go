@@ -45,7 +45,10 @@ type Issue struct {
 var triageRoles = []string{"needs-triage", "needs-info", ReadyLabel, "ready-for-human", "wontfix"}
 
 var (
-	partOf     = regexp.MustCompile(`(?i)\bpart of #(\d+)`)
+	// partOf is a line that starts with "Part of #N", after a list marker
+	// or bold at most. The same words inside a sentence are prose about
+	// another issue, not a parent (#430).
+	partOf     = regexp.MustCompile(`(?im)^[ \t>*_-]*part of #(\d+)`)
 	parentHead = regexp.MustCompile(`(?im)^##\s*parent\s*\n+\s*#(\d+)`)
 	// blockerLine is "Blocked by: #3, #5" (bold or not); blockerSection is
 	// a "## Blocked by" heading with "- #3" items below, as /to-tickets
