@@ -123,7 +123,7 @@ install: build
 # DMG_ROOT is the folder that becomes the image's content.
 # The file name has the version without its "v", as GoReleaser names versions.
 # dist/ is also GoReleaser's output folder, which `goreleaser --clean` empties:
-# a release that runs both sets DMG to another path or builds the DMG second.
+# the release sets DMG to a path under bin/release/ (.goreleaser.yaml).
 DMG_STAGE := bin/dmg
 DMG_ROOT  := $(DMG_STAGE)/root
 DMG       ?= dist/fh_$(patsubst v%,%,$(VERSION)).dmg
