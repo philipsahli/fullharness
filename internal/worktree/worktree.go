@@ -23,6 +23,8 @@ import (
 type Worktree struct {
 	Path   string `json:"path"`
 	Branch string `json:"branch"` // empty when HEAD is detached
+	// Head is the commit checked out, as git last listed it.
+	Head string `json:"head"`
 	// URL is the branch's GitHub page, set by package project only when
 	// origin is on GitHub and origin/<Branch> exists as of the last fetch.
 	URL string `json:"url,omitempty"`
@@ -94,6 +96,8 @@ func List(repo string, created func(path string) bool) ([]Worktree, error) {
 		switch {
 		case strings.HasPrefix(line, "worktree "):
 			wts = append(wts, Worktree{Path: strings.TrimPrefix(line, "worktree ")})
+		case strings.HasPrefix(line, "HEAD ") && len(wts) > 0:
+			wts[len(wts)-1].Head = strings.TrimPrefix(line, "HEAD ")
 		case strings.HasPrefix(line, "branch ") && len(wts) > 0:
 			wts[len(wts)-1].Branch = strings.TrimPrefix(line, "branch refs/heads/")
 		}

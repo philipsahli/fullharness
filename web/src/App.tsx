@@ -9,6 +9,7 @@ import { shortcutLabel, useEventChannel, type Connection, type Notify } from "./
 import { Projects } from "./Projects";
 import { Conversation, Inbox, NewSession, SessionList, type StartFrom } from "./Sessions";
 import { Switcher } from "./Switcher";
+import { MergeDialogHost } from "./Merge";
 import { Board, boardProject, type BoardFocus } from "./Board";
 import { Roadmap } from "./Roadmap";
 import { awaitingUser } from "./StopPoints";
@@ -140,6 +141,7 @@ export function App() {
         </div>
       </header>
       <ConnectionBanner conn={conn} />
+      <MergeDialogHost />
       {switcher && snapshot && (
         <Switcher
           sessions={snapshot.sessions}

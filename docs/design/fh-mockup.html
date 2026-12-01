@@ -1528,7 +1528,10 @@ function branchLine(s) {
   const branch = pr || s.git.pushed ? `<a class="ext" href="#">${esc(s.wt)} ↗</a>` : `<span class="mono">${esc(s.wt)}</span>`;
   if (!pr) return `${branch} · <span class="ci none">No PR yet</span>`;
   const state = pr.state || "open", ci = pr.ci;
-  return `${branch} · <a class="ext" href="#">PR #${pr.n} ↗</a> ${PR_STATE[state]}${ci ? ` · checks <span class="ci ${ci}" title="checks ${ci}">${CI_MARK[ci]}</span>` : ""}`;
+  // Until the Worktree panel is built (#127), its Merge shows here, after the PR (#290): the same rule as the Ticket row.
+  const tk = s.fid && s.ticket ? (feat(s.fid).f.tickets || []).find(t => t.n === s.ticket) : null;
+  const merge = tk && state === "open" && (ci === "pass" || pr.updating) ? ` ${mergeAct(s.fid, tk, pr, `Merge #${pr.n}`)}` : "";
+  return `${branch} · <a class="ext" href="#">PR #${pr.n} ↗</a> ${PR_STATE[state]}${ci ? ` · checks <span class="ci ${ci}" title="checks ${ci}">${CI_MARK[ci]}</span>` : ""}${merge}`;
 }
 function renderSession() {
   const s = sess(ui.current), p = proj(s.project), fx = s.fid && feat(s.fid);
@@ -1550,7 +1553,7 @@ function renderSession() {
   const tk = fx && s.ticket ? (fx.f.tickets || []).find(t => t.n === s.ticket) : null;
   const pr = prOf(s), gone = s.folderGone;
   $("#detail").innerHTML = `
-    <p class="later-note" role="note"><b>Later</b> This pane isn't built yet (#127, Out of Scope). The branch and PR show in the Session header line.</p>
+    <p class="later-note" role="note"><b>Later</b> This pane isn't built yet (#127, Out of Scope). The branch, the PR and its Merge button show in the Session header line (#290).</p>
     <section><h3>Worktree${gone ? ` <span class="tag">Proposed — #156</span>` : ""}</h3>
       <dl class="kv"><dt>Path</dt><dd class="mono">${p.name}.worktrees/${s.wt}</dd>
       <dt>Branch</dt><dd class="mono">${s.wt}</dd>${gone ? "" : `<dt>vs main</dt><dd>${s.git.ahead} ahead · ${s.git.behind} behind</dd>`}

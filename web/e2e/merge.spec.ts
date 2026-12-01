@@ -1,0 +1,198 @@
+import { expect, test, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { Fh } from "./fh";
+import {
+  fakeGhMerges,
+  fakeGhPath,
+  setFakeGhAfterMerge,
+  setFakeGhPRs,
+  type GhCheck,
+  type GhPR,
+} from "./gh";
+import { gitEnv, tempRepo, withOrigin } from "./repo";
+
+// Merge a PR from the Ticket row and the Worktree panel (#290, ADR-0016).
+
+const issues = [
+  { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
+  { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+];
+
+const passed = (name: string): GhCheck => ({ name, status: "COMPLETED", conclusion: "SUCCESS" });
+
+// pr is Ticket #11's PR #5 with checks at head.
+function pr(checks: GhCheck[], head = "c0ffee5", state: GhPR["state"] = "OPEN"): GhPR {
+  return {
+    number: 5,
+    title: "Login form",
+    headRefName: "11-login-form",
+    state,
+    url: "https://github.com/someone/shop/pull/5",
+    headRefOid: head,
+    statusCheckRollup: checks,
+  };
+}
+
+// openFeature starts fh with the fake gh on PATH, adds a repo with a
+// GitHub origin and opens the Feature page of Login. It returns the repo.
+async function openFeature(page: Page, fh: Fh): Promise<string> {
+  const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
+  await page.goto(fh.launchURL);
+  const projects = page.getByRole("region", { name: "Projects" });
+  await projects.getByRole("button", { name: "+ Add Project" }).click();
+  await projects.getByLabel("Path to a git repository").fill(repo);
+  await projects.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(projects).toContainText("main tree");
+  await page.getByRole("tab", { name: "Software factory" }).click();
+  await page.locator(".column").getByRole("button", { name: /Login/ }).click();
+  return repo;
+}
+
+const ticketRow = (page: Page) =>
+  page
+    .getByRole("region", { name: "Feature Login" })
+    .getByRole("listitem")
+    .filter({ hasText: "Login form" });
+
+test("no Merge while a check runs; Merge shows once the checks passed", async ({ page }) => {
+  const running: GhCheck = { name: "macos", status: "IN_PROGRESS", conclusion: "" };
+  const PATH = fakeGhPath(issues, { prs: [pr([passed("ubuntu"), running])] });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    const row = ticketRow(page);
+    await expect(row.locator(".checks.running")).toBeVisible();
+    await expect(row.getByRole("button", { name: "Merge" })).toHaveCount(0);
+
+    setFakeGhPRs(PATH, [pr([passed("ubuntu"), passed("macos")])]);
+    await page
+      .getByRole("region", { name: "Software factory" })
+      .getByRole("button", { name: "Refresh" })
+      .click();
+
+    await expect(row.getByRole("button", { name: "Merge" })).toBeVisible();
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("the Merge dialog names the method and the checks, and shows gh's error", async ({ page }) => {
+  const stderr = "GraphQL: Head branch was modified. Review and try the merge again.";
+  const PATH = fakeGhPath(issues, {
+    prs: [pr([passed("ubuntu"), passed("macos")])],
+    mergeFails: stderr,
+  });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    await ticketRow(page).getByRole("button", { name: "Merge" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Merge PR #5" });
+    await expect(dialog.locator(".meth.on")).toHaveText("Squash");
+    await expect(dialog.locator(".meth.no")).toHaveText("Rebase");
+    await expect(dialog.locator(".chk")).toHaveText(["✓ ubuntu", "✓ macos"]);
+    await expect(dialog.getByLabel("What fh runs")).toHaveText(
+      "gh pr merge 5 --squash --match-head-commit c0ffee5",
+    );
+
+    await dialog.getByRole("button", { name: "Merge PR #5" }).click();
+
+    // gh's message as it came, without fh's own words around it.
+    await expect(dialog.getByRole("alert").locator("pre")).toHaveText(stderr);
+    await expect(dialog.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(fakeGhMerges(PATH).trim()).toBe("pr merge 5 --squash --match-head-commit c0ffee5");
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("after a merge, Close Session and remove Worktree does both", async ({ page }) => {
+  const PATH = fakeGhPath(issues, { prs: [pr([passed("ubuntu")])] });
+  const fh = await Fh.start({ env: { PATH }, agentScript: {} });
+  try {
+    const repo = await openFeature(page, fh);
+    // A Session on the PR's branch, with the commit the PR has.
+    const status = await page.evaluate(async (project) => {
+      const r = await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project, branch: "11-login-form", agent: "claude" }),
+      });
+      return r.status;
+    }, repo);
+    expect(status).toBe(201);
+    const wt = path.join(path.dirname(repo), path.basename(repo) + ".worktrees", "11-login-form");
+    writeFileSync(path.join(wt, "form.txt"), "form\n");
+    execFileSync("git", ["-C", wt, "add", "form.txt"], { env: gitEnv });
+    execFileSync("git", ["-C", wt, "commit", "-q", "-m", "Login form"], { env: gitEnv });
+    const head = execFileSync("git", ["-C", wt, "rev-parse", "HEAD"], { env: gitEnv })
+      .toString()
+      .trim();
+    setFakeGhPRs(PATH, [pr([passed("ubuntu")], head)]);
+    setFakeGhAfterMerge(PATH, [pr([passed("ubuntu")], head, "MERGED")]);
+    const board = page.getByRole("region", { name: "Software factory" });
+    // The Merge button reads the PR again once the board brings the new head.
+    const reread = page.waitForResponse((r) => r.url().includes("/api/prs/merge?"));
+    await board.getByRole("button", { name: "Refresh" }).click();
+    await reread;
+
+    await ticketRow(page).getByRole("button", { name: "Merge" }).click();
+    const dialog = page.getByRole("dialog", { name: "Merge PR #5" });
+    await dialog.getByRole("button", { name: "Merge PR #5" }).click();
+    await expect(dialog.getByRole("heading", { name: "Merged PR #5" })).toBeVisible();
+    // fh removes nothing by itself.
+    const projects = page.getByRole("region", { name: "Projects" });
+    await expect(projects).toContainText("11-login-form");
+
+    await dialog.getByRole("button", { name: "Close Session and remove Worktree" }).click();
+
+    await expect(dialog).toContainText("Closed the Session and removed the Worktree");
+    await expect(projects).not.toContainText("11-login-form");
+    const sessions = await page.evaluate(async () => (await fetch("/api/state")).json());
+    expect(sessions.sessions).toHaveLength(0);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("Merge in the Session header merges the Session's PR", async ({ page }) => {
+  const PATH = fakeGhPath(issues, {
+    prs: [pr([passed("ubuntu")])],
+    afterMerge: [pr([passed("ubuntu")], "c0ffee5", "MERGED")],
+  });
+  const fh = await Fh.start({ env: { PATH }, agentScript: {} });
+  try {
+    const repo = await openFeature(page, fh);
+    await page.evaluate(async (project) => {
+      await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project, branch: "11-login-form", agent: "claude" }),
+      });
+    }, repo);
+    await page.getByRole("tab", { name: "Sessions" }).click();
+    await page
+      .getByRole("region", { name: "Sessions" })
+      .getByRole("button", { name: /^11-login-form/ })
+      .click();
+    const header = page.getByRole("region", { name: /^Session / }).locator("header");
+
+    await header.getByRole("button", { name: "Merge #5" }).click();
+    await page
+      .getByRole("dialog", { name: "Merge PR #5" })
+      .getByRole("button", { name: "Merge PR #5" })
+      .click();
+
+    await expect(page.getByRole("heading", { name: "Merged PR #5" })).toBeVisible();
+    expect(fakeGhMerges(PATH).trim()).toBe("pr merge 5 --squash --match-head-commit c0ffee5");
+
+    // Closing the Session takes its page away; the dialog stays to say so.
+    const dialog = page.getByRole("dialog", { name: "Merge PR #5" });
+    await dialog.getByRole("button", { name: "Close Session and remove Worktree" }).click();
+    await expect(dialog).toContainText("Closed the Session and removed the Worktree");
+  } finally {
+    await fh.dispose();
+  }
+});
