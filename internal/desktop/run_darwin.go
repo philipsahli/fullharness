@@ -43,6 +43,9 @@ func Run(cfg Config) error {
 	opts.OpenBrowser = func(u string) { url = cfg.MapURL(u) }
 	quit := &quitter{}
 	opts.Quit = quit.now
+	// The fh command, typed while this app runs, asks for the window.
+	var shower windowShower
+	opts.ShowWindow = shower.show
 	inst, err := app.Start(context.Background(), opts)
 	if err != nil {
 		alert(err)
@@ -96,6 +99,7 @@ func Run(cfg Config) error {
 	}
 	quit.ready(wails.Quit, show)
 	quit.onSignals()
+	shower.set(show)
 	// A click on the Dock icon while the window is hidden.
 	wails.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
 		show()
@@ -103,6 +107,7 @@ func Run(cfg Config) error {
 
 	menu := wails.NewMenu()
 	menu.Add("Open fh").OnClick(func(*application.Context) { show() })
+	menu.Add("Install command-line tool").OnClick(func(*application.Context) { installCLI(wails) })
 	menu.AddSeparator()
 	menu.Add("Quit fh").OnClick(func(*application.Context) { wails.Quit() })
 	wails.SystemTray.New().SetTemplateIcon(trayIcon).SetMenu(menu)
