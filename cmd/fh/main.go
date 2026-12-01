@@ -2,7 +2,9 @@
 // the browser. If fh already runs, it opens a new tab on that instance.
 //
 // Built with the tag "app" on macOS (make app), it shows the UI in its own
-// window with a menu-bar icon instead (ADR 0011); see window.go.
+// window with a menu-bar icon instead (ADR 0011), and when the app already
+// runs it brings that window to the front and exits; see window.go. With
+// --browser that build opens a browser tab like the other.
 package main
 
 import (
@@ -31,6 +33,7 @@ func main() {
 func run() error {
 	port := flag.Int("port", 0, fmt.Sprintf("port to listen on (default: config.toml's port, else %d)", app.DefaultPort))
 	noOpen := flag.Bool("no-open", false, "print the URL instead of opening the browser")
+	browser := flag.Bool("browser", false, "open the UI in a browser tab, also when this fh is the macOS app")
 	uiURL := flag.String("ui-url", "", "open the UI from this origin instead (make dev uses the Vite dev server)")
 	dir := flag.String("dir", "", "config and state folder (default ~/.config/fullharness)")
 	verbose := flag.Bool("verbose", false, "log at debug level")
@@ -70,8 +73,9 @@ func run() error {
 		}
 	})
 	return launch(launchConfig{
-		opts:   opts,
-		noOpen: *noOpen,
+		opts:    opts,
+		noOpen:  *noOpen,
+		browser: *browser,
 		mapURL: func(u string) string {
 			if *uiURL != "" {
 				return withOrigin(u, *uiURL)
@@ -89,6 +93,9 @@ type launchConfig struct {
 	mapURL func(url string) string
 	// noOpen prints the URL instead of showing the UI (--no-open).
 	noOpen bool
+	// browser asks for a browser tab also from the app build (--browser).
+	// The build without a window opens a tab anyway.
+	browser bool
 }
 
 // openURL hands a URL to macOS, which opens it in the default browser or

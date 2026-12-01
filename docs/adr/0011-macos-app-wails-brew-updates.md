@@ -35,7 +35,7 @@ This changes one part of [ADR 0001](./0001-go-binary-with-browser-ui.md): the UI
   - Wails calls that backend experimental in its build file, and its notes (`pkg/application/PUREGO_MACOS.md`) ask for more interactive testing before production.
   - `make app`, `make lint` and `make test` use the cgo backend. A `purego` DMG would ship code that no CI job and no source build runs.
   - Look again when Wails drops the "experimental" label, or when the DMG has to build on a host that is not a Mac.
-- **CLI**: the `fh` binary ships inside the `.app`. `fh` will open or focus the app window, and a planned `fh --browser` flag will keep today's browser-tab behaviour.
+- **CLI**: the `fh` binary ships inside the `.app`. `fh` opens the app window, or, when the app already runs, asks it over `POST /api/show-window` to bring its window to the front and exits. `fh --browser` keeps the browser-tab behaviour.
 - **tar.gz binaries**: `fh_darwin_*.tar.gz` keep being published next to the DMG for users who only want the CLI.
 
 ## Considered options
