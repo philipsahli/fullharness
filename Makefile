@@ -3,6 +3,10 @@
 #             icon (ADR 0011). The same cmd/fh, built with the tag "app",
 #             which compiles in internal/desktop and Wails; needs cgo (Xcode
 #             command-line tools). Open it with `open bin/fh.app`.
+# make dmg:   macOS only. dist/fh_<version>.dmg: a universal fh.app (arm64 and
+#             x86_64) next to a link to /Applications, packed with hdiutil
+#             (ADR 0011). Builds on either kind of Mac; the Xcode
+#             command-line tools compile both architectures.
 # make dev:   Vite dev server on 127.0.0.1:5173 proxied to a Go server on
 #             DEV_PORT, with its own state folder so it never touches a running fh.
 #             scripts/devwatch rebuilds and restarts fh (--dev) on Go changes;
@@ -108,6 +112,42 @@ install: build
 	mkdir -p "$(PREFIX)"
 	install -m 0755 bin/fh "$(PREFIX)/fh"
 	@case ":$$PATH:" in *":$(PREFIX):"*) echo "installed $(PREFIX)/fh" ;; *) echo "installed $(PREFIX)/fh; $(PREFIX) is not on your PATH, add it to run fh" ;; esac
+
+# dmg runs make app once per architecture, so one recipe says what a bundle
+# is, then joins the two binaries with lipo. Both use the cgo backend of
+# Wails: clang from the Xcode command-line tools builds x86_64 on Apple
+# Silicon and arm64 on Intel, so the build needs no cross C toolchain, which
+# was the one reason to try Wails' "purego" backend (ADR 0011).
+#
+# DMG_STAGE is under bin/ and the image under dist/; git ignores both.
+# DMG_ROOT is the folder that becomes the image's content.
+# The file name has the version without its "v", as GoReleaser names versions.
+# dist/ is also GoReleaser's output folder, which `goreleaser --clean` empties:
+# a release that runs both sets DMG to another path or builds the DMG second.
+DMG_STAGE := bin/dmg
+DMG_ROOT  := $(DMG_STAGE)/root
+DMG       ?= dist/fh_$(patsubst v%,%,$(VERSION)).dmg
+
+.PHONY: dmg
+dmg: ui
+	@[ "$(UNAME)" = Darwin ] || { echo "make dmg needs macOS"; exit 1; }
+	rm -rf $(DMG_STAGE)
+	# -o ui: this target built the UI already; both binaries embed that one build.
+	# GOARCH as an argument, not in the environment: it then also wins over a
+	# GOARCH given to make dmg itself.
+	$(MAKE) --no-print-directory -o ui app APP=$(DMG_STAGE)/arm64/fh.app GOARCH=arm64
+	$(MAKE) --no-print-directory -o ui app APP=$(DMG_STAGE)/amd64/fh.app GOARCH=amd64
+	mkdir -p $(DMG_ROOT) $(dir $(DMG))
+	cp -R $(DMG_STAGE)/arm64/fh.app $(DMG_ROOT)/fh.app
+	lipo -create -output $(DMG_ROOT)/fh.app/Contents/MacOS/fh $(DMG_STAGE)/arm64/fh.app/Contents/MacOS/fh $(DMG_STAGE)/amd64/fh.app/Contents/MacOS/fh
+	lipo $(DMG_ROOT)/fh.app/Contents/MacOS/fh -verify_arch arm64 x86_64
+	# lipo changed the binary, so the signature copied with the bundle no longer matches it.
+	codesign --force --deep --sign - $(DMG_ROOT)/fh.app
+	codesign --verify --deep --strict $(DMG_ROOT)/fh.app
+	# The link is what the user drags fh.app onto in the mounted image.
+	ln -s /Applications $(DMG_ROOT)/Applications
+	hdiutil create -volname fh -srcfolder $(DMG_ROOT) -format UDZO -ov $(DMG)
+	@echo "built $(DMG)"
 
 dev: web-deps
 	@trap 'kill 0' EXIT; \
