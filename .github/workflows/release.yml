@@ -4,8 +4,8 @@
 # runs make dmg and attaches the DMG with fh.app (#393). A tag with a
 # prerelease suffix (v1.2.3-beta.1) becomes a GitHub prerelease and leaves the
 # cask alone. The real-Agent smoke test (make smoke) runs on the maintainer's
-# Mac before tagging, never here (ADR 0007). The README's "Releasing" section
-# has the full checklist.
+# Mac before tagging, never here (ADR 0007). docs/releasing.md has the
+# full checklist.
 name: Release
 
 on:

@@ -322,7 +322,7 @@ func runAgent(def agent.Definition, logDir string) report {
 	set(1, err == nil && stop == sdk.StopReasonEndTurn && strings.Contains(text, pongWord), "stop=%q err=%v reply=%q", stop, err, clip(text))
 	if !rep.results[1].pass {
 		if def.ID == "opencode" && err != nil {
-			rep.results[1].note += "; OpenCode over ACP hangs when its config sets no model (README, Agents)"
+			rep.results[1].note += "; OpenCode over ACP hangs when its config sets no model (docs/usage.md, Agents)"
 		}
 		r.proc.Stop()
 		failRest("skipped: check 1 failed")

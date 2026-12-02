@@ -64,7 +64,7 @@ changelog:
 
 # GoReleaser v2 writes Homebrew casks; brew install philipsahli/tap/fh finds
 # a cask the same way as a formula. The token is a fine-grained PAT with
-# contents write on philipsahli/homebrew-tap only (README, Releasing).
+# contents write on philipsahli/homebrew-tap only (docs/releasing.md).
 homebrew_casks:
   - name: fh
     repository:
