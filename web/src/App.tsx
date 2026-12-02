@@ -22,6 +22,7 @@ import { awaitingUser } from "./StopPoints";
 import { openExternal, useExternalLinks } from "./external";
 import { useInAppWindow, useOpenSessionFromApp } from "./appWindow";
 import { QuitWarning } from "./Quit";
+import { UpdateBanner } from "./Update";
 
 // The header tabs in screen order: the header renders them from this list,
 // ArrowLeft/ArrowRight step through it, and View comes from it, so a new
@@ -161,6 +162,7 @@ export function App() {
         </div>
       </header>
       <ConnectionBanner conn={conn} />
+      {snapshot?.update && <UpdateBanner key={snapshot.update.version} update={snapshot.update} />}
       <MergeDialogHost />
       <QuitWarning />
       {switcher && snapshot && (

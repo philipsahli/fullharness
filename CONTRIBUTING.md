@@ -47,7 +47,8 @@ We triage new issues with these labels:
 - Run `make check` before you open it. If it changes Go code under `internal/`, run `make stress` too and say in the PR what it ran and whether anything failed.
 - Merge only when the PR's checks are green: `scripts/wait-ci.sh <number>` waits for both jobs and exits 0 when they passed.
 - If CI cannot finish, for example because the PR conflicts with `main`, the script stops with a one-line reason. Its exit codes are at the top of the script.
-- GitHub blocks the merge only on the ubuntu job; the macOS job isn't required yet (#37).
+- GitHub blocks the merge until both jobs passed and the branch is up to date with `main`. If the script's last line is `behind main`, run `gh pr update-branch <number>` and wait again.
+- `main` takes changes only through a PR; force pushes and deleting the branch are blocked. To read the rule, run `gh api repos/philipsahli/fullharness/branches/main/protection`.
 - If the PR's branch is checked out in an fh Worktree, merge with `gh pr merge <number> --squash`, then run `git push origin --delete <branch>`. `--delete-branch` also deletes the Worktree, along with its ignored files, and its Sessions can no longer reopen. Remove the Worktree in fh instead.
 - Link the issue the PR closes, for example `Closes #42`.
 - If the PR changes a stylesheet or a screen, run the pixel tests ([ADR 0012](docs/adr/0012-ui-look-follows-the-mockup.md)). Take baselines on `main` with `make e2e-visual-update`, then run `make e2e-visual` on your branch. A failed screen leaves an image of the difference under `web/test-results/`. If every difference is one you meant, run `make e2e-visual-update` on your branch to accept it.
