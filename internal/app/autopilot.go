@@ -77,6 +77,7 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			return d.sessions.Prompt(id, withReviewNote(prompt, skill, note))
 		},
 		Classify: c.Classify,
+		Paused:   d.updating,
 		Load:     func(r *autopilot.Record) error { return d.state.Autopilot(r) },
 		Save:     func(r autopilot.Record) error { return d.state.SetAutopilot(r) },
 		Changed:  changed,

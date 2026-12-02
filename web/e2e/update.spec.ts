@@ -126,7 +126,7 @@ test("with nothing running, Update runs brew on one click; a failed upgrade show
   }
 });
 
-test("with a Session running, Update lists it and offers Update now, Update when idle and Cancel", async ({
+test("with a Session running, Update lists it and offers Update now, Update when nothing runs and Cancel", async ({
   page,
 }) => {
   const gate = path.join(mkdtempSync(path.join(tmpdir(), "fh-e2e-gate-")), "gate");
@@ -163,15 +163,15 @@ test("with a Session running, Update lists it and offers Update now, Update when
     await expect(row).toContainText("Working");
     await expect(dialog.getByRole("button", { name: "Update now" })).toBeVisible();
     // Enter picks the way that stops nothing.
-    await expect(dialog.getByRole("button", { name: "Update when idle" })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "Update when nothing runs" })).toBeFocused();
 
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(banner(page)).toContainText("Update to v0.3.0 is available");
 
-    // Update when idle: the banner says that fh waits, and Cancel ends it.
+    // Update when nothing runs: the banner says that fh waits, and Cancel ends it.
     await update.click();
-    await expect(dialog.getByRole("button", { name: "Update when idle" })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "Update when nothing runs" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(dialog).toHaveCount(0);
     await expect(banner(page)).toContainText("Update to v0.3.0 starts when nothing runs");
@@ -179,10 +179,9 @@ test("with a Session running, Update lists it and offers Update now, Update when
     await banner(page).getByRole("button", { name: "Cancel" }).click();
     await expect(banner(page)).toContainText("Update to v0.3.0 is available");
 
-    // Again, and this time the Session ends its turn. The page shows its
-    // conversation, so it goes Idle, and fh updates.
+    // Again, and this time the Session ends its turn: fh updates.
     await update.click();
-    await dialog.getByRole("button", { name: "Update when idle" }).click();
+    await dialog.getByRole("button", { name: "Update when nothing runs" }).click();
     await expect(banner(page)).toContainText("starts when nothing runs");
     expect(fh.brewCalls().filter((c) => c.startsWith("upgrade"))).toEqual([]);
     await expect(conversation.locator(".mhead .state")).toHaveText("Working");
@@ -231,6 +230,84 @@ test("Update now updates while the Session still works", async ({ page }) => {
     await expect(banner(page)).toContainText("v0.3.0 is installed");
     expect(fh.brewCalls()).toContain("upgrade --cask fh@beta");
   } finally {
+    await fh.dispose();
+    await releases.stop();
+  }
+});
+
+// brew exits 0 and installs nothing when its tap does not list the release
+// yet. fh reads the installed version and does not pretend it updated.
+test("an upgrade that installed nothing says Homebrew does not have the release yet", async ({
+  page,
+}) => {
+  const releases = await FakeReleases.start(["v0.3.0"]);
+  const fh = await Fh.start({ beta: true, releasesURL: releases.url, brew: true });
+  try {
+    fh.brewInstalls("");
+    await open(page, fh);
+
+    await banner(page).getByRole("button", { name: "Update", exact: true }).click();
+
+    await expect(banner(page)).toContainText("Homebrew does not have v0.3.0 yet");
+    expect(fh.brewCalls()).toContain("list --cask --versions fh@beta");
+    await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
+
+    fh.brewInstalls("0.3.0");
+    await banner(page).getByRole("button", { name: "Try again" }).click();
+    await expect(banner(page)).toContainText("v0.3.0 is installed");
+  } finally {
+    await fh.dispose();
+    await releases.stop();
+  }
+});
+
+// While brew runs, the restart is a moment away, so fh takes no new work
+// and says why where it says why for any refused command.
+test("while brew runs, a new message and a new Session are refused with the reason", async ({
+  page,
+}) => {
+  const releases = await FakeReleases.start(["v0.3.0"]);
+  const fh = await Fh.start({
+    beta: true,
+    releasesURL: releases.url,
+    brew: true,
+    agentScript: { default: [{ say: "Done." }] },
+  });
+  const release = fh.brewHold();
+  try {
+    fh.brewFails(1, "Error: no network\n");
+    await open(page, fh);
+    const projects = page.getByRole("region", { name: "Projects" });
+    await projects.getByRole("button", { name: "+ Add Project" }).click();
+    await projects.getByLabel("Path to a git repository").fill(tempRepo("shop"));
+    await projects.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(projects).toContainText("main tree");
+    await page.getByRole("button", { name: "+ New Session" }).click();
+    const form = page.getByRole("form", { name: "New Session" });
+    await form.getByRole("radio", { name: /main/ }).check();
+    await form.getByRole("button", { name: "Start Session" }).click();
+    const conversation = page.getByRole("region", { name: /^Session / });
+    await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
+
+    await banner(page).getByRole("button", { name: "Update", exact: true }).click();
+    await expect(banner(page)).toContainText("Updating to v0.3.0");
+
+    const why = "fh is updating and restarts in a moment";
+    await conversation.getByRole("textbox").fill("one more thing");
+    await conversation.getByRole("textbox").press("Enter");
+    await expect(conversation).toContainText(why);
+    await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
+
+    await page.getByRole("button", { name: "+ New Session" }).click();
+    await form.getByLabel("New branch name").fill("second");
+    await form.getByRole("button", { name: "Start Session" }).click();
+    await expect(form).toContainText(why);
+
+    // The upgrade fails, and fh takes the message.
+    release();
+    await expect(banner(page)).toContainText("Update to v0.3.0 failed");
+  } finally {
+    release();
     await fh.dispose();
     await releases.stop();
   }

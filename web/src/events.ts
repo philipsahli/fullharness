@@ -178,7 +178,8 @@ export type AutopilotReason =
   | "changes"
   | "stuck-after-rework"
   | "autopilot-off"
-  | "not-in-now";
+  | "not-in-now"
+  | "updating"; // idle: fh is updating, so Autopilot starts no turn
 export type AutopilotStatus = {
   project: string;
   feature: string;
@@ -200,11 +201,13 @@ export type UpdateNotice = {
   brew: boolean; // Homebrew installed this fh: the update button runs command
   command: string; // brew upgrade --cask fh, as the user would type it
   dmg: string; // the release's DMG on GitHub, for an fh without Homebrew
-  // Missing: the notice offers the update. waiting: "Update when idle", fh
-  // updates once nothing runs. upgrading: brew runs. failed: brew failed,
-  // and output is what it printed. updated: the release is installed and
-  // nobody starts this fh again (fh from a terminal).
-  status?: "waiting" | "upgrading" | "failed" | "updated";
+  // Missing: the notice offers the update. waiting: "Update when nothing
+  // runs", fh updates once nothing holds it back. upgrading: brew runs.
+  // failed: brew failed, and output is what it printed. not-yet: brew ran
+  // and the release is not installed, because Homebrew does not have it
+  // yet. updated: the release is installed and nobody starts this fh again
+  // (fh from a terminal).
+  status?: "waiting" | "upgrading" | "failed" | "not-yet" | "updated";
   output?: string;
 };
 

@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/philipsahli/fullharness/internal/app"
 )
 
 // The update button (#391): fh runs `brew upgrade --cask` for the cask of
@@ -34,15 +37,22 @@ echo "$*" >>calls
 echo "HOMEBREW_AUTO_UPDATE_SECS=$HOMEBREW_AUTO_UPDATE_SECS" >>env
 case "$1" in
 list)
-	[ -e installed ]
-	exit $?
+	[ -e installed ] || exit 1
+	# brew list --cask --versions fh prints "fh 0.4.0".
+	if [ "$3" = "--versions" ]; then
+		echo "$4 $(cat version 2>/dev/null || echo 0.3.0)"
+	fi
+	exit 0
 	;;
 upgrade)
 	if [ -e hold ]; then
 		while [ ! -e go ]; do sleep 0.02; done
 	fi
 	cat out 2>/dev/null
-	exit "$(cat exit 2>/dev/null || echo 0)"
+	code="$(cat exit 2>/dev/null || echo 0)"
+	# A good upgrade installs the version in the file installs.
+	[ "$code" = 0 ] && [ -e installs ] && cp installs version
+	exit "$code"
 	;;
 esac
 exit 1
@@ -74,7 +84,8 @@ type fakeBrew struct {
 }
 
 // newFakeBrew gives the fh that will start in dir a Homebrew that has
-// installed fh's cask and whose upgrade succeeds.
+// installed fh's cask and whose upgrade succeeds and installs 0.4.0, the
+// release these tests announce.
 func newFakeBrew(t *testing.T, dir string) *fakeBrew {
 	t.Helper()
 	b := &fakeBrew{t: t, dir: filepath.Join(dir, "fake-brew")}
@@ -82,7 +93,22 @@ func newFakeBrew(t *testing.T, dir string) *fakeBrew {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(b.dir, "installed"), "")
+	b.installs("0.4.0")
 	return b
+}
+
+// installs sets the version a good upgrade leaves installed. "" makes an
+// upgrade install nothing: Homebrew's tap does not have the release yet.
+func (b *fakeBrew) installs(version string) {
+	b.t.Helper()
+	path := filepath.Join(b.dir, "installs")
+	if version == "" {
+		if err := os.Remove(path); err != nil {
+			b.t.Fatal(err)
+		}
+		return
+	}
+	writeFile(b.t, path, version)
 }
 
 // fails makes the next upgrades print output and exit with code.
@@ -304,7 +330,7 @@ func TestUpdateNowRunsTheCaskOfTheReleaseChannel(t *testing.T) {
 			if own, set := os.LookupEnv("HOMEBREW_AUTO_UPDATE_SECS"); set {
 				want = "HOMEBREW_AUTO_UPDATE_SECS=" + own
 			}
-			if env := brew.lines("env"); len(env) == 0 || env[len(env)-1] != want {
+			if env := brew.lines("env"); !slices.Contains(env, want) {
 				t.Errorf("brew's environment %q, want %s for the upgrade", env, want)
 			}
 		})
@@ -362,53 +388,88 @@ func TestWithoutARestartFhSaysTheReleaseIsInstalled(t *testing.T) {
 	}
 }
 
-func TestUpdateWhenIdleWaitsUntilTheLastSessionIsIdle(t *testing.T) {
+// workingSession starts a Session in a new Project, whose first turn the
+// test holds with a turnGate in the Agent script, and waits until it is Working.
+func workingSession(t *testing.T, f *fh, c *http.Client, tab *websocket.Conn) (id string) {
+	t.Helper()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	f.addProject(c, repo)
+	id = f.startSession(c, map[string]any{"project": repo, "worktree": repo, "agent": "claude", "prompt": "long"})
+	waitState(t, tab, id, "working")
+	return id
+}
+
+func TestUpdateWhenNothingRunsWaitsForAWorkingSessionButNotForAnUnreadTurn(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	brew := newFakeBrew(t, dir)
 	gate, openGate := turnGate(t)
 	agentConfig(t, dir, script{"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Done."}}})
 	f, c, tab, restarts := updatingFh(t, dir, "v0.3.0")
-	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
-	f.addProject(c, repo)
-	id := f.startSession(c, map[string]any{"project": repo, "worktree": repo, "agent": "claude", "prompt": "long"})
-	waitState(t, tab, id, "working")
+	workingSession(t, f, c, tab)
 
-	f.startUpdate(c, "idle")
+	f.startUpdate(c, "nothing-runs")
 
 	// The banner says that fh waits; the Session works on.
 	waitUpdateStatus(t, tab, "waiting")
 	if got := updateIn(t, f.state(c)); got["status"] != "waiting" {
 		t.Errorf("notice in the snapshot %v, want waiting", got)
 	}
-
-	// The turn ends, and nobody has looked: the Session is Waiting, which
-	// an update would still take away unseen.
-	openGate()
-	waitEnded(t, tab, id)
-	if got := updateIn(t, f.state(c)); got["status"] != "waiting" {
-		t.Errorf("notice with a Waiting Session %v, want fh to wait on", got)
-	}
 	if got := brew.upgrades(); len(got) != 0 {
-		t.Errorf("brew upgrades %q while a Session is Waiting, want none", got)
+		t.Errorf("brew upgrades %q while a Session works, want none", got)
 	}
 
-	// The user looks: the Session is Idle, nothing runs, fh updates.
-	f.viewing(c, id, "tab-1", true)
+	// The turn ends and nobody looks: the Session is Waiting with a
+	// finished turn, which holds nothing back. An update cuts no work
+	// there.
+	openGate()
 	waitUpdateStatus(t, tab, "upgrading")
 	waitRestart(t, restarts)
 	if got := brew.upgrades(); len(got) != 1 || got[0] != "upgrade --cask fh" {
 		t.Errorf("brew upgrades %q, want one of the cask fh", got)
 	}
+	// The Quit warning's list still has the Session: a quit takes its
+	// unread turn away.
+	if sessions := objects(t, f.running(c), "sessions"); len(sessions) != 1 || sessions[0]["state"] != "waiting" {
+		t.Errorf("running Sessions %v, want the Waiting one still listed", sessions)
+	}
 }
 
-func TestUpdateWhenIdleWithNothingRunningUpdatesAtOnce(t *testing.T) {
+func TestUpdateWhenNothingRunsWaitsForAnOpenPermissionRequest(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	brew := newFakeBrew(t, dir)
+	agentConfig(t, dir, askScript(nil))
+	f, _, _, restarts := updatingFh(t, dir, "v0.3.0")
+	c, tab, id, req := askAndWait(t, f)
+
+	f.startUpdate(c, "nothing-runs")
+	waitUpdateStatus(t, tab, "waiting")
+
+	// The Agent waits for an answer in the middle of its turn. That the
+	// update holds is read from the order of the events: "waiting" came,
+	// and "upgrading" comes only after the answer.
+	if s := f.sessionDetail(c, id); s["state"] != "waiting" || s["waiting"] != "permission" {
+		t.Fatalf("Session %v, want Waiting on a permission request", s)
+	}
+	if got := brew.upgrades(); len(got) != 0 {
+		t.Errorf("brew upgrades %q while a permission request is open, want none", got)
+	}
+	if status, body := f.answer(c, req["id"].(string), "deny"); status >= 300 {
+		t.Fatalf("answer: status %d (%v)", status, body)
+	}
+
+	waitUpdateStatus(t, tab, "upgrading")
+	waitRestart(t, restarts)
+}
+
+func TestUpdateWhenNothingRunsWithNothingRunningUpdatesAtOnce(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	brew := newFakeBrew(t, dir)
 	f, c, tab, restarts := updatingFh(t, dir, "v0.3.0")
 
-	f.startUpdate(c, "idle")
+	f.startUpdate(c, "nothing-runs")
 
 	waitUpdateStatus(t, tab, "upgrading", "waiting")
 	waitRestart(t, restarts)
@@ -417,18 +478,15 @@ func TestUpdateWhenIdleWithNothingRunningUpdatesAtOnce(t *testing.T) {
 	}
 }
 
-func TestCancelEndsTheWaitForIdle(t *testing.T) {
+func TestCancelEndsTheWait(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	brew := newFakeBrew(t, dir)
 	gate, openGate := turnGate(t)
 	agentConfig(t, dir, script{"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Done."}}})
 	f, c, tab, restarts := updatingFh(t, dir, "v0.3.0")
-	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
-	f.addProject(c, repo)
-	id := f.startSession(c, map[string]any{"project": repo, "worktree": repo, "agent": "claude", "prompt": "long"})
-	waitState(t, tab, id, "working")
-	f.startUpdate(c, "idle")
+	id := workingSession(t, f, c, tab)
+	f.startUpdate(c, "nothing-runs")
 	waitUpdateStatus(t, tab, "waiting")
 
 	if status, body := f.post(c, "/api/update/cancel", map[string]any{"version": "v0.4.0"}); status != http.StatusNoContent {
@@ -441,12 +499,10 @@ func TestCancelEndsTheWaitForIdle(t *testing.T) {
 	if status, body := f.post(c, "/api/update/cancel", map[string]any{"version": "v0.4.0"}); status != http.StatusConflict {
 		t.Errorf("second cancel: status %d (%v), want 409", status, body)
 	}
-	// The Session goes Idle and fh does not update. That nothing happens is
-	// read from brew's calls after the next upgrade: it is the only one.
+	// The turn ends and fh does not update. That nothing happens is read
+	// from brew's calls after the next upgrade: it is the only one.
 	openGate()
 	waitEnded(t, tab, id)
-	f.viewing(c, id, "tab-1", true)
-	waitState(t, tab, id, "idle")
 	f.startUpdate(c, "now")
 	waitRestart(t, restarts)
 	if got := brew.upgrades(); len(got) != 1 {
@@ -455,18 +511,15 @@ func TestCancelEndsTheWaitForIdle(t *testing.T) {
 }
 
 // Dismiss and Skip answer the notice as a whole, so they end the wait too.
-func TestDismissEndsTheWaitForIdle(t *testing.T) {
+func TestDismissEndsTheWait(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	brew := newFakeBrew(t, dir)
 	gate, openGate := turnGate(t)
 	agentConfig(t, dir, script{"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Done."}}})
 	f, c, tab, _ := updatingFh(t, dir, "v0.3.0")
-	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
-	f.addProject(c, repo)
-	id := f.startSession(c, map[string]any{"project": repo, "worktree": repo, "agent": "claude", "prompt": "long"})
-	waitState(t, tab, id, "working")
-	f.startUpdate(c, "idle")
+	id := workingSession(t, f, c, tab)
+	f.startUpdate(c, "nothing-runs")
 	waitUpdateStatus(t, tab, "waiting")
 
 	if status, body := f.post(c, "/api/update/dismiss", map[string]any{"version": "v0.4.0"}); status != http.StatusNoContent {
@@ -478,15 +531,125 @@ func TestDismissEndsTheWaitForIdle(t *testing.T) {
 	}
 	openGate()
 	waitEnded(t, tab, id)
+	// The user looks, which sends one more Session event after the turn's
+	// end; fh looks at the wait on each of them.
 	f.viewing(c, id, "tab-1", true)
 	waitState(t, tab, id, "idle")
-	// Events come in order: an upgrade that started when the Session went
-	// Idle would have sent its event before this answer.
 	if got := noticeIn(t, f.state(c)); got != "" {
 		t.Errorf("Update notice after dismiss = %q, want none", got)
 	}
 	if got := brew.upgrades(); len(got) != 0 {
 		t.Errorf("brew upgrades %q after a dismiss, want none", got)
+	}
+}
+
+// brew exits 0 and installs nothing when its tap does not list the release
+// yet. fh reads the installed version, so it does not start again as the
+// old release and offer the same update.
+func TestAnUpgradeThatInstalledNothingSaysHomebrewDoesNotHaveTheReleaseYet(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	brew := newFakeBrew(t, dir)
+	brew.installs("")
+	brew.succeeds("Warning: Not upgrading fh, the latest version is already installed\n")
+	f, c, tab, restarts := updatingFh(t, dir, "v0.3.0")
+
+	f.startUpdate(c, "now")
+
+	waitUpdateStatus(t, tab, "not-yet", "upgrading")
+	if got := updateIn(t, f.state(c)); got["status"] != "not-yet" || got["version"] != "v0.4.0" {
+		t.Errorf("notice in the snapshot %v, want not-yet for v0.4.0", got)
+	}
+	if len(restarts) != 0 {
+		t.Error("fh asked to be started again as the old release")
+	}
+	if calls := brew.lines("calls"); calls[len(calls)-1] != "list --cask --versions fh" {
+		t.Errorf("brew calls %q, want list --cask --versions fh after the upgrade", calls)
+	}
+
+	// Later the tap has it: Try again updates.
+	brew.installs("0.4.0")
+	f.startUpdate(c, "now")
+	waitUpdateStatus(t, tab, "upgrading")
+	waitRestart(t, restarts)
+}
+
+// While brew runs fh takes no new work: the restart would cut it.
+func TestWhileBrewRunsFhRefusesANewSessionAndANewMessage(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	brew := newFakeBrew(t, dir)
+	brew.fails(1, "Error: no network\n")
+	release := brew.hold()
+	agentConfig(t, dir, script{"default": []any{map[string]any{"say": "Done."}}})
+	f, c, tab, _ := updatingFh(t, dir, "v0.3.0")
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	f.addProject(c, repo)
+	id := f.startSession(c, map[string]any{"project": repo, "worktree": repo, "agent": "claude"})
+	waitState(t, tab, id, "idle")
+	f.startUpdate(c, "now")
+	waitUpdateStatus(t, tab, "upgrading")
+
+	const why = "fh is updating and restarts in a moment"
+	if status, body := f.post(c, "/api/sessions", map[string]any{"project": repo, "branch": "second", "agent": "claude"}); status != http.StatusConflict || body["error"] != why {
+		t.Errorf("new Session while brew runs: status %d (%v), want 409 %q", status, body, why)
+	}
+	if status, body := f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "go"}); status != http.StatusConflict || body["error"] != why {
+		t.Errorf("new message while brew runs: status %d (%v), want 409 %q", status, body, why)
+	}
+	if n := len(objects(t, f.state(c), "sessions")); n != 1 {
+		t.Errorf("%d Sessions, want the one from before the update", n)
+	}
+
+	// The upgrade fails: fh takes work again.
+	release()
+	waitUpdateStatus(t, tab, "failed")
+	if status, body := f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "go"}); status != http.StatusAccepted {
+		t.Errorf("new message after the failed upgrade: status %d (%v), want 202", status, body)
+	}
+	f.startSession(c, map[string]any{"project": repo, "branch": "second", "agent": "claude"})
+}
+
+// While brew runs Autopilot starts no turn, and says why.
+func TestWhileBrewRunsAutopilotStartsNoTurn(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	brew := newFakeBrew(t, dir)
+	brew.fails(1, "Error: no network\n")
+	release := brew.hold()
+	gate, openGate := turnGate(t)
+	t.Cleanup(openGate)
+	opts := autopilotOptions(t, dir, script{"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Which labels?"}}}, `echo '{"is_error":false,"result":"asking","total_cost_usd":0,"usage":{}}'`)
+	notices := make(chan string, 64)
+	opts.Version = "v0.3.0"
+	opts.Update = app.UpdateOptions{ReleasesURL: newFakeReleases(t, rels("v0.4.0")).url, Timeout: time.Hour, Notice: func(v string) { notices <- v }}
+	f := startFhWith(t, opts)
+	waitNotice(t, notices, "v0.4.0")
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	scratch(t, repo, "login/spec.md", nowSpec("Login"))
+	scratch(t, repo, "login/issues/01-form.md", ticket("01", "Login form", "ready-for-agent", "None"))
+	f.addProject(c, repo)
+	tab := f.connectTab(c)
+	f.startUpdate(c, "now")
+	waitUpdateStatus(t, tab, "upgrading")
+
+	f.setAutopilot(c, repo, true)
+
+	// Idle with the reason, not running: Ticket 01 is Startable, and
+	// Autopilot looks every 50 ms.
+	if st := waitStatus(t, tab, "login", "idle"); st["reason"] != "updating" {
+		t.Errorf("Autopilot status %v, want idle because fh is updating", st)
+	}
+	if got := f.autopilotSessions(c); len(got) != 0 {
+		t.Errorf("Autopilot Sessions %v while brew runs, want none", got)
+	}
+
+	// The upgrade fails: Autopilot goes on at its next look.
+	release()
+	waitStatus(t, tab, "login", "running")
+	if got := brew.upgrades(); len(got) != 1 {
+		t.Errorf("brew upgrades %q, want one", got)
 	}
 }
 

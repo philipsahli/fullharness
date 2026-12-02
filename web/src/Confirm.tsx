@@ -12,7 +12,7 @@ export type Question = {
   // the body is a <p>, which can't hold one.
   details?: ReactNode;
   action: string; // the label of the button that goes ahead, e.g. "Close Session"
-  // A second way to go ahead that costs less, such as "Update when idle":
+  // A second way to go ahead that costs less, such as "Update when nothing runs":
   // a button between Cancel and the action. Focus starts on it, so Enter
   // picks it. Only useChoice can tell it from the action.
   other?: string;

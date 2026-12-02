@@ -275,7 +275,7 @@ h3 {
 .banner.update a.btn.primary:hover {
   color: var(--on-accent);
 }
-/* While fh waits for idle or brew runs: a ring that turns, the one moving
+/* While fh waits until nothing runs, or brew runs: a ring that turns, the one moving
    thing in the banner. */
 .update-busy {
   flex: none;

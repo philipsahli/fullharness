@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,8 +20,10 @@ import (
 // The update button (#391, ADR 0011): fh installs nothing itself, it runs
 // `brew upgrade --cask` for the cask of its Release channel and is then
 // started again. An update stops every Session, so the user can ask for it
-// "when idle": fh then waits until nothing runs. An fh that Homebrew did not
-// install gets a link to the release's DMG instead.
+// "when nothing runs": fh then waits until an update cuts no work (see
+// holdsUpdate). While brew runs fh takes no new work: no new Session, no new
+// message, no Autopilot turn. An fh that Homebrew did not install gets a
+// link to the release's DMG instead.
 
 // releaseDownloads is where GitHub serves a release's files, by tag.
 const releaseDownloads = "https://github.com/philipsahli/fullharness/releases/download"
@@ -42,11 +46,28 @@ func caskOf(current string) string {
 
 // The update's status in the notice. "" offers the update.
 const (
-	updateWaiting   = "waiting"   // "Update when idle": fh updates once nothing runs
+	updateWaiting   = "waiting"   // "Update when nothing runs": fh updates once nothing holds it back
 	updateUpgrading = "upgrading" // brew runs, or fh is about to be started again
 	updateFailed    = "failed"    // brew failed; Output says how
+	updateNotYet    = "not-yet"   // brew ran and the release is not installed: its tap does not have it yet
 	updateUpdated   = "updated"   // the release is installed and nobody starts fh again
 )
+
+// errUpdating refuses new work while brew runs: the restart that follows
+// would cut it. The UI shows it where it shows any refused command.
+var errUpdating = errors.New("fh is updating and restarts in a moment")
+
+// upgrading reports whether brew runs, or fh is about to be started again.
+// A failed or cancelled upgrade ends it. It takes a nil receiver, as kick
+// does.
+func (u *updates) upgrading() bool {
+	if u == nil {
+		return false
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.status == updateUpgrading
+}
 
 // brewListTimeout bounds the question whether Homebrew installed fh. brew
 // answers it from its own folders, without the network.
@@ -85,9 +106,9 @@ func (u *updates) installedByBrew(ctx context.Context) bool {
 	return u.brewCommand(ctx, "list", "--cask", caskOf(u.current)).Run() == nil
 }
 
-// start is the update button. With idle it waits until nothing runs; else
+// start is the update button. With wait it waits until nothing runs; else
 // brew runs now.
-func (u *updates) start(tag string, idle bool) error {
+func (u *updates) start(tag string, wait bool) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	switch {
@@ -98,7 +119,7 @@ func (u *updates) start(tag string, idle bool) error {
 	case !u.brew:
 		return errors.New("this fh was not installed by Homebrew; download the DMG")
 	}
-	if !idle {
+	if !wait {
 		u.begin()
 		return nil
 	}
@@ -110,7 +131,7 @@ func (u *updates) start(tag string, idle bool) error {
 	return nil
 }
 
-// cancel ends the wait of "Update when idle".
+// cancel ends the wait of "Update when nothing runs".
 func (u *updates) cancel(tag string) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -145,9 +166,8 @@ func (u *updates) kick() {
 	}
 }
 
-// waitIdle starts the update that waits for idle once nothing runs: no
-// Session is Starting, Working or Waiting and no Autopilot turn runs, the
-// same list the dialog showed (running.go). It returns when ctx ends.
+// waitIdle starts the update that waits once nothing holds it back
+// (holdsUpdate in running.go). It returns when ctx ends.
 func (u *updates) waitIdle(ctx context.Context) {
 	for {
 		select {
@@ -158,9 +178,9 @@ func (u *updates) waitIdle(ctx context.Context) {
 		u.mu.Lock()
 		waiting := u.status == updateWaiting
 		u.mu.Unlock()
-		// running reads the Sessions under their own lock, so u.mu is not
+		// holds reads the Sessions under their own lock, so u.mu is not
 		// held across it.
-		if !waiting || u.running().Any() {
+		if !waiting || u.holds() {
 			continue
 		}
 		u.mu.Lock()
@@ -173,15 +193,32 @@ func (u *updates) waitIdle(ctx context.Context) {
 	}
 }
 
-// begin runs the upgrade in the background. The caller holds u.mu.
+// begin runs the upgrade to the release of the notice in the background.
+// The caller holds u.mu.
 func (u *updates) begin() {
+	tag := u.visible()
 	u.status, u.output = updateUpgrading, ""
 	u.tell()
-	u.background(u.upgrade)
+	u.background(func(ctx context.Context) { u.upgrade(ctx, tag) })
 }
 
-// upgrade runs brew and then has fh started again, or says why brew failed.
-func (u *updates) upgrade(ctx context.Context) {
+// installed reports whether Homebrew has the release with that tag
+// installed now. brew answers from its own folders, without the network:
+// `brew list --cask --versions fh` prints "fh 0.4.0".
+func (u *updates) installed(ctx context.Context, tag string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, brewListTimeout)
+	defer cancel()
+	out, err := u.brewCommand(ctx, "list", "--cask", "--versions", caskOf(u.current)).CombinedOutput()
+	if err != nil {
+		return false, fmt.Errorf("brew list --cask --versions %s: %w: %s", caskOf(u.current), err, strings.TrimSpace(string(out)))
+	}
+	fields := strings.Fields(string(out))
+	return len(fields) > 1 && slices.Contains(fields[1:], strings.TrimPrefix(tag, "v")), nil
+}
+
+// upgrade runs brew and then has fh started again as the release with that
+// tag, or says why not.
+func (u *updates) upgrade(ctx context.Context, tag string) {
 	cmd := u.brewCommand(ctx, "upgrade", "--cask", caskOf(u.current))
 	// Homebrew fetches its taps at most once a day before an upgrade, so a
 	// release that came out since then is not there yet, and brew would
@@ -198,6 +235,15 @@ func (u *updates) upgrade(ctx context.Context) {
 	cmd.WaitDelay = brewStopDelay
 	u.log.Info("update: running brew", "command", u.upgradeCommand())
 	err := cmd.Run()
+	// brew exits 0 too when it had nothing to upgrade to, so fh reads
+	// what is installed before it starts again: an fh that came back as
+	// the old release would offer the same update at once.
+	has := false
+	if err == nil && ctx.Err() == nil {
+		if has, err = u.installed(ctx, tag); err != nil {
+			_, _ = out.Write([]byte("\n" + err.Error())) // a tail's Write never fails
+		}
+	}
 
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -213,7 +259,14 @@ func (u *updates) upgrade(ctx context.Context) {
 		u.tell()
 		return
 	}
-	u.log.Info("update: brew upgraded fh", "command", u.upgradeCommand())
+	if !has {
+		// Homebrew's tap gets the release some time after GitHub has it.
+		u.log.Info("update: brew ran and the release is not installed", "command", u.upgradeCommand(), "release", tag)
+		u.status, u.output = updateNotYet, strings.TrimSpace(out.String())
+		u.tell()
+		return
+	}
+	u.log.Info("update: brew upgraded fh", "command", u.upgradeCommand(), "release", tag)
 	if u.opts.Restart != nil {
 		// The notice stays at upgrading until this fh is gone.
 		u.opts.Restart()
@@ -256,11 +309,11 @@ func registerUpgradeRoutes(srv *server.Server, u *updates) {
 			Version string `json:"version"`
 			When    string `json:"when"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.When != "now" && req.When != "idle") {
-			server.WriteError(w, http.StatusBadRequest, `send {"version": "…", "when": "now" or "idle"}`)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.When != "now" && req.When != "nothing-runs") {
+			server.WriteError(w, http.StatusBadRequest, `send {"version": "…", "when": "now" or "nothing-runs"}`)
 			return
 		}
-		if err := u.start(req.Version, req.When == "idle"); err != nil {
+		if err := u.start(req.Version, req.When == "nothing-runs"); err != nil {
 			server.WriteError(w, http.StatusConflict, err.Error())
 			return
 		}

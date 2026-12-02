@@ -84,6 +84,8 @@ export class Fh {
     if (brew) {
       mkdirSync(path.join(fh.dir, "fake-brew"));
       writeFileSync(path.join(fh.dir, "fake-brew", "installed"), "");
+      // A good upgrade installs 0.3.0, the release the update tests list.
+      writeFileSync(path.join(fh.dir, "fake-brew", "installs"), "0.3.0");
     }
     if (ghPRs) {
       writeFileSync(path.join(fh.dir, "prs.json"), JSON.stringify(ghPRs));
@@ -134,6 +136,22 @@ export class Fh {
 
   brewSucceeds(): void {
     this.brewFails(0, "");
+  }
+
+  // brewHold makes the fake brew's upgrades wait until the returned
+  // function is called.
+  brewHold(): () => void {
+    writeFileSync(path.join(this.dir, "fake-brew", "hold"), "");
+    return () => writeFileSync(path.join(this.dir, "fake-brew", "go"), "");
+  }
+
+  // brewInstalls sets the version a good upgrade of the fake brew leaves
+  // installed; "" makes it install nothing, as when Homebrew's tap does not
+  // have the release yet.
+  brewInstalls(version: string): void {
+    const file = path.join(this.dir, "fake-brew", "installs");
+    if (version) writeFileSync(file, version);
+    else rmSync(file, { force: true });
   }
 
   // brewCalls are the arguments of each run of the fake brew.
@@ -239,9 +257,12 @@ function installAgentGuard(bin: string, searchPath: string): void {
 // runs the real Homebrew (#391). fh runs brew in its own folder; the fake
 // keeps its files there, in fake-brew. Without that folder it fails, which
 // is what brew answers when Homebrew did not install fh. With it, `brew
-// list` succeeds when the file installed is there, and `brew upgrade` prints
-// the file out and exits with the code in the file exit (0 without one).
-// Each run adds its arguments to the file calls.
+// list` succeeds when the file installed is there, and with --versions it
+// prints the version in the file version (0.3.0-beta.2 without one). `brew
+// upgrade` waits for the file go when the file hold is there, prints the
+// file out and exits with the code in the file exit (0 without one); a good
+// upgrade copies the file installs to version. Each run adds its arguments
+// to the file calls.
 function installFakeBrew(bin: string): void {
   writeFileSync(
     path.join(bin, "brew"),
@@ -253,12 +274,20 @@ fi
 echo "$*" >>calls
 case "$1" in
 list)
-	[ -e installed ]
-	exit $?
+	[ -e installed ] || exit 1
+	if [ "$3" = "--versions" ]; then
+		echo "$4 $(cat version 2>/dev/null || echo 0.3.0-beta.2)"
+	fi
+	exit 0
 	;;
 upgrade)
+	if [ -e hold ]; then
+		while [ ! -e go ]; do sleep 0.02; done
+	fi
 	cat out 2>/dev/null
-	exit "$(cat exit 2>/dev/null || echo 0)"
+	code="$(cat exit 2>/dev/null || echo 0)"
+	[ "$code" = 0 ] && [ -e installs ] && cp installs version
+	exit "$code"
 	;;
 esac
 exit 1

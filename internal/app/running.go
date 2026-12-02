@@ -14,8 +14,8 @@ import (
 
 // Running is what a quit of fh would stop right now: the one answer to
 // "what is running" (#386). The Quit warning lists it, and so does the
-// update button (#391), because an update restarts fh; "Update when idle"
-// waits until it is empty (upgrade.go).
+// update button (#391), because an update restarts fh. "Update when nothing
+// runs" waits on less than this list: see holdsUpdate.
 type Running struct {
 	Sessions  []RunningSession `json:"sessions"`
 	Autopilot []RunningTurn    `json:"autopilot"`
@@ -75,6 +75,28 @@ func runningNow(reg *project.Registry, sessions *session.Manager, statuses *auto
 		}
 	}
 	return out
+}
+
+// holdsUpdate reports whether "Update when nothing runs" still waits
+// (upgrade.go): a Session is Starting or Working, or Waiting on an open
+// permission request, or a Feature's Autopilot status is running. A Session
+// that is Waiting only because nobody has read its finished turn holds
+// nothing back: the update cuts no work there. Running still lists that
+// Session, so the dialog and the Quit warning show it.
+func holdsUpdate(sessions *session.Manager, statuses *autopilotStatuses) bool {
+	for _, s := range sessions.List() {
+		switch {
+		case s.State == session.Starting, s.State == session.Working,
+			s.State == session.Waiting && s.Waiting != session.WaitingTurn:
+			return true
+		}
+	}
+	for _, st := range statuses.List() {
+		if st.Kind == status.Running {
+			return true
+		}
+	}
+	return false
 }
 
 // featureTitles keeps each Feature's title from the board reads the

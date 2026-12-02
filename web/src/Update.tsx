@@ -10,9 +10,11 @@ import { anyRunning, fetchRunning, RunningList, runningCount } from "./Running";
 //
 // Update (#391) has fh run `brew upgrade --cask` and start again, which
 // stops every Session. So while something runs, a dialog lists it first and
-// offers "Update when idle": fh then waits until nothing runs, and the
-// banner says so. An fh that Homebrew did not install gets a link to the
-// release's DMG in the button's place.
+// offers "Update when nothing runs": fh then waits until no Session works
+// or has a permission request open and no Autopilot turn runs, and the
+// banner says so. While brew runs, fh takes no new Session and no new
+// message. An fh that Homebrew did not install gets a link to the release's
+// DMG in the button's place.
 //
 // Every command goes to fh, which keeps the notice and tells every tab and
 // the menu-bar menu, so this component draws what the snapshot holds and
@@ -25,7 +27,10 @@ export function UpdateBanner({ update }: { update: UpdateNotice }) {
 
   // Each command names the release this banner shows, so a click can't
   // answer a notice that came in a moment before it.
-  const send = async (what: "dismiss" | "skip" | "cancel" | "start", when?: "now" | "idle") => {
+  const send = async (
+    what: "dismiss" | "skip" | "cancel" | "start",
+    when?: "now" | "nothing-runs",
+  ) => {
     setBusy(true);
     const r = await command(`/api/update/${what}`, { version: v, when });
     setBusy(false);
@@ -51,9 +56,9 @@ export function UpdateBanner({ update }: { update: UpdateNotice }) {
       body: `Updating restarts fh and stops ${runningCount(running)}.`,
       details: <RunningList running={running} />,
       action: "Update now",
-      other: "Update when idle",
+      other: "Update when nothing runs",
     });
-    if (picked) await send("start", picked === "other" ? "idle" : "now");
+    if (picked) await send("start", picked === "other" ? "nothing-runs" : "now");
   };
 
   const dismiss = (
@@ -126,6 +131,26 @@ export function UpdateBanner({ update }: { update: UpdateNotice }) {
             </a>
             .
           </p>
+        </>
+      );
+      break;
+    case "not-yet":
+      // brew ran and the release is not installed: Homebrew's tap gets a
+      // release some time after GitHub has it.
+      content = (
+        <>
+          <p>
+            <b>Homebrew does not have {v} yet</b> · fh still runs{why}
+          </p>
+          <button
+            className="btn small primary"
+            type="button"
+            disabled={busy}
+            onClick={() => void start()}
+          >
+            Try again
+          </button>
+          {dismiss}
         </>
       );
       break;

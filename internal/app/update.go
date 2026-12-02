@@ -71,7 +71,7 @@ type updateNotice struct {
 	Command string `json:"command"` // brew upgrade --cask fh, as the user would type it
 	DMG     string `json:"dmg"`     // the release's DMG on GitHub
 	// Status is where the update is (upgrade.go): "" offers it, then
-	// waiting, upgrading, failed or updated.
+	// waiting, upgrading, failed, not-yet or updated.
 	Status string `json:"status,omitempty"`
 	Output string `json:"output,omitempty"` // what brew printed, once it failed
 }
@@ -84,10 +84,13 @@ type updates struct {
 	state     *state.Store
 	log       *slog.Logger
 	broadcast func(ev any)
-	// running is what an update would stop (running.go), and background
-	// runs brew in a goroutine that fh's stop waits for.
-	running    func() Running
+	// holds says whether "Update when nothing runs" still waits
+	// (holdsUpdate in running.go). background runs brew in a goroutine
+	// that fh's stop waits for. changed runs after the update's status
+	// changed, under u.mu, so it must not block.
+	holds      func() bool
 	background func(func(ctx context.Context))
+	changed    func()
 	kicks      chan struct{} // see kick
 
 	// mu also orders what tabs and the menu-bar menu are told: telling them
@@ -104,8 +107,9 @@ type updates struct {
 // upgrader is what the update button needs from the rest of fh.
 type upgrader struct {
 	dir        string
-	running    func() Running
+	holds      func() bool
 	background func(func(ctx context.Context))
+	changed    func()
 }
 
 // newUpdates returns the Update notice of an fh that reports version
@@ -121,7 +125,7 @@ func newUpdates(opts UpdateOptions, check bool, current string, st *state.Store,
 		opts.Timeout = DefaultUpdateTimeout
 	}
 	return &updates{opts: opts, current: current, state: st, log: log, broadcast: broadcast,
-		dir: up.dir, running: up.running, background: up.background, kicks: make(chan struct{}, 1)}
+		dir: up.dir, holds: up.holds, background: up.background, changed: up.changed, kicks: make(chan struct{}, 1)}
 }
 
 // notice is the Update notice to show now, nil when there is none.
@@ -166,6 +170,9 @@ func (u *updates) tell() {
 		n = &now
 	}
 	u.broadcast(map[string]any{"type": "update", "update": n})
+	if now.Status != before.Status {
+		u.changed() // Autopilot's statuses say "fh is updating" while brew runs
+	}
 	if u.opts.Notice != nil && now.Version != before.Version {
 		u.opts.Notice(now.Version)
 	}
@@ -259,7 +266,7 @@ func (u *updates) dismiss(tag string) error {
 	if u.status == updateUpgrading {
 		return errUpgrading
 	}
-	// A wait for idle and a failed upgrade go with the notice.
+	// A wait and a failed upgrade go with the notice.
 	u.dismissed, u.status, u.output = tag, "", ""
 	u.tell()
 	return nil
