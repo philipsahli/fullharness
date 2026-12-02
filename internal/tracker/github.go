@@ -165,7 +165,9 @@ func ReadGitHub(issues []Issue, prs []PR, aheadBranches []string) Board {
 		f := Feature{ID: strconv.Itoa(i.Number), Title: i.Title, Closed: i.State == "CLOSED",
 			Branch: branchName(strconv.Itoa(i.Number), i.Title), Ref: "#" + strconv.Itoa(i.Number), Tickets: []Ticket{}}
 		for _, l := range labels(i) {
-			if group, ok := strings.CutPrefix(l, "roadmap:"); ok {
+			// Lowercased: GitHub matches label names without regard to
+			// case, so a hand-typed roadmap:Now is the group now (#432).
+			if group, ok := strings.CutPrefix(strings.ToLower(l), "roadmap:"); ok {
 				f.Roadmap = group
 			}
 			f.Approved = f.Approved || l == ReadyLabel

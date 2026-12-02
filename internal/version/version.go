@@ -26,7 +26,12 @@ const (
 // snapshot builds ("-SNAPSHOT-be55a39"): both are source builds, and semver
 // alone would read them as prereleases. The price is that a beta tag must
 // have the shape v0.3.0-beta.2 (ADR 0011); v0.3.0-beta-2 reads as no release.
-var releaseTag = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(?:-([A-Za-z][0-9A-Za-z]*(?:\.[0-9A-Za-z]+)*))?$`)
+// The groups are the three numbers and the prerelease part; Newest orders
+// releases by them.
+var releaseTag = regexp.MustCompile(`^v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([A-Za-z][0-9A-Za-z]*(?:\.[0-9A-Za-z]+)*))?$`)
+
+// pre is the prerelease part's index in a releaseTag match.
+const pre = 4
 
 // ChannelOf returns the Release channel of the fh that reports version v: Beta
 // for a release with a prerelease suffix, Stable for any other release, and
@@ -37,9 +42,9 @@ func ChannelOf(v string) Channel {
 	switch {
 	case m == nil:
 		return None
-	case m[1] == "":
+	case m[pre] == "":
 		return Stable
-	case m[1] == "dirty":
+	case m[pre] == "dirty":
 		// git describe --dirty on a release tag with uncommitted changes
 		// (make build): the code is not that release's.
 		return None

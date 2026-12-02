@@ -46,6 +46,8 @@ func Run(cfg Config) error {
 	// The fh command, typed while this app runs, asks for the window.
 	var shower windowShower
 	opts.ShowWindow = shower.show
+	var update updateItem
+	opts.Update.Notice = update.set
 	inst, err := app.Start(context.Background(), opts)
 	if err != nil {
 		alert(err)
@@ -107,6 +109,7 @@ func Run(cfg Config) error {
 
 	menu := wails.NewMenu()
 	menu.Add("Open fh").OnClick(func(*application.Context) { show() })
+	update.add(menu, show)
 	menu.Add("Install command-line tool").OnClick(func(*application.Context) { installCLI(wails) })
 	menu.AddSeparator()
 	menu.Add("Quit fh").OnClick(func(*application.Context) { wails.Quit() })

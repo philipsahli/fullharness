@@ -343,6 +343,15 @@ tr:last-child td { border-bottom: 0; }
 .state.starting { color: var(--working); box-shadow: inset 0 0 0 1px var(--working-soft); }
 .banner { display: flex; gap: 10px; align-items: center; padding: 7px 14px; font-size: 13px; background: var(--waiting-soft); color: var(--waiting); border-bottom: 1px solid var(--line); }
 .banner .btn { margin-left: auto; }
+/* The Update notice (#390): one line in the accent tint, quieter than the connection banner, because nothing is wrong.
+   Skip this version is the one button; Dismiss is the mark at the end. */
+.banner.update { gap: 8px; padding: 6px 10px 6px 16px; background: var(--accent-soft); color: var(--fg); animation: update-in .24s ease-out; }
+.banner.update p { margin: 0 auto 0 0; }
+.banner.update .btn { margin-left: 0; }
+.update-x { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 17px; line-height: 1; cursor: pointer; }
+.update-x:hover { background: var(--surface); color: var(--fg); }
+@keyframes update-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .banner.update { animation: none; } }
 .demo { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--fg); font: inherit; font-size: 12px; padding: 2px 6px; }
 
 /* Feature page */
@@ -1815,7 +1824,7 @@ function renderInbox() {
 /* ---------- shell ---------- */
 function render() {
   const banner = { lost: ["Connection to fh lost. Reconnecting…", ""], restarted: ["fh restarted. This tab shows old data.", `<button class="btn small" data-demo-clear="1">Reload</button>`] }[ui.demo];
-  $("#banner").innerHTML = banner ? `<div class="banner" role="status">${banner[0]}${banner[1]}</div>` : "";
+  $("#banner").innerHTML = banner ? `<div class="banner" role="status">${banner[0]}${banner[1]}</div>` : ui.demo === "app-update" ? updateBanner() : "";
   ({ factory: renderFactory, feature: renderFeature, sessions: renderSession, roadmap: renderRoadmap, inbox: renderInbox })[ui.view]();
   $("#shell").dataset.view = ui.view;
   const tab = ui.view === "feature" ? "factory" : ui.view;
@@ -3115,6 +3124,23 @@ function quitWarning() {
 }
 $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="macOS app (#382)"><option value="app-quit">Quit warning: Quit fh while Sessions run</option></optgroup>`);
 $("#demo").addEventListener("change", e => { if (e.target.value === "app-quit") { render(); quitWarning(); } });
+/* ---------- Update notice (#390, the macOS app and the browser tab) ----------
+   fh asks GitHub Releases at launch and every 24 hours. When the Release channel has a newer release, this banner shows under
+   the header, where the connection banner shows while fh is not reachable; the two never show together. The app's menu-bar
+   menu gets "Update to vX" for as long as the banner shows. Dismiss (the mark at the end) hides both until fh starts again.
+   Skip this version hides both for good: fh saves the version in its state, and a release newer than it shows a new notice.
+   A stable fh sees normal releases only; a beta fh sees prereleases too. A source build never asks, and a check that fails
+   shows nothing. The update button comes with #391. The menu is native and has no screen here: Show state → Update notice. */
+const UPDATE_TO = "v0.4.0";
+function updateBanner() {
+  return `<div class="banner update" role="status" aria-label="Update notice"><p><b>Update to ${UPDATE_TO}</b> is available</p><button class="btn small" data-notice="skip">Skip this version</button><button class="update-x" data-notice="dismiss" aria-label="Dismiss" title="Hide until fh starts again">×</button></div>`;
+}
+$("#demo").querySelector('optgroup[label^="macOS app"]').insertAdjacentHTML("beforeend", `<option value="app-update">Update notice: a newer release, banner under the header</option>`);
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-notice]"); if (!b) return;
+  ui.demo = ""; $("#demo").value = ""; render();
+  toast(b.dataset.notice === "skip" ? `Skipped ${UPDATE_TO}: no notice for it again; a newer release shows one` : "Hidden until fh starts again; the menu-bar item goes with it");
+});
 /* ---------- Switcher (⌘K, #195, #201) ----------
    Words find Sessions, Features and the current Project's open Tickets (#195).
    A number finds the Spec, Ticket, PR, Idea or issue with that number in every Project, the current Project first.
