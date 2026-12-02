@@ -6,6 +6,8 @@ fullharness (fh) is a local Mac app that runs coding agents in parallel and take
 [![Release](https://img.shields.io/github/v/release/philipsahli/fullharness)](https://github.com/philipsahli/fullharness/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/philipsahli/fullharness)](LICENSE)
 
+fh runs [Matt Pocock's engineering skills](https://github.com/mattpocock/skills). The skills, and the flow from idea to shipped that they form, are his work. fh adds the board, the Session list and Autopilot around them, and you install the skills yourself.
+
 See what it looks like on the [landing page](https://philipsahli.github.io/fullharness/).
 
 ## Why this exists
@@ -47,6 +49,8 @@ flowchart LR
 
 The rounded boxes are the Stages on the board. The six-sided boxes are Stop points, where nothing moves on until you act.
 
+The skills on the arrows are [Matt Pocock's](https://github.com/mattpocock/skills). fh starts them and never re-implements one.
+
 Each step is described in [From idea to shipped](docs/usage.md#from-idea-to-shipped).
 
 ## Requirements
@@ -55,6 +59,7 @@ Each step is described in [From idea to shipped](docs/usage.md#from-idea-to-ship
 - `git`, and `gh` (logged in) for repos that track work in GitHub Issues
 - The agent CLIs you want to use: Claude Code, Copilot CLI and/or OpenCode
 - Node, only if you use Claude Code (its ACP adapter is an npm package)
+- For the Software factory: [Matt Pocock's skills](https://github.com/mattpocock/skills), installed for each Agent you use ([how to install them](docs/usage.md#starting-sessions-from-the-board)). fh does not include them.
 
 ## Quickstart
 
@@ -170,7 +175,7 @@ The board, its Stages and what fh reads from your Issue tracker are in [Software
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how to file issues and open pull requests.
 
-Development follows [Matt Pocock's engineering skills](https://github.com/mattpocock/skills). [`AGENTS.md`](AGENTS.md) and [`docs/agents/`](docs/agents/) configure them: issues live in GitHub Issues on this repo, with the five default triage labels.
+We also build fh itself with [Matt Pocock's engineering skills](https://github.com/mattpocock/skills). [`AGENTS.md`](AGENTS.md) and [`docs/agents/`](docs/agents/) configure them: issues live in GitHub Issues on this repo, with the five default triage labels.
 
 ## Community & Support
 
@@ -178,6 +183,13 @@ Questions, bug reports and ideas go to [GitHub Issues](https://github.com/philip
 
 Planned work is in the issues labelled [`roadmap:now`](https://github.com/philipsahli/fullharness/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap%3Anow) and [`roadmap:next`](https://github.com/philipsahli/fullharness/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap%3Anext).
 
+## Credits
+
+fh exists because of [Matt Pocock's engineering skills](https://github.com/mattpocock/skills). Every skill fh starts is his, and so is the idea of a software factory that takes work from idea to shipped.
+
+- fh contains no skill. You install his skills yourself, and fh starts them by name.
+- The three files in [`docs/agents/`](docs/agents/) are copies of his setup templates. His copyright and licence are in [`NOTICE`](NOTICE).
+
 ## License
 
-MIT. See [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](LICENSE). Notices for third-party material are in [`NOTICE`](NOTICE).

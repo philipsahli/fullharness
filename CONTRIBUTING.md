@@ -31,7 +31,7 @@ The Go tests in `internal/app` start fh in-process against a temp folder and dri
 
 Open an issue on [GitHub Issues](https://github.com/philipsahli/fullharness/issues). Describe what you expected and what happened, or the problem an idea solves.
 
-We triage new issues with these labels:
+We triage new issues with the five default labels of [Matt Pocock's skills](https://github.com/mattpocock/skills):
 
 | Label | Meaning |
 | --- | --- |
@@ -62,4 +62,4 @@ We triage new issues with these labels:
 
 ## Review
 
-We review changes with `/code-review`, which checks them against [`CODING_STANDARDS.md`](CODING_STANDARDS.md).
+We review changes with the `code-review` skill from [Matt Pocock's skills](https://github.com/mattpocock/skills) (`/mattpocock-skills:code-review` in Claude Code), which checks them against [`CODING_STANDARDS.md`](CODING_STANDARDS.md).
