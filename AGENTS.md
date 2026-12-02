@@ -25,3 +25,12 @@ A PR that changes what a screen shows or how it behaves updates the mockup, `doc
 ## Documentation
 
 Changes to `README.md`, `CONTRIBUTING.md` or user-facing files in `docs/` go through a pull request, never straight to `main`. The PR description says which code change triggered the doc update. Style rules are in `docs/documentation-style.md` and are checked at review time (see `CODING_STANDARDS.md`).
+
+The README holds what a first-time reader needs to install fh and start one Session. Each fact has one home:
+
+- Install channels, requirements, the `config.toml` example and the flags table: `README.md`.
+- How a screen or feature behaves: `docs/usage.md`. The README gets a link, not the text.
+- Release steps: `docs/releasing.md`.
+- Planned work: an issue, not a doc.
+
+A PR that changes a flag, a config key, an install step, a requirement or the behaviour of a screen updates that home in the same PR.
