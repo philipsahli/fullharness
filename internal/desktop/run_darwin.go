@@ -48,6 +48,7 @@ func Run(cfg Config) error {
 	opts.ShowWindow = shower.show
 	var update updateItem
 	opts.Update.Notice = update.set
+	opts.Update.Restart = func() { restartApp(quit.now) }
 	inst, err := app.Start(context.Background(), opts)
 	if err != nil {
 		alert(err)
