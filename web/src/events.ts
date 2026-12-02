@@ -193,6 +193,9 @@ export type AutopilotStatus = {
   outsideNow?: boolean;
 };
 
+// UpdateNotice says that fh's Release channel has a newer release (#390).
+export type UpdateNotice = { version: string }; // the release's tag, such as v0.4.0
+
 // Snapshot is the full state the server sends when the event channel opens.
 // transcripts holds only the conversations this tab opened; events keep
 // them current. The other fields are this tab's own (#69): fh numbers each
@@ -205,6 +208,7 @@ export type Snapshot = {
   dev: boolean; // fh --dev: the token survives restarts, so a tab reloads
   version: string; // what the build was stamped with: a release's tag without its v (0.3.0), a git describe, or "dev"
   channel: "stable" | "beta" | ""; // the Release channel fh reads from version; "" for a source build
+  update: UpdateNotice | null; // null: no newer release, or the user dismissed or skipped it
   sessions: SessionSummary[];
   inbox: InboxItem[]; // open items, oldest first
   projects: Project[];
@@ -387,6 +391,8 @@ function apply(snap: Snapshot, ev: Record<string, unknown>): Snapshot {
       return { ...snap, inbox: ev.inbox as InboxItem[] };
     case "autopilot":
       return { ...snap, autopilot: ev.statuses as AutopilotStatus[] };
+    case "update":
+      return { ...snap, update: ev.update as UpdateNotice | null };
     case "reset":
     case "item":
     case "chunk": {

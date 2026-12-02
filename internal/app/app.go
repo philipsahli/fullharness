@@ -66,6 +66,9 @@ type Options struct {
 	// runs (ShowRunningWindow). nil leaves that route out: this fh has no
 	// window.
 	ShowWindow func()
+	// Update configures the Update notice (update.go). The zero value never
+	// asks a Releases server.
+	Update UpdateOptions
 	// Dev keeps the token of the previous launch in Dir across restarts, so
 	// an open tab stays authorised and only reloads (make dev). The token
 	// still lives only in the 0600 launch file. cmd/fh allows it only with an
@@ -279,10 +282,11 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	sessions.SweepLogs()
 	ver := cmp.Or(opts.Version, "dev")
 	channel := version.ChannelOf(ver)
+	upd := newUpdates(opts.Update, cfg.UpdateCheck == nil || *cfg.UpdateCheck, ver, st, log, func(ev any) { srv.Broadcast(ev) })
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
 		// channel is the Release channel, "" for a source build.
-		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev, "version": ver, "channel": channel}
+		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
 	})
 	reg.Relabel() // broadcasts, so only once srv exists
 	notes = newNotifier(srv, log)
@@ -293,6 +297,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	if opts.ShowWindow != nil {
 		registerWindowRoute(srv, opts.ShowWindow)
 	}
+	registerUpdateRoutes(srv, upd)
 	boards := &boards{cache: map[string]*ghEntry{}}
 	reg.ReadPRs(boards.prs)
 	registerBoardRoutes(srv, reg, boards, sessions)
@@ -353,6 +358,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		}, srv.Broadcast)
 	})
 	statuses.Kick()
+	inst.goBackground(upd.run) // in the background: the start never waits for the Releases server
 	go func() {
 		inst.serveErr = inst.srv.Serve()
 		close(inst.done)

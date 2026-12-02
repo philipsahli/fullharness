@@ -25,7 +25,10 @@ const fileName = "state.json"
 // field an older fh can drop without harm doesn't need a new number. An fh
 // that meets a higher number refuses to start (#383); before that, it
 // dropped the fields it didn't know on its next save.
-const schemaVersion = 1
+//
+// 2 (#390): skippedVersion. An fh that writes 1 would drop it, and the user
+// would get the Update notice they skipped again.
+const schemaVersion = 2
 
 // Store is state.json. It is safe for concurrent use.
 type Store struct {
@@ -52,6 +55,10 @@ type data struct {
 	// Autopilot is Autopilot's record of the steps it took (ADR-0009); the
 	// autopilot package owns its shape.
 	Autopilot json.RawMessage `json:"autopilot,omitempty"`
+	// SkippedVersion is the release tag the user picked "Skip this version"
+	// for in the Update notice (#390). fh shows no notice for it again; a
+	// newer release gets one.
+	SkippedVersion string `json:"skippedVersion,omitempty"`
 }
 
 // Open reads state.json from dir; a missing file is an empty state. A file
@@ -186,4 +193,21 @@ func (s *Store) Commands(agentID string) (names []string, ok bool) {
 	defer s.mu.Unlock()
 	names, ok = s.data.AgentCommands[agentID]
 	return slices.Clone(names), ok
+}
+
+// SetSkippedVersion records the release the user skipped in the Update
+// notice. One version is kept: a later skip replaces it, because fh only
+// ever offers the newest release.
+func (s *Store) SetSkippedVersion(tag string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.SkippedVersion = tag
+	return s.save()
+}
+
+// SkippedVersion returns the release the user skipped, "" when none.
+func (s *Store) SkippedVersion() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.SkippedVersion
 }

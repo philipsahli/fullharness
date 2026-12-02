@@ -253,6 +253,49 @@ h3 {
   color: var(--bad);
   font-weight: 500;
 }
+/* The Update notice (#390), as the mockup's .banner.update: one line in the
+   accent tint, quieter than the connection banner, because nothing is wrong.
+   Skip this version is the one button; Dismiss is the mark at the end. */
+.banner.update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 16px;
+  background: var(--accent-soft);
+  animation: update-in 0.24s ease-out;
+}
+.banner.update p {
+  margin: 0 auto 0 0;
+}
+.update-failed {
+  color: var(--bad);
+}
+.update-x {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+}
+.update-x:hover {
+  background: var(--surface);
+  color: var(--fg);
+}
+@keyframes update-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .banner.update {
+    animation: none;
+  }
+}
 
 .shell {
   display: grid;
@@ -483,7 +526,8 @@ h3 {
   gap: 4px;
 }
 
-/* The banner is only rendered while not connected; fixed rows keep the shell
+/* A banner is not always there (the connection banner while not connected,
+   the Update notice while connected, never both); fixed rows keep the shell
    in the row that fills the window either way. */
 .banner {
   grid-row: 2;

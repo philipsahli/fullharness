@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { tempRepo, tempRepoWith, withOrigin } from "./repo";
 import { fakeGhPath } from "./gh";
+import { FakeReleases } from "./releases";
 import { reachScreenshotReview, startScreenshotReview, startWithAgentWorktrees } from "./screens";
 
 // Local pixel tests (ADR 0012): fourteen screens in light and dark, compared with
@@ -411,6 +412,21 @@ for (const scheme of ["light", "dark"] as const) {
         await fh.dispose();
       }
     });
+    // The banner under the header (#390): fh 0.3.0-beta.2 and a Releases
+    // server on 127.0.0.1 that lists v0.3.0.
+    test("Update notice", async ({ page }) => {
+      const releases = await FakeReleases.start(["v0.3.0"]);
+      const fh = await Fh.start({ ghPRs: [], beta: true, releasesURL: releases.url });
+      try {
+        await open(page, fh, shopRepo());
+        await expect(page.getByRole("status", { name: "Update notice" })).toBeVisible();
+        await expect(page).toHaveScreenshot(`update-notice-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+        await releases.stop();
+      }
+    });
+
     test("Merge dialog", async ({ page }) => {
       // Ticket #11's PR #5, Open with both checks passed (#290).
       const check = (name: string) => ({

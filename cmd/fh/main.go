@@ -38,6 +38,7 @@ func run() error {
 	dir := flag.String("dir", "", "config and state folder (default ~/.config/fullharness)")
 	verbose := flag.Bool("verbose", false, "log at debug level")
 	dev := flag.Bool("dev", false, "keep the token across restarts so open tabs reload (make dev); needs --dir")
+	releasesURL := flag.String("releases-url", app.DefaultReleasesURL, "where fh asks for newer releases; empty never asks (tests name a local server)")
 	showVersion := flag.Bool("version", false, "print fh's version and exit")
 	flag.Parse()
 
@@ -66,6 +67,7 @@ func run() error {
 		Verbose:      *verbose,
 		Stderr:       os.Stderr,
 		OpenExternal: openURL,
+		Update:       app.UpdateOptions{ReleasesURL: *releasesURL},
 	}
 	flag.Visit(func(f *flag.Flag) {
 		if f.Name == "port" {
