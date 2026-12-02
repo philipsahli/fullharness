@@ -22,6 +22,7 @@ You need Go 1.27.2 or later, and Node 22.12 or later with npm.
 | `make e2e-visual` | Takes screenshots of fourteen screens in light and dark (among them the rail with Agent worktrees under a Session, the Software factory board with Autopilot badges in two states, the Switcher with results by number and with a closed item, the Roadmap, the Inbox with Approve spec, the Inbox with Screenshot review, the Feature page with its flow graph, and the Merge dialog) and compares them with your last baselines. Mac only; CI never runs it. |
 | `make e2e-visual-update` | Takes new baselines in `web/e2e/__visual__/`, which git ignores. |
 | `make smoke` | Runs the release smoke test against the real Claude Code, Copilot CLI and OpenCode. It needs all three installed and logged in, and spends real tokens, so CI never runs it. See [Releasing](README.md#releasing). |
+| `make board-audit` | Reads a GitHub Project's issues and PRs through your `gh` login, builds the board as fh does, and prints what the board or the Roadmap would not show: open issues shown nowhere, issues with the `spec` label that are not a Feature, Features without that label, and Specs closed with a Ticket still open. It writes nothing. `REPO=<folder>` names another Project; the default is this repo. |
 
 The lint tool versions are pinned in `tools/go.mod` (Go) and `web/package.json` (UI). `cd web && npm run format` fixes Prettier findings.
 

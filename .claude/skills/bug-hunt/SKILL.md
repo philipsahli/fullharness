@@ -99,7 +99,13 @@ cd web && npx playwright test --project=chromium e2e/hunt-<slug>.spec.ts
 
 Make one run give all the evidence: assert with `expect.soft`, print the Inbox or row text and the Session states, and before `fh.dispose()` save a screenshot outside the repo, the answer of `/api/autopilot?project=<path>` and the matching lines of `fh.log` in `fh.dir`. A run often shows a different failure than the subagent predicted; report what the run showed.
 
-For a symptom on the board or the Roadmap, also show the user's real tracker data through the fake `gh`. Save the answers of fh's two reads to files outside the repo (the GraphQL issues query in `internal/tracker/gh.go`, run with `gh api graphql --paginate --slurp`, and its `gh pr list` line), copy them over `issues.json` and `prs.json` in the fake's folder, and compare `/api/board` and `/api/roadmap` with the issue list: open issues shown nowhere, issues with the `spec` label that are not a Feature, Features made from issues without it. These two reads are the only real `gh` calls a hunt makes.
+For a symptom on the board or the Roadmap, also check the user's real tracker data. Made-up issues miss what real issue text does (#430):
+
+```bash
+make board-audit REPO=<the Project's folder>
+```
+
+It runs fh's two reads (issues and PRs) through the user's `gh` login, builds the board as fh does, and prints the open issues shown nowhere, the issues with the `spec` label that are not a Feature, the Features without that label, and the Specs closed with a Ticket still open. Each line it prints is a suspect: reproduce it with made-up issues of the same shape. These two reads are the only real `gh` calls a hunt makes.
 
 Give each suspect one outcome:
 
