@@ -73,7 +73,7 @@ APP_TAGS  := app,production
 # the last tag's.
 APP_VERSION := $(shell echo "$(VERSION)" | grep -oE '^v?[0-9]+\.[0-9]+\.[0-9]+' | tr -d v || true)
 
-.PHONY: ui build app dev lint test load stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke web-deps install site
+.PHONY: ui build app dev lint test load board-audit stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke web-deps install site
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci
@@ -182,6 +182,11 @@ endif
 # The load test is built only without -race (see internal/app/load_test.go).
 load:
 	go test -count=1 -v -run TestTenStreamingSessions ./internal/app/
+
+# Compares a GitHub Project's board with its issue list (two gh reads, no
+# writes). REPO is the Project's folder.
+board-audit:
+	@go run ./internal/tracker/boardaudit $(or $(REPO),.)
 
 stress:
 	@scripts/one-at-a-time.sh "make stress" $(MAKE) --no-print-directory stress-unlocked
