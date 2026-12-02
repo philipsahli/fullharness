@@ -7,8 +7,8 @@ import type { AutopilotReason, AutopilotStatus } from "./events";
 // main line, each Ticket's Worktree as a branch that merges back, and a dot
 // for each skill Autopilot ran, coloured by how it went. fh works the graph
 // out (internal/autopilot/flow); this only lays it out and draws it. One
-// SVG scaled by its viewBox, so the Loop view (#114) can show it
-// full-screen.
+// SVG scaled by its viewBox; the Loop view (Loop.tsx) draws the same one
+// for every Feature in Now.
 
 // These types match internal/autopilot/flow.
 type NodeKind = "stage" | "stop" | "skill";
@@ -42,24 +42,15 @@ const stageCaps: Record<string, string> = {
   shipped: "Shipped",
 };
 
-// FeatureFlow reads a Feature's flow graph and reads it again whenever its
+// useFlowGraph reads a Feature's flow graph and reads it again whenever its
 // Autopilot status or its board changes, which the event channel and the
 // board's own reads bring: the graph moves live, without a reload.
-export function FeatureFlow({
-  project,
-  feature,
-  title,
-  status,
-  boardKey,
-  onOpenSession,
-}: {
-  project: string;
-  feature: string;
-  title: string;
-  status?: AutopilotStatus;
-  boardKey: string; // changes when the board read shows the Feature changed
-  onOpenSession: (id: string) => void;
-}) {
+export function useFlowGraph(
+  project: string,
+  feature: string,
+  status: AutopilotStatus | undefined,
+  boardKey: string, // changes when a board read shows the Feature changed
+): Graph | undefined {
   const [graph, setGraph] = useState<Graph | undefined>();
   const statusKey = JSON.stringify(status ?? null);
   useEffect(() => {
@@ -72,6 +63,26 @@ export function FeatureFlow({
       live = false;
     };
   }, [project, feature, statusKey, boardKey]);
+  return graph;
+}
+
+// FeatureFlow is the flow graph on the Feature page, with its legend.
+export function FeatureFlow({
+  project,
+  feature,
+  title,
+  status,
+  boardKey,
+  onOpenSession,
+}: {
+  project: string;
+  feature: string;
+  title: string;
+  status?: AutopilotStatus;
+  boardKey: string;
+  onOpenSession: (id: string) => void;
+}) {
+  const graph = useFlowGraph(project, feature, status, boardKey);
   if (!graph) return null;
   return (
     <section className="flow-panel" aria-label="Flow graph">
@@ -240,8 +251,8 @@ function MainNode({ n, x, current }: { n: FlowNode; x: number; current: boolean 
   return <circle className={`fl-stage${cls}`} cx={x} cy={MY} r={current ? 7 : 5.5} />;
 }
 
-// FlowSvg draws a flow graph. It is the one piece the Loop view (#114) will
-// reuse full-screen: its size comes from the viewBox alone.
+// FlowSvg draws a flow graph. The Feature page and the Loop view share it:
+// its size comes from the viewBox alone.
 export function FlowSvg({
   graph,
   title,
@@ -375,7 +386,7 @@ function drawnOnMain(m: FlowNode): boolean {
   return !((m.name === "implementing" || m.name === "review") && !m.skill);
 }
 
-function FlowLegend() {
+export function FlowLegend() {
   return (
     <div className="flow-legend" aria-hidden="true">
       <span>

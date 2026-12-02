@@ -711,7 +711,7 @@ svg.spawn { width: 250px; max-width: 100%; height: auto; flex: none; overflow: v
 .ap-head .ap-note { flex-basis: 100%; font-size: 12.5px; }
 .ap-head .ap-offcta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
-/* flow graph: Stages on a main line, each Ticket's Worktree branches off and merges back. One SVG, scaled by its viewBox, so the Loop view (#114) can draw it full-screen. */
+/* flow graph: Stages on a main line, each Ticket's Worktree branches off and merges back. One SVG, scaled by its viewBox; the Loop view (#114) draws the same one for every Feature in Now. */
 .flow-wrap { overflow-x: auto; padding: 4px 6px 2px; }
 svg.flow { display: block; width: 100%; min-width: 700px; height: auto; font-family: var(--f-body); }
 svg.flow .fl-bridge { fill: none; stroke: var(--surface); stroke-width: 8; }
@@ -744,6 +744,19 @@ svg.flow text.glyph { font-size: 12px; font-weight: 700; fill: var(--c); }
 .flow-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 14px 12px; font-size: 11.5px; color: var(--muted); }
 .flow-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .flow-legend svg { width: 14px; height: 14px; }
+/* Loop view (#114): the turn-end classifier's totals, then per Project its Autopilot switch and the flow graph of each Feature in Now. */
+.loop-view { display: grid; gap: 14px; padding: 16px 18px 24px; }
+.loop-classifier { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 12.5px; }
+.loop-classifier .bd { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.loop-classifier b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.loop-classifier .mono { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.loop-project { display: grid; gap: 8px; min-width: 0; }
+.loop-project > h3 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.loop-project .apsw { margin-right: 0; }
+.loop-feature { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; }
+.loop-feature header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px 2px; }
+.loop-feature .ref { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); }
+.loop-view > .flow-legend { padding: 0 2px; }
 
 @keyframes ap-spin { to { --ap-angle: 360deg; } }
 @keyframes ap-ring { from { transform: scale(1); opacity: .8; } to { transform: scale(3.2); opacity: 0; } }
@@ -1097,6 +1110,7 @@ button.rv-chip:hover { box-shadow: inset 0 0 0 1px var(--c), 0 0 12px -2px var(-
     <div class="tabs" role="tablist" aria-label="Views">
       <button class="tab" role="tab" id="tab-factory" data-view="factory" aria-selected="true">Software factory</button>
       <button class="tab" role="tab" id="tab-roadmap" data-view="roadmap" aria-selected="false">Roadmap</button>
+      <button class="tab" role="tab" id="tab-loop" data-view="loop" aria-selected="false">Loop</button>
       <button class="tab" role="tab" id="tab-inbox" data-view="inbox" aria-selected="false">Inbox <span class="count" id="inbox-count">2</span></button>
     </div>
     <button class="jump" id="jump-btn" type="button">Find a Session, Feature or number… <kbd>⌘K</kbd></button>
@@ -1818,6 +1832,25 @@ function moveFeature(key, toGroup) {
   toast(`${f.name} moved to ${GROUP_LABEL[toGroup]} · ${local ? `Roadmap: ${toGroup} written to spec.md` : `roadmap:${toGroup} set on ${f.ref}`}${toGroup === "now" && !AP_ON[pid] ? ` · Autopilot is off for ${proj(pid).name}` : ""}`);
 }
 
+/* ---------- Loop (#114) ----------
+   What Autopilot does, on one screen: the turn-end classifier's totals (ADR 0010, GET /api/classifier), then per Project
+   its Autopilot switch and, for each Feature in Now, the flow graph of its Feature page. A Feature that left Now stays
+   while its turn runs (ADR 0013). In the app, a dot that ran in a Session opens that Session. */
+const CLASSIFIER = { provider: "claude -p claude-haiku-5-5", calls: 12, overrides: 1, meanLatencyMs: 2100, costUsd: 0.0014 };
+function renderLoop() {
+  const c = CLASSIFIER;
+  const stats = c.calls ? `<span><b>${c.calls}</b> calls</span><span title="Turn ends where you decided differently from the classifier's verdict"><b>${c.overrides}</b> overridden</span><span><b>${(c.meanLatencyMs / 1000).toFixed(1)} s</b> mean latency</span><span><b>$${c.costUsd.toFixed(4)}</b> cost</span>` : `<span>no calls yet</span>`;
+  const body = projects.filter(p => p.tracker && factory[p.id]).map(p => {
+    const fs = factory[p.id].map(f => [f, apStatus(p.id, f)]).filter(([f, ap]) => inNow(f.id) || ap.st === "running");
+    return `<section class="loop-project" aria-label="Project ${p.name}"><h3><span>${p.name}</span>${apSwitch(p)}</h3>
+      ${fs.map(([f, ap]) => `<section class="loop-feature" aria-label="Feature ${esc(f.name)}">
+        <header><b>${esc(f.name)}</b><span class="ref">${f.ref}</span><span class="stage ${f.stage.toLowerCase()}">${f.stage}</span>${apBadge(ap, { key: f.id + ":loop", fid: f.id })}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}</header>
+        <div class="flow-wrap">${flowGraph(p.id, f, ap)}</div></section>`).join("") || `<p class="rempty">No Features in Now</p>`}</section>`;
+  }).join("");
+  $("#main").innerHTML = `<div class="mhead"><h2>Loop</h2><span class="crumb">What Autopilot does with every Feature in Roadmap Now. The Stages are the main line, each Ticket's Worktree is a branch that merges back, and each dot is a skill run. A dot that ran in a Session opens it.</span></div>
+    <div class="loop-view"><div class="loop-classifier" role="group" aria-label="Turn-end classifier"><span class="bd">Turn-end classifier</span><span class="mono">${esc(c.provider)}</span>${stats}</div>${body}${FLOW_LEGEND}</div>`;
+}
+
 /* ---------- Inbox ---------- */
 function renderInbox() {
   const pend = sessions.filter(s => s.perm);
@@ -1836,7 +1869,7 @@ function renderInbox() {
 function render() {
   const banner = { lost: ["Connection to fh lost. Reconnecting…", ""], restarted: ["fh restarted. This tab shows old data.", `<button class="btn small" data-demo-clear="1">Reload</button>`] }[ui.demo];
   $("#banner").innerHTML = banner ? `<div class="banner" role="status">${banner[0]}${banner[1]}</div>` : ui.demo.startsWith("app-update") ? updateBanner() : "";
-  ({ factory: renderFactory, feature: renderFeature, sessions: renderSession, roadmap: renderRoadmap, inbox: renderInbox })[ui.view]();
+  ({ factory: renderFactory, feature: renderFeature, sessions: renderSession, roadmap: renderRoadmap, loop: renderLoop, inbox: renderInbox })[ui.view]();
   $("#shell").dataset.view = ui.view;
   const tab = ui.view === "feature" ? "factory" : ui.view;
   document.querySelectorAll(".tab").forEach(t => { t.setAttribute("aria-selected", t.dataset.view === tab); t.tabIndex = t.dataset.view === tab ? 0 : -1; });
@@ -1906,7 +1939,7 @@ function apLegend() {
 }
 
 /* The flow graph: the Stages on a main line, each Ticket's Worktree as a branch that merges back.
-   flowGraph() returns one SVG scaled by its viewBox; the Loop view (#114) draws the same SVG full-screen. */
+   flowGraph() returns one SVG scaled by its viewBox; the Loop view (renderLoop) draws the same SVG for every Feature in Now. */
 function flowNodes(t, ap) {
   const n = [];
   if (t.stage === "Shipped") n.push({ k: "run", s: "/implement" }, { k: "run", s: "/code-review" }, { k: "stop", s: "Merge", done: true });
@@ -3477,11 +3510,11 @@ document.addEventListener("keydown", e => {
 });
 $("#demo").addEventListener("change", e => { ui.demo = e.target.value; if (ui.demo === "loading" || ui.demo === "error" || ui.demo === "nospecs") ui.view = "factory"; if (ui.demo === "rmfail") ui.view = "roadmap"; render(); });
 // Deep links, so the landing page's buttons can open a screen in its demo frame:
-// #factory, #roadmap, #inbox, #feature/<Feature id>, #session/<Session id>.
+// #factory, #roadmap, #loop, #inbox, #feature/<Feature id>, #session/<Session id>.
 // An unknown hash or id changes nothing.
 function openFromHash() {
   const [kind, id] = location.hash.slice(1).split("/");
-  if (kind === "factory" || kind === "roadmap" || kind === "inbox") { ui.view = kind; closeOverlay(); render(); return true; }
+  if (kind === "factory" || kind === "roadmap" || kind === "loop" || kind === "inbox") { ui.view = kind; closeOverlay(); render(); return true; }
   if (kind === "feature" && feat(id)) { openFeature(id); return true; }
   if (kind === "session" && sess(id)) { go(id); return true; }
   return false;
