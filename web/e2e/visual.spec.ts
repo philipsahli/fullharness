@@ -416,7 +416,12 @@ for (const scheme of ["light", "dark"] as const) {
     // server on 127.0.0.1 that lists v0.3.0.
     test("Update notice", async ({ page }) => {
       const releases = await FakeReleases.start(["v0.3.0"]);
-      const fh = await Fh.start({ ghPRs: [], beta: true, releasesURL: releases.url });
+      const fh = await Fh.start({
+        ghPRs: [],
+        beta: true,
+        releasesURL: releases.url,
+        brew: true, // the banner with its Update button (#391)
+      });
       try {
         await open(page, fh, shopRepo());
         await expect(page.getByRole("status", { name: "Update notice" })).toBeVisible();

@@ -37,10 +37,15 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	brewCleanup, err := installBrewDispatcher()
+	if err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	cleanup()
 	ghCleanup()
 	guardCleanup()
+	brewCleanup()
 	os.Exit(code)
 }
 

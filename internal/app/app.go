@@ -56,6 +56,10 @@ type Options struct {
 	// app) asks for it through POST /api/open-external, because a webview
 	// follows no link that asks for a new tab. nil leaves that route out.
 	OpenExternal func(url string) error
+	// Notify shows a Notification. The macOS app sets it and shows every
+	// Notification itself, under fh's name, where a click can open the
+	// Session. nil keeps the tabs first and osascript after them.
+	Notify func(Notification) error
 	// Quit quits fh once the user confirmed the Quit warning (#386). Only
 	// the macOS app sets it: POST /api/quit calls it, and it must return
 	// without waiting for fh to stop. nil leaves that route out; fh started
@@ -224,6 +228,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return fail(err)
 	}
 	inst.projects = reg
+	var upd *updates            // set before fh serves; no Session changes state before that
 	var notes *notifier         // set once srv exists; nothing enters Waiting before that
 	var pilot *autopilot.Runner // set once srv exists; no turn ends before that
 	startTimeout := opts.AgentStartTimeout
@@ -239,6 +244,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 			// change its Feature's Autopilot status.
 			if m, ok := ev.(map[string]any); ok && (m["type"] == "session" || m["type"] == "closed") {
 				statuses.Kick()
+				upd.kick() // "Update when nothing runs" may have waited for this Session
 			}
 		},
 		// A turn usually changes files; show it without waiting for a tick.
@@ -282,14 +288,15 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	sessions.SweepLogs()
 	ver := cmp.Or(opts.Version, "dev")
 	channel := version.ChannelOf(ver)
-	upd := newUpdates(opts.Update, cfg.UpdateCheck == nil || *cfg.UpdateCheck, ver, st, log, func(ev any) { srv.Broadcast(ev) })
+	upd = newUpdates(opts.Update, cfg.UpdateCheck == nil || *cfg.UpdateCheck, ver, st, log, func(ev any) { srv.Broadcast(ev) },
+		upgrader{dir: opts.Dir, holds: func() bool { return holdsUpdate(sessions, statuses) }, background: inst.goBackground, changed: statuses.Kick})
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
 		// channel is the Release channel, "" for a source build.
 		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
 	})
 	reg.Relabel() // broadcasts, so only once srv exists
-	notes = newNotifier(srv, log)
+	notes = newNotifier(srv, log, opts.Notify)
 	registerProjectRoutes(srv, reg, cfg.ScanFolder)
 	if opts.OpenExternal != nil {
 		registerExternalRoute(srv, opts.OpenExternal)
@@ -298,6 +305,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		registerWindowRoute(srv, opts.ShowWindow)
 	}
 	registerUpdateRoutes(srv, upd)
+	registerUpgradeRoutes(srv, upd)
 	boards := &boards{cache: map[string]*ghEntry{}}
 	reg.ReadPRs(boards.prs)
 	registerBoardRoutes(srv, reg, boards, sessions)
@@ -315,6 +323,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		sessions: sessions,
 		state:    st,
 		start:    &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Log: log},
+		updating: upd.upgrading,
 		log:      log,
 	}
 	registerSessionRoutes(srv, deps)
@@ -354,11 +363,15 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	inst.goBackground(func(ctx context.Context) { pilot.Run(ctx, pilotInterval) })
 	inst.goBackground(func(ctx context.Context) {
 		statuses.run(ctx, pilotInterval, func(prev []status.Status) []status.Status {
-			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, prev)
-		}, srv.Broadcast)
+			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, upd.upgrading(), prev)
+		}, func(ev any) {
+			srv.Broadcast(ev)
+			upd.kick() // "Update when nothing runs" may have waited for this Autopilot turn
+		})
 	})
 	statuses.Kick()
 	inst.goBackground(upd.run) // in the background: the start never waits for the Releases server
+	inst.goBackground(upd.waitIdle)
 	go func() {
 		inst.serveErr = inst.srv.Serve()
 		close(inst.done)

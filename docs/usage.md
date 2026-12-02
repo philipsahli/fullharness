@@ -38,6 +38,10 @@ While a Session is Starting, Working or Waiting, or an Autopilot turn runs, **Qu
 
 An fh installed from a release asks GitHub at launch and every 24 hours whether a newer release exists. If one does, a banner says "Update to vX"; in the app, the menu-bar menu says it too. The **×** hides both until fh starts again. **Skip this version** hides them until a release newer than that one is out. An fh built from source never asks.
 
+**Update** in the banner runs `brew upgrade --cask fh` (`fh@beta` for a beta) and starts the app again, which stops every Session. If Sessions or Autopilot turns are running, fh lists them first. Pick **Update now**, or **Update when nothing runs**: fh then updates once no Session is working or asking for a permission and no Autopilot turn runs. A finished turn you have not read yet does not hold the update back. While Homebrew installs, fh starts no new Session and takes no new message.
+
+If the upgrade fails, fh keeps running and shows Homebrew's output. If Homebrew does not list the release yet, fh says so and you can try again later. If Homebrew did not install your fh, the button is **Download**, a link to the release's DMG.
+
 fh keeps what it needs across restarts in `~/.config/fullharness/state.json`, which has a `schema_version`. An fh older than the one that wrote the file refuses to start and names both versions: update fh, or start it with `--dir` on another folder.
 
 ## Projects
@@ -145,6 +149,9 @@ When a Session starts Waiting and you're not looking at it, fh notifies you:
 - Through an fh tab that may show notifications, as a browser notification. Click **Turn on notifications** in the header once to allow it.
 - Clicking a browser notification opens its Session.
 - Otherwise (no fh tab open, or none allowed to notify), as a macOS notification.
+- The app (`fh.app`) shows every notification itself, under fh's name. macOS asks you to allow them at the first one.
+- Clicking a notification from the app shows the window on its Session.
+- A Session in a hidden window counts as not looked at.
 - At most one per Session per minute.
 - None for the Session you're looking at.
 

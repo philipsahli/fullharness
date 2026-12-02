@@ -77,15 +77,16 @@ func (a *autopilotStatuses) run(ctx context.Context, interval time.Duration, com
 // Feature in every Project, with Autopilot on or off. A board that can't be
 // read (gh failed) keeps the Project's prev Autopilot statuses, rather than
 // dropping every badge until gh answers again. titles gets the title of each
-// Feature it reads (running.go).
-func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *session.Manager, pilot *autopilot.Runner, titles *featureTitles, prev []status.Status) []status.Status {
+// Feature it reads (running.go). updating: brew runs for an update, so
+// Autopilot starts no turn (upgrade.go).
+func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *session.Manager, pilot *autopilot.Runner, titles *featureTitles, updating bool, prev []status.Status) []status.Status {
 	out := []status.Status{}
 	all := sessions.List()
 	for _, p := range reg.List() {
 		if p.Missing {
 			continue
 		}
-		in := status.Input{Project: p.Path, On: p.Autopilot, Sessions: all}
+		in := status.Input{Project: p.Path, On: p.Autopilot, Sessions: all, Updating: updating}
 		for _, h := range pilot.History(p.Path) {
 			in.History = append(in.History, h.Events...)
 		}

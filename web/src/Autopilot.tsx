@@ -19,6 +19,7 @@ export const reasonName: Record<AutopilotReason, string> = {
   "stuck-after-rework": "Stuck after rework",
   "autopilot-off": "Autopilot off",
   "not-in-now": "Not in Now",
+  updating: "fh is updating",
 };
 
 type Words = {
@@ -57,7 +58,13 @@ const words: Record<AutopilotKind, Words> = {
     read: (s) => `Failed to start /${s.skill ?? ""}`,
   },
   off: { glyph: "", shown: (s) => reason(s) || "Off", read: (s) => reason(s) || "Off" },
-  idle: { glyph: "", shown: () => "Idle", read: () => "Idle" },
+  // Idle has a reason only while fh is updating: Autopilot starts no turn
+  // then, though one may be Startable.
+  idle: {
+    glyph: "",
+    shown: (s) => (s.reason ? `Idle · ${reason(s)}` : "Idle"),
+    read: (s) => (s.reason ? `Idle, ${reason(s)}` : "Idle"),
+  },
   done: { glyph: "✓", shown: () => "Done", read: () => "Done" },
 };
 

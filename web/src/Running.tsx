@@ -5,8 +5,8 @@ import { stateNames } from "./Chips";
 import type { SessionState } from "./events";
 
 // What a quit of fh would stop right now (#386): GET /api/running, matching
-// internal/app Running. The Quit warning lists it; the update dialog will
-// too (Spec #382), because an update restarts fh.
+// internal/app Running. The Quit warning lists it, and so does the update
+// dialog (Update.tsx), because an update restarts fh.
 export type Running = {
   sessions: {
     id: string;
