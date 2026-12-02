@@ -153,7 +153,10 @@ echo "ok: exit 10 on a conflict"
 new_case no-checks
 answer OPEN $A MERGEABLE BLOCKED
 wait_ci 11 WAIT_CI_NO_CHECK_LIMIT=0
-err_is "no check for check (ubuntu-latest), check (macos-latest) on aaaaaaa after 0s: CI did not start"
+# The seconds waited are the clock's: a slow runner reports 1s, which failed
+# the macOS job once on #410. The number is not what this case is about.
+sed 's/ after [0-9][0-9]*s: / after Ns: /' "$tmp/err" >"$tmp/err.n" && mv "$tmp/err.n" "$tmp/err"
+err_is "no check for check (ubuntu-latest), check (macos-latest) on aaaaaaa after Ns: CI did not start"
 echo "ok: exit 11 when no check appears"
 
 # 4. A job fails: its name and the command that shows its log.

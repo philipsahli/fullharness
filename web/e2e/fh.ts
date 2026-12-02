@@ -27,6 +27,7 @@ const betaBinary = path.resolve(import.meta.dirname, "../../bin/fh-beta");
 export class Fh {
   private proc?: ChildProcess;
   private binary = binary;
+  private releasesURL?: string;
   launchURL = "";
 
   private constructor(
@@ -46,7 +47,9 @@ export class Fh {
   // real Claude Code. autopilotHistory seeds Autopilot's history in
   // state.json (internal/autopilot Event, oldest first), for screens that
   // draw a history no fake turn can reach quickly, such as a failed start.
-  // beta runs the fh stamped as the beta release betaVersion.
+  // beta runs the fh stamped as the beta release betaVersion. releasesURL
+  // is where fh asks for newer releases (releases.ts); without it fh starts
+  // with update_check = false, so no test asks GitHub (#390).
   static async start({
     dev = false,
     beta = false,
@@ -55,9 +58,11 @@ export class Fh {
     env = {} as Record<string, string>,
     verdict = undefined as string | undefined,
     autopilotHistory = undefined as object[] | undefined,
+    releasesURL = undefined as string | undefined,
   } = {}): Promise<Fh> {
     const fh = new Fh(await freePort(), mkdtempSync(path.join(tmpdir(), "fh-e2e-")), dev, env);
     if (beta) fh.binary = betaBinary;
+    fh.releasesURL = releasesURL;
     if (autopilotHistory) {
       writeFileSync(
         path.join(fh.dir, "state.json"),
@@ -81,7 +86,8 @@ export class Fh {
       chmodSync(path.join(bin, "gh"), 0o755);
     }
     fh.env = { ...fh.env, PATH: `${bin}${path.delimiter}${env.PATH ?? process.env.PATH ?? ""}` };
-    let config = "";
+    // A top-level key, so it comes before the first table.
+    let config = releasesURL ? "" : "update_check = false\n";
     if (agentScript) {
       config += `[agents.claude]\ncommand = [${JSON.stringify(fakeAgent)}]\nenv = { FH_FAKE_SCRIPT = ${JSON.stringify(JSON.stringify(agentScript))} }\n`;
     }
@@ -141,6 +147,7 @@ export class Fh {
   private launch(): Promise<void> {
     const args = ["--no-open", "--port", String(this.port), "--dir", this.dir];
     if (this.dev) args.push("--dev");
+    if (this.releasesURL) args.push("--releases-url", this.releasesURL);
     const proc = spawn(this.binary, args, {
       stdio: ["ignore", "pipe", "inherit"],
       env: { ...process.env, ...this.env },
