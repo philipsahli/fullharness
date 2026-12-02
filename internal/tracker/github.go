@@ -231,12 +231,26 @@ func (p PR) linksTo(n int) bool {
 	if b, ok := numberOf(p.HeadRefName); ok && b == n {
 		return true
 	}
+	return p.closes(n)
+}
+
+// closes: p's description has a closing keyword for #n, so GitHub closes
+// issue n when p is merged.
+func (p PR) closes(n int) bool {
 	for _, m := range closingRef.FindAllStringSubmatch(p.Body, -1) {
 		if atoi(m[1]) == n {
 			return true
 		}
 	}
 	return false
+}
+
+// ClosesTicket reports whether merging p closes t without fh's help: t is
+// a GitHub issue and p's description has a closing keyword for it. Nothing
+// a PR says closes a local markdown Ticket, whose Ref is a file.
+func (p PR) ClosesTicket(t Ticket) bool {
+	n, ok := issueNumber(t.Ref)
+	return ok && p.closes(atoi(n))
 }
 
 func parentOf(i Issue) int {

@@ -12,7 +12,7 @@ The [README](../README.md#from-idea-to-shipped) shows the flow as a diagram. The
 4. **Cut Tickets.** `to-tickets` splits the Spec into Tickets.
 5. **Implement.** `implement` runs once per Ticket, in its own Session and Worktree, and opens a PR.
 6. **Review.** `code-review` checks the PR. Up to 2 Rework rounds fix what it finds.
-7. **Merge.** You merge the PR, with **Merge** in fh or on GitHub. A PR that changes a screen shows you its screenshot in the Inbox first.
+7. **Merge.** You merge the PR, with **Merge** in fh or on GitHub. When the PR's description doesn't close its Ticket, the Merge dialog shows a ticked **Also close #N** box: fh then closes the Ticket after the merge. Untick it when the PR is only one part of the Ticket. A PR that changes a screen shows you its screenshot in the Inbox first.
 8. **Close and retro.** You close the Spec once every Ticket is closed, and `retro` records what to do better next time.
 
 Several Features can be in this flow at once, each at its own Stage, because every Ticket gets its own Session and Worktree. You start each step with a button on the board ([Starting Sessions from the board](#starting-sessions-from-the-board)), or let [Autopilot](#autopilot) start it.
