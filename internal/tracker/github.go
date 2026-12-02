@@ -10,6 +10,11 @@ import (
 	"github.com/philipsahli/fullharness/internal/gitremote"
 )
 
+// The tests of this file are in internal/app, which reads a board over
+// HTTP with a fake gh (CODING_STANDARDS.md, "Tests go through the API"):
+// board_github_test.go, and board_github_forms_test.go for the written
+// forms the regexes below accept.
+
 // Issue is one GitHub issue as fh's GraphQL query returns it.
 type Issue struct {
 	Number int    `json:"number"`
