@@ -1,6 +1,6 @@
 # Contributing to fullharness
 
-Thanks for taking a look. fh is in an early build: it starts and opens an empty UI, and the v1 features are tracked as issues.
+Thanks for taking a look. fh is released as 0.x, for macOS only, and planned work is tracked as issues.
 
 ## Building and running
 
