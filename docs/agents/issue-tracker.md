@@ -1,3 +1,5 @@
+<!-- Adapted from skills/engineering/setup-matt-pocock-skills/issue-tracker-github.md in https://github.com/mattpocock/skills. Copyright (c) 2026 Matt Pocock, MIT License; see NOTICE at the repo root. -->
+
 # Issue tracker: GitHub
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.

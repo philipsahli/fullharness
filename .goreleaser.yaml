@@ -42,7 +42,9 @@ archives:
     # No version in the name, so .../releases/latest/download/fh_darwin_arm64.tar.gz
     # (the README's direct-download command) always gets the latest.
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
-    files: [LICENSE, README.md]
+    # NOTICE: the MIT notice for the docs/agents/ files copied from
+    # mattpocock/skills has to ship with every copy.
+    files: [LICENSE, NOTICE, README.md]
 
 checksum:
   name_template: checksums.txt
@@ -55,6 +57,9 @@ release:
   # .../releases/latest and the stable Release channel stay on the last
   # normal tag.
   prerelease: auto
+  # Every release page says whose skills fh runs.
+  footer: |
+    fh runs [Matt Pocock's engineering skills](https://github.com/mattpocock/skills). The skills are his work; fh does not include them, and you install them yourself.
   extra_files:
     - glob: bin/release/fh_{{ .Version }}.dmg
 
@@ -73,7 +78,7 @@ homebrew_casks:
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
     directory: Casks
     homepage: https://github.com/philipsahli/fullharness
-    description: Run coding agents in parallel and take Features from idea to shipped
+    description: Run coding agents in parallel with Matt Pocock's skills, from idea to shipped
     license: MIT
     # A prerelease tag leaves this cask alone: it is the stable channel's.
     # The beta channel gets its own cask, fh@beta (#394).

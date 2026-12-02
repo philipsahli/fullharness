@@ -1,6 +1,6 @@
 # fullharness
 
-fullharness is a graphical interface with two halves: a conversational interface to several coding agents running in parallel across a developer's repos, and a graphical interface to the Software factory, the skill flow from idea to shipped code.
+fullharness is a graphical interface with two halves: a conversational interface to several coding agents running in parallel across a developer's repos, and a graphical interface to the Software factory, the flow of Matt Pocock's skills (https://github.com/mattpocock/skills) from idea to shipped code.
 
 ## Workspace
 
@@ -69,7 +69,7 @@ _Avoid_: delete, kill, end
 ## Software factory
 
 **Software factory**:
-The flow of skills (grilling, prototype, spec, tickets, implement, review, retro) that takes work from idea to shipped, recorded in a Project's Issue tracker.
+The flow of skills (grilling, prototype, spec, tickets, implement, review, retro) that takes work from idea to shipped, recorded in a Project's Issue tracker. The term and the skills are Matt Pocock's (https://github.com/mattpocock/skills); fullharness starts the skills and shows the flow, and contains neither.
 _Avoid_: pipeline, backlog, workflow
 
 **Spec**:

@@ -1,5 +1,7 @@
 ## Agent skills
 
+The skills are Matt Pocock's engineering skills (https://github.com/mattpocock/skills), installed separately. The three files in `docs/agents/` are copies of his setup templates; his copyright and licence are in `NOTICE`.
+
 ### Issue tracker
 
 GitHub Issues on `philipsahli/fullharness`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.

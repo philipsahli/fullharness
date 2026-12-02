@@ -4,7 +4,7 @@ How each part of fh behaves. Install steps, the `config.toml` example and the fl
 
 ## From idea to shipped
 
-The [README](../README.md#from-idea-to-shipped) shows the flow as a diagram. Its steps:
+The [README](../README.md#from-idea-to-shipped) shows the flow as a diagram. The skills in it are [Matt Pocock's engineering skills](https://github.com/mattpocock/skills): his work, which fh starts and which you install yourself ([how](#starting-sessions-from-the-board)). Its steps:
 
 1. **Grill the Idea.** `grill-with-docs` asks you questions until the open decisions are settled.
 2. **Write the Spec.** `to-spec` writes the Spec as an issue in your Issue tracker.
