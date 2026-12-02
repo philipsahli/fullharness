@@ -344,14 +344,25 @@ tr:last-child td { border-bottom: 0; }
 .banner { display: flex; gap: 10px; align-items: center; padding: 7px 14px; font-size: 13px; background: var(--waiting-soft); color: var(--waiting); border-bottom: 1px solid var(--line); }
 .banner .btn { margin-left: auto; }
 /* The Update notice (#390): one line in the accent tint, quieter than the connection banner, because nothing is wrong.
-   Skip this version is the one button; Dismiss is the mark at the end. */
+   Update is the one primary button (#391); Skip this version is plain and Dismiss is the mark at the end. */
 .banner.update { gap: 8px; padding: 6px 10px 6px 16px; background: var(--accent-soft); color: var(--fg); animation: update-in .24s ease-out; }
 .banner.update p { margin: 0 auto 0 0; }
 .banner.update .btn { margin-left: 0; }
 .update-x { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 17px; line-height: 1; cursor: pointer; }
 .update-x:hover { background: var(--surface); color: var(--fg); }
+/* The link to the DMG looks like the button it stands in for. */
+.banner.update a.btn { text-decoration: none; }
+/* While fh waits for idle or brew runs: a ring that turns, the one moving thing in the banner. */
+.update-busy { flex: none; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: update-spin .9s linear infinite; }
+.update-busy.waiting { animation-duration: 2.4s; }
+/* A failed upgrade: the banner grows by brew's output and one line that says what to do. */
+.banner.update.failed { flex-wrap: wrap; padding-bottom: 10px; }
+.update-output { flex-basis: 100%; margin: 2px 6px 0 0; padding: 8px 11px; max-height: 168px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-family: var(--f-mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.update-hint { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12.5px; }
+.update-hint code { font-family: var(--f-mono); font-size: 12px; color: var(--fg); }
 @keyframes update-in { from { opacity: 0; transform: translateY(-4px); } }
-@media (prefers-reduced-motion: reduce) { .banner.update { animation: none; } }
+@keyframes update-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .banner.update, .update-busy { animation: none; } }
 .demo { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--fg); font: inherit; font-size: 12px; padding: 2px 6px; }
 
 /* Feature page */
@@ -1824,7 +1835,7 @@ function renderInbox() {
 /* ---------- shell ---------- */
 function render() {
   const banner = { lost: ["Connection to fh lost. Reconnecting…", ""], restarted: ["fh restarted. This tab shows old data.", `<button class="btn small" data-demo-clear="1">Reload</button>`] }[ui.demo];
-  $("#banner").innerHTML = banner ? `<div class="banner" role="status">${banner[0]}${banner[1]}</div>` : ui.demo === "app-update" ? updateBanner() : "";
+  $("#banner").innerHTML = banner ? `<div class="banner" role="status">${banner[0]}${banner[1]}</div>` : ui.demo.startsWith("app-update") ? updateBanner() : "";
   ({ factory: renderFactory, feature: renderFeature, sessions: renderSession, roadmap: renderRoadmap, inbox: renderInbox })[ui.view]();
   $("#shell").dataset.view = ui.view;
   const tab = ui.view === "feature" ? "factory" : ui.view;
@@ -3082,13 +3093,15 @@ function toast(t) {
   el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.hidden = true, 2800);
 }
 /* In-app confirmation; replaces window.confirm so focus, wording and the action's consequences are under fh's control. */
-function confirmModal(title, bodyHtml, actionLabel, onOk, danger, enterCancels) {
+function confirmModal(title, bodyHtml, actionLabel, onOk, danger, enterCancels, other) {
   $("#overlay").innerHTML = `<div class="scrim" data-close="1"><div class="modal confirm" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <form id="cf-form"><h3>${title}</h3>${bodyHtml}
-      <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary${danger ? " danger" : ""}">${actionLabel}</button></div>
+      <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button>${other ? `<button type="button" class="btn" id="cf-other">${other.label}</button>` : ""}<button type="submit" class="btn primary${danger ? " danger" : ""}">${actionLabel}</button></div>
     </form></div></div>`;
-  /* Focus starts on the action, so Enter goes ahead. enterCancels starts it on Cancel instead, for a question a key press can raise by accident (the Quit warning). */
-  $(enterCancels ? "#cf-form button[data-close]" : "#cf-form button[type=submit]").focus();
+  /* Focus starts on the action, so Enter goes ahead. enterCancels starts it on Cancel instead, for a question a key press can raise by accident (the Quit warning).
+     other is a second way to go ahead that costs less (Update when idle): a plain button between the two, and focus starts on it. */
+  $(other ? "#cf-other" : enterCancels ? "#cf-form button[data-close]" : "#cf-form button[type=submit]").focus();
+  if (other) $("#cf-other").addEventListener("click", () => { closeOverlay(); other.run(); });
   $("#cf-form").addEventListener("submit", e => { e.preventDefault(); closeOverlay(); onOk(); });
 }
 function answer(id, ok, always) {
@@ -3130,15 +3143,62 @@ $("#demo").addEventListener("change", e => { if (e.target.value === "app-quit") 
    menu gets "Update to vX" for as long as the banner shows. Dismiss (the mark at the end) hides both until fh starts again.
    Skip this version hides both for good: fh saves the version in its state, and a release newer than it shows a new notice.
    A stable fh sees normal releases only; a beta fh sees prereleases too. A source build never asks, and a check that fails
-   shows nothing. The update button comes with #391. The menu is native and has no screen here: Show state → Update notice. */
-const UPDATE_TO = "v0.4.0";
+   shows nothing. The menu is native and has no screen here: Show state → Update notice.
+
+   The update button (#391). Update has fh run `brew upgrade --cask fh` (fh@beta on the beta channel) and start again, which
+   stops every Session. With nothing running, one click updates. While a Session is Starting, Working or Waiting, or an
+   Autopilot turn runs, the Update dialog lists them first, the same list as the Quit warning, and offers Cancel, Update when
+   idle and Update now. Focus starts on Update when idle, so Enter stops nothing; Update now stays the one primary button.
+   Update when idle: the banner says that fh waits, with Cancel as its one button, and fh updates once nothing runs.
+   While brew runs the banner has no button. A failed upgrade leaves fh running: the banner grows by brew's output and one
+   line that says what to do. An fh that Homebrew did not install gets Download, a link to the release's DMG, where Update is.
+   Show state → Update dialog, Update notice: waits for idle, Update notice: the upgrade failed, Update notice: no Homebrew. */
+const UPDATE_TO = "v0.4.0", UPDATE_CMD = "brew upgrade --cask fh";
+const UPDATE_DMG = `https://github.com/philipsahli/fullharness/releases/download/${UPDATE_TO}/fh_${UPDATE_TO.slice(1)}.dmg`;
+const UPDATE_OUTPUT = `==> Upgrading 1 outdated package:
+fh 0.3.0 -> 0.4.0
+==> Downloading ${UPDATE_DMG}
+curl: (6) Could not resolve host: github.com
+Error: Download failed on Cask 'fh' with message: Download failed: ${UPDATE_DMG}`;
+let updateSt = ""; // "", waiting, upgrading or failed: where the update is
 function updateBanner() {
-  return `<div class="banner update" role="status" aria-label="Update notice"><p><b>Update to ${UPDATE_TO}</b> is available</p><button class="btn small" data-notice="skip">Skip this version</button><button class="update-x" data-notice="dismiss" aria-label="Dismiss" title="Hide until fh starts again">×</button></div>`;
+  const x = `<button class="update-x" data-notice="dismiss" aria-label="Dismiss" title="Hide until fh starts again">×</button>`;
+  const wrap = (cls, html) => `<div class="banner update${cls}" role="status" aria-label="Update notice">${html}</div>`;
+  if (updateSt === "waiting") return wrap("", `<span class="update-busy waiting" aria-hidden="true"></span><p><b>Update to ${UPDATE_TO}</b> starts when nothing runs</p><button class="btn small" data-fhupdate="cancel">Cancel</button>`);
+  if (updateSt === "upgrading") return wrap("", `<span class="update-busy" aria-hidden="true"></span><p><b>Updating to ${UPDATE_TO}</b> · Homebrew is installing it</p>`);
+  if (updateSt === "failed") return wrap(" failed", `<p><b>Update to ${UPDATE_TO} failed</b> · fh still runs</p><button class="btn small primary" data-fhupdate="start">Try again</button>${x}
+    <pre class="update-output" role="group" aria-label="Homebrew's output">${esc(UPDATE_OUTPUT)}</pre>
+    <p class="update-hint">Try again, or run <code>${UPDATE_CMD}</code> in a terminal to see why. The release is also on GitHub as a <a href="${UPDATE_DMG}" target="_blank" rel="noopener">DMG</a>.</p>`);
+  const button = ui.demo === "app-update-dmg"
+    ? `<a class="btn small primary" href="${UPDATE_DMG}" target="_blank" rel="noopener" title="Download the DMG of ${UPDATE_TO} from GitHub">Download</a>`
+    : `<button class="btn small primary" data-fhupdate="start">Update</button>`;
+  return wrap("", `<p><b>Update to ${UPDATE_TO}</b> is available</p>${button}<button class="btn small" data-notice="skip">Skip this version</button>${x}`);
 }
-$("#demo").querySelector('optgroup[label^="macOS app"]').insertAdjacentHTML("beforeend", `<option value="app-update">Update notice: a newer release, banner under the header</option>`);
+function updateNow() {
+  updateSt = "upgrading"; render();
+  setTimeout(() => { if (updateSt !== "upgrading") return; updateSt = ""; ui.demo = ""; $("#demo").value = ""; render(); toast(`brew upgraded fh: the app quits and opens again as ${UPDATE_TO}`); }, 1800);
+}
+function updateDialog() {
+  const r = runningNow(), n = (k, one) => k ? `${k} ${one}${k === 1 ? "" : "s"}` : "";
+  if (!r.sessions.length && !r.turns.length) return updateNow(); // nothing runs: one click updates
+  confirmModal(`Update to ${UPDATE_TO}?`, `<p style="margin:0">Updating restarts fh and stops ${[n(r.sessions.length, "Session"), n(r.turns.length, "Autopilot turn")].filter(Boolean).join(" and ")}.</p>${runningList(r)}`,
+    "Update now", updateNow, false, false, { label: "Update when idle", run: () => { updateSt = "waiting"; render(); } });
+}
+$("#demo").querySelector('optgroup[label^="macOS app"]').insertAdjacentHTML("beforeend", `<option value="app-update">Update notice: a newer release, banner with the Update button</option>
+  <option value="app-update-dialog">Update dialog: Update while Sessions run</option>
+  <option value="app-update-waiting">Update notice: waits for idle</option>
+  <option value="app-update-failed">Update notice: the upgrade failed, with brew's output</option>
+  <option value="app-update-dmg">Update notice: no Homebrew, link to the DMG</option>`);
+$("#demo").addEventListener("change", e => {
+  const v = e.target.value; if (!v.startsWith("app-update")) return;
+  updateSt = { "app-update-waiting": "waiting", "app-update-failed": "failed" }[v] || ""; render();
+  if (v === "app-update-dialog") updateDialog();
+});
 document.addEventListener("click", e => {
+  const u = e.target.closest("[data-fhupdate]");
+  if (u) { if (u.dataset.fhupdate === "cancel") { updateSt = ""; return render(); } return updateDialog(); }
   const b = e.target.closest("[data-notice]"); if (!b) return;
-  ui.demo = ""; $("#demo").value = ""; render();
+  updateSt = ""; ui.demo = ""; $("#demo").value = ""; render();
   toast(b.dataset.notice === "skip" ? `Skipped ${UPDATE_TO}: no notice for it again; a newer release shows one` : "Hidden until fh starts again; the menu-bar item goes with it");
 });
 /* ---------- Switcher (⌘K, #195, #201) ----------

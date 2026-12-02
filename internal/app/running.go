@@ -13,8 +13,9 @@ import (
 )
 
 // Running is what a quit of fh would stop right now: the one answer to
-// "what is running" (#386). The Quit warning lists it, and the update
-// button will (Spec #382), because an update restarts fh.
+// "what is running" (#386). The Quit warning lists it, and so does the
+// update button (#391), because an update restarts fh; "Update when idle"
+// waits until it is empty (upgrade.go).
 type Running struct {
 	Sessions  []RunningSession `json:"sessions"`
 	Autopilot []RunningTurn    `json:"autopilot"`

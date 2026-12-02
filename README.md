@@ -221,6 +221,8 @@ update_check = false      # never ask GitHub for newer releases (default: true)
 
 An fh installed from a release asks GitHub at launch and every 24 hours whether a newer release exists. If one does, a banner says "Update to vX"; in the app, the menu-bar menu says it too. The **×** hides both until fh starts again. **Skip this version** hides them until a release newer than that one is out. An fh built from source never asks.
 
+**Update** in the banner runs `brew upgrade --cask fh` (`fh@beta` for a beta) and starts the app again, which stops every Session. If Sessions or Autopilot turns are running, fh lists them first. Pick **Update now**, or **Update when idle** to update once nothing is running. If the upgrade fails, fh keeps running and shows Homebrew's output. If Homebrew did not install your fh, the button is **Download**, a link to the release's DMG.
+
 fh keeps what it needs across restarts in `~/.config/fullharness/state.json`, which has a `schema_version`. An fh older than the one that wrote the file refuses to start and names both versions: update fh, or start it with `--dir` on another folder.
 
 ### Projects

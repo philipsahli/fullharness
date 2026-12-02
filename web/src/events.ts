@@ -193,8 +193,20 @@ export type AutopilotStatus = {
   outsideNow?: boolean;
 };
 
-// UpdateNotice says that fh's Release channel has a newer release (#390).
-export type UpdateNotice = { version: string }; // the release's tag, such as v0.4.0
+// UpdateNotice says that fh's Release channel has a newer release (#390),
+// and where its update is (#391). It matches internal/app updateNotice.
+export type UpdateNotice = {
+  version: string; // the release's tag, such as v0.4.0
+  brew: boolean; // Homebrew installed this fh: the update button runs command
+  command: string; // brew upgrade --cask fh, as the user would type it
+  dmg: string; // the release's DMG on GitHub, for an fh without Homebrew
+  // Missing: the notice offers the update. waiting: "Update when idle", fh
+  // updates once nothing runs. upgrading: brew runs. failed: brew failed,
+  // and output is what it printed. updated: the release is installed and
+  // nobody starts this fh again (fh from a terminal).
+  status?: "waiting" | "upgrading" | "failed" | "updated";
+  output?: string;
+};
 
 // Snapshot is the full state the server sends when the event channel opens.
 // transcripts holds only the conversations this tab opened; events keep

@@ -1,6 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Fh } from "./fh";
 import { FakeReleases } from "./releases";
+import { tempRepo } from "./repo";
 
 // The Update notice (#390): a banner when fh's Release channel has a newer
 // release. The fh here is bin/fh-beta, stamped 0.3.0-beta.2, and it asks a
@@ -75,6 +79,178 @@ test("a second tab loses the banner when the first one dismisses it", async ({ p
     await banner(page).getByRole("button", { name: "Dismiss" }).click();
 
     await expect(banner(second)).toHaveCount(0);
+  } finally {
+    await fh.dispose();
+    await releases.stop();
+  }
+});
+
+// The update button (#391). brew here is the fake on fh's PATH (fh.ts): no
+// test runs the real Homebrew. This fh was started from a terminal, so
+// nobody starts it again after the upgrade: it says that the release is
+// installed. The macOS app restarts instead (internal/desktop).
+
+test("with nothing running, Update runs brew on one click; a failed upgrade shows brew's output", async ({
+  page,
+}) => {
+  const releases = await FakeReleases.start(["v0.3.0"]);
+  const fh = await Fh.start({ beta: true, releasesURL: releases.url, brew: true });
+  try {
+    fh.brewFails(1, "==> Upgrading 1 outdated package\nError: Download failed: fh_0.3.0.dmg\n");
+    await open(page, fh);
+    await expect(banner(page)).toContainText("Update to v0.3.0");
+
+    await banner(page).getByRole("button", { name: "Update", exact: true }).click();
+
+    // No dialog: nothing runs. brew failed, and fh still runs.
+    await expect(banner(page)).toContainText("Update to v0.3.0 failed");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const output = banner(page).getByRole("group", { name: "Homebrew's output" });
+    await expect(output).toContainText("==> Upgrading 1 outdated package");
+    await expect(output).toContainText("Error: Download failed: fh_0.3.0.dmg");
+    // What to do: the command to run by hand. fh is the beta here, so the
+    // cask is fh@beta.
+    await expect(banner(page)).toContainText("brew upgrade --cask fh@beta");
+    expect(fh.brewCalls()).toContain("upgrade --cask fh@beta");
+    await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
+
+    fh.brewSucceeds();
+    await banner(page).getByRole("button", { name: "Try again" }).click();
+
+    await expect(banner(page)).toContainText("v0.3.0 is installed");
+    await expect(banner(page)).toContainText("Quit fh and start it again");
+    expect(fh.brewCalls().filter((c) => c.startsWith("upgrade"))).toHaveLength(2);
+  } finally {
+    await fh.dispose();
+    await releases.stop();
+  }
+});
+
+test("with a Session running, Update lists it and offers Update now, Update when idle and Cancel", async ({
+  page,
+}) => {
+  const gate = path.join(mkdtempSync(path.join(tmpdir(), "fh-e2e-gate-")), "gate");
+  const releases = await FakeReleases.start(["v0.3.0"]);
+  const fh = await Fh.start({
+    beta: true,
+    releasesURL: releases.url,
+    brew: true,
+    agentScript: { default: [{ waitFile: gate }, { say: "Done." }] },
+  });
+  try {
+    await open(page, fh);
+    const projects = page.getByRole("region", { name: "Projects" });
+    await projects.getByRole("button", { name: "+ Add Project" }).click();
+    await projects.getByLabel("Path to a git repository").fill(tempRepo("shop"));
+    await projects.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(projects).toContainText("main tree");
+    await page.getByRole("button", { name: "+ New Session" }).click();
+    const form = page.getByRole("form", { name: "New Session" });
+    await form.getByRole("radio", { name: /main/ }).check();
+    await form.getByLabel("Starting prompt (optional)").fill("work");
+    await form.getByRole("button", { name: "Start Session" }).click();
+    const conversation = page.getByRole("region", { name: /^Session / });
+    await expect(conversation.locator(".mhead .state")).toHaveText("Working");
+
+    const update = banner(page).getByRole("button", { name: "Update", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Update to v0.3.0?" });
+
+    await update.click();
+    await expect(dialog).toContainText("Updating restarts fh and stops 1 Session.");
+    const row = dialog.getByRole("listitem");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("shop");
+    await expect(row).toContainText("Working");
+    await expect(dialog.getByRole("button", { name: "Update now" })).toBeVisible();
+    // Enter picks the way that stops nothing.
+    await expect(dialog.getByRole("button", { name: "Update when idle" })).toBeFocused();
+
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(banner(page)).toContainText("Update to v0.3.0 is available");
+
+    // Update when idle: the banner says that fh waits, and Cancel ends it.
+    await update.click();
+    await expect(dialog.getByRole("button", { name: "Update when idle" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(banner(page)).toContainText("Update to v0.3.0 starts when nothing runs");
+    await expect(banner(page).getByRole("button", { name: "Skip this version" })).toHaveCount(0);
+    await banner(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(banner(page)).toContainText("Update to v0.3.0 is available");
+
+    // Again, and this time the Session ends its turn. The page shows its
+    // conversation, so it goes Idle, and fh updates.
+    await update.click();
+    await dialog.getByRole("button", { name: "Update when idle" }).click();
+    await expect(banner(page)).toContainText("starts when nothing runs");
+    expect(fh.brewCalls().filter((c) => c.startsWith("upgrade"))).toEqual([]);
+    await expect(conversation.locator(".mhead .state")).toHaveText("Working");
+    writeFileSync(gate, "");
+
+    await expect(banner(page)).toContainText("v0.3.0 is installed");
+    expect(fh.brewCalls().filter((c) => c.startsWith("upgrade"))).toEqual([
+      "upgrade --cask fh@beta",
+    ]);
+  } finally {
+    await fh.dispose();
+    await releases.stop();
+  }
+});
+
+test("Update now updates while the Session still works", async ({ page }) => {
+  const gate = path.join(mkdtempSync(path.join(tmpdir(), "fh-e2e-gate-")), "gate");
+  const releases = await FakeReleases.start(["v0.3.0"]);
+  const fh = await Fh.start({
+    beta: true,
+    releasesURL: releases.url,
+    brew: true,
+    agentScript: { default: [{ waitFile: gate }] },
+  });
+  try {
+    await open(page, fh);
+    const projects = page.getByRole("region", { name: "Projects" });
+    await projects.getByRole("button", { name: "+ Add Project" }).click();
+    await projects.getByLabel("Path to a git repository").fill(tempRepo("shop"));
+    await projects.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(projects).toContainText("main tree");
+    await page.getByRole("button", { name: "+ New Session" }).click();
+    const form = page.getByRole("form", { name: "New Session" });
+    await form.getByRole("radio", { name: /main/ }).check();
+    await form.getByLabel("Starting prompt (optional)").fill("work");
+    await form.getByRole("button", { name: "Start Session" }).click();
+    const conversation = page.getByRole("region", { name: /^Session / });
+    await expect(conversation.locator(".mhead .state")).toHaveText("Working");
+
+    await banner(page).getByRole("button", { name: "Update", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Update to v0.3.0?" })
+      .getByRole("button", { name: "Update now" })
+      .click();
+
+    await expect(banner(page)).toContainText("v0.3.0 is installed");
+    expect(fh.brewCalls()).toContain("upgrade --cask fh@beta");
+  } finally {
+    await fh.dispose();
+    await releases.stop();
+  }
+});
+
+// The fake brew knows no fh: the user took the DMG, or has no Homebrew.
+test("an fh that Homebrew did not install gets a link to the DMG", async ({ page }) => {
+  const releases = await FakeReleases.start(["v0.3.0"]);
+  const fh = await Fh.start({ beta: true, releasesURL: releases.url });
+  try {
+    await open(page, fh);
+    await expect(banner(page)).toContainText("Update to v0.3.0");
+
+    const link = banner(page).getByRole("link", { name: "Download" });
+    await expect(link).toHaveAttribute(
+      "href",
+      "https://github.com/philipsahli/fullharness/releases/download/v0.3.0/fh_0.3.0.dmg",
+    );
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(banner(page).getByRole("button", { name: "Update", exact: true })).toHaveCount(0);
   } finally {
     await fh.dispose();
     await releases.stop();

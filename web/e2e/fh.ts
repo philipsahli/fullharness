@@ -49,7 +49,9 @@ export class Fh {
   // draw a history no fake turn can reach quickly, such as a failed start.
   // beta runs the fh stamped as the beta release betaVersion. releasesURL
   // is where fh asks for newer releases (releases.ts); without it fh starts
-  // with update_check = false, so no test asks GitHub (#390).
+  // with update_check = false, so no test asks GitHub (#390). brew makes
+  // the fake brew on fh's PATH one that has installed fh's cask (see
+  // installFakeBrew); without it, that brew knows no fh.
   static async start({
     dev = false,
     beta = false,
@@ -59,6 +61,7 @@ export class Fh {
     verdict = undefined as string | undefined,
     autopilotHistory = undefined as object[] | undefined,
     releasesURL = undefined as string | undefined,
+    brew = false,
   } = {}): Promise<Fh> {
     const fh = new Fh(await freePort(), mkdtempSync(path.join(tmpdir(), "fh-e2e-")), dev, env);
     if (beta) fh.binary = betaBinary;
@@ -77,6 +80,11 @@ export class Fh {
     const bin = path.join(fh.dir, "bin");
     mkdirSync(bin);
     installAgentGuard(bin, env.PATH ?? process.env.PATH ?? "");
+    installFakeBrew(bin);
+    if (brew) {
+      mkdirSync(path.join(fh.dir, "fake-brew"));
+      writeFileSync(path.join(fh.dir, "fake-brew", "installed"), "");
+    }
     if (ghPRs) {
       writeFileSync(path.join(fh.dir, "prs.json"), JSON.stringify(ghPRs));
       writeFileSync(
@@ -110,6 +118,28 @@ export class Fh {
   guardCalls(): string[] {
     try {
       return readFileSync(path.join(this.dir, "bin", "calls.log"), "utf8")
+        .split("\n")
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
+  // brewFails makes the fake brew's next upgrades print output and exit
+  // with code; brewSucceeds makes them exit 0.
+  brewFails(code: number, output: string): void {
+    writeFileSync(path.join(this.dir, "fake-brew", "out"), output);
+    writeFileSync(path.join(this.dir, "fake-brew", "exit"), String(code));
+  }
+
+  brewSucceeds(): void {
+    this.brewFails(0, "");
+  }
+
+  // brewCalls are the arguments of each run of the fake brew.
+  brewCalls(): string[] {
+    try {
+      return readFileSync(path.join(this.dir, "fake-brew", "calls"), "utf8")
         .split("\n")
         .filter(Boolean);
     } catch {
@@ -203,6 +233,38 @@ function installAgentGuard(bin: string, searchPath: string): void {
     );
     chmodSync(guard, 0o755);
   }
+}
+
+// installFakeBrew writes a brew into bin, first on fh's PATH, so no test
+// runs the real Homebrew (#391). fh runs brew in its own folder; the fake
+// keeps its files there, in fake-brew. Without that folder it fails, which
+// is what brew answers when Homebrew did not install fh. With it, `brew
+// list` succeeds when the file installed is there, and `brew upgrade` prints
+// the file out and exits with the code in the file exit (0 without one).
+// Each run adds its arguments to the file calls.
+function installFakeBrew(bin: string): void {
+  writeFileSync(
+    path.join(bin, "brew"),
+    `#!/bin/sh
+if ! cd fake-brew 2>/dev/null; then
+	echo "fake brew: Cask 'fh' is not installed." >&2
+	exit 1
+fi
+echo "$*" >>calls
+case "$1" in
+list)
+	[ -e installed ]
+	exit $?
+	;;
+upgrade)
+	cat out 2>/dev/null
+	exit "$(cat exit 2>/dev/null || echo 0)"
+	;;
+esac
+exit 1
+`,
+  );
+  chmodSync(path.join(bin, "brew"), 0o755);
 }
 
 function freePort(): Promise<number> {
