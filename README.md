@@ -332,6 +332,9 @@ When a Session starts Waiting and you're not looking at it, fh notifies you:
 - Through an fh tab that may show notifications, as a browser notification. Click **Turn on notifications** in the header once to allow it.
 - Clicking a browser notification opens its Session.
 - Otherwise (no fh tab open, or none allowed to notify), as a macOS notification.
+- The app (`fh.app`) shows every notification itself, under fh's name. macOS asks you to allow them at the first one.
+- Clicking a notification from the app shows the window on its Session.
+- A Session in a hidden window counts as not looked at.
 - At most one per Session per minute.
 - None for the Session you're looking at.
 

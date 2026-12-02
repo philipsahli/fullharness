@@ -56,6 +56,10 @@ type Options struct {
 	// app) asks for it through POST /api/open-external, because a webview
 	// follows no link that asks for a new tab. nil leaves that route out.
 	OpenExternal func(url string) error
+	// Notify shows a Notification. The macOS app sets it and shows every
+	// Notification itself, under fh's name, where a click can open the
+	// Session. nil keeps the tabs first and osascript after them.
+	Notify func(Notification) error
 	// Quit quits fh once the user confirmed the Quit warning (#386). Only
 	// the macOS app sets it: POST /api/quit calls it, and it must return
 	// without waiting for fh to stop. nil leaves that route out; fh started
@@ -292,7 +296,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
 	})
 	reg.Relabel() // broadcasts, so only once srv exists
-	notes = newNotifier(srv, log)
+	notes = newNotifier(srv, log, opts.Notify)
 	registerProjectRoutes(srv, reg, cfg.ScanFolder)
 	if opts.OpenExternal != nil {
 		registerExternalRoute(srv, opts.OpenExternal)
