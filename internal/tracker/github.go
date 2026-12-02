@@ -10,6 +10,11 @@ import (
 	"github.com/philipsahli/fullharness/internal/gitremote"
 )
 
+// The tests of this file are in internal/app, which reads a board over
+// HTTP with a fake gh (CODING_STANDARDS.md, "Tests go through the API"):
+// board_github_test.go, and board_github_forms_test.go for the written
+// forms the regexes below accept.
+
 // Issue is one GitHub issue as fh's GraphQL query returns it.
 type Issue struct {
 	Number int    `json:"number"`
@@ -45,7 +50,10 @@ type Issue struct {
 var triageRoles = []string{"needs-triage", "needs-info", ReadyLabel, "ready-for-human", "wontfix"}
 
 var (
-	partOf     = regexp.MustCompile(`(?i)\bpart of #(\d+)`)
+	// partOf is a line that starts with "Part of #N", after a list marker
+	// or bold at most. The same words inside a sentence are prose about
+	// another issue, not a parent (#430).
+	partOf     = regexp.MustCompile(`(?im)^[ \t>*_-]*part of #(\d+)`)
 	parentHead = regexp.MustCompile(`(?im)^##\s*parent\s*\n+\s*#(\d+)`)
 	// blockerLine is "Blocked by: #3, #5" (bold or not); blockerSection is
 	// a "## Blocked by" heading with "- #3" items below, as /to-tickets
@@ -162,7 +170,9 @@ func ReadGitHub(issues []Issue, prs []PR, aheadBranches []string) Board {
 		f := Feature{ID: strconv.Itoa(i.Number), Title: i.Title, Closed: i.State == "CLOSED",
 			Branch: branchName(strconv.Itoa(i.Number), i.Title), Ref: "#" + strconv.Itoa(i.Number), Tickets: []Ticket{}}
 		for _, l := range labels(i) {
-			if group, ok := strings.CutPrefix(l, "roadmap:"); ok {
+			// Lowercased: GitHub matches label names without regard to
+			// case, so a hand-typed roadmap:Now is the group now (#432).
+			if group, ok := strings.CutPrefix(strings.ToLower(l), "roadmap:"); ok {
 				f.Roadmap = group
 			}
 			f.Approved = f.Approved || l == ReadyLabel
