@@ -228,6 +228,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return fail(err)
 	}
 	inst.projects = reg
+	var upd *updates            // set before fh serves; no Session changes state before that
 	var notes *notifier         // set once srv exists; nothing enters Waiting before that
 	var pilot *autopilot.Runner // set once srv exists; no turn ends before that
 	startTimeout := opts.AgentStartTimeout
@@ -243,6 +244,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 			// change its Feature's Autopilot status.
 			if m, ok := ev.(map[string]any); ok && (m["type"] == "session" || m["type"] == "closed") {
 				statuses.Kick()
+				upd.kick() // "Update when nothing runs" may have waited for this Session
 			}
 		},
 		// A turn usually changes files; show it without waiting for a tick.
@@ -286,7 +288,8 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	sessions.SweepLogs()
 	ver := cmp.Or(opts.Version, "dev")
 	channel := version.ChannelOf(ver)
-	upd := newUpdates(opts.Update, cfg.UpdateCheck == nil || *cfg.UpdateCheck, ver, st, log, func(ev any) { srv.Broadcast(ev) })
+	upd = newUpdates(opts.Update, cfg.UpdateCheck == nil || *cfg.UpdateCheck, ver, st, log, func(ev any) { srv.Broadcast(ev) },
+		upgrader{dir: opts.Dir, holds: func() bool { return holdsUpdate(sessions, statuses) }, background: inst.goBackground, changed: statuses.Kick})
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
 		// channel is the Release channel, "" for a source build.
@@ -302,6 +305,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		registerWindowRoute(srv, opts.ShowWindow)
 	}
 	registerUpdateRoutes(srv, upd)
+	registerUpgradeRoutes(srv, upd)
 	boards := &boards{cache: map[string]*ghEntry{}}
 	reg.ReadPRs(boards.prs)
 	registerBoardRoutes(srv, reg, boards, sessions)
@@ -319,6 +323,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		sessions: sessions,
 		state:    st,
 		start:    &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Log: log},
+		updating: upd.upgrading,
 		log:      log,
 	}
 	registerSessionRoutes(srv, deps)
@@ -358,11 +363,15 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	inst.goBackground(func(ctx context.Context) { pilot.Run(ctx, pilotInterval) })
 	inst.goBackground(func(ctx context.Context) {
 		statuses.run(ctx, pilotInterval, func(prev []status.Status) []status.Status {
-			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, prev)
-		}, srv.Broadcast)
+			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, upd.upgrading(), prev)
+		}, func(ev any) {
+			srv.Broadcast(ev)
+			upd.kick() // "Update when nothing runs" may have waited for this Autopilot turn
+		})
 	})
 	statuses.Kick()
 	inst.goBackground(upd.run) // in the background: the start never waits for the Releases server
+	inst.goBackground(upd.waitIdle)
 	go func() {
 		inst.serveErr = inst.srv.Serve()
 		close(inst.done)

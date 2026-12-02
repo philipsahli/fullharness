@@ -26,7 +26,8 @@ const (
 	Done    Kind = "done"    // the Spec is closed and the retro turn ended done
 )
 
-// Reason says why an Autopilot status is waiting (the Stop point) or off.
+// Reason says why an Autopilot status is waiting (the Stop point), off, or
+// idle while fh is updating.
 type Reason string
 
 const (
@@ -40,6 +41,7 @@ const (
 	Unsure       Reason = Reason(classify.Unsure)
 	AutopilotOff Reason = "autopilot-off" // off: the Project has Autopilot off
 	NotInNow     Reason = "not-in-now"    // off: the Feature is not in Roadmap Now
+	Updating     Reason = "updating"      // idle: fh is updating, so Autopilot starts no turn
 )
 
 // Status is one Feature's Autopilot status. Fields that don't apply to its
@@ -77,6 +79,9 @@ type Input struct {
 	// Projects are skipped.
 	History  []autopilot.Event
 	Sessions []session.Summary
+	// Updating: fh is updating and restarts in a moment, so Autopilot
+	// starts no turn; an idle Feature says so.
+	Updating bool
 }
 
 // Of returns the Autopilot status of each Feature in in.Features, in their
@@ -181,6 +186,9 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 		}
 	}
 	st.Kind = Idle
+	if in.Updating {
+		st.Reason = Updating
+	}
 	return st
 }
 

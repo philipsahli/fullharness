@@ -64,6 +64,11 @@ type Deps struct {
 	// can't tell yet. Nil means no PR ever does.
 	ScreenReview func(project string, t tracker.Ticket) (stops, ok bool)
 	Classify     func(context.Context, classify.Input) classify.Result
+	// Paused, if set, reports whether Autopilot must start no turn right
+	// now: fh is updating and restarts in a moment, which would cut the
+	// turn. Turn ends are still classified and recorded; the next look
+	// after the pause takes the step.
+	Paused func() bool
 	// Load and Save keep the Runner's record in fh's local state, so it
 	// survives a restart.
 	Load func(*Record) error
@@ -321,6 +326,9 @@ func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time)
 func (r *Runner) Step(p Project, refresh bool) {
 	unlock := r.lockProject(p.Path)
 	defer unlock()
+	if r.d.Paused != nil && r.d.Paused() {
+		return
+	}
 	// The board is read at most once, and only when needed: a Project held
 	// by a running turn doesn't read it at all.
 	var features []tracker.Feature
