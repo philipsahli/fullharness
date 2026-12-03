@@ -1,4 +1,30 @@
 <title>fullharness UI</title>
+<!-- Map: each screen's draw function in this file, and the web/src file that builds it.
+     Search for "function <name>(" here. Keep it current when you add a screen or move one.
+       renderRail, awtRow, permCard ... Sessions.tsx (Session rail, Agent worktrees, permission card)
+       renderRail (Projects part) ...... Projects.tsx
+       renderSession, renderMsgs ....... Sessions.tsx (Session view, transcript, composer)
+       openNew, openStart, openTriage .. Sessions.tsx (New Session panel), Board.tsx (fills it)
+       renderFactory ................... Board.tsx
+       renderFeature ................... Board.tsx (FeatureDetail, inline under the board; #446)
+       mergeAct ........................ Board.tsx (Ticket row actions)
+       apBadge, apStatus, apLegend ..... Autopilot.tsx
+       flowGraph, flowNodes, apPanel ... Flow.tsx
+       renderRoadmap ................... Roadmap.tsx
+       renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
+       openShot ........................ ScreenshotReview.tsx (lightbox)
+       openMerge ....................... Merge.tsx
+       openPalette ..................... Switcher.tsx
+       confirmModal .................... Confirm.tsx
+       quitWarning ..................... Quit.tsx, Running.tsx
+       updateBanner, updateDialog ...... Update.tsx
+       openUiPaths ..................... Projects.tsx
+       showVersion, openFromHash ....... App.tsx (version line; the app has no hash routes yet, #455)
+     Not built in web/src yet: openCloseSpec, openReopenSpec (#297), openReview (#331),
+     openCloseParent (#346), gitGraph in the Merge PR #N item (#292),
+     the Worktree panel in renderSession (#45, #452).
+     Colours and @keyframes in <style> are checked against web/src/styles.css by
+     scripts/mockup-drift.sh (make lint). -->
 <!-- The app's favicon (#250), linked from its source so the two can't drift. -->
 <link rel="icon" type="image/svg+xml" href="../../web/public/favicon.svg">
 <meta name="claude:viewport-fit-sides" content="cover">
