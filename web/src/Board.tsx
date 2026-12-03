@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { command, get } from "./api";
+import { command } from "./api";
 import type { AutopilotStatus, Project } from "./events";
 import { AutopilotBadge, AutopilotLive, goToSwitch, OutsideNow, showsBadge } from "./Autopilot";
 import { FeatureFlow } from "./Flow";
 import { PRPart, type PR } from "./PR";
 import { MergeButton } from "./Merge";
 import { LinkOrText } from "./LinkOrText";
+import { failedNote, lastRead, type LastReads } from "./lastRead";
 import type { StartFrom } from "./Sessions";
 
 // These types match internal/tracker. A url opens the item in its tracker;
@@ -64,7 +65,7 @@ type Untriaged = {
   url?: string;
   note?: string; // e.g. a Ticket whose parent isn't on the board
 };
-type BoardData = {
+export type BoardData = {
   tracker: string;
   note?: string;
   features: Feature[];
@@ -116,16 +117,20 @@ export type BoardFocus = { project: string; feature?: string; ticket?: string; t
 
 // Board is the Software factory: one Project's Features by Stage. It reads
 // the board while it's shown, every 60 s and on Refresh; nothing is read
-// for boards nobody looks at. Its buttons open the Start dialog (onStart).
+// for boards nobody looks at. The boards live in App (reads), so a Project's
+// last board shows at once when you come back to it, while the next read
+// runs (ADR 0015). Its buttons open the Start dialog (onStart).
 // focus, read when the board is first shown, picks its Project and Feature.
 export function Board({
   projects,
+  reads,
   autopilot,
   onStart,
   focus,
   onOpenSession,
 }: {
   projects: Project[];
+  reads: LastReads<BoardData>; // one entry per Project path
   autopilot: AutopilotStatus[];
   onStart: (from: StartFrom) => void;
   focus?: BoardFocus;
@@ -140,7 +145,10 @@ export function Board({
     }
   });
   const chosen = projects.find((p) => p.path === project) ?? projects[0];
-  const [board, setBoard] = useState<BoardData | undefined>();
+  const last = lastRead(reads, chosen?.path ?? "");
+  const board = last.data;
+  // Nothing kept yet and no read has failed: the first read still runs.
+  const loading = !board && last.failedAt === undefined;
   const [open, setOpen] = useState<string | undefined>(focus?.feature);
   // The Needs triage group's toggle; undefined until clicked, so its size
   // decides. Kept across board refreshes, not across reloads or Projects.
@@ -154,19 +162,19 @@ export function Board({
   // Keyed on the path, not the Project object: every projects event
   // brings new objects, and the board shouldn't be read again for those.
   const chosenPath = chosen?.path;
+  const readBoard = reads.read;
   useEffect(() => {
     if (!chosenPath) return;
     const url = `/api/board?project=${encodeURIComponent(chosenPath)}`;
-    // get never rejects: a failed read resolves to undefined, shown as no board.
     const read = (refresh = false) =>
-      void get<BoardData>(refresh ? `${url}&refresh=1` : url).then(setBoard);
+      void readBoard(chosenPath, refresh ? `${url}&refresh=1` : url);
     read(refreshNext.current);
     refreshNext.current = false;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") read();
     }, refreshEvery);
     return () => window.clearInterval(timer);
-  }, [chosenPath, reloads]);
+  }, [chosenPath, reloads, readBoard]);
 
   if (!chosen) {
     return (
@@ -204,6 +212,8 @@ export function Board({
         <button
           type="button"
           className="btn small"
+          // Pulses while any read of this board runs: a poll, or Refresh.
+          aria-busy={last.reading > 0}
           onClick={() => {
             refreshNext.current = true;
             setReloads((n) => n + 1);
@@ -266,10 +276,14 @@ export function Board({
           )}
         </p>
       )}
+      {last.failedAt !== undefined && (
+        <p className="notice bad">{failedNote("Couldn't read the board.", last)}</p>
+      )}
       <div className="columns">
         {columns.map((c) => (
           <div key={c.stage} className="column" aria-label={c.name}>
             <h3>{c.name}</h3>
+            {loading && <div className="skel" aria-hidden="true" />}
             {c.stage === "idea" && (
               <>
                 {board && board.untriaged.length > 0 && (
@@ -345,6 +359,11 @@ export function Board({
           </div>
         ))}
       </div>
+      {loading && (
+        <p className="empty" role="status">
+          Reading the Issue tracker…
+        </p>
+      )}
       {feature && (
         <FeatureDetail
           feature={feature}
