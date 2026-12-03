@@ -1,48 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
 import { Fh } from "./fh";
+import { Reads, boardReads, roadmapReads, threePolls } from "./reads";
 import { tempRepoWith } from "./repo";
 
 // The Software factory and Roadmap tabs show the last read, then update
 // (ADR 0015, #272). The tests hold or fail the browser's own reads of
 // /api/board and /api/roadmap, so they see what the tab shows while a read
 // runs and after one fails.
-
-const boardReads = /\/api\/board\?/;
-const roadmapReads = /\/api\/roadmap$/;
-
-// Reads is the browser's requests to one API. While held, a request waits
-// for release; while failing, fh's answer is replaced by a 500.
-class Reads {
-  urls: string[] = [];
-  failing = false;
-  private held = false;
-  private waiting: (() => void)[] = [];
-
-  static async of(page: Page, url: RegExp): Promise<Reads> {
-    const reads = new Reads();
-    await page.route(url, async (route) => {
-      reads.urls.push(route.request().url());
-      if (reads.held) await new Promise<void>((go) => reads.waiting.push(go));
-      if (reads.failing) await route.fulfill({ status: 500, json: { error: "gh: HTTP 502" } });
-      else await route.continue();
-    });
-    return reads;
-  }
-
-  hold() {
-    this.held = true;
-  }
-
-  release() {
-    this.held = false;
-    this.waiting.splice(0).forEach((go) => go());
-  }
-
-  // started resolves once the browser has sent n requests in all.
-  async started(n: number) {
-    await expect.poll(() => this.urls.length).toBeGreaterThanOrEqual(n);
-  }
-}
 
 async function open(page: Page, fh: Fh, ...repos: string[]) {
   await page.goto(fh.launchURL);
@@ -182,7 +146,7 @@ test("a failed board read keeps the old board and says how old it is", async ({ 
 
     // Polls at 1, 2 and 3 min fail; the clock stops before the fourth.
     reads.failing = true;
-    await page.clock.runFor(3.5 * 60_000);
+    await threePolls(page);
     await expect(board).toContainText(
       "Couldn't read the board. Last read 3 min ago. fh tries again in a minute.",
     );
@@ -269,7 +233,7 @@ test("a failed Roadmap read keeps the old Roadmap and says how old it is", async
 
     // Polls at 1, 2 and 3 min fail; the clock stops before the fourth.
     reads.failing = true;
-    await page.clock.runFor(3.5 * 60_000);
+    await threePolls(page);
     await expect(roadmap).toContainText(
       "Couldn't read the Roadmap. Last read 3 min ago. fh tries again in a minute.",
     );

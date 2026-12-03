@@ -5,6 +5,7 @@ import path from "node:path";
 import { tempRepo, tempRepoWith, withOrigin } from "./repo";
 import { fakeGhPath } from "./gh";
 import { FakeReleases } from "./releases";
+import { Reads, boardReads, roadmapReads, threePolls } from "./reads";
 import { reachScreenshotReview, startScreenshotReview, startWithAgentWorktrees } from "./screens";
 
 // Local pixel tests (ADR 0012): fourteen screens in light and dark, compared with
@@ -55,6 +56,87 @@ for (const scheme of ["light", "dark"] as const) {
         await page.getByRole("tab", { name: "Software factory" }).click();
         await expect(page.locator('.column[aria-label="Tickets"]')).toContainText("2 tickets");
         await expect(page).toHaveScreenshot(`board-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // The last read (ADR 0015, #272): the first visit's loading state on both
+    // tabs, the Refresh button while a read runs, and the note after a failed
+    // read. Animations are off in a pixel test, so the Refresh button shows
+    // its colour here, not its pulse.
+    test("Software factory loading, then Refresh while a read runs", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        await open(page, fh, shopRepo());
+        const reads = await Reads.of(page, boardReads);
+        reads.hold();
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        const board = page.getByRole("region", { name: "Software factory" });
+        await expect(board.getByRole("status")).toBeVisible();
+        await expect(page).toHaveScreenshot(`board-loading-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+
+        reads.release();
+        await expect(page.locator('.column[aria-label="Tickets"]')).toContainText("2 tickets");
+        const refresh = board.getByRole("button", { name: "Refresh" });
+        await expect(refresh).toHaveAttribute("aria-busy", "false");
+        reads.hold();
+        await refresh.click();
+        await expect(refresh).toHaveAttribute("aria-busy", "true");
+        await page.mouse.move(0, 0); // off the button: no hover or focus look
+        await refresh.blur();
+        await expect(page).toHaveScreenshot(`board-reading-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+        reads.release();
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    test("Software factory after a failed read", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        await page.clock.install();
+        await open(page, fh, shopRepo());
+        const reads = await Reads.of(page, boardReads);
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        await expect(page.locator('.column[aria-label="Tickets"]')).toContainText("2 tickets");
+        reads.failing = true;
+        await threePolls(page);
+        await expect(page.getByRole("region", { name: "Software factory" })).toContainText(
+          "Last read 3 min ago",
+        );
+        await expect(page).toHaveScreenshot(`board-stale-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    test("Roadmap loading, then after a failed read", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        await page.clock.install();
+        await open(page, fh, shopRepo());
+        const reads = await Reads.of(page, roadmapReads);
+        reads.hold();
+        await page.getByRole("tab", { name: "Roadmap" }).click();
+        const roadmap = page.getByRole("region", { name: "Roadmap" });
+        await expect(roadmap.getByRole("status")).toBeVisible();
+        await expect(page).toHaveScreenshot(`roadmap-loading-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+
+        reads.release();
+        await expect(roadmap.getByRole("listitem").filter({ hasText: "Login" })).toBeVisible();
+        reads.failing = true;
+        await threePolls(page);
+        await expect(roadmap).toContainText("Last read 3 min ago");
+        await expect(page).toHaveScreenshot(`roadmap-stale-${scheme}.png`, {
+          mask: dynamic(page),
+        });
       } finally {
         await fh.dispose();
       }
