@@ -56,11 +56,6 @@ func registerBoardRoutes(srv *server.Server, projects *project.Registry, b *boar
 			return
 		}
 		refresh := r.URL.Query().Get("refresh") == "1"
-		if refresh {
-			// A board with no GitHub tracker reads no PRs below, yet its
-			// Worktrees' PRs should be re-read too.
-			b.expire(p.Path)
-		}
 		board, read := b.read(p.Path, refresh)
 		if refresh {
 			// The Session header shows the new PRs through a projects
@@ -230,14 +225,23 @@ type ghResult struct {
 
 // read reads repo's board; ok is false when its tracker couldn't be read:
 // none, unsupported, or gh failed.
+//
+// refresh makes one new gh read. A board that reads gh expires the cached
+// read and fetches it under one hold of the entry's lock (gh), so no other
+// reader can fetch in between and make gh run twice (#257). A board that
+// reads no gh only expires it, so the Worktrees' PRs are read again.
 func (b *boards) read(repo string, refresh bool) (board tracker.Board, ok bool) {
 	kind, name := tracker.Detect(repo)
 	board = tracker.Board{Tracker: kind, Features: []tracker.Feature{}, Untriaged: []tracker.Untriaged{}}
+	readsGh := kind == tracker.KindGitHub || kind == tracker.KindLocal && tracker.HasGitHubRemote(repo)
+	if refresh && !readsGh {
+		b.expire(repo)
+	}
 	switch kind {
 	case tracker.KindLocal:
 		ok = true
 		var prs []tracker.PR
-		if tracker.HasGitHubRemote(repo) {
+		if readsGh {
 			// Without gh the board skips Review; the Tickets still show.
 			if gr := b.gh(context.Background(), repo, false, refresh); gr.err == nil {
 				prs = gr.prs
