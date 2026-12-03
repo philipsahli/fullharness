@@ -343,3 +343,39 @@ func TestARoadmapMoveReadsTheGroupAgainFromAGhReadPastTheCacheTime(t *testing.T)
 		t.Errorf("gh edits = %q, want the remove of roadmap:later, the group #10 has now", e)
 	}
 }
+
+// With only the tab's 60 s poll reading the board, each poll finds a 60 s
+// old gh read, shows it and starts the read the next poll shows. So a poll
+// shows the tracker as it was at the poll before: a change is on screen 60
+// to 120 s after it was made.
+func TestAPollShowsTheTrackerAsItWasAtThePollBefore(t *testing.T) {
+	t.Parallel()
+	f, c, repo, g, clock := cachedBoard(t)
+	poll := func() string {
+		t.Helper()
+		return specTitle(t, f.board(c, repo))
+	}
+
+	clock.advance(30 * time.Second)
+	g.setIssues(specTitled("Changed at 0:30"))
+	clock.advance(30 * time.Second)
+	if got := poll(); got != "First read" {
+		t.Errorf("poll at 1:00: Spec title = %q, want First read", got)
+	}
+	// Not a poll: the background read the poll started tells no one when
+	// it ends, and the next change must come after it.
+	waitBoardTitle(t, f, c, repo, "Changed at 0:30")
+
+	clock.advance(30 * time.Second)
+	g.setIssues(specTitled("Changed at 1:30"))
+	clock.advance(30 * time.Second)
+	if got := poll(); got != "Changed at 0:30" {
+		t.Errorf("poll at 2:00: Spec title = %q, want Changed at 0:30, what the poll at 1:00 read", got)
+	}
+	waitBoardTitle(t, f, c, repo, "Changed at 1:30")
+
+	clock.advance(60 * time.Second)
+	if got := poll(); got != "Changed at 1:30" {
+		t.Errorf("poll at 3:00: Spec title = %q, want Changed at 1:30, 90 s after the change", got)
+	}
+}

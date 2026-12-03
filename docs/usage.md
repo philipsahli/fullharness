@@ -203,7 +203,7 @@ For GitHub, fh reads issues, labels, sub-issues, blocking links and PRs through 
 - fh reads PRs for the Session headers in the background, so a turn end never waits on GitHub.
 - **Refresh** reads GitHub again at once, PRs included.
 - fh keeps the last board of each Project while the page is open ([ADR 0015](adr/0015-board-and-roadmap-show-the-last-read-then-update.md)). When you come back to the tab or to a Project, that board shows at once and fh reads it again in the background.
-- The board can be up to 60 seconds behind. Press **Refresh** to read now.
+- The board can be up to 2 minutes behind GitHub. Press **Refresh** to read now.
 - **Refresh** pulses while a read runs. The board stays as it is until the new one arrives.
 - The first time you open a Project's board after loading the page, placeholders show until the board arrives.
 - When a read fails, the board stays and a note says how old it is: **Last read 3 min ago**. fh reads again every minute.
