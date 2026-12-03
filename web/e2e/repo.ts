@@ -52,6 +52,25 @@ export function tempRepoWith(name: string, files: Record<string, string>, parent
   return dir;
 }
 
+// ticket is a local markdown Ticket that is ready for an Agent.
+export const ticket = (n: string, title: string, blockedBy: string) =>
+  `# ${n}: ${title}\n\n**Blocked by:** ${blockedBy}\n\n**Status:** ready-for-agent\n`;
+
+// shopRepo is a Project named shop with a local markdown Feature, Login:
+// one Startable Ticket, one blocked. roadmap puts the Feature in that
+// Roadmap group; parent is the folder the repo is made in.
+export function shopRepo(at: { roadmap?: "now" | "next" | "later"; parent?: string } = {}): string {
+  return tempRepoWith(
+    "shop",
+    {
+      ".scratch/login/spec.md": at.roadmap ? `# Login\n\n**Roadmap:** ${at.roadmap}\n` : "# Login\n",
+      ".scratch/login/issues/01-form.md": ticket("01", "Login form", "None"),
+      ".scratch/login/issues/02-cookie.md": ticket("02", "Session cookie", "01"),
+    },
+    at.parent,
+  );
+}
+
 // withOrigin adds an origin remote to a repo; nothing is fetched or pushed.
 export function withOrigin(dir: string, url: string): string {
   execFileSync("git", ["remote", "add", "origin", url], { cwd: dir, env: gitEnv });
