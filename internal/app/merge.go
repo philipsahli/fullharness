@@ -148,7 +148,7 @@ func ghMessage(err error) string {
 }
 
 func writeHold(w http.ResponseWriter, reason, msg string) {
-	server.WriteJSON(w, http.StatusConflict, map[string]string{"error": msg, "reason": reason})
+	server.WriteErrorWith(w, http.StatusConflict, msg, map[string]any{"reason": reason})
 }
 
 func registerMergeRoutes(srv *server.Server, m merger) {

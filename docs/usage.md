@@ -391,7 +391,18 @@ fh records each call in `classifier.jsonl` next to `state.json`: the message, th
 
 ## Logs
 
-fh logs to the terminal and to `~/.config/fullharness/fh.log`, which it starts over at 10 MB. `fh.log` never contains the launch token or the text of your messages or the Agent's replies.
+fh logs to the terminal and to `~/.config/fullharness/fh.log`, which it starts over at 10 MB.
+
+Each thing you do in fh is one `action` line with its `route`, the `session` it was about, the `status` of the answer and how long it took in `ms`. When it failed, the line also has the `error` the UI showed, including what `git` or `gh` reported, and a status of 500 or above is logged as `level=ERROR`. For example:
+
+```text
+level=INFO msg=action route="POST /api/sessions/{id}/prompt" session=qvj2zvkuvx status=202 ms=3
+level=ERROR msg=action route="POST /api/prs/merge" status=502 ms=840 error="GraphQL: Head branch was modified."
+```
+
+With `--verbose`, fh also logs each read as a `request` line.
+
+`fh.log` never contains the launch token, the text of your messages or the Agent's replies, or the command or file of a tool call. Error messages can name your repos, branches and files, so read the file before you share it.
 
 Each Session's Agent writes its own error output to `~/.config/fullharness/logs/<session-id>.log`, unfiltered. A Session whose Agent crashed shows the last 20 lines of it.
 

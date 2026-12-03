@@ -294,7 +294,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		// dev tells the tab to reload on a restart instead of stopping.
 		// channel is the Release channel, "" for a source build.
 		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
-	})
+	}, log)
 	reg.Relabel() // broadcasts, so only once srv exists
 	notes = newNotifier(srv, log, opts.Notify)
 	registerProjectRoutes(srv, reg, cfg.ScanFolder)
