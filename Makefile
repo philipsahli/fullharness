@@ -169,10 +169,13 @@ ifeq ($(UNAME),Darwin)
 	$(TOOLS)/govulncheck -tags $(APP_TAGS) ./cmd/fh
 endif
 	cd web && npm run typecheck && npm run lint && npm run format:check
+	# The app's colours and animations follow the mockup (ADR 0012).
+	sh scripts/mockup-drift.sh
 
 test:
 	sh scripts/one-at-a-time_test.sh
 	sh scripts/wait-ci_test.sh
+	sh scripts/mockup-drift_test.sh
 	go test -race ./...
 ifeq ($(UNAME),Darwin)
 	# Nothing tests the window build, so at least prove that it compiles.

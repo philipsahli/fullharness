@@ -12,6 +12,7 @@ import (
 // TestMain isolates every git call, the test's and fh's own, from the
 // developer's git config (signing, hooks, default branch).
 func TestMain(m *testing.M) {
+	crashHelper() // returns unless this process is a test's helper
 	for k, v := range map[string]string{
 		"GIT_CONFIG_GLOBAL":   os.DevNull,
 		"GIT_CONFIG_NOSYSTEM": "1",

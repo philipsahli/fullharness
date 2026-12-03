@@ -415,6 +415,8 @@ With `--verbose`, fh also logs each read as a `request` line.
 
 `fh.log` never contains the launch token, the text of your messages or the Agent's replies, or the command or file of a tool call. Error messages can name your repos, branches and files, so read the file before you share it.
 
+If fh itself crashes, the stack is in `~/.config/fullharness/crash.log`. At the next start fh moves it to `crash.prev.log`, in place of an older one, and writes a `previous run crashed` line with that path to `fh.log`.
+
 Each Session's Agent writes its own error output to `~/.config/fullharness/logs/<session-id>.log`, unfiltered. A Session whose Agent crashed shows the last 20 lines of it.
 
 Only you can read these files.
