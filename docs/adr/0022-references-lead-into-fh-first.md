@@ -4,7 +4,7 @@ status: accepted, amends ADR-0012
 
 # A Reference leads into fh first, and every screen has an Address
 
-fh shows many names and numbers it does not let the user follow: `Ticket #42 of Spec #82` in the Session header, the Autopilot badge, the flow graph and the Stop point cards are plain text. Where fh does link, the link leaves fh: since #101 the Board's Spec and Ticket numbers open GitHub, and only when the Project has a github.com remote. Moves inside fh are click handlers, and the address bar never changes, so Back does nothing and a reload loses the screen. We grilled this on 2026-12-03.
+fh shows many names and numbers it does not let the user follow: `Ticket #42 of Spec #82` in the Session header, the Autopilot badge, the flow graph and the Stop point cards are plain text. Where fh does link, the link leaves fh: since #101 the Board's Spec and Ticket numbers open GitHub, and only when the Project has a github.com remote. Moves inside fh are click handlers, and the address bar never changes, so Back does nothing and a reload loses the screen. We grilled this on 2026-12-03 and wrote it up as Idea #489.
 
 ## Decision
 
