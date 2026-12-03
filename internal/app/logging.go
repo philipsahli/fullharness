@@ -14,7 +14,9 @@ import (
 const logCap = 10 << 20
 
 // newLogger logs as text to stderr and to <dir>/fh.log (mode 0600). It
-// never receives the token or message text: callers log events and IDs.
+// never receives a token, a request's query or body, the text of a prompt
+// or of an Agent's message, or a tool call's title: callers log events, IDs
+// and error messages, which may quote git and gh (ADR 0022).
 func newLogger(dir string, stderr io.Writer, verbose bool) (*slog.Logger, io.Closer, error) {
 	f, err := openCapped(filepath.Join(dir, "fh.log"), logCap)
 	if err != nil {
