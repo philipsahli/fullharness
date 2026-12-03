@@ -70,7 +70,10 @@ func TestAnOverriddenAgentCommandThatIsMissingIsReported(t *testing.T) {
 
 func TestFhLogIsPrivateAndHoldsNoTokenOrMessageText(t *testing.T) {
 	t.Parallel()
-	f := startFhWithAgent(t, script{"default": []any{map[string]any{"say": "secret reply text"}}})
+	// Verbose, so the lines fh writes only at debug level are checked too.
+	opts := appOptions(agentDir(t, script{"default": []any{map[string]any{"say": "secret reply text"}}}))
+	opts.Verbose = true
+	f := startFhWith(t, opts)
 	c := f.authorisedClient()
 	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
 	f.addProject(c, repo)
@@ -96,5 +99,10 @@ func TestFhLogIsPrivateAndHoldsNoTokenOrMessageText(t *testing.T) {
 	}
 	if !strings.Contains(string(log), "session ready") || !strings.Contains(string(log), id) {
 		t.Errorf("fh.log has no line for Session %s:\n%s", id, log)
+	}
+	// The turn ended after fh answered the New Session request, so its
+	// line is written by now.
+	if !strings.Contains(string(log), `msg=action route="POST /api/sessions"`) {
+		t.Errorf("fh.log has no line for the New Session action:\n%s", log)
 	}
 }

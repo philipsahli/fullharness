@@ -109,8 +109,7 @@ func (d worktreeDeps) askToConfirm(w http.ResponseWriter, path string) {
 		server.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	server.WriteJSON(w, http.StatusConflict, map[string]any{
-		"error":   "confirm to remove the Worktree",
+	server.WriteErrorWith(w, http.StatusConflict, "confirm to remove the Worktree", map[string]any{
 		"confirm": true,
 		"ignored": append([]string{}, ignored...), // [] rather than null
 	})
