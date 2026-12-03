@@ -275,16 +275,12 @@ func TestAFailedBackgroundReadKeepsTheOldReadUntilItIsFiveMinutesOld(t *testing.
 	// Each board read is answered from the old read. A third GraphQL call
 	// shows the first background read ended (failed) and a board read after
 	// it started the next one.
-	deadline := time.Now().Add(waitBudget)
-	for g.graphqlCalls() < 3 {
+	waitCalls(t, "GraphQL reads, the third by a second background read", func() int {
 		if got := specTitle(t, f.board(c, repo)); got != "First read" {
 			t.Fatalf("gh failing, 60 s old: Spec title = %q, want the cached First read", got)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("gh GraphQL calls = %d, want a second background read after the first failed", g.graphqlCalls())
-		}
-		time.Sleep(10 * time.Millisecond) // polling the fake's call log; gh runs in its own process
-	}
+		return g.graphqlCalls()
+	}, 3)
 
 	g.failGraphql(false)
 	g.setIssues(specTitled("Second read"))
