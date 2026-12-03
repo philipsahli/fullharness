@@ -27,7 +27,7 @@ func start(t *testing.T, token string) started {
 		t.Fatal(err)
 	}
 	ui := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>app</title>")}}
-	s := server.New(ln, token, ui, nil)
+	s := server.New(ln, token, ui, nil, nil)
 	go func() { _ = s.Serve() }() // returns an error once Close runs
 	t.Cleanup(func() { _ = s.Close() })
 	port := ln.Addr().(*net.TCPAddr).Port
