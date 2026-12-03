@@ -1,27 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
 import { Fh } from "./fh";
-import { Reads, boardReads, roadmapReads, threePolls } from "./reads";
-import { tempRepoWith } from "./repo";
+import { Reads, boardReads, open, roadmapReads, threePolls } from "./reads";
+import { shopRepo, tempRepoWith } from "./repo";
 
 // The Software factory and Roadmap tabs show the last read, then update
 // (ADR 0015, #272). The tests hold or fail the browser's own reads of
 // /api/board and /api/roadmap, so they see what the tab shows while a read
 // runs and after one fails.
 
-async function open(page: Page, fh: Fh, ...repos: string[]) {
-  await page.goto(fh.launchURL);
-  await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
-  const projects = page.getByRole("region", { name: "Projects" });
-  for (const repo of repos) {
-    await projects.getByRole("button", { name: "+ Add Project" }).click();
-    await projects.getByLabel("Path to a git repository").fill(repo);
-    await projects.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(projects).toContainText(repo.split("/").pop()!);
-  }
-}
-
-const shopRepo = () =>
-  tempRepoWith("shop", { ".scratch/login/spec.md": "# Login\n\n**Roadmap:** now\n" });
 const notesRepo = () =>
   tempRepoWith("notes", { ".scratch/tags/spec.md": "# Tags\n\n**Roadmap:** next\n" });
 
@@ -32,7 +18,7 @@ test("the first visit to the Software factory shows the loading state until the 
 }) => {
   const fh = await Fh.start({ ghPRs: [] });
   try {
-    await open(page, fh, shopRepo());
+    await open(page, fh, shopRepo({ roadmap: "now" }));
     const reads = await Reads.of(page, boardReads);
     reads.hold();
     await tab(page, "Software factory").click();
@@ -59,7 +45,7 @@ test("coming back to the Software factory shows the last board at once, and Refr
 }) => {
   const fh = await Fh.start({ ghPRs: [] });
   try {
-    await open(page, fh, shopRepo());
+    await open(page, fh, shopRepo({ roadmap: "now" }));
     const reads = await Reads.of(page, boardReads);
     await tab(page, "Software factory").click();
     const board = page.getByRole("region", { name: "Software factory" });
@@ -101,7 +87,7 @@ test("switching the Project picker from A to B and back shows A's board at once"
 }) => {
   const fh = await Fh.start({ ghPRs: [] });
   try {
-    await open(page, fh, shopRepo(), notesRepo());
+    await open(page, fh, shopRepo({ roadmap: "now" }), notesRepo());
     const reads = await Reads.of(page, boardReads);
     await tab(page, "Software factory").click();
     const board = page.getByRole("region", { name: "Software factory" });
@@ -137,7 +123,7 @@ test("a failed board read keeps the old board and says how old it is", async ({ 
   try {
     // The page's clock, so the test can let three polls pass.
     await page.clock.install();
-    await open(page, fh, shopRepo());
+    await open(page, fh, shopRepo({ roadmap: "now" }));
     const reads = await Reads.of(page, boardReads);
     await tab(page, "Software factory").click();
     const board = page.getByRole("region", { name: "Software factory" });
@@ -166,7 +152,7 @@ test("a failed board read keeps the old board and says how old it is", async ({ 
 test("a first board read that fails says so, not that it is still reading", async ({ page }) => {
   const fh = await Fh.start({ ghPRs: [] });
   try {
-    await open(page, fh, shopRepo());
+    await open(page, fh, shopRepo({ roadmap: "now" }));
     const reads = await Reads.of(page, boardReads);
     reads.failing = true;
     await tab(page, "Software factory").click();
@@ -184,7 +170,7 @@ test("the first visit to the Roadmap shows the loading state, and coming back sh
 }) => {
   const fh = await Fh.start({ ghPRs: [] });
   try {
-    await open(page, fh, shopRepo());
+    await open(page, fh, shopRepo({ roadmap: "now" }));
     const reads = await Reads.of(page, roadmapReads);
     reads.hold();
     await tab(page, "Roadmap").click();
@@ -224,7 +210,7 @@ test("a failed Roadmap read keeps the old Roadmap and says how old it is", async
   try {
     // The page's clock, so the test can let three polls pass.
     await page.clock.install();
-    await open(page, fh, shopRepo());
+    await open(page, fh, shopRepo({ roadmap: "now" }));
     const reads = await Reads.of(page, roadmapReads);
     await tab(page, "Roadmap").click();
     const roadmap = page.getByRole("region", { name: "Roadmap" });
@@ -257,7 +243,7 @@ test("the board and the Roadmap are not written to localStorage, and a reload st
 }) => {
   const fh = await Fh.start({ ghPRs: [] });
   try {
-    await open(page, fh, shopRepo(), notesRepo());
+    await open(page, fh, shopRepo({ roadmap: "now" }), notesRepo());
     await tab(page, "Software factory").click();
     const board = page.getByRole("region", { name: "Software factory" });
     await board.getByLabel("Project").selectOption({ label: "shop" });

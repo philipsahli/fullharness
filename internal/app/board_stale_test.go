@@ -73,22 +73,44 @@ func specTitle(t *testing.T, board map[string]any) string {
 }
 
 // cachedBoard is a GitHub Project whose board was read once, with Spec #1
-// titled "First read", in an fh that runs on the returned clock. A request
-// that waits for a held gh fails after waitBudget instead of hanging.
+// titled "First read", in an fh that runs on the returned clock.
 func cachedBoard(t *testing.T) (f *fh, c *http.Client, repo string, g ghFake, clock *testClock) {
 	t.Helper()
-	repo = githubRepo(t)
-	g = newFakeGh(t, specTitled("First read"), nil, true)
-	clock = &testClock{t: time.Now()}
-	port := 0
-	f = startFhWith(t, app.Options{Dir: t.TempDir(), Port: &port, Now: clock.now})
-	t.Cleanup(g.release) // registered after fh, so it runs before fh stops and waits for gh
-	c = f.authorisedClient()
-	c.Timeout = waitBudget
-	f.addProject(c, repo)
+	f, c, repo, g, clock = clockedBoard(t, specTitled("First read"), nil)
 	if got := specTitle(t, f.board(c, repo)); got != "First read" {
 		t.Fatalf("first board: Spec title = %q, want First read", got)
 	}
+	return f, c, repo, g, clock
+}
+
+// clockedBoard is a GitHub Project with issues and prs whose board was
+// read once, in an fh that runs on the returned clock. A request that
+// waits for a held gh fails after waitBudget instead of hanging.
+//
+// Only the test reads gh after this returns. fh's own readers wait for a
+// new gh read past the cache time, so one that ran after the test moved
+// the clock would make a read the test doesn't expect. The Project is
+// therefore added by an fh that is stopped again: the fh under test starts
+// with it, works its Autopilot statuses out once, which is the first gh
+// read, and has nothing to tell it to look again: no Project changes, no
+// tab is open, and its two timers are an hour apart.
+func clockedBoard(t *testing.T, issues []ghIssue, prs []map[string]any) (f *fh, c *http.Client, repo string, g ghFake, clock *testClock) {
+	t.Helper()
+	repo = githubRepo(t)
+	dir := t.TempDir()
+	first := startFh(t, dir)
+	first.addProject(first.authorisedClient(), repo)
+	first.stop()
+
+	g = newFakeGh(t, issues, prs, true) // after the first fh, so only the fh under test is counted
+	clock = &testClock{t: time.Now()}
+	port := 0
+	f = startFhWith(t, app.Options{Dir: dir, Port: &port, Now: clock.now, RefreshInterval: time.Hour, AutopilotInterval: time.Hour})
+	t.Cleanup(g.release) // registered after fh, so it runs before fh stops and waits for gh
+	c = f.authorisedClient()
+	c.Timeout = waitBudget
+	waitCalls(t, "the first gh read's pr list", g.prListCalls, 1)
+	f.board(c, repo)
 	if n := g.graphqlCalls(); n != 1 {
 		t.Fatalf("gh GraphQL calls = %d after the first read, want 1", n)
 	}
@@ -211,15 +233,7 @@ func TestRefreshOnARecentlyExpiredGhReadWaitsForANewOne(t *testing.T) {
 
 func TestATrackerWriteDuringABackgroundReadMakesTheNextReadWaitForNewData(t *testing.T) {
 	t.Parallel()
-	repo := githubRepo(t)
-	g := newFakeGh(t, triageIssues, nil, true)
-	clock := &testClock{t: time.Now()}
-	port := 0
-	f := startFhWith(t, app.Options{Dir: t.TempDir(), Port: &port, Now: clock.now})
-	t.Cleanup(g.release) // registered after fh, so it runs before fh stops and waits for gh
-	c := f.authorisedClient()
-	c.Timeout = waitBudget
-	f.addProject(c, repo)
+	f, c, repo, g, clock := clockedBoard(t, triageIssues, nil)
 	label := func() any {
 		t.Helper()
 		return ticketByNumber(t, featureByID(t, f.board(c, repo), "10"), "11")["label"]
@@ -261,21 +275,103 @@ func TestAFailedBackgroundReadKeepsTheOldReadUntilItIsFiveMinutesOld(t *testing.
 	// Each board read is answered from the old read. A third GraphQL call
 	// shows the first background read ended (failed) and a board read after
 	// it started the next one.
-	deadline := time.Now().Add(waitBudget)
-	for g.graphqlCalls() < 3 {
+	waitCalls(t, "GraphQL reads, the third by a second background read", func() int {
 		if got := specTitle(t, f.board(c, repo)); got != "First read" {
 			t.Fatalf("gh failing, 60 s old: Spec title = %q, want the cached First read", got)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("gh GraphQL calls = %d, want a second background read after the first failed", g.graphqlCalls())
-		}
-		time.Sleep(10 * time.Millisecond) // polling the fake's call log; gh runs in its own process
-	}
+		return g.graphqlCalls()
+	}, 3)
 
 	g.failGraphql(false)
 	g.setIssues(specTitled("Second read"))
 	clock.advance(5 * time.Minute)
 	if got := specTitle(t, f.board(c, repo)); got != "Second read" {
 		t.Errorf("gh works again, 6 min old: Spec title = %q, want Second read from a new gh read", got)
+	}
+}
+
+// Only the board and the Roadmap show a read past the cache time. A reader
+// that acts on what it reads, such as the Merge dialog or a Roadmap move,
+// waits for a new one.
+
+func TestTheMergeDialogWaitsForANewGhReadWhereTheBoardShowsTheLastOne(t *testing.T) {
+	t.Parallel()
+	f, c, repo, g, clock := clockedBoard(t, mergeIssues, []map[string]any{mergeablePR()})
+	pushed := mergeablePR()
+	pushed["headRefOid"] = "deadbee"
+	g.setPRs([]map[string]any{pushed})
+
+	clock.advance(60 * time.Second)
+	status, view := f.mergeView(c, repo, 5)
+
+	if status != http.StatusOK {
+		t.Fatalf("dialog, 60 s old: status %d (%v)", status, view)
+	}
+	if view["head"] != "deadbee" {
+		t.Errorf("dialog, 60 s old: head = %v, want deadbee from a new gh read", view["head"])
+	}
+
+	// The board, on a read as old, answers at once with gh held.
+	renamed := append([]ghIssue{}, mergeIssues...)
+	renamed[0].Title = "Sign in"
+	g.setIssues(renamed)
+	g.hold()
+	clock.advance(60 * time.Second)
+	title, _ := featureByID(t, f.board(c, repo), "10")["title"].(string)
+	if title != "Login" {
+		t.Errorf("board, 60 s old, gh held: Spec title = %q, want the cached Login", title)
+	}
+}
+
+func TestARoadmapMoveReadsTheGroupAgainFromAGhReadPastTheCacheTime(t *testing.T) {
+	t.Parallel()
+	f, c, repo, g, clock := clockedBoard(t, roadmapIssues, nil)
+	// Someone moved #10 from Next to Later on GitHub since fh read it.
+	g.setIssues(regrouped(10, "later"))
+	g.afterEdit(regrouped(10, "now"))
+
+	clock.advance(60 * time.Second)
+	if status, body := f.moveRoadmap(c, repo, "#10", "now"); status != http.StatusNoContent {
+		t.Fatalf("move: status %d, body %v", status, body)
+	}
+
+	if e := strings.TrimSpace(g.edits()); e != "issue edit 10 --add-label roadmap:now --remove-label roadmap:later" {
+		t.Errorf("gh edits = %q, want the remove of roadmap:later, the group #10 has now", e)
+	}
+}
+
+// With only the tab's 60 s poll reading the board, each poll finds a 60 s
+// old gh read, shows it and starts the read the next poll shows. So a poll
+// shows the tracker as it was at the poll before: a change is on screen 60
+// to 120 s after it was made.
+func TestAPollShowsTheTrackerAsItWasAtThePollBefore(t *testing.T) {
+	t.Parallel()
+	f, c, repo, g, clock := cachedBoard(t)
+	poll := func() string {
+		t.Helper()
+		return specTitle(t, f.board(c, repo))
+	}
+
+	clock.advance(30 * time.Second)
+	g.setIssues(specTitled("Changed at 0:30"))
+	clock.advance(30 * time.Second)
+	if got := poll(); got != "First read" {
+		t.Errorf("poll at 1:00: Spec title = %q, want First read", got)
+	}
+	// Not a poll: the background read the poll started tells no one when
+	// it ends, and the next change must come after it.
+	waitBoardTitle(t, f, c, repo, "Changed at 0:30")
+
+	clock.advance(30 * time.Second)
+	g.setIssues(specTitled("Changed at 1:30"))
+	clock.advance(30 * time.Second)
+	if got := poll(); got != "Changed at 0:30" {
+		t.Errorf("poll at 2:00: Spec title = %q, want Changed at 0:30, what the poll at 1:00 read", got)
+	}
+	waitBoardTitle(t, f, c, repo, "Changed at 1:30")
+
+	clock.advance(60 * time.Second)
+	if got := poll(); got != "Changed at 1:30" {
+		t.Errorf("poll at 3:00: Spec title = %q, want Changed at 1:30, 90 s after the change", got)
 	}
 }

@@ -1,7 +1,22 @@
 import { expect, type Page } from "@playwright/test";
+import { Fh } from "./fh";
 
 // The last read of the board and the Roadmap (ADR 0015, #272): shared by
 // its e2e and visual tests.
+
+// open opens fh in the page and adds each repo as a Project.
+export async function open(page: Page, fh: Fh, ...repos: string[]) {
+  await page.goto(fh.launchURL);
+  await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
+  const projects = page.getByRole("region", { name: "Projects" });
+  for (const repo of repos) {
+    await projects.getByRole("button", { name: "+ Add Project" }).click();
+    await projects.getByLabel("Path to a git repository").fill(repo);
+    await projects.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(projects).toContainText(repo.split("/").pop()!);
+  }
+  await expect(projects).toContainText("main tree");
+}
 
 export const boardReads = /\/api\/board\?/;
 export const roadmapReads = /\/api\/roadmap$/;
