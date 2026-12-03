@@ -63,7 +63,9 @@ export function shopRepo(at: { roadmap?: "now" | "next" | "later"; parent?: stri
   return tempRepoWith(
     "shop",
     {
-      ".scratch/login/spec.md": at.roadmap ? `# Login\n\n**Roadmap:** ${at.roadmap}\n` : "# Login\n",
+      ".scratch/login/spec.md": at.roadmap
+        ? `# Login\n\n**Roadmap:** ${at.roadmap}\n`
+        : "# Login\n",
       ".scratch/login/issues/01-form.md": ticket("01", "Login form", "None"),
       ".scratch/login/issues/02-cookie.md": ticket("02", "Session cookie", "01"),
     },
