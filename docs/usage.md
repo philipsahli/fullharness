@@ -202,6 +202,11 @@ For GitHub, fh reads issues, labels, sub-issues, blocking links and PRs through 
 - Results older than that, up to 5 minutes, still show at once, and fh reads GitHub again in the background; the next read of the board shows the new results. Past 5 minutes the board waits for GitHub.
 - fh reads PRs for the Session headers in the background, so a turn end never waits on GitHub.
 - **Refresh** reads GitHub again at once, PRs included.
+- fh keeps the last board of each Project while the page is open ([ADR 0015](adr/0015-board-and-roadmap-show-the-last-read-then-update.md)). When you come back to the tab or to a Project, that board shows at once and fh reads it again in the background.
+- The board can be up to 60 seconds behind. Press **Refresh** to read now.
+- **Refresh** pulses while a read runs. The board stays as it is until the new one arrives.
+- The first time you open a Project's board after loading the page, placeholders show until the board arrives.
+- When a read fails, the board stays and a note says how old it is: **Last read 3 min ago**. fh reads again every minute.
 
 A local markdown Project with a GitHub remote gets its PRs the same way, matched by branch `<N>-<slug>…`.
 
@@ -284,6 +289,8 @@ The **Roadmap** tab shows the Features of all Projects in three groups, Now, Nex
 - The ← and → buttons on a card move the Feature to the group before or after.
 - fh writes the group to the Spec: the label `roadmap:now`, `roadmap:next` or `roadmap:later` on GitHub, or the `**Roadmap:**` line in `spec.md` for local markdown.
 - Each card shows the Feature's Autopilot status. Autopilot works only on Features in Now.
+- Like the board, the Roadmap from your last visit shows at once when you come back to the tab, and fh reads it again in the background.
+- When a read fails, the Roadmap stays and a note says how old it is.
 
 ### Autopilot
 

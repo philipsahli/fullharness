@@ -1654,6 +1654,33 @@ span.agent i {
   color: var(--muted);
   font-weight: 600;
 }
+/* First visit, before a tab's first read arrives (ADR 0015): the mockup's
+   "Board loading" placeholder, one per column. */
+.skel {
+  background: linear-gradient(90deg, var(--sunken), var(--bg), var(--sunken));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  border-radius: 8px;
+  height: 64px;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+/* The Refresh button while a read runs. The colour stays under reduced
+   motion, so the read still shows. */
+.btn[aria-busy="true"] {
+  border-color: var(--working);
+  color: var(--working);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel,
+  .btn[aria-busy="true"] {
+    animation: none;
+  }
+}
 .fcard {
   text-align: left;
   border: 1px solid var(--line);
