@@ -2,7 +2,6 @@ package app_test
 
 import (
 	"net/http"
-	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -21,16 +20,6 @@ func waitCalls(t *testing.T, what string, calls func() int, want int) {
 	}
 }
 
-// readBoardQuietly reads repo's board and drops the answer, for readers that
-// run beside the test's own goroutine, where t.Fatal is not allowed.
-func readBoardQuietly(f *fh, c *http.Client, repo string) {
-	resp, err := c.Get(f.origin() + "/api/board?project=" + url.QueryEscape(repo))
-	if err != nil {
-		return // fh stopped: the test is over
-	}
-	_ = resp.Body.Close() // only the read fh made matters
-}
-
 func TestAReaderThatArrivesDuringABoardRefreshSharesItsGhRead(t *testing.T) {
 	t.Parallel()
 	repo := githubRepo(t)
@@ -46,11 +35,22 @@ func TestAReaderThatArrivesDuringABoardRefreshSharesItsGhRead(t *testing.T) {
 
 	g.hold()
 	var wg sync.WaitGroup
-	wg.Go(func() { boardRefresh(t, f, c, repo) })
+	wg.Go(func() {
+		if _, err := f.tryBoard(c, repo, true); err != nil {
+			t.Error(err)
+		}
+	})
 	// The Refresh is now inside its gh read: `pr list` is counted, then held.
 	waitCalls(t, "the Refresh's pr list", g.prListCalls, 2)
-	wg.Go(func() { readBoardQuietly(f, c, repo) })
-	wg.Go(func() { f.post(c, "/api/projects/refresh", nil) }) // the Worktrees' PR read
+	wg.Go(func() {
+		if _, err := f.tryBoard(c, repo, false); err != nil {
+			t.Error(err)
+		}
+	})
+	// The Worktrees' PR read; the request itself doesn't wait for gh.
+	if status, body := f.post(c, "/api/projects/refresh", nil); status != http.StatusNoContent {
+		t.Fatalf("refresh: status %d (%v)", status, body)
+	}
 	g.release()
 	wg.Wait()
 
@@ -83,7 +83,10 @@ func TestEachBoardRefreshMakesOneGhReadWhileOtherTabsReadTheBoard(t *testing.T) 
 				case <-stop:
 					return
 				default:
-					readBoardQuietly(f, c, repo)
+					if _, err := f.tryBoard(c, repo, false); err != nil {
+						t.Error(err)
+						return
+					}
 				}
 			}
 		})

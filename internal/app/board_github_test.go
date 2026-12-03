@@ -78,6 +78,11 @@ type ghFake struct {
 	prListCalls  func() int    // the `pr list` reads
 	unexpected   func() string // other commands, one per line
 	setPRs       func([]map[string]any)
+	// setIssues replaces the issues the GraphQL read answers with.
+	setIssues func([]ghIssue)
+	// failGraphql makes each GraphQL read fail, after it is counted, as a
+	// GitHub outage would, until it is called with false.
+	failGraphql func(bool)
 	// hold makes each `pr list` wait, after it is counted, until release.
 	hold, release func()
 	// edits are the `issue edit` commands, one per line. afterEdit sets the
@@ -140,6 +145,7 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	unexpectedFile := filepath.Join(dir, "unexpected")
 	prCallsFile := filepath.Join(dir, "pr-calls")
 	gate := filepath.Join(dir, "gate")
+	graphqlFails := filepath.Join(dir, "graphql-fails")
 	editsFile := filepath.Join(dir, "edits")
 	failFile := filepath.Join(dir, "edit-fails")
 	after := filepath.Join(dir, "issues-after-edit.json")
@@ -154,7 +160,9 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	write("repo.json", map[string]bool{"squashMergeAllowed": true, "mergeCommitAllowed": true, "rebaseMergeAllowed": true})
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
 		"  *\"auth status\"*) [ " + auth + " = 0 ] || echo 'You are not logged into any GitHub hosts' >&2; exit " + auth + " ;;\n" +
-		"  *graphql*) echo x >> \"" + callsFile + "\"; cat \"" + dir + "/issues.json\" ;;\n" +
+		"  *graphql*) echo x >> \"" + callsFile + "\"\n" +
+		"    if [ -f \"" + graphqlFails + "\" ]; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n" +
+		"    cat \"" + dir + "/issues.json\" ;;\n" +
 		"  \"issue edit \"*) echo \"$*\" >> \"" + editsFile + "\"\n" +
 		"    if [ -f \"" + failFile + "\" ]; then cat \"" + failFile + "\" >&2; exit 1; fi\n" +
 		"    if [ -f \"" + missing + "\" ]; then while read -r l; do case \"$* \" in *\"--add-label $l \"*) echo \"could not add label: '$l' not found\" >&2; exit 1 ;; esac; done < \"" + missing + "\"; fi\n" +
@@ -209,7 +217,15 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		setMergeMethods: func(squash, merge, rebase bool) {
 			write("repo.json", map[string]bool{"squashMergeAllowed": squash, "mergeCommitAllowed": merge, "rebaseMergeAllowed": rebase})
 		},
-		setPRs: func(prs []map[string]any) { write("prs.json", prs) },
+		setPRs:    func(prs []map[string]any) { write("prs.json", prs) },
+		setIssues: func(issues []ghIssue) { write("issues.json", issuesPage(issues)) },
+		failGraphql: func(fail bool) {
+			if fail {
+				writeFile(t, graphqlFails, "")
+			} else if err := os.Remove(graphqlFails); err != nil && !os.IsNotExist(err) {
+				t.Error(err)
+			}
+		},
 		edits: func() string {
 			b, _ := os.ReadFile(editsFile) // no file yet means no edits
 			return string(b)
