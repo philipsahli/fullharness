@@ -73,7 +73,7 @@ _Avoid_: delete, kill, end
 ## Navigation
 
 **Reference**:
-A name or number that fullharness shows for a thing, such as Spec #82, a Session's title or a branch. Every Reference leads somewhere: to the thing's screen in fullharness when it has one, and otherwise as a Link out (ADR 0022). From any Reference the user can walk the chain Spec ↔ Ticket ↔ Session ↔ PR ↔ Worktree in both directions.
+A name or number that fullharness shows for a thing, such as Spec #82, a Session's title or a branch. Every Reference leads somewhere: to the thing's screen in fullharness when it has one, and otherwise as a Link out (ADR 0023). From any Reference the user can walk the chain Spec ↔ Ticket ↔ Session ↔ PR ↔ Worktree in both directions.
 _Avoid_: link (say Reference or Link out), mention, ref (in UI and docs)
 
 **Address**:
