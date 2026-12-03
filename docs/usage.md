@@ -199,6 +199,7 @@ For GitHub, fh reads issues, labels, sub-issues, blocking links and PRs through 
 - Each Ticket row lists its PRs, newest first, each with its PR state and checks, or **No PR yet**.
 - fh reads the 500 most recent PRs, so a long-closed Ticket's old PR may not show.
 - fh reuses a Project's GitHub results for 50 seconds, so several tabs share one `gh` call.
+- Results older than that, up to 5 minutes, still show at once, and fh reads GitHub again in the background; the next read of the board shows the new results. Past 5 minutes the board waits for GitHub.
 - fh reads PRs for the Session headers in the background, so a turn end never waits on GitHub.
 - **Refresh** reads GitHub again at once, PRs included.
 - fh keeps the last board of each Project while the page is open ([ADR 0015](adr/0015-board-and-roadmap-show-the-last-read-then-update.md)). When you come back to the tab or to a Project, that board shows at once and fh reads it again in the background.
