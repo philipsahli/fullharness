@@ -82,6 +82,9 @@ type Options struct {
 	Stderr io.Writer
 	// Verbose logs at debug level.
 	Verbose bool
+	// PreviousCrash is the file that holds the stack of the run before this
+	// one, if that run crashed (KeepCrashes returns it). fh logs it once.
+	PreviousCrash string
 	// AgentStartTimeout bounds an Agent's start-up (initialize and
 	// session/new); zero means DefaultAgentStartTimeout.
 	AgentStartTimeout time.Duration
@@ -206,6 +209,9 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	}
 	inst.logFile = logFile
 	inst.log = log
+	if opts.PreviousCrash != "" {
+		log.Error("previous run crashed", "file", opts.PreviousCrash)
+	}
 	logDir := filepath.Join(opts.Dir, "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return fail(err)
