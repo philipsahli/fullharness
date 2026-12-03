@@ -1,0 +1,30 @@
+# Known differences between docs/design/fh-mockup.html and web/src/styles.css,
+# read by scripts/mockup-drift.sh. One per line:
+#   <mockup-only|app-only> <token|keyframes> <name> #<issue> <why>
+# A token name may end in * to cover a prefix. Remove a line in the PR that
+# closes its issue; the script fails on a line that no longer matches.
+
+# The app has light and dark syntax colours; the mockup hard-codes the dark
+# ones in .md .kw/.str/.cm.
+app-only token --code-* #460 draw the code colours in the mockup
+
+# The app animates the flow graph's "where Autopilot is now" node.
+app-only keyframes fl-in #462 draw it in the mockup
+
+# Motion on screens that are built; the app lacks it.
+mockup-only keyframes ap-flash #487 Feature card flashes on an Autopilot change
+mockup-only keyframes btn-spring #487 Merge button springs in
+mockup-only keyframes row-flash #487 Ticket row flashes when its PR turns green
+mockup-only keyframes stop-out #487 answered Inbox item leaves
+
+# Motion of screens that are not built yet.
+mockup-only keyframes shimmer #272 loading skeleton
+mockup-only keyframes item-flip #292 Merge PR #N Inbox item
+mockup-only keyframes gg-draw #292 branch graph
+mockup-only keyframes gg-pop #292 branch graph
+mockup-only keyframes ring-draw #298 Close Spec ring
+mockup-only keyframes rv-land #331 findings card
+mockup-only keyframes rv-scan #331 findings card
+mockup-only keyframes kid-glow #342 Child Sessions
+mockup-only keyframes kid-land #342 Child Sessions
+mockup-only keyframes pip-breathe #342 Child Session counter
