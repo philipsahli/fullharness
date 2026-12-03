@@ -8,7 +8,7 @@ import { FakeReleases } from "./releases";
 import { Reads, boardReads, open, roadmapReads, threePolls } from "./reads";
 import { reachScreenshotReview, startScreenshotReview, startWithAgentWorktrees } from "./screens";
 
-// Local pixel tests (ADR 0012): fourteen screens in light and dark, compared with
+// Local pixel tests (ADR 0012): twenty screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
