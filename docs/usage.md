@@ -164,7 +164,7 @@ Quitting fh stops every Agent. When fh starts again, your Sessions are listed as
 - Reopen isn't offered for an Agent that can't reload Sessions, or one no longer configured. Use the Agent's own resume command instead.
 - Reopen is refused while another Session uses that Worktree.
 - **Close** removes a Session from fh and frees its Worktree. For a Session whose Agent still runs, fh asks first and stops the Agent.
-- The Agent keeps its own history; fh deletes the Session's log.
+- The Agent keeps its own history; fh keeps the Session's log for 7 days (see [Logs](#logs)).
 
 A Session whose Agent exited also frees its Worktree for a new Session.
 
@@ -406,7 +406,7 @@ With `--verbose`, fh also logs each read as a `request` line.
 
 If fh itself crashes, the stack is in `~/.config/fullharness/crash.log`. At the next start fh moves it to `crash.prev.log`, in place of an older one, and writes a `previous run crashed` line with that path to `fh.log`.
 
-Each Session's Agent writes its own error output to `~/.config/fullharness/logs/<session-id>.log`, unfiltered. A Session whose Agent crashed shows the last 20 lines of it.
+Each Session's Agent writes its own error output to `~/.config/fullharness/logs/<session-id>.log`, unfiltered. A Session whose Agent crashed shows the last 20 lines of it. After you close a Session its log stays: fh deletes it at a start more than 7 days after the last line was written to it.
 
 Only you can read these files.
 
