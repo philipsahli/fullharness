@@ -164,7 +164,7 @@ Quitting fh stops every Agent. When fh starts again, your Sessions are listed as
 - Reopen isn't offered for an Agent that can't reload Sessions, or one no longer configured. Use the Agent's own resume command instead.
 - Reopen is refused while another Session uses that Worktree.
 - **Close** removes a Session from fh and frees its Worktree. For a Session whose Agent still runs, fh asks first and stops the Agent.
-- The Agent keeps its own history; fh deletes the Session's log.
+- The Agent keeps its own history; fh keeps the Session's log for 7 days (see [Logs](#logs)).
 
 A Session whose Agent exited also frees its Worktree for a new Session.
 
@@ -322,6 +322,17 @@ fh also keeps a history per Feature in `state.json`: each skill Autopilot starte
   { "kind": "stop", "ticket": "01", "skill": "implement", "reason": "asking" } ] } ] }
 ```
 
+### Loop
+
+The **Loop** tab draws that history: one flow graph per Feature in Roadmap Now, grouped by Project. It is the graph the Feature page shows.
+
+- The Stages are the main line. Each Ticket's Worktree is a branch that merges back once the Ticket is closed.
+- Each dot is a skill Autopilot ran. ◉ marks a Stop point that waits for you, ✖ a skill that failed to start.
+- Click a dot that ran in a Session to open that Session.
+- Each Project has its **Autopilot** box here too. It is the same switch as in the left rail.
+- A Feature you moved out of Now stays on the tab until its running turn ends.
+- The line at the top shows the [turn-end classifier](#turn-end-classifier)'s totals: its calls, how often you decided differently, its mean latency and its cost.
+
 ## Agents
 
 fh knows three Agents. Each needs its CLI installed and logged in:
@@ -383,7 +394,7 @@ name = "claude sonnet"                         # how the measurements record it
 command = ["claude", "-p", "--model", "claude-sonnet-5-5", "--output-format", "json", "--tools", ""]
 ```
 
-fh records each call in `classifier.jsonl` next to `state.json`: the message, the verdict, the latency and the cost. The messages come from your repos and go only to the configured command. To see the totals, open `/api/classifier` in the browser where fh runs (shortened here):
+fh records each call in `classifier.jsonl` next to `state.json`: the message, the verdict, the latency and the cost. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
 
 ```json
 { "provider": "claude -p claude-haiku-5-5", "calls": 12, "overrides": 1, "meanLatencyMs": 2100, "costUsd": 0.0014 }
@@ -406,7 +417,7 @@ With `--verbose`, fh also logs each read as a `request` line.
 
 If fh itself crashes, the stack is in `~/.config/fullharness/crash.log`. At the next start fh moves it to `crash.prev.log`, in place of an older one, and writes a `previous run crashed` line with that path to `fh.log`.
 
-Each Session's Agent writes its own error output to `~/.config/fullharness/logs/<session-id>.log`, unfiltered. A Session whose Agent crashed shows the last 20 lines of it.
+Each Session's Agent writes its own error output to `~/.config/fullharness/logs/<session-id>.log`, unfiltered. A Session whose Agent crashed shows the last 20 lines of it. After you close a Session its log stays: fh deletes it at a start more than 7 days after the last line was written to it.
 
 Only you can read these files.
 
