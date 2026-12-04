@@ -113,6 +113,12 @@ type ghFake struct {
 	failMerges      func(msg string)
 	afterMerge      func(issues []ghIssue, prs []map[string]any)
 	setMergeMethods func(squash, merge, rebase bool)
+	// issueCloses are the `issue close` commands, one per line (#291); one
+	// that ran before any `pr merge` starts with "before the merge: ".
+	// unexpected lists them too.
+	// failIssueCloses makes every close fail with msg on stderr.
+	issueCloses     func() string
+	failIssueCloses func(msg string)
 }
 
 // newFakeGh writes this test's fake gh. gh runs it in the repos linkFakeGh
@@ -151,6 +157,8 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	issueFails := filepath.Join(dir, "issue-fails")
 	mergesFile := filepath.Join(dir, "merges")
 	mergeFails := filepath.Join(dir, "merge-fails")
+	closesFile := filepath.Join(dir, "issue-closes")
+	closeFails := filepath.Join(dir, "issue-close-fails")
 	write("repo.json", map[string]bool{"squashMergeAllowed": true, "mergeCommitAllowed": true, "rebaseMergeAllowed": true})
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
 		"  *\"auth status\"*) [ " + auth + " = 0 ] || echo 'You are not logged into any GitHub hosts' >&2; exit " + auth + " ;;\n" +
@@ -168,6 +176,8 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		"    if [ -f \"" + mergeFails + "\" ]; then cat \"" + mergeFails + "\" >&2; exit 1; fi\n" +
 		"    if [ -f \"" + dir + "/issues-after-merge.json\" ]; then mv \"" + dir + "/issues-after-merge.json\" \"" + dir + "/issues.json\"; fi\n" +
 		"    if [ -f \"" + dir + "/prs-after-merge.json\" ]; then mv \"" + dir + "/prs-after-merge.json\" \"" + dir + "/prs.json\"; fi ;;\n" +
+		"  \"issue close \"*) if [ -f \"" + mergesFile + "\" ]; then echo \"$*\" >> \"" + closesFile + "\"; else echo \"before the merge: $*\" >> \"" + closesFile + "\"; fi\n" +
+		"    if [ -f \"" + closeFails + "\" ]; then cat \"" + closeFails + "\" >&2; exit 1; fi ;;\n" +
 		"  \"issue comment \"*) echo \"$*\" >> \"" + issueCommentsFile + "\" ;;\n" +
 		"  \"api repos/\"*) echo x >> \"" + issueCallsFile + "\"; n=\"${2##*/}\"\n" +
 		"    if [ -f \"" + issueFails + "\" ]; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n" +
@@ -195,13 +205,19 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		unexpected: func() string {
 			b, _ := os.ReadFile(unexpectedFile) // no file yet means none
 			m, _ := os.ReadFile(mergesFile)     // no file yet means none
-			return string(b) + string(m)
+			c, _ := os.ReadFile(closesFile)     // no file yet means none
+			return string(b) + string(m) + string(c)
 		},
 		merges: func() string {
 			b, _ := os.ReadFile(mergesFile) // no file yet means none
 			return string(b)
 		},
 		failMerges: func(msg string) { writeFile(t, mergeFails, msg+"\n") },
+		issueCloses: func() string {
+			b, _ := os.ReadFile(closesFile) // no file yet means none
+			return string(b)
+		},
+		failIssueCloses: func(msg string) { writeFile(t, closeFails, msg+"\n") },
 		afterMerge: func(issues []ghIssue, prs []map[string]any) {
 			write("issues-after-merge.json", issuesPage(issues))
 			write("prs-after-merge.json", prs)

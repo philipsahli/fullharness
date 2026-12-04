@@ -2694,6 +2694,12 @@ function actFinish(c) {
 
 const METHOD_WORD = { squash: "Squash", merge: "Merge commit", rebase: "Rebase" };
 const REPO_METHODS = { fh: ["squash", "merge"], io: ["squash", "merge", "rebase"] }; // from gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed
+/* #291 builds the Also close box below. Two cases this example data doesn't draw, with the words the app uses:
+   - local markdown Ticket: the warning says "A PR can't close a local markdown Ticket, so #01 would stay open.", the box says
+     "After the merge, fh sets the Status line of #01's file to closed.", no gh issue close line shows, and the success step is
+     "Closed #01: its file's Status line says closed".
+   - the merge worked but gh issue close failed: the PR stays merged, and the success list shows a "!" step
+     "#16 stays open: closing it failed. fh shows the message as it came." with gh's message below it. */
 function openMerge(fid, n, o = {}) {
   const { pid, f } = feat(fid), p = proj(pid), t = f.tickets.find(x => x.n === n), pr = t.pr;
   const allowed = REPO_METHODS[pid] || ["squash"], method = ["squash", "merge", "rebase"].find(m => allowed.includes(m));
