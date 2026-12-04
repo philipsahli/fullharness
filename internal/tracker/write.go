@@ -326,3 +326,33 @@ func MergePR(ctx context.Context, repo string, n int, method, head string) error
 	_, err := gh(ctx, repo, "pr", "merge", strconv.Itoa(n), "--"+method, "--match-head-commit", head)
 	return err
 }
+
+// ClosedStatus is the Status line fh gives a local markdown Ticket it
+// closes; ReadLocal reads it as closed.
+const ClosedStatus = "closed"
+
+// CloseTicket closes the Ticket ref after PR pr was merged without closing
+// it (the Merge dialog's Also close box, ADR-0016). On GitHub it closes the
+// issue as completed with a comment naming the PR; in local markdown it
+// sets the file's Status line. A gh failure comes back with gh's own
+// message.
+func CloseTicket(ctx context.Context, repo, ref string, pr int) error {
+	switch kind, _ := Detect(repo); kind {
+	case KindGitHub:
+		n, ok := issueNumber(ref)
+		if !ok {
+			return fmt.Errorf("%w: %q", ErrBadRef, ref)
+		}
+		_, err := gh(ctx, repo, "issue", "close", n, "--reason", "completed",
+			"--comment", "Merged in PR #"+strconv.Itoa(pr)+".")
+		return err
+	case KindLocal:
+		path, ok := localItem(repo, ref)
+		if !ok || filepath.Base(path) == "spec.md" {
+			return fmt.Errorf("%w: %q", ErrBadRef, ref)
+		}
+		return setLine(path, "Status", ClosedStatus)
+	default:
+		return ErrNoWrites
+	}
+}

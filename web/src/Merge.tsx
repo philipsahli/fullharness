@@ -16,6 +16,14 @@ type MergeView = {
   checks: { name: string; result: "passed" | "failed" | "running" }[];
   ticket?: string;
   looksGood?: boolean;
+  // For a Ticket PR (#291): closesTicket when its description closes the
+  // Ticket, alsoClose when the merge would leave the Ticket open. blocks
+  // are the open Tickets that wait for it. tracker says what Also close
+  // runs: gh issue close, or the local markdown file's Status line.
+  closesTicket?: boolean;
+  alsoClose?: boolean;
+  tracker?: string;
+  blocks?: string[];
 };
 type Method = "squash" | "merge" | "rebase";
 
@@ -127,7 +135,15 @@ type Phase =
   | { at: "ask" }
   | { at: "run" }
   | { at: "fail"; error: string }
-  | { at: "ok"; method: Method; autopilot?: string; worktree?: string; sessions: string[] };
+  | {
+      at: "ok";
+      method: Method;
+      closed?: string; // the Ticket fh closed
+      closeError?: string; // gh's message when that close failed
+      autopilot?: string;
+      worktree?: string;
+      sessions: string[];
+    };
 
 // Cleanup is "Close Session and remove Worktree" after a merge: fh removes
 // nothing until the user clicks it (ADR-0016).
@@ -166,7 +182,13 @@ function MergeDialog({
   useEffect(() => {
     form.current?.querySelector<HTMLButtonElement>(".btn.primary:not([disabled])")?.focus();
   }, [phase.at]);
+  // Also close starts ticked: the user unticks it when the PR is only one
+  // part of the Ticket (ADR-0016).
+  const [also, setAlso] = useState(true);
+  const closeTicket = !!view.alsoClose && also;
+  const local = view.tracker === "local";
   const cmd = `gh pr merge ${view.number} --${view.method} --match-head-commit ${view.head}`;
+  const closeCmd = `gh issue close ${view.ticket} --reason completed --comment "Merged in PR #${view.number}."`;
 
   const merge = async () => {
     const again = phase.at === "fail";
@@ -190,12 +212,17 @@ function MergeDialog({
       number: view.number,
       head: view.head,
       method: view.method,
+      closeTicket,
     });
     if (!r.ok) {
       setPhase({ at: "fail", error: r.error });
       return;
     }
-    const method = (r.body as { method: Method }).method;
+    const { method, closed, closeError } = r.body as {
+      method: Method;
+      closed?: string;
+      closeError?: string;
+    };
     onMerged?.();
     // The Worktree on the PR's branch and its Sessions, for the offer.
     const state = await get<{ projects: Project[]; sessions: SessionSummary[] }>("/api/state");
@@ -204,6 +231,8 @@ function MergeDialog({
     setPhase({
       at: "ok",
       method,
+      closed,
+      closeError,
       autopilot: p?.autopilot ? p.name : undefined, // the server stepped it
       worktree: wt?.path,
       sessions: wt
@@ -263,6 +292,47 @@ function MergeDialog({
                     {methodWord[phase.method].toLowerCase()}
                   </span>
                 </li>
+                {view.closesTicket && (
+                  <li>
+                    <i aria-hidden="true">✓</i>
+                    <span>
+                      #{view.ticket} closed by <span className="mono">Closes #{view.ticket}</span>
+                    </span>
+                  </li>
+                )}
+                {phase.closed && (
+                  <li>
+                    <i aria-hidden="true">✓</i>
+                    <span>
+                      {local
+                        ? `Closed #${phase.closed}: its file's Status line says closed`
+                        : `Closed #${phase.closed} as completed: “Merged in PR #${view.number}.”`}
+                    </span>
+                  </li>
+                )}
+                {phase.closeError !== undefined && (
+                  <li className="keep">
+                    <i aria-hidden="true">!</i>
+                    <span>
+                      #{view.ticket} stays open: closing it failed. fh shows the message as it came.
+                    </span>
+                    <pre role="alert">{phase.closeError}</pre>
+                  </li>
+                )}
+                {view.alsoClose && !phase.closed && phase.closeError === undefined && (
+                  <li className="keep">
+                    <i aria-hidden="true">!</i>
+                    <span>#{view.ticket} stays open: you unticked Also close</span>
+                  </li>
+                )}
+                {(view.closesTicket || phase.closed) && !!view.blocks?.length && (
+                  <li>
+                    <i aria-hidden="true">✓</i>
+                    <span>
+                      {refs(view.blocks)} no longer blocked by #{view.ticket}
+                    </span>
+                  </li>
+                )}
                 {phase.autopilot && (
                   <li>
                     <i aria-hidden="true">✓</i>
@@ -317,8 +387,56 @@ function MergeDialog({
                     </small>
                   </dd>
                 </dl>
+                {view.closesTicket && (
+                  <div className="actd-note yes">
+                    <span>
+                      <b>✓ Merging closes #{view.ticket}.</b> PR #{view.number}&apos;s description
+                      says <span className="mono">Closes #{view.ticket}</span>.
+                    </span>
+                  </div>
+                )}
+                {view.alsoClose && (
+                  <div className="actd-note caution">
+                    <span>
+                      <b>
+                        PR #{view.number} doesn&apos;t close #{view.ticket}.
+                      </b>{" "}
+                      {local ? (
+                        "A PR can't close a local markdown Ticket"
+                      ) : (
+                        <>
+                          Its description has no <span className="mono">Closes #{view.ticket}</span>
+                        </>
+                      )}
+                      , so #{view.ticket} would stay open
+                      {view.blocks?.length
+                        ? ` and ${refs(view.blocks)}, which it blocks, can't become Startable`
+                        : ""}
+                      .
+                    </span>
+                    <label className="toggle">
+                      <input
+                        type="checkbox"
+                        checked={also}
+                        onChange={(e) => setAlso(e.target.checked)}
+                      />
+                      <span>
+                        Also close #{view.ticket}
+                        <small>
+                          {local
+                            ? `After the merge, fh sets the Status line of #${view.ticket}'s file to closed.`
+                            : `After the merge, fh closes #${view.ticket} as completed with the comment “Merged in PR #${view.number}.”`}{" "}
+                          Untick it when the PR is only one part of #{view.ticket}.
+                        </small>
+                      </span>
+                    </label>
+                  </div>
+                )}
                 <pre className="actd-cmd" aria-label="What fh runs">
                   <span>{cmd}</span>
+                  {view.alsoClose && !local && (
+                    <span className={also ? undefined : "off"}>{closeCmd}</span>
+                  )}
                 </pre>
               </div>
               {phase.at === "run" && (
@@ -332,8 +450,8 @@ function MergeDialog({
                   <strong>gh pr merge failed</strong>
                   <pre>{phase.error}</pre>
                   <span>
-                    fh shows gh&apos;s message as it came. Nothing was merged. Try again reads PR #
-                    {view.number} again first.
+                    fh shows gh&apos;s message as it came. Nothing was merged or closed. Try again
+                    reads PR #{view.number} again first.
                   </span>
                 </div>
               )}
@@ -370,6 +488,9 @@ function MergeDialog({
     document.body,
   );
 }
+
+// refs are Ticket numbers as the dialog names them: "#12, #13".
+const refs = (numbers: string[]) => numbers.map((n) => `#${n}`).join(", ");
 
 function CleanupOffer({
   branch,

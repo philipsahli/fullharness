@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { Fh } from "./fh";
 import {
+  fakeGhCloses,
   fakeGhMerges,
   fakeGhPath,
   setFakeGhAfterMerge,
@@ -22,9 +23,11 @@ const issues = [
 
 const passed = (name: string): GhCheck => ({ name, status: "COMPLETED", conclusion: "SUCCESS" });
 
-// pr is Ticket #11's PR #5 with checks at head.
-function pr(checks: GhCheck[], head = "c0ffee5", state: GhPR["state"] = "OPEN"): GhPR {
+// pr is Ticket #11's PR #5 with checks at head. Its description doesn't
+// close #11 unless body says so.
+function pr(checks: GhCheck[], head = "c0ffee5", state: GhPR["state"] = "OPEN", body = ""): GhPR {
   return {
+    body,
     number: 5,
     title: "Login form",
     headRefName: "11-login-form",
@@ -93,7 +96,7 @@ test("the Merge dialog names the method and the checks, and shows gh's error", a
     await expect(dialog.locator(".meth.on")).toHaveText("Squash");
     await expect(dialog.locator(".meth.no")).toHaveText("Rebase");
     await expect(dialog.locator(".chk")).toHaveText(["✓ ubuntu", "✓ macos"]);
-    await expect(dialog.getByLabel("What fh runs")).toHaveText(
+    await expect(dialog.getByLabel("What fh runs").locator("span").first()).toHaveText(
       "gh pr merge 5 --squash --match-head-commit c0ffee5",
     );
 
@@ -192,6 +195,90 @@ test("Merge in the Session header merges the Session's PR", async ({ page }) => 
     const dialog = page.getByRole("dialog", { name: "Merge PR #5" });
     await dialog.getByRole("button", { name: "Close Session and remove Worktree" }).click();
     await expect(dialog).toContainText("Closed the Session and removed the Worktree");
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// Also close #N (#291, ADR-0016).
+
+test("a PR that doesn't close its Ticket gets a ticked Also close box", async ({ page }) => {
+  const PATH = fakeGhPath(issues, {
+    prs: [pr([passed("ubuntu")])],
+    afterMerge: [pr([passed("ubuntu")], "c0ffee5", "MERGED")],
+  });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    await ticketRow(page).getByRole("button", { name: "Merge" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Merge PR #5" });
+    await expect(dialog).toContainText("PR #5 doesn't close #11.");
+    await expect(dialog.getByRole("checkbox", { name: /^Also close #11/ })).toBeChecked();
+    await expect(dialog.getByLabel("What fh runs").locator("span")).toHaveText([
+      "gh pr merge 5 --squash --match-head-commit c0ffee5",
+      'gh issue close 11 --reason completed --comment "Merged in PR #5."',
+    ]);
+
+    await dialog.getByRole("button", { name: "Merge PR #5" }).click();
+
+    await expect(dialog.getByRole("heading", { name: "Merged PR #5" })).toBeVisible();
+    await expect(dialog).toContainText("Closed #11 as completed");
+    expect(fakeGhCloses(PATH).trim()).toBe(
+      "issue close 11 --reason completed --comment Merged in PR #5.",
+    );
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("an unticked Also close leaves the Ticket open", async ({ page }) => {
+  const PATH = fakeGhPath(issues, {
+    prs: [pr([passed("ubuntu")])],
+    afterMerge: [pr([passed("ubuntu")], "c0ffee5", "MERGED")],
+  });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    await ticketRow(page).getByRole("button", { name: "Merge" }).click();
+    const dialog = page.getByRole("dialog", { name: "Merge PR #5" });
+
+    await dialog.getByRole("checkbox", { name: /^Also close #11/ }).uncheck();
+    await expect(dialog.getByLabel("What fh runs").locator("span.off")).toHaveText(
+      'gh issue close 11 --reason completed --comment "Merged in PR #5."',
+    );
+    await dialog.getByRole("button", { name: "Merge PR #5" }).click();
+
+    await expect(dialog).toContainText("#11 stays open: you unticked Also close");
+    expect(fakeGhMerges(PATH).trim()).toBe("pr merge 5 --squash --match-head-commit c0ffee5");
+    expect(fakeGhCloses(PATH)).toBe("");
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("a PR with Closes #N says Merging closes #N and shows no box", async ({ page }) => {
+  const body = "Adds the form.\n\nCloses #11";
+  const PATH = fakeGhPath(issues, {
+    prs: [pr([passed("ubuntu")], "c0ffee5", "OPEN", body)],
+    afterMerge: [pr([passed("ubuntu")], "c0ffee5", "MERGED", body)],
+  });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    await ticketRow(page).getByRole("button", { name: "Merge" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Merge PR #5" });
+    await expect(dialog).toContainText("Merging closes #11.");
+    await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+    await expect(dialog.getByLabel("What fh runs").locator("span")).toHaveText([
+      "gh pr merge 5 --squash --match-head-commit c0ffee5",
+    ]);
+
+    await dialog.getByRole("button", { name: "Merge PR #5" }).click();
+
+    await expect(dialog).toContainText("#11 closed by Closes #11");
+    expect(fakeGhCloses(PATH)).toBe("");
   } finally {
     await fh.dispose();
   }

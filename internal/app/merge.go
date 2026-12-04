@@ -54,7 +54,7 @@ func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fres
 	case rec.Checks == "":
 		return holdChecks, name + " has no checks, so none passed"
 	}
-	feature, ticket, ok, read := m.ticketOf(p.Path, pr.Number)
+	feature, t, ok, read := m.ticketOf(p.Path, pr.Number)
 	switch {
 	case !read:
 		// An unread board can't say whether this is a Ticket PR, which
@@ -72,7 +72,7 @@ func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fres
 	} else if changed, ok = m.changes.read(ctx, p.Path, pr.Number); !ok {
 		return holdUnknown, "fh can't tell yet whether " + name + " changes a screen"
 	}
-	if changed.ChangesScreen(p.ScreenPaths()) && !m.lookedGood(p.Path, feature, ticket) {
+	if changed.ChangesScreen(p.ScreenPaths()) && !m.lookedGood(p.Path, feature, t.Number) {
 		return holdScreen, name + " changes a screen: Merge shows after Looks good at Screenshot review"
 	}
 	return "", ""
@@ -82,20 +82,44 @@ func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fres
 // cached board; ok is false for a PR of no Ticket. read is false when the
 // Project has a tracker whose board fh can't read now (gh failed), so it
 // can't tell; a Project with no tracker has no Tickets.
-func (m merger) ticketOf(repo string, n int) (feature, ticket string, ok, read bool) {
+func (m merger) ticketOf(repo string, n int) (feature string, ticket tracker.Ticket, ok, read bool) {
 	board, read := m.boards.read(repo, false)
 	if !read {
 		kind, _ := tracker.Detect(repo)
-		return "", "", false, kind != tracker.KindGitHub && kind != tracker.KindLocal
+		return "", tracker.Ticket{}, false, kind != tracker.KindGitHub && kind != tracker.KindLocal
 	}
 	for _, f := range board.Features {
 		for _, t := range f.Tickets {
 			if slices.ContainsFunc(t.PRs, func(r tracker.PRRecord) bool { return r.Number == n }) {
-				return f.ID, t.Number, true, true
+				return f.ID, t, true, true
 			}
 		}
 	}
-	return "", "", false, true
+	return "", tracker.Ticket{}, false, true
+}
+
+// blocks are the open Tickets of feature that wait for Ticket number: they
+// can't become Startable while it is open. Never nil.
+func (m merger) blocks(repo, feature, number string) []string {
+	out := []string{}
+	board, _ := m.boards.read(repo, false) // unread: no Features, so none
+	for _, f := range board.Features {
+		if f.ID != feature {
+			continue
+		}
+		for _, t := range f.Tickets {
+			if !t.Closed && slices.ContainsFunc(t.Blockers, func(b tracker.Blocker) bool { return b.Number == number }) {
+				out = append(out, t.Number)
+			}
+		}
+	}
+	return out
+}
+
+// alsoClose: merging pr leaves its Ticket t open, so the Merge dialog
+// offers Also close (#291, ADR-0016).
+func alsoClose(pr tracker.PR, t tracker.Ticket) bool {
+	return !t.Closed && !pr.ClosesTicket(t)
 }
 
 // lookedGood: the user's latest answer at the Ticket's Screenshot review
@@ -113,6 +137,14 @@ func find(prs []tracker.PR, n int) (tracker.PR, bool) {
 		return tracker.PR{}, false
 	}
 	return prs[i], true
+}
+
+// ghMessage is err as the user reads it: gh's own stderr when gh failed.
+func ghMessage(err error) string {
+	if ge := (*tracker.GhError)(nil); errors.As(err, &ge) {
+		return ge.Stderr
+	}
+	return err.Error()
 }
 
 func writeHold(w http.ResponseWriter, reason, msg string) {
@@ -155,9 +187,18 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 		}
 		out := map[string]any{"number": pr.Number, "title": pr.Title, "branch": pr.HeadRefName,
 			"head": pr.HeadRefOid, "method": allowed[0], "allowed": allowed, "checks": pr.CheckResults()}
-		if feature, ticket, ok, _ := m.ticketOf(p.Path, n); ok {
-			out["ticket"] = ticket
-			out["looksGood"] = m.lookedGood(p.Path, feature, ticket)
+		if feature, t, ok, _ := m.ticketOf(p.Path, n); ok {
+			out["ticket"] = t.Number
+			out["looksGood"] = m.lookedGood(p.Path, feature, t.Number)
+			// closesTicket: the dialog says "Merging closes #N". alsoClose:
+			// it warns and shows the ticked Also close box. Neither for a
+			// Ticket that is closed already.
+			out["closesTicket"] = !t.Closed && pr.ClosesTicket(t)
+			out["alsoClose"] = alsoClose(pr, t)
+			// What the box does depends on the tracker: gh issue close, or
+			// the Ticket file's Status line.
+			out["tracker"], _ = tracker.Detect(p.Path)
+			out["blocks"] = m.blocks(p.Path, feature, t.Number)
 		}
 		server.WriteJSON(w, http.StatusOK, out)
 	})
@@ -167,12 +208,18 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 	// PR again first and refuses, without calling gh pr merge, unless it
 	// still qualifies. After a merge it steps the Project's Autopilot at
 	// once; it removes no Worktree and closes no Session by itself.
+	// closeTicket is the dialog's ticked Also close box: after the merge fh
+	// closes the PR's Ticket, unless the merge closes it anyway. The answer
+	// names the Ticket in "closed"; a close that failed leaves the PR merged
+	// and comes back as "closeError", gh's message unchanged.
 	srv.Handle("POST /api/prs/merge", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Project string `json:"project"`
 			Number  int    `json:"number"`
 			Head    string `json:"head"`
 			Method  string `json:"method"`
+			// CloseTicket: the dialog's Also close box is ticked.
+			CloseTicket bool `json:"closeTicket"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Number == 0 || req.Head == "" || req.Method == "" {
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>, "head": "<head commit>", "method": "squash|merge|rebase"}`)
@@ -218,12 +265,18 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			return
 		case err != nil:
 			// A failed merge shows gh's message unchanged (ADR-0016).
-			msg := err.Error()
-			if ge := (*tracker.GhError)(nil); errors.As(err, &ge) {
-				msg = ge.Stderr
-			}
-			server.WriteError(w, http.StatusBadGateway, msg)
+			server.WriteError(w, http.StatusBadGateway, ghMessage(err))
 			return
+		}
+		out := map[string]any{"method": method, "head": pr.HeadRefOid, "branch": pr.HeadRefName}
+		// The board read before the merge names the Ticket; the close runs
+		// before the caches are read again, so they show it closed.
+		if _, t, ok, _ := m.ticketOf(p.Path, pr.Number); ok && req.CloseTicket && alsoClose(pr, t) {
+			if err := tracker.CloseTicket(ctx, p.Path, t.Ref, pr.Number); err != nil {
+				out["closeError"] = ghMessage(err)
+			} else {
+				out["closed"] = t.Number
+			}
 		}
 		m.boards.expire(p.Path)
 		// The Worktrees show the merged PR before the answer, so "Close
@@ -233,7 +286,7 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 		} else {
 			m.reg.FetchPRs(p.Path)
 		}
-		server.WriteJSON(w, http.StatusOK, map[string]any{"method": method, "head": pr.HeadRefOid, "branch": pr.HeadRefName})
+		server.WriteJSON(w, http.StatusOK, out)
 		stepAtOnce(m.reg, m.pilot, m.background, p.Path)
 	})
 }
