@@ -7,6 +7,8 @@ import { PRPart, type PR } from "./PR";
 import { MergeButton } from "./Merge";
 import { LinkOrText } from "./LinkOrText";
 import { failedNote, lastRead, type LastReads } from "./lastRead";
+import { Missing } from "./Missing";
+import { projectKey } from "./navigation";
 import type { StartFrom } from "./Sessions";
 
 // These types match internal/tracker. A url opens the item in its tracker;
@@ -120,13 +122,16 @@ export type BoardFocus = { project: string; feature?: string; ticket?: string; t
 // for boards nobody looks at. The boards live in App (reads), so a Project's
 // last board shows at once when you come back to it, while the next read
 // runs (ADR 0015). Its buttons open the Start dialog (onStart).
-// focus, read when the board is first shown, picks its Project and Feature.
+// focus comes from the Address (navigation.ts): its Project, else the last
+// picked one, and its Feature. Picking a Project or a Feature calls onShow,
+// which changes the Address.
 export function Board({
   projects,
   reads,
   autopilot,
   onStart,
   focus,
+  onShow,
   onOpenSession,
 }: {
   projects: Project[];
@@ -134,22 +139,15 @@ export function Board({
   autopilot: AutopilotStatus[];
   onStart: (from: StartFrom) => void;
   focus?: BoardFocus;
+  onShow: (f: BoardFocus) => void;
   onOpenSession: (id: string) => void;
 }) {
-  const [project, setProject] = useState(() => {
-    if (focus) return focus.project;
-    try {
-      return localStorage.getItem(lastProjectKey) ?? "";
-    } catch {
-      return ""; // storage blocked: start on the first Project
-    }
-  });
-  const chosen = projects.find((p) => p.path === project) ?? projects[0];
+  const chosen = projects.find((p) => p.path === focus?.project) ?? boardProject(projects);
   const last = lastRead(reads, chosen?.path ?? "");
   const board = last.data;
   // Nothing kept yet and no read has failed: the first read still runs.
   const loading = !board && last.failedAt === undefined;
-  const [open, setOpen] = useState<string | undefined>(focus?.feature);
+  const open = focus?.feature;
   // The Needs triage group's toggle; undefined until clicked, so its size
   // decides. Kept across board refreshes, not across reloads or Projects.
   const [triageOpen, setTriageOpen] = useState<boolean | undefined>();
@@ -166,12 +164,12 @@ export function Board({
   useEffect(() => {
     if (!chosenPath) return;
     const url = `/api/board?project=${encodeURIComponent(chosenPath)}`;
-    const read = (refresh = false) =>
+    const load = (refresh = false) =>
       void readBoard(chosenPath, refresh ? `${url}&refresh=1` : url);
-    read(refreshNext.current);
+    load(refreshNext.current);
     refreshNext.current = false;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") read();
+      if (document.visibilityState === "visible") load();
     }, refreshEvery);
     return () => window.clearInterval(timer);
   }, [chosenPath, reloads, readBoard]);
@@ -193,14 +191,13 @@ export function Board({
           aria-label="Project"
           value={chosen.path}
           onChange={(e) => {
-            setProject(e.target.value);
-            setOpen(undefined);
             setTriageOpen(undefined);
             try {
               localStorage.setItem(lastProjectKey, e.target.value);
             } catch {
               // storage blocked: the choice just isn't remembered
             }
+            onShow({ project: e.target.value });
           }}
         >
           {projects.map((p) => (
@@ -334,7 +331,12 @@ export function Board({
                       className="fcard"
                       data-ap={ap?.kind}
                       aria-pressed={f.id === open}
-                      onClick={() => setOpen(f.id === open ? undefined : f.id)}
+                      onClick={() =>
+                        onShow({
+                          project: chosen.path,
+                          feature: f.id === open ? undefined : f.id,
+                        })
+                      }
                     >
                       <span className="t">{f.title}</span>
                       {ap && <AutopilotBadge status={ap} />}
@@ -364,8 +366,19 @@ export function Board({
           Reading the Issue tracker…
         </p>
       )}
+      {open && board && !feature && (
+        <Missing
+          title="Feature not found"
+          text={`${chosen.name} has no Feature ${open}.`}
+          back={`Back to the board of ${chosen.name}`}
+          to={{ view: "factory", project: projectKey(projects, chosen.path) }}
+        />
+      )}
       {feature && (
         <FeatureDetail
+          // A new highlighted Ticket starts the detail over, so its row
+          // scrolls into view and glows again.
+          key={`${feature.id}:${focus?.ticket ?? ""}`}
           feature={feature}
           project={chosen.path}
           start={(from) => onStart({ project: chosen.path, ...from })}
