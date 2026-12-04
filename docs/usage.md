@@ -12,7 +12,7 @@ The [README](../README.md#from-idea-to-shipped) shows the flow as a diagram. The
 4. **Cut Tickets.** `to-tickets` splits the Spec into Tickets.
 5. **Implement.** `implement` runs once per Ticket, in its own Session and Worktree, and opens a PR.
 6. **Review.** `code-review` checks the PR. Up to 2 Rework rounds fix what it finds.
-7. **Merge.** You merge the PR, with **Merge** in fh or on GitHub. A PR that changes a screen shows you its screenshot in the Inbox first.
+7. **Merge.** You merge the PR, with **Merge** in fh or on GitHub. When the PR's description doesn't close its Ticket, the Merge dialog shows a ticked **Also close #N** box: fh then closes the Ticket after the merge. Untick it when the PR is only one part of the Ticket. A PR that changes a screen shows you its screenshot in the Inbox first.
 8. **Close and retro.** You close the Spec once every Ticket is closed, and `retro` records what to do better next time.
 
 Several Features can be in this flow at once, each at its own Stage, because every Ticket gets its own Session and Worktree. You start each step with a button on the board ([Starting Sessions from the board](#starting-sessions-from-the-board)), or let [Autopilot](#autopilot) start it.
@@ -333,6 +333,17 @@ fh also keeps a history per Feature in `state.json`: each skill Autopilot starte
   { "kind": "stop", "ticket": "01", "skill": "implement", "reason": "asking" } ] } ] }
 ```
 
+### Loop
+
+The **Loop** tab draws that history: one flow graph per Feature in Roadmap Now, grouped by Project. It is the graph the Feature page shows.
+
+- The Stages are the main line. Each Ticket's Worktree is a branch that merges back once the Ticket is closed.
+- Each dot is a skill Autopilot ran. ◉ marks a Stop point that waits for you, ✖ a skill that failed to start.
+- Click a dot that ran in a Session to open that Session.
+- Each Project has its **Autopilot** box here too. It is the same switch as in the left rail.
+- A Feature you moved out of Now stays on the tab until its running turn ends.
+- The line at the top shows the [turn-end classifier](#turn-end-classifier)'s totals: its calls, how often you decided differently, its mean latency and its cost.
+
 ## Agents
 
 fh knows three Agents. Each needs its CLI installed and logged in:
@@ -394,7 +405,7 @@ name = "claude sonnet"                         # how the measurements record it
 command = ["claude", "-p", "--model", "claude-sonnet-5-5", "--output-format", "json", "--tools", ""]
 ```
 
-fh records each call in `classifier.jsonl` next to `state.json`: the message, the verdict, the latency and the cost. The messages come from your repos and go only to the configured command. To see the totals, open `/api/classifier` in the browser where fh runs (shortened here):
+fh records each call in `classifier.jsonl` next to `state.json`: the message, the verdict, the latency and the cost. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
 
 ```json
 { "provider": "claude -p claude-haiku-5-5", "calls": 12, "overrides": 1, "meanLatencyMs": 2100, "costUsd": 0.0014 }

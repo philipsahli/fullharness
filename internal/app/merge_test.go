@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -354,5 +356,178 @@ func TestAWorktreeWhosePRWasMergedAtItsHeadIsRemovable(t *testing.T) {
 	}
 	if status, msg := f.removeWorktree(c, repo, wt, true); status != http.StatusNoContent {
 		t.Errorf("remove: status %d %q, want 204", status, msg)
+	}
+}
+
+// Also close #N (#291, ADR-0016): a merged PR whose description doesn't
+// close its Ticket leaves the Ticket open, so fh closes it after the merge
+// when the dialog's box is ticked.
+
+// mergeAndClose merges PR n at head with squash and the Also close box as
+// alsoClose says.
+func (f *fh) mergeAndClose(c *http.Client, project string, n int, head string, alsoClose bool) (int, map[string]any) {
+	f.t.Helper()
+	return f.post(c, "/api/prs/merge", map[string]any{"project": project, "number": n, "head": head, "method": "squash", "closeTicket": alsoClose})
+}
+
+func TestAlsoCloseClosesTheTicketAfterTheMerge(t *testing.T) {
+	t.Parallel()
+	f, c, repo, g := mergeFh(t, mergeablePR())
+
+	status, body := f.mergeAndClose(c, repo, 5, greenHead, true)
+
+	if status != http.StatusOK {
+		t.Fatalf("merge: status %d (%v)", status, body)
+	}
+	if got, want := strings.TrimSpace(g.issueCloses()), "issue close 11 --reason completed --comment Merged in PR #5."; got != want {
+		t.Errorf("gh ran %q, want %q after the merge", got, want)
+	}
+	if body["closed"] != "11" {
+		t.Errorf("answer %v, want closed 11", body)
+	}
+}
+
+func TestAnUntickedAlsoCloseClosesNothing(t *testing.T) {
+	t.Parallel()
+	f, c, repo, g := mergeFh(t, mergeablePR())
+
+	status, body := f.mergeAndClose(c, repo, 5, greenHead, false)
+
+	if status != http.StatusOK {
+		t.Fatalf("merge: status %d (%v)", status, body)
+	}
+	if got := g.issueCloses(); got != "" {
+		t.Errorf("gh ran %q, want no issue close", got)
+	}
+	if _, ok := body["closed"]; ok {
+		t.Errorf("answer %v, want no closed Ticket", body)
+	}
+}
+
+func TestAFailedMergeClosesNothing(t *testing.T) {
+	t.Parallel()
+	f, c, repo, g := mergeFh(t, mergeablePR())
+	g.failMerges("GraphQL: Head branch was modified. (mergePullRequest)")
+
+	status, body := f.mergeAndClose(c, repo, 5, greenHead, true)
+
+	if status != http.StatusBadGateway {
+		t.Errorf("merge: status %d (%v), want 502", status, body)
+	}
+	if got := g.issueCloses(); got != "" {
+		t.Errorf("gh ran %q, want no issue close after a failed merge", got)
+	}
+}
+
+func TestAPRThatClosesItsTicketNeedsNoAlsoClose(t *testing.T) {
+	t.Parallel()
+	pr := mergeablePR()
+	pr["body"] = "Adds the form.\n\nCloses #11"
+	f, c, repo, g := mergeFh(t, pr)
+
+	if _, view := f.mergeView(c, repo, 5); view["closesTicket"] != true || view["alsoClose"] != false {
+		t.Errorf("dialog %v, want closesTicket and no Also close box", view)
+	}
+	// GitHub closes #11 with the merge; a ticked box adds no second close.
+	status, body := f.mergeAndClose(c, repo, 5, greenHead, true)
+
+	if status != http.StatusOK {
+		t.Fatalf("merge: status %d (%v)", status, body)
+	}
+	if got := g.issueCloses(); got != "" {
+		t.Errorf("gh ran %q, want no issue close", got)
+	}
+}
+
+func TestTheMergeDialogOffersAlsoCloseForAPRThatDoesNotCloseItsTicket(t *testing.T) {
+	t.Parallel()
+	f, c, repo, _ := mergeFh(t, mergeablePR())
+
+	status, view := f.mergeView(c, repo, 5)
+
+	if status != http.StatusOK || view["alsoClose"] != true || view["closesTicket"] != false {
+		t.Errorf("dialog: status %d (%v), want the Also close box and no closesTicket", status, view)
+	}
+}
+
+// The warning names the open Tickets that wait for this one, which stay
+// blocked while it is open.
+func TestTheMergeDialogNamesTheTicketsAnOpenTicketKeepsBlocked(t *testing.T) {
+	t.Parallel()
+	repo := githubRepo(t)
+	newFakeGh(t, []ghIssue{
+		{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"ready-for-agent"}, SubIssues: []int{11, 12, 13}},
+		{Number: 11, Title: "Form", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
+		{Number: 12, Title: "Errors", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10, BlockedBy: map[int]string{11: "OPEN"}},
+		{Number: 13, Title: "Done", State: "CLOSED", Labels: []string{"ready-for-agent"}, Parent: 10, BlockedBy: map[int]string{11: "OPEN"}},
+	}, []map[string]any{mergeablePR()}, true)
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+
+	status, view := f.mergeView(c, repo, 5)
+
+	if status != http.StatusOK || asJSON(view["blocks"]) != `["12"]` || view["tracker"] != "github" {
+		t.Errorf("dialog: status %d (%v), want blocks 12 on a github tracker", status, view)
+	}
+}
+
+func TestAFailedAlsoCloseKeepsTheMergeAndShowsGhsOwnError(t *testing.T) {
+	t.Parallel()
+	f, c, repo, g := mergeFh(t, mergeablePR())
+	const stderr = "GraphQL: Could not resolve to an Issue with the number of 11. (repository.issue)"
+	g.failIssueCloses(stderr)
+
+	status, body := f.mergeAndClose(c, repo, 5, greenHead, true)
+
+	if status != http.StatusOK || body["method"] != "squash" {
+		t.Fatalf("merge: status %d (%v), want 200: the PR is merged", status, body)
+	}
+	if body["closeError"] != stderr {
+		t.Errorf("closeError %q, want gh's message unchanged: %q", body["closeError"], stderr)
+	}
+	if _, ok := body["closed"]; ok {
+		t.Errorf("answer %v, want no closed Ticket", body)
+	}
+}
+
+// A local markdown Ticket has no issue to close: Also close sets its
+// file's Status line (ADR-0016).
+func TestAlsoCloseSetsALocalMarkdownTicketsStatusToClosed(t *testing.T) {
+	t.Parallel()
+	repo := githubRepo(t)
+	scratch(t, repo, "login/spec.md", "# Login\n")
+	scratch(t, repo, "login/issues/01-form.md", ticket("01", "Login form", "ready-for-agent", "None"))
+	file := filepath.Join(repo, ".scratch", "login", "issues", "01-form.md")
+	pr := mergeablePR()
+	pr["headRefName"] = "1-form"
+	g := newFakeGh(t, nil, []map[string]any{pr}, true)
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+	if _, view := f.mergeView(c, repo, 5); view["ticket"] != "01" || view["alsoClose"] != true || view["tracker"] != "local" {
+		t.Fatalf("dialog %v, want the Also close box for Ticket 01", view)
+	}
+
+	status, body := f.mergeAndClose(c, repo, 5, greenHead, false)
+
+	if b, _ := os.ReadFile(file); status != http.StatusOK || !strings.Contains(string(b), "**Status:** ready-for-agent\n") {
+		t.Fatalf("unticked merge: status %d (%v), file %q; want the Status line unchanged", status, body, b)
+	}
+	// The fake keeps PR #5 Open, so a second merge with the box ticked runs.
+	status, body = f.mergeAndClose(c, repo, 5, greenHead, true)
+
+	if status != http.StatusOK || body["closed"] != "01" {
+		t.Fatalf("merge: status %d (%v), want closed 01", status, body)
+	}
+	want := strings.Replace(ticket("01", "Login form", "ready-for-agent", "None"), "**Status:** ready-for-agent", "**Status:** closed", 1)
+	if b, _ := os.ReadFile(file); string(b) != want {
+		t.Errorf("Ticket file %q, want only its Status line set to closed: %q", b, want)
+	}
+	if got := g.issueCloses(); got != "" {
+		t.Errorf("gh ran %q, want no issue close for a local markdown Ticket", got)
+	}
+	if tk := ticketByNumber(t, featureByID(t, f.board(c, repo), "login"), "01"); tk["closed"] != true {
+		t.Errorf("board Ticket %v, want closed", tk)
 	}
 }

@@ -51,6 +51,16 @@ export function fakeGhMerges(PATH: string): string {
   }
 }
 
+// fakeGhCloses are the `gh issue close` commands the fake got, one per
+// line (#291). The shell drops the quotes around the comment.
+export function fakeGhCloses(PATH: string): string {
+  try {
+    return readFileSync(path.join(fakeGhDir(PATH), "closes"), "utf8");
+  } catch {
+    return ""; // no file yet means none
+  }
+}
+
 // GhPRView is what `gh pr view <n> --json files,body` answers (#226).
 export type GhPRView = { files: string[]; body?: string };
 
@@ -116,6 +126,7 @@ function issuesPage(issues: GhIssue[], repo: string) {
 // any other number is GitHub's 404. A `pr merge` succeeds and makes the
 // PRs read afterMerge from then on; with mergeFails it fails with that
 // message on stderr instead. `repo view` allows squash and merge commits.
+// An `issue close` succeeds (fakeGhCloses lists them).
 export function fakeGhPath(
   issues: GhIssue[],
   {
@@ -185,6 +196,7 @@ export function fakeGhPath(
       `  "pr merge "*) echo "$*" >> "${dir}/merges"`,
       `    if [ -f "${dir}/merge-fails" ]; then cat "${dir}/merge-fails" >&2; exit 1; fi`,
       `    if [ -f "${dir}/prs-after-merge.json" ]; then mv "${dir}/prs-after-merge.json" "${dir}/prs.json"; fi ;;`,
+      `  "issue close "*) echo "$*" >> "${dir}/closes" ;;`,
       `  "api repos/"*) n="\${2##*/}"; if [ -f "${dir}/issue-$n.json" ]; then cat "${dir}/issue-$n.json"; else echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi ;;`,
       `  "issue edit "*) if [ -f "${dir}/edit-fails" ]; then cat "${dir}/edit-fails" >&2; exit 1; fi`,
       `    if [ -f "${dir}/after.json" ]; then mv "${dir}/after.json" "${dir}/issues.json"; fi ;;`,

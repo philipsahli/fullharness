@@ -16,6 +16,10 @@ _Avoid_: repo (in UI and docs), workspace
 A git worktree of a Project; the working directory a Session runs in. An **Agent worktree** is one an Agent created itself (for example `/implement-spec`'s subagents); fullharness shows it but never starts a Session in it, stops anything in it or removes it. An Agent worktree whose folder lies inside a Session's Worktree (such as `.claude/worktrees/agent-*`) shows under that Session in the rail, collapsed. A Worktree's branch is **merged** when its PR is Merged (while the branch's head is still the PR's head commit) or when its commits are in `origin/main` as of the last fetch; fullharness runs `git fetch --prune` in each Project every 5 minutes (ADR 0017).
 _Avoid_: checkout, branch (a Worktree has a branch, but is not one)
 
+**Project docs**:
+The Markdown files of a Project as fullharness shows them, starting at its `README.md`. They are the text on the Project's default branch as of the last fetch, never a Worktree's files. Collapsed, Project docs show the start of the README beside the conversation; expanded, the whole document scrolls in a panel on the right. A relative link to another Markdown file of the Project opens it in the same panel.
+_Avoid_: README viewer, file viewer, preview, repo docs
+
 ## Sessions
 
 **Session**:
