@@ -205,7 +205,6 @@ export type PRItem = {
   ticket: string;
   ticketTitle: string;
   pr: PR;
-  title: string;
   branch: string;
   checks: { name: string; result: "passed" | "failed" | "running" }[];
   closesTicket?: boolean; // the merge closes the Ticket

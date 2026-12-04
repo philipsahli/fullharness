@@ -123,7 +123,6 @@ function MergePR({
                 ✓ {c.name || "check"}
               </span>
             ))}
-            {item.looksGood && <span className="chk ok">✓ Looks good</span>}
           </span>
           <BranchGraph branch={item.branch} />
         </div>

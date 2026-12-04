@@ -317,7 +317,11 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
 - A Spec that isn't approved yet: the Inbox shows **Approve spec**. Approve it, or reject it with a note, and Autopilot revises it with `/to-spec`.
 - A PR that changes a screen: the Inbox shows the Agent's screenshots from `.fh/screenshots/` in the Worktree. Pick **Looks good**, or **Request changes** with a note, which goes to the Ticket's Session.
 - A review that still finds problems after 2 Rework rounds: the Inbox shows **Stuck after rework** with a link to the Session.
-- A PR to merge: the Inbox shows **Merge PR #N** for every Open Ticket PR whose checks passed, also for a PR you opened by hand. A PR that changes a screen gets the item after **Looks good**. A Draft, a PR with a running or failed check, and a PR that belongs to no Ticket get none. **Merge** opens the Merge dialog; the item goes once the PR is merged. Autopilot never merges.
+- A PR to merge: the Inbox shows **Merge PR #N**. Autopilot never merges.
+  - Every Open Ticket PR whose checks passed gets the item, also a PR you opened by hand.
+  - A PR that changes a screen gets it after **Looks good**.
+  - A Draft, a PR with a running or failed check, and a PR that belongs to no Ticket get none.
+  - **Merge** opens the Merge dialog. The item goes once the PR is merged.
 - A Spec to close: fh never closes one.
 
 A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.

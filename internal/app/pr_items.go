@@ -25,9 +25,8 @@ type prItem struct {
 	FeatureTitle string `json:"featureTitle"`
 	Ticket       string `json:"ticket"`
 	TicketTitle  string `json:"ticketTitle"`
-	// PR, Title, Branch and Checks are the PR as the item shows it.
+	// PR, Branch and Checks are the PR as the item shows it.
 	PR     tracker.PRRecord      `json:"pr"`
-	Title  string                `json:"title"`
 	Branch string                `json:"branch"`
 	Checks []tracker.CheckResult `json:"checks"`
 	// ClosesTicket: the merge closes the Ticket. AlsoClose: it would leave
@@ -71,20 +70,18 @@ func (s *prItems) set(next []prItem) (changed bool) {
 }
 
 // items are the Inbox items of every Project: Merge PR #N for each PR of
-// a Ticket that fh would merge now (hold), also one opened by hand. A PR
-// of no Ticket gets none. A board that can't be read keeps the Project's
-// prev items, as the Autopilot statuses do.
+// a Ticket that fh would merge now (hold's rules), also one opened by
+// hand. A PR of no Ticket gets none. It reads the board the Autopilot
+// statuses read just before (boards.kept) and so adds no `gh pr list` of
+// its own. With no such read, the Project keeps its prev items, as the
+// Autopilot statuses do.
 func (m merger) items(ctx context.Context, sessions []session.Summary, prev []prItem) []prItem {
 	out := []prItem{}
 	for _, p := range m.reg.List() {
 		if p.Missing {
 			continue
 		}
-		board, ok := m.boards.read(p.Path, false)
-		var prs []tracker.PR
-		if ok {
-			prs, ok = m.boards.prs(ctx, p.Path)
-		}
+		board, prs, ok := m.boards.kept(p.Path)
 		if !ok {
 			for _, it := range prev {
 				if it.Project == p.Path {
@@ -102,11 +99,22 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 						continue
 					}
 					seen[rec.Number] = true
-					if reason, _ := m.hold(ctx, p, pr, false); reason != "" {
+					if reason, _ := holdPR(pr); reason != "" {
+						continue
+					}
+					switch reason, _ := m.holdScreen(ctx, p, pr, f.ID, t.Number, false); {
+					case reason == holdUnknown:
+						// gh can't say now whether the PR changes a screen:
+						// an item that was there stays until gh answers.
+						if i := slices.IndexFunc(prev, func(it prItem) bool { return it.Project == p.Path && it.PR.Number == pr.Number }); i >= 0 {
+							out = append(out, prev[i])
+						}
+						continue
+					case reason != "":
 						continue
 					}
 					it := prItem{Kind: itemMerge, Project: p.Path, Feature: f.ID, FeatureTitle: f.Title,
-						Ticket: t.Number, TicketTitle: t.Title, PR: pr.Record(), Title: pr.Title, Branch: pr.HeadRefName,
+						Ticket: t.Number, TicketTitle: t.Title, PR: pr.Record(), Branch: pr.HeadRefName,
 						Checks: pr.CheckResults(), ClosesTicket: !t.Closed && pr.ClosesTicket(t), AlsoClose: alsoClose(pr, t),
 						LooksGood: m.lookedGood(p.Path, f.ID, t.Number)}
 					it.Session, it.Autopilot = m.sessionOf(p.Path, f.ID, t.Number, pr.HeadRefName, sessions)
