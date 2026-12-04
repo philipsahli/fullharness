@@ -46,7 +46,7 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 				return "", err
 			}
 			if err := excludeFh(s.Project); err != nil {
-				d.log.Info("add .fh/ to .git/info/exclude failed", "project", s.Project, "err", err)
+				d.log.Warn("add .fh/ to .git/info/exclude failed", "project", s.Project, "err", err)
 			}
 			if strings.HasPrefix(s.Skill, "implement") {
 				prompt += screenshotNote

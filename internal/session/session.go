@@ -733,7 +733,7 @@ func (m *Manager) SweepLogs() {
 			continue // gone since ReadDir, or still within logKeep
 		}
 		if err := os.Remove(filepath.Join(m.cfg.LogDir, e.Name())); err != nil {
-			m.cfg.Log.Info("delete stale session log failed", "file", e.Name(), "err", err)
+			m.cfg.Log.Warn("delete stale session log failed", "file", e.Name(), "err", err)
 		}
 	}
 }
@@ -1122,7 +1122,7 @@ func (s *session) run(load bool, prompt string) {
 	// stop the Agent so watch reports it.
 	fail := func(step string, err error) {
 		_, _ = fmt.Fprintf(logFile, "fh: %s failed: %v\n", step, err) // best effort; the log is the only place to say it
-		s.m.cfg.Log.Info("agent start failed", "session", s.sum.ID, "step", step, "err", err)
+		s.m.cfg.Log.Error("agent start failed", "session", s.sum.ID, "step", step, "err", err)
 		if authRequired(err) {
 			s.markLoginNeeded()
 		}
@@ -1206,7 +1206,7 @@ func (s *session) setAsking(ctx context.Context, proc *acp.Process, acpSess acp.
 	if err == nil {
 		return acpSess
 	}
-	s.m.cfg.Log.Info("agent asking setup failed", "session", s.sum.ID, "err", err)
+	s.m.cfg.Log.Warn("agent asking setup failed", "session", s.sum.ID, "err", err)
 	text := "fh couldn't switch the Agent to asking before it acts, so it may edit files and run commands without asking."
 	if auto {
 		text = "fh couldn't switch the Agent to auto-approve, so it keeps its own setting."
@@ -1224,7 +1224,7 @@ func (s *session) restoreSettings(ctx context.Context, proc *acp.Process, acpSes
 	s.mu.Unlock()
 	acpSess, err := apply(ctx, proc, acpSess, want)
 	if err != nil {
-		s.m.cfg.Log.Info("restore mode and options failed", "session", s.sum.ID, "err", err)
+		s.m.cfg.Log.Warn("restore mode and options failed", "session", s.sum.ID, "err", err)
 		s.addItem(Item{Type: "notice", Text: "fh couldn't set the mode or options this Session had before: " + err.Error()})
 	}
 	return acpSess
@@ -1380,7 +1380,7 @@ func (s *session) watch(proc *acp.Process) {
 		s.exit(ReasonLogin, nil)
 		return
 	}
-	s.m.cfg.Log.Info("agent exited", "session", s.sum.ID, "err", proc.ExitErr())
+	s.m.cfg.Log.Error("agent exited", "session", s.sum.ID, "err", proc.ExitErr())
 	s.exit(ReasonCrashed, lastLines(s.logPath, stderrTail))
 }
 
@@ -1418,17 +1418,21 @@ func (s *session) prompt(text string) {
 	}
 	reason, err := proc.Prompt(context.Background(), sid, text)
 	if err != nil {
-		s.m.cfg.Log.Info("prompt failed", "session", s.sum.ID, "err", err)
 		select {
 		case <-proc.Done():
-			return // watch reports the exit
+			// watch reports the exit, and whether it was a failure: a
+			// Session the user closed mid-turn ends here too.
+			s.m.cfg.Log.Info("prompt failed", "session", s.sum.ID, "err", err)
+			return
 		case <-proc.Disconnected():
 			// The Agent is exiting and Done hasn't closed yet. Without
 			// this case the exit raced in as a refused turn, and Autopilot
 			// classified it stuck after recording the exit (#112).
+			s.m.cfg.Log.Info("prompt failed", "session", s.sum.ID, "err", err)
 			return
 		default:
 		}
+		s.m.cfg.Log.Error("prompt failed", "session", s.sum.ID, "err", err)
 		if authRequired(err) {
 			s.markLoginNeeded()
 			proc.Stop() // watch reports "login needed"

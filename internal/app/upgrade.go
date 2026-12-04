@@ -251,7 +251,7 @@ func (u *updates) upgrade(ctx context.Context, tag string) {
 		return // fh is stopping; nobody is left to tell
 	}
 	if err != nil {
-		u.log.Info("update: brew failed", "command", u.upgradeCommand(), "err", err)
+		u.log.Error("update: brew failed", "command", u.upgradeCommand(), "err", err)
 		u.status, u.output = updateFailed, strings.TrimSpace(out.String())
 		if u.output == "" {
 			u.output = err.Error() // brew did not start, or printed nothing
@@ -261,7 +261,7 @@ func (u *updates) upgrade(ctx context.Context, tag string) {
 	}
 	if !has {
 		// Homebrew's tap gets the release some time after GitHub has it.
-		u.log.Info("update: brew ran and the release is not installed", "command", u.upgradeCommand(), "release", tag)
+		u.log.Error("update: brew ran and the release is not installed", "command", u.upgradeCommand(), "release", tag)
 		u.status, u.output = updateNotYet, strings.TrimSpace(out.String())
 		u.tell()
 		return
