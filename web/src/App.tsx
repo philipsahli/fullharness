@@ -16,8 +16,9 @@ import { Projects } from "./Projects";
 import { Conversation, Inbox, NewSession, SessionList, type StartFrom } from "./Sessions";
 import { Switcher } from "./Switcher";
 import { MergeDialogHost } from "./Merge";
-import { Board, boardProject, type BoardFocus } from "./Board";
-import { Roadmap } from "./Roadmap";
+import { Board, boardProject, type BoardData, type BoardFocus } from "./Board";
+import { Roadmap, type RoadmapData } from "./Roadmap";
+import { useLastReads } from "./lastRead";
 import { Loop } from "./Loop";
 import { awaitingUser } from "./StopPoints";
 import { openExternal, useExternalLinks } from "./external";
@@ -77,6 +78,12 @@ export function App() {
   // offer a second, browser-style permission that nothing uses.
   const inAppWindow = useInAppWindow();
   useOpenSessionFromApp(openSession);
+
+  // The last board of each Project, by its path, and the last Roadmap, for
+  // this page load: both tabs unmount on a tab switch, and show these at
+  // once when they open again (ADR 0015).
+  const boards = useLastReads<BoardData>();
+  const roadmaps = useLastReads<RoadmapData>();
 
   const [switcher, setSwitcher] = useState(false);
   // A Feature the Roadmap's Open, or a Ticket a Switcher pick, asked the
@@ -213,6 +220,7 @@ export function App() {
             <Board
               key={focusKey}
               projects={snapshot.projects}
+              reads={boards}
               autopilot={snapshot.autopilot}
               onStart={newSession}
               focus={focus}
@@ -224,6 +232,7 @@ export function App() {
           )}
           {view === "roadmap" && (
             <Roadmap
+              reads={roadmaps}
               autopilot={snapshot?.autopilot ?? []}
               onOpen={(project, feature) => showOnBoard({ project, feature })}
             />

@@ -56,7 +56,7 @@ func registerRoadmapRoutes(srv *server.Server, projects *project.Registry, b *bo
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				read[i], _ = b.read(p.Path, false) // a failed read keeps its Note
+				read[i], _ = b.show(p.Path, false) // a failed read keeps its Note
 			}()
 		}
 		wg.Wait()

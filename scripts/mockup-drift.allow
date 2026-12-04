@@ -18,7 +18,6 @@ mockup-only keyframes row-flash #487 Ticket row flashes when its PR turns green
 mockup-only keyframes stop-out #487 answered Inbox item leaves
 
 # Motion of screens that are not built yet.
-mockup-only keyframes shimmer #272 loading skeleton
 mockup-only keyframes item-flip #292 Merge PR #N Inbox item
 mockup-only keyframes gg-draw #292 branch graph
 mockup-only keyframes gg-pop #292 branch graph

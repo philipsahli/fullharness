@@ -23,6 +23,28 @@ import (
 // this window, and Refresh skips it.
 const ghCacheFor = 50 * time.Second
 
+// ghStaleFor is how old a Project's gh read may be and still be sent to
+// the board and the Roadmap at once: past ghCacheFor their request gets it
+// without waiting while one background read replaces it (ADR 0015). An
+// older read, such as the one left when the laptop slept, could show
+// Tickets that moved long ago, so the request waits for a new one.
+const ghStaleFor = 5 * time.Minute
+
+// ghWant is which gh read a caller takes.
+type ghWant int
+
+const (
+	// ghCurrent is a read younger than ghCacheFor, or else a new one the
+	// caller waits for. Readers that act on what they read take it: a
+	// merge, a Stop point, Autopilot.
+	ghCurrent ghWant = iota
+	// ghLastRead also takes a read younger than ghStaleFor at once. Only
+	// the screens that show a board take it: they show it and update.
+	ghLastRead
+	// ghNew is always a new read: Refresh.
+	ghNew
+)
+
 // boardView is a board with its Ideas, which only fh knows (ADR 0004).
 type boardView struct {
 	tracker.Board
@@ -56,12 +78,7 @@ func registerBoardRoutes(srv *server.Server, projects *project.Registry, b *boar
 			return
 		}
 		refresh := r.URL.Query().Get("refresh") == "1"
-		if refresh {
-			// A board with no GitHub tracker reads no PRs below, yet its
-			// Worktrees' PRs should be re-read too.
-			b.expire(p.Path)
-		}
-		board, read := b.read(p.Path, refresh)
+		board, read := b.show(p.Path, refresh)
 		if refresh {
 			// The Session header shows the new PRs through a projects
 			// event, without waiting for the next Refresh.
@@ -209,14 +226,22 @@ func specIDs(board tracker.Board) []string {
 type boards struct {
 	mu    sync.Mutex
 	cache map[string]*ghEntry // repo → its gh reads
+	// now is the clock a read's age is measured with (Options.Now).
+	now func() time.Time
+	// background runs a background read with a context that ends when fh
+	// stops, so a running gh call doesn't hold up the stop.
+	background func(func(context.Context))
 }
 
 // ghEntry is one repository's cached gh read. Its own lock is held during
-// the read, so tabs on the same board wait for one call, while other
-// Projects' boards don't wait at all.
+// a read that a request waits for, so tabs on the same board wait for one
+// call, while other Projects' boards don't wait at all. A background read
+// holds the lock only to store its result, so requests are answered from
+// the old read meanwhile.
 type ghEntry struct {
 	mu sync.Mutex
 	ghResult
+	refreshing bool // a background read runs; no second one starts
 }
 
 // ghResult is one gh read of a repository.
@@ -228,18 +253,47 @@ type ghResult struct {
 	err        error
 }
 
-// read reads repo's board; ok is false when its tracker couldn't be read:
-// none, unsupported, or gh failed.
+// read reads repo's board for a caller that acts on it; ok is false when
+// its tracker couldn't be read: none, unsupported, or gh failed. Past
+// ghCacheFor it waits for a new gh read, and refresh always makes one.
 func (b *boards) read(repo string, refresh bool) (board tracker.Board, ok bool) {
+	if refresh {
+		return b.readFrom(repo, ghNew)
+	}
+	return b.readFrom(repo, ghCurrent)
+}
+
+// show is read for a screen that shows the board, GET /api/board and GET
+// /api/roadmap: without refresh, a gh read younger than ghStaleFor is
+// taken at once (ADR 0015).
+func (b *boards) show(repo string, refresh bool) (board tracker.Board, ok bool) {
+	if refresh {
+		return b.readFrom(repo, ghNew)
+	}
+	return b.readFrom(repo, ghLastRead)
+}
+
+// readFrom reads repo's board from the gh read want names.
+//
+// ghNew makes one new gh read. A board that reads gh expires the cached
+// read and fetches it under one hold of the entry's lock (gh), so no other
+// reader can fetch in between and make gh run twice (#257). A board that
+// reads no gh only expires it, so the Worktrees' PRs are read again.
+func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok bool) {
+	refresh := want == ghNew
 	kind, name := tracker.Detect(repo)
 	board = tracker.Board{Tracker: kind, Features: []tracker.Feature{}, Untriaged: []tracker.Untriaged{}}
+	readsGh := kind == tracker.KindGitHub || kind == tracker.KindLocal && tracker.HasGitHubRemote(repo)
+	if refresh && !readsGh {
+		b.expire(repo)
+	}
 	switch kind {
 	case tracker.KindLocal:
 		ok = true
 		var prs []tracker.PR
-		if tracker.HasGitHubRemote(repo) {
+		if readsGh {
 			// Without gh the board skips Review; the Tickets still show.
-			if gr := b.gh(context.Background(), repo, false, refresh); gr.err == nil {
+			if gr := b.gh(context.Background(), repo, false, want); gr.err == nil {
 				prs = gr.prs
 			}
 		}
@@ -248,7 +302,7 @@ func (b *boards) read(repo string, refresh bool) (board tracker.Board, ok bool) 
 			board.Note = "No Specs in .scratch yet: run /to-spec in a Session to write one."
 		}
 	case tracker.KindGitHub:
-		gr := b.gh(context.Background(), repo, true, refresh)
+		gr := b.gh(context.Background(), repo, true, want)
 		if gr.err != nil {
 			board.Note = tracker.Note(gr.err)
 			break
@@ -285,7 +339,7 @@ func (b *boards) specs(repo string) (ids []string, ok bool) {
 // the two share one `gh pr list` per cache period; ok is false when gh
 // failed. Ending ctx stops a running gh call.
 func (b *boards) prs(ctx context.Context, repo string) (prs []tracker.PR, ok bool) {
-	gr := b.gh(ctx, repo, false, false)
+	gr := b.gh(ctx, repo, false, ghCurrent)
 	return gr.prs, gr.err == nil
 }
 
@@ -309,13 +363,17 @@ func (b *boards) expire(repo string) {
 	e.at = time.Time{}
 }
 
-// gh returns the repo's gh read, from the cache when it's fresh and has
-// what's asked for.
-func (b *boards) gh(ctx context.Context, repo string, withIssues, refresh bool) ghResult {
+// gh returns the repo's gh read, from the cache when it has what's asked
+// for and is younger than ghCacheFor. A caller that wants ghLastRead also
+// gets one younger than ghStaleFor, which a background read then replaces.
+// ghNew always waits for a new read.
+func (b *boards) gh(ctx context.Context, repo string, withIssues bool, want ghWant) ghResult {
+	refresh := want == ghNew
 	e := b.entry(repo)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	fresh := !e.at.IsZero() && time.Since(e.at) < ghCacheFor
+	age := b.now().Sub(e.at)
+	fresh := !e.at.IsZero() && age < ghCacheFor
 	if fresh && !refresh && (e.withIssues || !withIssues || e.err != nil) {
 		return e.ghResult
 	}
@@ -330,13 +388,44 @@ func (b *boards) gh(ctx context.Context, repo string, withIssues, refresh bool) 
 		}
 		return r
 	}
-	r := ghResult{at: time.Now(), withIssues: withIssues}
+	// A failed read is not sent past ghCacheFor: gh may work again. An
+	// expired entry (at is zero) is never sent: fh wrote to the tracker.
+	if want == ghLastRead && !e.at.IsZero() && age < ghStaleFor && e.err == nil && (e.withIssues || !withIssues) {
+		if !e.refreshing {
+			e.refreshing = true
+			was, issues := e.at, e.withIssues
+			b.background(func(ctx context.Context) { b.refreshBehind(ctx, repo, e, was, issues) })
+		}
+		return e.ghResult
+	}
+	e.ghResult = b.fetch(ctx, repo, withIssues)
+	return e.ghResult
+}
+
+// refreshBehind reads repo from gh while requests are answered from e's
+// old read, the one made at was, and then replaces it. A failed read keeps
+// the old one, which is sent until it is ghStaleFor old. The new read is
+// dropped when the entry changed meanwhile: a Refresh stored a newer read,
+// or fh wrote to the tracker and expired it, and this read may be from
+// before that write.
+func (b *boards) refreshBehind(ctx context.Context, repo string, e *ghEntry, was time.Time, withIssues bool) {
+	r := b.fetch(ctx, repo, withIssues)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.refreshing = false
+	if r.err == nil && e.at.Equal(was) {
+		e.ghResult = r
+	}
+}
+
+// fetch reads repo from gh: its PRs, and its issues when withIssues.
+func (b *boards) fetch(ctx context.Context, repo string, withIssues bool) ghResult {
+	r := ghResult{at: b.now(), withIssues: withIssues}
 	if r.err = tracker.CheckGh(ctx, repo); r.err == nil && withIssues {
 		r.issues, r.err = tracker.FetchIssues(ctx, repo)
 	}
 	if r.err == nil {
 		r.prs, r.err = tracker.FetchPRs(ctx, repo)
 	}
-	e.ghResult = r
 	return r
 }
