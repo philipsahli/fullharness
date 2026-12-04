@@ -18,6 +18,7 @@ import { Switcher } from "./Switcher";
 import { MergeDialogHost } from "./Merge";
 import { Board, boardProject, type BoardFocus } from "./Board";
 import { Roadmap } from "./Roadmap";
+import { Loop } from "./Loop";
 import { awaitingUser } from "./StopPoints";
 import { openExternal, useExternalLinks } from "./external";
 import { useInAppWindow, useOpenSessionFromApp } from "./appWindow";
@@ -31,6 +32,7 @@ const tabs = [
   { view: "sessions", label: "Sessions" },
   { view: "factory", label: "Software factory" },
   { view: "roadmap", label: "Roadmap" },
+  { view: "loop", label: "Loop" },
   { view: "inbox", label: "Inbox" },
 ] as const;
 type View = (typeof tabs)[number]["view"];
@@ -224,6 +226,13 @@ export function App() {
             <Roadmap
               autopilot={snapshot?.autopilot ?? []}
               onOpen={(project, feature) => showOnBoard({ project, feature })}
+            />
+          )}
+          {view === "loop" && snapshot && (
+            <Loop
+              projects={snapshot.projects}
+              autopilot={snapshot.autopilot}
+              onOpenSession={openSession}
             />
           )}
           {view === "inbox" && snapshot && (
