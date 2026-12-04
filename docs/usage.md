@@ -32,6 +32,22 @@ Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-b
 
 While a Session is Starting, Working or Waiting, or an Autopilot turn runs, **Quit fh** and Cmd+Q first show the window with a list of them; fh quits when you pick **Quit**. With nothing running it quits at once. Ctrl+C in the terminal that started the app never asks.
 
+## Addresses
+
+Each screen of fh has its own Address in the address bar: the Session list, one Session, the Board of one Project, one Feature, the Roadmap, the Loop and the Inbox. Back, Forward and reload work, and you can copy an Address into another tab of the same running fh to open the same screen there.
+
+| Screen | Address |
+|---|---|
+| A Session | `/sessions/<id>` |
+| The Board of a Project | `/factory/<project>` |
+| A Feature, with a Ticket marked | `/factory/<project>/<feature>?ticket=<number>` |
+| A tab | `/sessions`, `/factory`, `/roadmap`, `/loop`, `/inbox` |
+
+- `<project>` is the Project's folder name. When two Projects share it, the one added later gets a short suffix, such as `shop-3k9a`.
+- Dialogs, such as ⌘K or Merge, have no Address: Back never opens one again.
+- An Address of a Session you closed, or of a Project you removed, says so and links to its list.
+- An Address only works in a tab of the fh that is running now. Opening one from outside fh, for example from a terminal, is later work.
+
 ## Configuration
 
 `scan_folder` suggestions go two levels deep, so both `~/work/<name>` and `~/work/<org>/<name>` show up. fh never adds a Project on its own.

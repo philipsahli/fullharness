@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { projectNames } from "./nav";
+import { Missing } from "./NavLink";
 import { command } from "./api";
 import type { AutopilotStatus, Project } from "./events";
 import { AutopilotBadge, AutopilotLive, goToSwitch, OutsideNow, showsBadge } from "./Autopilot";
@@ -115,41 +117,57 @@ function mainTree(p: Project): string {
 // (#254).
 export type BoardFocus = { project: string; feature?: string; ticket?: string; triage?: string };
 
+function remember(path: string) {
+  try {
+    localStorage.setItem(lastProjectKey, path);
+  } catch {
+    // storage blocked: the choice just isn't remembered
+  }
+}
+
 // Board is the Software factory: one Project's Features by Stage. It reads
 // the board while it's shown, every 60 s and on Refresh; nothing is read
 // for boards nobody looks at. The boards live in App (reads), so a Project's
 // last board shows at once when you come back to it, while the next read
 // runs (ADR 0015). Its buttons open the Start dialog (onStart).
-// focus, read when the board is first shown, picks its Project and Feature.
+// The Address picks the Project (project, a path; absent means the last
+// picked one), the open Feature and the highlighted Ticket or Untriaged
+// issue; picking a Project or a Feature asks onShow to change it.
 export function Board({
   projects,
   reads,
   autopilot,
   onStart,
-  focus,
+  project,
+  feature: open,
+  ticket: focusTicket,
+  triage: focusTriage,
+  onShow,
   onOpenSession,
 }: {
   projects: Project[];
   reads: LastReads<BoardData>; // one entry per Project path
   autopilot: AutopilotStatus[];
   onStart: (from: StartFrom) => void;
-  focus?: BoardFocus;
+  project?: string;
+  feature?: string;
+  ticket?: string;
+  triage?: string;
+  onShow: (project: string, feature?: string) => void;
   onOpenSession: (id: string) => void;
 }) {
-  const [project, setProject] = useState(() => {
-    if (focus) return focus.project;
-    try {
-      return localStorage.getItem(lastProjectKey) ?? "";
-    } catch {
-      return ""; // storage blocked: start on the first Project
-    }
-  });
-  const chosen = projects.find((p) => p.path === project) ?? projects[0];
+  const chosen = project
+    ? projects.find((p) => p.path === project)
+    : (boardProject(projects) ?? projects[0]);
+  // A Project the Address names becomes the last picked one, so the
+  // Switcher looks in it and the tab returns to it.
+  useEffect(() => {
+    if (project) remember(project);
+  }, [project]);
   const last = lastRead(reads, chosen?.path ?? "");
   const board = last.data;
   // Nothing kept yet and no read has failed: the first read still runs.
   const loading = !board && last.failedAt === undefined;
-  const [open, setOpen] = useState<string | undefined>(focus?.feature);
   // The Needs triage group's toggle; undefined until clicked, so its size
   // decides. Kept across board refreshes, not across reloads or Projects.
   const [triageOpen, setTriageOpen] = useState<boolean | undefined>();
@@ -193,14 +211,8 @@ export function Board({
           aria-label="Project"
           value={chosen.path}
           onChange={(e) => {
-            setProject(e.target.value);
-            setOpen(undefined);
-            setTriageOpen(undefined);
-            try {
-              localStorage.setItem(lastProjectKey, e.target.value);
-            } catch {
-              // storage blocked: the choice just isn't remembered
-            }
+            remember(e.target.value);
+            onShow(e.target.value);
           }}
         >
           {projects.map((p) => (
@@ -289,10 +301,8 @@ export function Board({
                 {board && board.untriaged.length > 0 && (
                   <NeedsTriage
                     issues={board.untriaged}
-                    open={
-                      triageOpen ?? (!!focus?.triage || board.untriaged.length <= triageOpenUpTo)
-                    }
-                    focusRef={focus?.triage}
+                    open={triageOpen ?? (!!focusTriage || board.untriaged.length <= triageOpenUpTo)}
+                    focusRef={focusTriage}
                     onToggle={(o) => setTriageOpen(o)}
                     onTriage={(u) =>
                       onStart({
@@ -334,7 +344,7 @@ export function Board({
                       className="fcard"
                       data-ap={ap?.kind}
                       aria-pressed={f.id === open}
-                      onClick={() => setOpen(f.id === open ? undefined : f.id)}
+                      onClick={() => onShow(chosen.path, f.id === open ? undefined : f.id)}
                     >
                       <span className="t">{f.title}</span>
                       {ap && <AutopilotBadge status={ap} />}
@@ -364,6 +374,14 @@ export function Board({
           Reading the Issue tracker…
         </p>
       )}
+      {board && open && !feature && (
+        <Missing
+          title="No such Feature"
+          text={`${chosen.name} has no Feature ${open} on its board.`}
+          back={{ view: "factory", project: projectNames(projects).get(chosen.path) }}
+          backLabel={`Board of ${chosen.name}`}
+        />
+      )}
       {feature && (
         <FeatureDetail
           feature={feature}
@@ -372,7 +390,7 @@ export function Board({
           mainTree={mainTree(chosen)}
           // fh expired its cached read with the write: a plain read shows it.
           onWritten={() => setReloads((n) => n + 1)}
-          focusTicket={focus?.feature === feature.id ? focus.ticket : undefined}
+          focusTicket={focusTicket}
           flow={
             <FeatureFlow
               project={chosen.path}
@@ -549,7 +567,7 @@ function FeatureDetail({
     if (hasFocusRow) {
       tickets.current?.querySelector(".sw-flash")?.scrollIntoView({ block: "nearest" });
     }
-  }, [hasFocusRow]);
+  }, [hasFocusRow, focusTicket]);
   // A Spec is never Startable itself; it offers its Stage's next skill.
   const step = feature.next;
   return (
