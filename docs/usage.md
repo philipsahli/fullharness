@@ -400,7 +400,22 @@ level=INFO msg=action route="POST /api/sessions/{id}/prompt" session=qvj2zvkuvx 
 level=ERROR msg=action route="POST /api/prs/merge" status=502 ms=840 error="GraphQL: Head branch was modified."
 ```
 
-With `--verbose`, fh also logs each read as a `request` line.
+What the Agent does in a Session is in the log by turn. Each line names the `session`, so `grep session=<id> fh.log` lists them in order:
+
+- `turn started` with the number of the `turn` in this Session.
+- `turn ended` with how the Agent ended it as `stop` (`end_turn`, `cancelled`, `max_tokens`, …), how long it took in `ms` and how many tool calls it made as `tools`. A turn the Agent refused has its `error` in place of `stop`.
+- `permission asked` with the `kind` of the tool call (`execute`, `edit`, …).
+- `permission answered` with the `outcome`: `allow_once`, `reject_once`, `allow_always`, or `cancelled` when the turn was cancelled or the Agent exited first.
+- `tool call` with its `kind` and `status`, for a tool call that failed.
+
+```text
+level=INFO msg="turn started" session=qvj2zvkuvx turn=3
+level=INFO msg="permission asked" session=qvj2zvkuvx kind=execute
+level=INFO msg="permission answered" session=qvj2zvkuvx kind=execute outcome=allow_once
+level=INFO msg="turn ended" session=qvj2zvkuvx turn=3 stop=end_turn ms=41250 tools=6
+```
+
+With `--verbose`, fh also logs each read as a `request` line and every finished tool call as a `tool call` line.
 
 `fh.log` never contains the launch token, the text of your messages or the Agent's replies, or the command or file of a tool call. Error messages can name your repos, branches and files, so read the file before you share it.
 

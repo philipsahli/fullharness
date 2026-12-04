@@ -385,6 +385,10 @@ type session struct {
 	// turns counts turns started, so "Send now" cancels only the turn it
 	// was asked for, never the Queued turn that follows it.
 	turns int
+	// turnStart and turnTools are when the running turn's prompt went out
+	// and how many tool calls it has made, for its "turn ended" log line.
+	turnStart time.Time
+	turnTools int
 	// settings are the mode and options to set again on Reopen; the live
 	// ones are in sum while the Agent has reported them (settingsLocked).
 	settings Settings
@@ -1388,7 +1392,12 @@ var beforePromptWrite func(id string)
 func (s *session) prompt(text string) {
 	s.mu.Lock()
 	proc, sid := s.proc, s.acpID
+	turn := s.turns
+	s.turnStart, s.turnTools = time.Now(), 0
 	s.mu.Unlock()
+	// The log names what happened in a turn, never what was said in it
+	// (ADR 0022): no prompt text, no Agent text, no tool call title.
+	s.m.cfg.Log.Info("turn started", "session", s.sum.ID, "turn", turn)
 	s.addItem(Item{Type: "user", Text: text})
 	s.mu.Lock()
 	cancelled := s.cancelRequested
@@ -1448,6 +1457,16 @@ func (s *session) prompt(text string) {
 // Queued message when endTurn says it goes out next. A failed turn never
 // sends it: endTurn gives it back as unsent text.
 func (s *session) finishTurn(end turnEnd, e TurnEnd) {
+	s.mu.Lock()
+	attrs := []any{"session", s.sum.ID, "turn", s.turns}
+	ms, tools := time.Since(s.turnStart).Milliseconds(), s.turnTools
+	s.mu.Unlock()
+	if e.Err != nil {
+		attrs = append(attrs, "error", e.Err.Error()) // the Agent refused the turn; it has no stop reason
+	} else {
+		attrs = append(attrs, "stop", e.StopReason)
+	}
+	s.m.cfg.Log.Info("turn ended", append(attrs, "ms", ms, "tools", tools)...)
 	next := s.endTurn(end)
 	s.turnEnded(e)
 	if next != "" {
@@ -1624,6 +1643,7 @@ func (s *session) Permission(ctx context.Context, r sdk.RequestPermissionRequest
 	s.emit("item", seq, p.index, "item", Item{Type: "permission", Permission: &req})
 	s.publish()
 	s.m.publishInbox()
+	s.m.cfg.Log.Info("permission asked", "session", s.sum.ID, "kind", req.Kind)
 
 	select {
 	case opt := <-p.answer:
@@ -1745,9 +1765,26 @@ func (s *session) afterSettle() {
 	s.mu.Unlock()
 	for i, idx := range settled {
 		s.emit("item", seqs[i], idx, "item", items[i])
+		req := items[i].Permission
+		s.m.cfg.Log.Info("permission answered", "session", s.sum.ID, "kind", req.Kind, "outcome", outcomeOf(req.Status))
 	}
 	s.publish()
 	s.m.publishInbox()
+}
+
+// outcomeOf is the log's name for how a permission request was settled:
+// the ACP kind of the option the user chose, or "cancelled" when nobody
+// chose (the turn was cancelled, or the Agent withdrew it or exited).
+func outcomeOf(status string) string {
+	switch status {
+	case StatusAllowed:
+		return string(sdk.PermissionOptionKindAllowOnce)
+	case StatusDenied:
+		return string(sdk.PermissionOptionKindRejectOnce)
+	case StatusAlways:
+		return string(sdk.PermissionOptionKindAllowAlways)
+	}
+	return "cancelled"
 }
 
 // appendText adds text to the last item if it's a message of the same kind,
@@ -1775,8 +1812,15 @@ func (s *session) upsertTool(id string, apply func(*Tool)) {
 		s.tools[id] = i
 	}
 	t := *s.transcript[i].Tool
+	before := t.Status
 	apply(&t)
 	s.transcript[i].Tool = &t
+	// Only inside a turn: a reopened Session's replay sends its old tool
+	// calls again, and those are no news for the log.
+	ended := s.inTurn && toolEnded(t.Status) && !toolEnded(before)
+	if s.inTurn && !ok {
+		s.turnTools++
+	}
 	item := s.transcript[i]
 	seq := s.nextSeqLocked()
 	// The newest tool call of the running turn is the one the Agent is on;
@@ -1791,6 +1835,19 @@ func (s *session) upsertTool(id string, apply func(*Tool)) {
 	if retitled {
 		s.publish()
 	}
+	if ended {
+		// Debug, because an Agent makes many of them; a failed one is Info.
+		level := slog.LevelDebug
+		if t.Status == string(sdk.ToolCallStatusFailed) {
+			level = slog.LevelInfo
+		}
+		s.m.cfg.Log.Log(context.Background(), level, "tool call", "session", s.sum.ID, "kind", t.Kind, "status", t.Status)
+	}
+}
+
+// toolEnded reports whether status is one a tool call stays in.
+func toolEnded(status string) bool {
+	return status == string(sdk.ToolCallStatusCompleted) || status == string(sdk.ToolCallStatusFailed)
 }
 
 func (s *session) addItem(it Item) {
