@@ -1,0 +1,418 @@
+import { useState, type ReactNode } from "react";
+import { ActDialog, AskActions, Burst, showAct, stepTone } from "./ActDialog";
+import { command } from "./api";
+import { AutopilotBadge } from "./Autopilot";
+
+// Close Spec and Reopen Spec on the Feature page (#297, ADR-0016), in the
+// dialog Merge uses.
+
+// SpecFeature is what the two dialogs show of a Feature, from the board.
+export type SpecFeature = {
+  id: string;
+  ref: string; // "#87", or a local markdown spec.md's path
+  title: string;
+  roadmap?: string;
+  // The Stage a reopened Spec puts the Feature back at: the earliest among
+  // its open Tickets, by name.
+  backTo?: string;
+  tickets: {
+    number: string;
+    title: string;
+    closed: boolean;
+    stage: string; // its Stage's name, as the board shows it
+    merged: number[]; // its merged PRs
+  }[];
+};
+
+// CloseView matches GET /api/specs/close (internal/app/spec_close.go).
+type CloseView = {
+  ref: string;
+  title: string;
+  tracker: string;
+  comment: string; // "" when no PR was merged, and for local markdown
+  retro: boolean; // once the Spec is closed, the retro is Autopilot's next step
+  noRetro: string; // why it doesn't
+};
+
+// specName is how the page names a Feature's Spec: "Spec #87" on GitHub;
+// a local Spec has no number, so its Feature's folder.
+export function specName(f: { id: string; ref: string }): string {
+  return f.ref.startsWith("#") ? `Spec ${f.ref}` : `Spec ${f.id}`;
+}
+
+type Phase<Ok> =
+  { at: "ask" } | { at: "run" } | { at: "fail"; error: string } | ({ at: "ok" } & Ok);
+
+// CloseSpecButton is Close Spec in a Feature page callout. It asks the
+// server first what the dialog shows; a Spec fh won't close shows the
+// reason beside the button.
+export function CloseSpecButton({
+  project,
+  feature,
+  onWritten,
+}: {
+  project: string;
+  feature: SpecFeature;
+  // The board reads again. retro: the retro is Autopilot's next step, so
+  // the page offers no Start Retro.
+  onWritten: (retro: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const open = async () => {
+    setBusy(true);
+    setError("");
+    let view: CloseView | undefined;
+    let why = "fh is not reachable";
+    try {
+      const resp = await fetch(
+        `/api/specs/close?project=${encodeURIComponent(project)}&feature=${encodeURIComponent(feature.id)}`,
+        { credentials: "same-origin", cache: "no-store" },
+      );
+      const body = await resp.json();
+      if (resp.ok) view = body as CloseView;
+      else why = (body as { error?: string }).error ?? `fh answered ${resp.status}`;
+    } catch {
+      // fh unreachable: why says so
+    }
+    setBusy(false);
+    if (!view) return setError(why);
+    const v = view;
+    showAct((close) => (
+      <CloseSpecDialog
+        project={project}
+        feature={feature}
+        view={v}
+        onClose={close}
+        onWritten={onWritten}
+      />
+    ));
+  };
+  return (
+    <>
+      <button type="button" className="btn primary" disabled={busy} onClick={() => void open()}>
+        Close {specName(feature)}
+      </button>
+      {error && (
+        <span className="error" role="alert">
+          {error}
+        </span>
+      )}
+    </>
+  );
+}
+
+export function ReopenSpecButton({
+  project,
+  feature,
+  onWritten,
+}: {
+  project: string;
+  feature: SpecFeature;
+  onWritten: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="btn primary"
+      onClick={() =>
+        showAct((close) => (
+          <ReopenSpecDialog
+            project={project}
+            feature={feature}
+            onClose={close}
+            onWritten={onWritten}
+          />
+        ))
+      }
+    >
+      Reopen {specName(feature)}
+    </button>
+  );
+}
+
+// Done is the list of what happened, under the success mark. keep marks a
+// step that leaves something for the user.
+function Done({ head, steps }: { head: string; steps: { text: ReactNode; keep?: boolean }[] }) {
+  return (
+    <div className="actd-ok" role="status">
+      <Burst />
+      <h4>{head}</h4>
+      <ul className="actd-steps">
+        {steps.map((s, i) => (
+          <li key={i} className={s.keep ? "keep" : undefined}>
+            <i aria-hidden="true">{s.keep ? "!" : "✓"}</i>
+            <span>{s.text}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// Failed shows a failed write's message as it came.
+function Failed({ what, error, note }: { what: string; error: string; note: string }) {
+  return (
+    <div className="actd-err" role="alert">
+      <strong>{what} failed</strong>
+      <pre>{error}</pre>
+      <span>{note}</span>
+    </div>
+  );
+}
+
+const doneButton = (
+  <button type="submit" className="btn primary">
+    Done
+  </button>
+);
+
+function CloseSpecDialog({
+  project,
+  feature,
+  view,
+  onClose,
+  onWritten,
+}: {
+  project: string;
+  feature: SpecFeature;
+  view: CloseView;
+  onClose: () => void;
+  onWritten: (retro: boolean) => void;
+}) {
+  const [phase, setPhase] = useState<Phase<{ comment: string; retro: boolean }>>({ at: "ask" });
+  const name = specName(feature);
+  const local = view.tracker === "local";
+  const number = feature.ref.replace(/^#/, "");
+  const cmd = local
+    ? `Status: closed in ${feature.ref}`
+    : `gh issue close ${number} --reason completed${view.comment ? ` --comment "${view.comment}"` : ""}`;
+
+  const run = async () => {
+    setPhase({ at: "run" });
+    const r = await command("/api/specs/close", { project, feature: feature.id });
+    if (!r.ok) return setPhase({ at: "fail", error: r.error });
+    const done = r.body as { comment: string; retro: boolean };
+    onWritten(done.retro);
+    setPhase({ at: "ok", ...done });
+  };
+
+  return (
+    <ActDialog
+      kind="Close Spec"
+      title={`Close ${name}`}
+      sub={feature.title}
+      tone={stepTone[phase.at]}
+      busy={phase.at === "run"}
+      step={phase.at}
+      onClose={onClose}
+      onSubmit={() => (phase.at === "ok" ? onClose() : phase.at !== "run" && void run())}
+      actions={
+        phase.at === "ok" ? (
+          doneButton
+        ) : (
+          <AskActions
+            at={phase.at}
+            label={`Close ${name}`}
+            busyLabel="Closing…"
+            onClose={onClose}
+          />
+        )
+      }
+    >
+      {phase.at === "ok" ? (
+        <Done
+          head={`Closed ${name}`}
+          steps={[
+            {
+              text: local
+                ? `Closed ${name}: the Status line of spec.md says closed`
+                : `Closed ${name} as completed`,
+            },
+            ...(phase.comment ? [{ text: `Commented “${phase.comment}”` }] : []),
+            { text: `${feature.title} is Shipped` },
+            phase.retro
+              ? { text: `Autopilot looks at ${feature.title} now: the retro is its next step` }
+              : { text: "Start Retro is on the Feature page", keep: true },
+          ]}
+        />
+      ) : (
+        <>
+          <div className={phase.at === "run" ? "dim" : undefined}>
+            <ul className="actd-list" aria-label="Tickets">
+              {feature.tickets.map((t) => (
+                <li key={t.number}>
+                  <i aria-hidden="true">✓</i>
+                  <span className="mono">#{t.number}</span>
+                  {t.title}
+                  {t.merged.length > 0 && (
+                    <span className="crumb">
+                      · merged in {t.merged.map((n) => `PR #${n}`).join(", ")}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="hint2">
+              Every Ticket is closed.{" "}
+              {local
+                ? `fh sets the Status line of ${feature.ref} to closed`
+                : `fh closes ${name} as completed${view.comment ? " with this comment" : ""}`}
+              , and {feature.title} moves to Shipped.
+            </p>
+            {view.comment && <blockquote className="actd-quote">{view.comment}</blockquote>}
+            {view.retro ? (
+              <div className="actd-note live">
+                <AutopilotBadge
+                  status={{ project, feature: feature.id, kind: "running", skill: "retro" }}
+                />
+                <span>
+                  {feature.title} is in Now, so Autopilot takes it up at once, without waiting for
+                  its next one-minute tick. It starts the retro, unless it waits at a Stop point or
+                  runs another turn first.
+                </span>
+              </div>
+            ) : (
+              <div className="actd-note caution">
+                <span>{view.noRetro} Start Retro shows on the Feature page.</span>
+              </div>
+            )}
+            {!local && (
+              <pre className="actd-cmd" aria-label="What fh runs">
+                <span>{cmd}</span>
+              </pre>
+            )}
+          </div>
+          {phase.at === "run" && (
+            <div className="actd-run" role="status">
+              <span className="actd-spin" aria-hidden="true" />
+              <code>{cmd}</code>
+            </div>
+          )}
+          {phase.at === "fail" && (
+            <Failed
+              what={local ? "Writing spec.md" : "gh issue close"}
+              error={phase.error}
+              note={
+                local
+                  ? "fh shows the message as it came. Nothing was closed."
+                  : "fh shows gh's message as it came. Nothing was closed."
+              }
+            />
+          )}
+        </>
+      )}
+    </ActDialog>
+  );
+}
+
+// ReopenSpecDialog is for a Spec on GitHub that was closed while a Ticket
+// is still open; local markdown has no reopen (ADR 0008).
+function ReopenSpecDialog({
+  project,
+  feature,
+  onClose,
+  onWritten,
+}: {
+  project: string;
+  feature: SpecFeature;
+  onClose: () => void;
+  onWritten: () => void;
+}) {
+  const [phase, setPhase] = useState<Phase<{ stage: string }>>({ at: "ask" });
+  const name = specName(feature);
+  const cmd = `gh issue reopen ${feature.ref.replace(/^#/, "")}`;
+  const open = feature.tickets.filter((t) => !t.closed);
+
+  const run = async () => {
+    setPhase({ at: "run" });
+    const r = await command("/api/specs/reopen", { project, feature: feature.id });
+    if (!r.ok) return setPhase({ at: "fail", error: r.error });
+    onWritten();
+    setPhase({ at: "ok", ...(r.body as { stage: string }) });
+  };
+
+  return (
+    <ActDialog
+      kind="Reopen Spec"
+      title={`Reopen ${name}`}
+      sub={feature.title}
+      tone={stepTone[phase.at]}
+      busy={phase.at === "run"}
+      step={phase.at}
+      onClose={onClose}
+      onSubmit={() => (phase.at === "ok" ? onClose() : phase.at !== "run" && void run())}
+      actions={
+        phase.at === "ok" ? (
+          doneButton
+        ) : (
+          <AskActions
+            at={phase.at}
+            label={`Reopen ${name}`}
+            busyLabel="Reopening…"
+            onClose={onClose}
+          />
+        )
+      }
+    >
+      {phase.at === "ok" ? (
+        <Done
+          head={`Reopened ${name}`}
+          steps={[
+            { text: `Reopened ${name}` },
+            {
+              text: `${feature.title} is at ${phase.stage.charAt(0).toUpperCase()}${phase.stage.slice(1)} again`,
+            },
+            ...open.map((t) => ({
+              text: `#${t.number} ${t.title} is open and part of ${name}`,
+              keep: true,
+            })),
+          ]}
+        />
+      ) : (
+        <>
+          <div className={phase.at === "run" ? "dim" : undefined}>
+            <p className="hint2">
+              {name} is closed, but {open.length === 1 ? "a Ticket is" : "Tickets are"} still open:
+            </p>
+            <ul className="actd-list" aria-label="Tickets">
+              {feature.tickets.map((t) => (
+                <li key={t.number}>
+                  <i className={t.closed ? undefined : "open"} aria-hidden="true">
+                    {t.closed ? "✓" : "○"}
+                  </i>
+                  <span className="mono">#{t.number}</span>
+                  {t.title}
+                  <span className="crumb">· {t.closed ? "closed" : `open, at ${t.stage}`}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="actd-note caution">
+              <span>
+                Reopening moves {feature.title} back to {feature.backTo}, the earliest Stage of its
+                open Tickets.
+                {feature.roadmap !== "now" && " It isn't in Now, so Autopilot starts nothing."}
+              </span>
+            </div>
+            <pre className="actd-cmd" aria-label="What fh runs">
+              <span>{cmd}</span>
+            </pre>
+          </div>
+          {phase.at === "run" && (
+            <div className="actd-run" role="status">
+              <span className="actd-spin" aria-hidden="true" />
+              <code>{cmd}</code>
+            </div>
+          )}
+          {phase.at === "fail" && (
+            <Failed
+              what="gh issue reopen"
+              error={phase.error}
+              note="fh shows gh's message as it came. Nothing was reopened."
+            />
+          )}
+        </>
+      )}
+    </ActDialog>
+  );
+}

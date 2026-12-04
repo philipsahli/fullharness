@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
+import { ActDialog, AskActions, Burst, showAct, stepTone } from "./ActDialog";
 import { command, get } from "./api";
 import type { Project, SessionSummary } from "./events";
 import type { PR } from "./PR";
@@ -76,43 +76,14 @@ export function MergeButton({
     <button
       type="button"
       className="btn primary small"
-      onClick={() => showDialog({ project, view, onMerged })}
+      onClick={() =>
+        showAct((close) => (
+          <MergeDialog project={project} view={view} onClose={close} onMerged={onMerged} />
+        ))
+      }
     >
       {label}
     </button>
-  );
-}
-
-// The open Merge dialog lives in MergeDialogHost, mounted once in App, not
-// beside its button: after a merge the PR reads Merged and the button goes,
-// and Close Session removes the Session page the button was on, yet the
-// success message must stay until the user closes it.
-type Shown = { project: string; view: MergeView; onMerged?: () => void; n: number };
-let shown: Shown | undefined;
-let opened = 0;
-const listeners = new Set<() => void>();
-
-function showDialog(d?: Omit<Shown, "n">) {
-  shown = d && { ...d, n: ++opened };
-  listeners.forEach((l) => l());
-}
-
-function subscribe(l: () => void) {
-  listeners.add(l);
-  return () => listeners.delete(l);
-}
-
-export function MergeDialogHost() {
-  const d = useSyncExternalStore(subscribe, () => shown);
-  if (!d) return null;
-  return (
-    <MergeDialog
-      key={d.n}
-      project={d.project}
-      view={d.view}
-      onClose={() => showDialog(undefined)}
-      onMerged={d.onMerged}
-    />
   );
 }
 
@@ -149,13 +120,6 @@ type Phase =
 // nothing until the user clicks it (ADR-0016).
 type Cleanup = { at: "offer" } | { at: "run" } | { at: "done" } | { at: "fail"; error: string };
 
-const tone: Record<Phase["at"], string | undefined> = {
-  ask: undefined,
-  run: "running",
-  fail: "failed",
-  ok: "done",
-};
-
 // MergeDialog is the in-app dialog the mockup draws for Merge (not
 // window.confirm): it names the PR, the method and the checks, runs the
 // merge, shows gh's error unchanged, and after a merge offers to close the
@@ -174,14 +138,7 @@ function MergeDialog({
   const [view, setView] = useState(first);
   const [phase, setPhase] = useState<Phase>({ at: "ask" });
   const [cleanup, setCleanup] = useState<Cleanup>({ at: "offer" });
-  const form = useRef<HTMLFormElement>(null);
   const busy = phase.at === "run" || cleanup.at === "run";
-  const close = () => {
-    if (!busy) onClose();
-  };
-  useEffect(() => {
-    form.current?.querySelector<HTMLButtonElement>(".btn.primary:not([disabled])")?.focus();
-  }, [phase.at]);
   // Also close starts ticked: the user unticks it when the PR is only one
   // part of the Ticket (ADR-0016).
   const [also, setAlso] = useState(true);
@@ -251,241 +208,216 @@ function MergeDialog({
     setCleanup(r.ok ? { at: "done" } : { at: "fail", error: r.error });
   };
 
-  return createPortal(
-    <div
-      className="overlay"
-      onClick={(e) => e.target === e.currentTarget && close()}
-      onKeyDown={(e) => e.key === "Escape" && close()}
+  return (
+    <ActDialog
+      kind="Merge"
+      title={`Merge PR #${view.number}`}
+      sub={
+        <>
+          {view.title} · <span className="mono">{view.branch}</span>
+        </>
+      }
+      tone={stepTone[phase.at]}
+      busy={busy}
+      step={phase.at}
+      onClose={onClose}
+      onSubmit={() => {
+        if (phase.at === "ask" || phase.at === "fail") void merge();
+        else if (phase.at === "ok" && !busy) onClose();
+      }}
+      actions={
+        phase.at === "ok" ? (
+          <button type="submit" className="btn primary" disabled={busy}>
+            Done
+          </button>
+        ) : (
+          <AskActions
+            at={phase.at}
+            label={`Merge PR #${view.number}`}
+            busyLabel="Merging…"
+            onClose={onClose}
+          />
+        )
+      }
     >
-      <div
-        className="modal act"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Merge PR #${view.number}`}
-        data-ap={tone[phase.at]}
-      >
-        <div className="actd-glow" />
-        <form
-          ref={form}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (phase.at === "ask" || phase.at === "fail") void merge();
-            else if (phase.at === "ok") close();
-          }}
-        >
-          <div className="actd-head">
-            <span className="actd-kind">Merge</span>
-            <h3>Merge PR #{view.number}</h3>
-            <span className="crumb">
-              {view.title} · <span className="mono">{view.branch}</span>
-            </span>
-          </div>
-          {phase.at === "ok" ? (
-            <div className="actd-ok" role="status">
-              <Burst />
-              <h4>Merged PR #{view.number}</h4>
-              <ul className="actd-steps">
-                <li>
-                  <i aria-hidden="true">✓</i>
-                  <span>
-                    Merged <code>{view.head.slice(0, 7)}</code> with{" "}
-                    {methodWord[phase.method].toLowerCase()}
-                  </span>
-                </li>
-                {view.closesTicket && (
-                  <li>
-                    <i aria-hidden="true">✓</i>
-                    <span>
-                      #{view.ticket} closed by <span className="mono">Closes #{view.ticket}</span>
-                    </span>
-                  </li>
-                )}
-                {phase.closed && (
-                  <li>
-                    <i aria-hidden="true">✓</i>
-                    <span>
-                      {local
-                        ? `Closed #${phase.closed}: its file's Status line says closed`
-                        : `Closed #${phase.closed} as completed: “Merged in PR #${view.number}.”`}
-                    </span>
-                  </li>
-                )}
-                {phase.closeError !== undefined && (
-                  <li className="keep">
-                    <i aria-hidden="true">!</i>
-                    <span>
-                      #{view.ticket} stays open: closing it failed. fh shows the message as it came.
-                    </span>
-                    <pre role="alert">{phase.closeError}</pre>
-                  </li>
-                )}
-                {view.alsoClose && !phase.closed && phase.closeError === undefined && (
-                  <li className="keep">
-                    <i aria-hidden="true">!</i>
-                    <span>#{view.ticket} stays open: you unticked Also close</span>
-                  </li>
-                )}
-                {(view.closesTicket || phase.closed) && !!view.blocks?.length && (
-                  <li>
-                    <i aria-hidden="true">✓</i>
-                    <span>
-                      {refs(view.blocks)} no longer blocked by #{view.ticket}
-                    </span>
-                  </li>
-                )}
-                {phase.autopilot && (
-                  <li>
-                    <i aria-hidden="true">✓</i>
-                    <span>Autopilot stepped {phase.autopilot} now</span>
-                  </li>
-                )}
-              </ul>
-              {phase.worktree && (
-                <CleanupOffer
-                  branch={view.branch}
-                  state={cleanup}
-                  onClean={() => void clean(phase.worktree!, phase.sessions)}
-                />
-              )}
-            </div>
-          ) : (
-            <>
-              <div className={phase.at === "run" ? "dim" : undefined}>
-                <dl className="actd-kv">
-                  <dt>Method</dt>
-                  <dd>
-                    {(["squash", "merge", "rebase"] as Method[]).map((m) => (
-                      <span
-                        key={m}
-                        className={`meth${m === view.method ? " on" : view.allowed.includes(m) ? "" : " no"}`}
-                        title={view.allowed.includes(m) ? undefined : "Not allowed in this repo"}
-                      >
-                        {methodWord[m]}
-                      </span>
-                    ))}
-                    <small>
-                      The repo allows{" "}
-                      {view.allowed.map((m) => methodWord[m].toLowerCase()).join(" and ")}. fh takes
-                      squash first, then a merge commit, then rebase.
-                    </small>
-                  </dd>
-                  <dt>Checks</dt>
-                  <dd>
-                    {view.checks.map((c, i) => (
-                      <span key={i} className="chk ok">
-                        ✓ {c.name || "check"}
-                      </span>
-                    ))}
-                    {view.looksGood && <span className="chk ok">✓ Looks good</span>}
-                  </dd>
-                  <dt>Commit</dt>
-                  <dd>
-                    <code>{view.head.slice(0, 7)}</code>
-                    <small>
-                      fh merges only this commit. If {view.branch} moved since fh read it, gh
-                      refuses and nothing is merged.
-                    </small>
-                  </dd>
-                </dl>
-                {view.closesTicket && (
-                  <div className="actd-note yes">
-                    <span>
-                      <b>✓ Merging closes #{view.ticket}.</b> PR #{view.number}&apos;s description
-                      says <span className="mono">Closes #{view.ticket}</span>.
-                    </span>
-                  </div>
-                )}
-                {view.alsoClose && (
-                  <div className="actd-note caution">
-                    <span>
-                      <b>
-                        PR #{view.number} doesn&apos;t close #{view.ticket}.
-                      </b>{" "}
-                      {local ? (
-                        "A PR can't close a local markdown Ticket"
-                      ) : (
-                        <>
-                          Its description has no <span className="mono">Closes #{view.ticket}</span>
-                        </>
-                      )}
-                      , so #{view.ticket} would stay open
-                      {view.blocks?.length
-                        ? ` and ${refs(view.blocks)}, which it blocks, can't become Startable`
-                        : ""}
-                      .
-                    </span>
-                    <label className="toggle">
-                      <input
-                        type="checkbox"
-                        checked={also}
-                        onChange={(e) => setAlso(e.target.checked)}
-                      />
-                      <span>
-                        Also close #{view.ticket}
-                        <small>
-                          {local
-                            ? `After the merge, fh sets the Status line of #${view.ticket}'s file to closed.`
-                            : `After the merge, fh closes #${view.ticket} as completed with the comment “Merged in PR #${view.number}.”`}{" "}
-                          Untick it when the PR is only one part of #{view.ticket}.
-                        </small>
-                      </span>
-                    </label>
-                  </div>
-                )}
-                <pre className="actd-cmd" aria-label="What fh runs">
-                  <span>{cmd}</span>
-                  {view.alsoClose && !local && (
-                    <span className={also ? undefined : "off"}>{closeCmd}</span>
-                  )}
-                </pre>
-              </div>
-              {phase.at === "run" && (
-                <div className="actd-run" role="status">
-                  <span className="actd-spin" aria-hidden="true" />
-                  <code>{cmd}</code>
-                </div>
-              )}
-              {phase.at === "fail" && (
-                <div className="actd-err" role="alert">
-                  <strong>gh pr merge failed</strong>
-                  <pre>{phase.error}</pre>
-                  <span>
-                    fh shows gh&apos;s message as it came. Nothing was merged or closed. Try again
-                    reads PR #{view.number} again first.
-                  </span>
-                </div>
-              )}
-            </>
-          )}
-          <div className="row">
-            {phase.at === "ok" ? (
-              <button type="submit" className="btn primary" disabled={busy}>
-                Done
-              </button>
-            ) : (
-              <>
-                <button type="button" className="btn" disabled={busy} onClick={close}>
-                  {phase.at === "fail" ? "Close" : "Cancel"}
-                </button>
-                <button
-                  type="submit"
-                  className={`btn primary${busy ? " busy" : ""}`}
-                  disabled={busy}
-                >
-                  {busy && <span className="bspin" aria-hidden="true" />}
-                  {busy
-                    ? "Merging…"
-                    : phase.at === "fail"
-                      ? "Try again"
-                      : `Merge PR #${view.number}`}
-                </button>
-              </>
+      {phase.at === "ok" ? (
+        <div className="actd-ok" role="status">
+          <Burst />
+          <h4>Merged PR #{view.number}</h4>
+          <ul className="actd-steps">
+            <li>
+              <i aria-hidden="true">✓</i>
+              <span>
+                Merged <code>{view.head.slice(0, 7)}</code> with{" "}
+                {methodWord[phase.method].toLowerCase()}
+              </span>
+            </li>
+            {view.closesTicket && (
+              <li>
+                <i aria-hidden="true">✓</i>
+                <span>
+                  #{view.ticket} closed by <span className="mono">Closes #{view.ticket}</span>
+                </span>
+              </li>
             )}
+            {phase.closed && (
+              <li>
+                <i aria-hidden="true">✓</i>
+                <span>
+                  {local
+                    ? `Closed #${phase.closed}: its file's Status line says closed`
+                    : `Closed #${phase.closed} as completed: “Merged in PR #${view.number}.”`}
+                </span>
+              </li>
+            )}
+            {phase.closeError !== undefined && (
+              <li className="keep">
+                <i aria-hidden="true">!</i>
+                <span>
+                  #{view.ticket} stays open: closing it failed. fh shows the message as it came.
+                </span>
+                <pre role="alert">{phase.closeError}</pre>
+              </li>
+            )}
+            {view.alsoClose && !phase.closed && phase.closeError === undefined && (
+              <li className="keep">
+                <i aria-hidden="true">!</i>
+                <span>#{view.ticket} stays open: you unticked Also close</span>
+              </li>
+            )}
+            {(view.closesTicket || phase.closed) && !!view.blocks?.length && (
+              <li>
+                <i aria-hidden="true">✓</i>
+                <span>
+                  {refs(view.blocks)} no longer blocked by #{view.ticket}
+                </span>
+              </li>
+            )}
+            {phase.autopilot && (
+              <li>
+                <i aria-hidden="true">✓</i>
+                <span>Autopilot stepped {phase.autopilot} now</span>
+              </li>
+            )}
+          </ul>
+          {phase.worktree && (
+            <CleanupOffer
+              branch={view.branch}
+              state={cleanup}
+              onClean={() => void clean(phase.worktree!, phase.sessions)}
+            />
+          )}
+        </div>
+      ) : (
+        <>
+          <div className={phase.at === "run" ? "dim" : undefined}>
+            <dl className="actd-kv">
+              <dt>Method</dt>
+              <dd>
+                {(["squash", "merge", "rebase"] as Method[]).map((m) => (
+                  <span
+                    key={m}
+                    className={`meth${m === view.method ? " on" : view.allowed.includes(m) ? "" : " no"}`}
+                    title={view.allowed.includes(m) ? undefined : "Not allowed in this repo"}
+                  >
+                    {methodWord[m]}
+                  </span>
+                ))}
+                <small>
+                  The repo allows{" "}
+                  {view.allowed.map((m) => methodWord[m].toLowerCase()).join(" and ")}. fh takes
+                  squash first, then a merge commit, then rebase.
+                </small>
+              </dd>
+              <dt>Checks</dt>
+              <dd>
+                {view.checks.map((c, i) => (
+                  <span key={i} className="chk ok">
+                    ✓ {c.name || "check"}
+                  </span>
+                ))}
+                {view.looksGood && <span className="chk ok">✓ Looks good</span>}
+              </dd>
+              <dt>Commit</dt>
+              <dd>
+                <code>{view.head.slice(0, 7)}</code>
+                <small>
+                  fh merges only this commit. If {view.branch} moved since fh read it, gh refuses
+                  and nothing is merged.
+                </small>
+              </dd>
+            </dl>
+            {view.closesTicket && (
+              <div className="actd-note yes">
+                <span>
+                  <b>✓ Merging closes #{view.ticket}.</b> PR #{view.number}&apos;s description says{" "}
+                  <span className="mono">Closes #{view.ticket}</span>.
+                </span>
+              </div>
+            )}
+            {view.alsoClose && (
+              <div className="actd-note caution">
+                <span>
+                  <b>
+                    PR #{view.number} doesn&apos;t close #{view.ticket}.
+                  </b>{" "}
+                  {local ? (
+                    "A PR can't close a local markdown Ticket"
+                  ) : (
+                    <>
+                      Its description has no <span className="mono">Closes #{view.ticket}</span>
+                    </>
+                  )}
+                  , so #{view.ticket} would stay open
+                  {view.blocks?.length
+                    ? ` and ${refs(view.blocks)}, which it blocks, can't become Startable`
+                    : ""}
+                  .
+                </span>
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={also}
+                    onChange={(e) => setAlso(e.target.checked)}
+                  />
+                  <span>
+                    Also close #{view.ticket}
+                    <small>
+                      {local
+                        ? `After the merge, fh sets the Status line of #${view.ticket}'s file to closed.`
+                        : `After the merge, fh closes #${view.ticket} as completed with the comment “Merged in PR #${view.number}.”`}{" "}
+                      Untick it when the PR is only one part of #{view.ticket}.
+                    </small>
+                  </span>
+                </label>
+              </div>
+            )}
+            <pre className="actd-cmd" aria-label="What fh runs">
+              <span>{cmd}</span>
+              {view.alsoClose && !local && (
+                <span className={also ? undefined : "off"}>{closeCmd}</span>
+              )}
+            </pre>
           </div>
-        </form>
-      </div>
-    </div>,
-    document.body,
+          {phase.at === "run" && (
+            <div className="actd-run" role="status">
+              <span className="actd-spin" aria-hidden="true" />
+              <code>{cmd}</code>
+            </div>
+          )}
+          {phase.at === "fail" && (
+            <div className="actd-err" role="alert">
+              <strong>gh pr merge failed</strong>
+              <pre>{phase.error}</pre>
+              <span>
+                fh shows gh&apos;s message as it came. Nothing was merged or closed. Try again reads
+                PR #{view.number} again first.
+              </span>
+            </div>
+          )}
+        </>
+      )}
+    </ActDialog>
   );
 }
 
@@ -524,30 +456,5 @@ function CleanupOffer({
         </span>
       )}
     </div>
-  );
-}
-
-// Burst is the mockup's success mark: a ring, a tick and eight rays.
-function Burst() {
-  return (
-    <svg className="burst" viewBox="0 0 84 84" aria-hidden="true">
-      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
-        const r = (Math.PI * a) / 180;
-        const c = Math.cos(r);
-        const s = Math.sin(r);
-        return (
-          <line
-            key={a}
-            className="b-ray"
-            x1={(42 + c * 31).toFixed(1)}
-            y1={(42 + s * 31).toFixed(1)}
-            x2={(42 + c * 39).toFixed(1)}
-            y2={(42 + s * 39).toFixed(1)}
-          />
-        );
-      })}
-      <circle className="b-ring" cx="42" cy="42" r="24" />
-      <path className="b-tick" d="M31 43 L39 51 L54 35" />
-    </svg>
   );
 }

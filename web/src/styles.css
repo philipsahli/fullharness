@@ -2144,6 +2144,36 @@ span.agent i {
   border-top: 1px solid var(--line);
   padding-top: 10px;
 }
+/* What the Feature waits for from the user (#297): Close Spec, Reopen Spec
+   or Start Retro. warn is a Spec closed with a Ticket open; live is
+   Autopilot's retro running. */
+.callout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 8px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.callout .acts {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.callout.warn {
+  border-color: var(--waiting);
+  background: var(--waiting-soft);
+}
+.callout.live {
+  border-color: var(--ap-running);
+  background: var(--ap-running-tint);
+}
 .ticketlist {
   list-style: none;
   margin: 8px 0 0;
@@ -3426,6 +3456,45 @@ svg.flow .fl-node[role="button"]:hover circle {
 }
 .actd-note.caution > span > b {
   color: var(--ap-waiting);
+}
+.actd-note.live {
+  background: var(--ap-running-tint);
+  border-color: color-mix(in srgb, var(--ap-running) 35%, transparent);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+/* Close Spec and Reopen Spec (#297): the Spec's Tickets, and the comment
+   fh closes the Spec with. */
+.actd-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.actd-list li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.actd-list li i {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--ap-done);
+}
+.actd-list li i.open {
+  color: var(--ap-waiting);
+}
+.actd-quote {
+  margin: 0;
+  border-left: 3px solid var(--line);
+  padding: 2px 10px;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 .actd-note .toggle {
   display: flex;

@@ -47,6 +47,8 @@ export class Fh {
   // real Claude Code. autopilotHistory seeds Autopilot's history in
   // state.json (internal/autopilot Event, oldest first), for screens that
   // draw a history no fake turn can reach quickly, such as a failed start.
+  // autopilotActions seeds the steps Autopilot took (internal/autopilot
+  // Action), such as work on a Feature, whose retro it then runs.
   // beta runs the fh stamped as the beta release betaVersion. releasesURL
   // is where fh asks for newer releases (releases.ts); without it fh starts
   // with update_check = false, so no test asks GitHub (#390). brew makes
@@ -60,18 +62,19 @@ export class Fh {
     env = {} as Record<string, string>,
     verdict = undefined as string | undefined,
     autopilotHistory = undefined as object[] | undefined,
+    autopilotActions = undefined as object[] | undefined,
     releasesURL = undefined as string | undefined,
     brew = false,
   } = {}): Promise<Fh> {
     const fh = new Fh(await freePort(), mkdtempSync(path.join(tmpdir(), "fh-e2e-")), dev, env);
     if (beta) fh.binary = betaBinary;
     fh.releasesURL = releasesURL;
-    if (autopilotHistory) {
+    if (autopilotHistory || autopilotActions) {
       writeFileSync(
         path.join(fh.dir, "state.json"),
         JSON.stringify({
           createdWorktrees: [],
-          autopilot: { actions: [], history: autopilotHistory },
+          autopilot: { actions: autopilotActions ?? [], history: autopilotHistory ?? [] },
         }),
       );
     }

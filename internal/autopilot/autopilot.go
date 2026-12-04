@@ -653,6 +653,14 @@ func (r *Runner) took(step Step) bool {
 	return slices.ContainsFunc(r.rec.Actions, func(a Action) bool { return a.Step == step })
 }
 
+// StartsRetro: Autopilot starts the retro of feature once its Spec is
+// closed, if the Feature is in Now. It does so only for a Feature it worked
+// on, and once (stepFeature).
+func (r *Runner) StartsRetro(project, feature string) bool {
+	s := tracker.FeatureStep(tracker.StageShipped)
+	return s != nil && r.worked(project, feature) && !r.took(Step{Project: project, Feature: feature, Skill: s.Skill})
+}
+
 func (r *Runner) worked(project, feature string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()

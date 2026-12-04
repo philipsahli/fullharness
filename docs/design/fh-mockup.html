@@ -14,6 +14,8 @@
        renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
        openShot ........................ ScreenshotReview.tsx (lightbox)
        openMerge ....................... Merge.tsx
+       actDialog, drawAct .............. ActDialog.tsx (the frame of Merge, Close Spec and Reopen Spec)
+       openCloseSpec, openReopenSpec ... SpecDialog.tsx; their callouts in renderFeature are in Board.tsx (#297)
        openPalette ..................... Switcher.tsx
        confirmModal .................... Confirm.tsx
        quitWarning ..................... Quit.tsx, Running.tsx
@@ -21,7 +23,7 @@
        openUiPaths ..................... Projects.tsx
        showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
        renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
-     Not built in web/src yet: openCloseSpec, openReopenSpec (#297), openReview (#331),
+     Not built in web/src yet: openReview (#331), the Open Feature button of openCloseSpec and openReopenSpec (#298),
      openCloseParent (#346), gitGraph in the Merge PR #N item (#292),
      the Worktree panel in renderSession (#45, #452).
      Colours and @keyframes in <style> are checked against web/src/styles.css by
@@ -1783,14 +1785,14 @@ function renderFeature() {
   const live = featSessions(f.id);
   let mainBtn;
   if (f.stage === "Idea") mainBtn = live.length ? `<button class="btn primary" data-open="${live[0].id}">Open grilling Session</button>` : `<button class="btn primary" data-grillidea="${f.id}">Grill</button>`;
-  else if (f.allClosed) mainBtn = `${rvBtn(rvFeatKey(pid, f), { label: "Review the Feature" })}<button class="btn primary" data-closespec="${f.id}">Close ${f.ref} → Shipped</button>`;
+  else if (f.allClosed) mainBtn = rvBtn(rvFeatKey(pid, f), { label: "Review the Feature" }); // Close Spec is the callout's button (#297)
   else if (f.stage === "Review" && f.tickets) mainBtn = rvBtn(rvFeatKey(pid, f), { primary: true }); // #326: Review in place of Implement spec
   else if (f.skill === "/implement-spec" && v === "Not ready") mainBtn = `<button class="btn primary" data-confirm="${f.id}">${f.next} · Not ready</button>`;
   else if (f.skill) mainBtn = `<button class="btn primary" data-toast="Session started: ${f.skill} for ${f.name}">${f.next}</button>`;
   else mainBtn = live[0] ? `<button class="btn primary" data-open="${live[0].id}">${f.next}</button>` : "";
   const callout = f.closedEarly ? `<div class="callout" style="border-color:var(--waiting);background:var(--waiting-soft)"><span><strong>${f.ref} is closed, but #${f.closedEarly} is still open.</strong> The Feature counts as Shipped. Reopen the Spec if #${f.closedEarly} is still wanted.</span><div class="acts"><button class="btn primary" data-reopenspec="${f.id}">Reopen ${f.ref}</button></div></div>`
-    : f.allClosed ? `<div class="callout"><span><strong>All Tickets are closed.</strong> Close ${f.ref} to mark this Feature Shipped. fh writes this to the tracker (ADR 0008).</span><div class="acts"><button class="btn primary" data-closespec="${f.id}">Close ${f.ref}</button></div></div>`
-    : f.stage === "Shipped" && !f.retroDone && AP[f.id] && AP[f.id].skill === "/retro" ? `<div class="callout" data-ap="running" style="border-color:var(--ap-running);background:var(--ap-running-tint)"><span><strong>Shipped.</strong> ${esc(f.name)} is in Now, so Autopilot started <b class="mono">/retro</b> as soon as you closed ${f.ref}. Its follow-ups come back here as Ideas.</span></div>`
+    : f.allClosed ? `<div class="callout"><span><strong>All Tickets are closed.</strong> Close ${f.ref} to mark this Feature Shipped. fh writes this to the tracker.</span><div class="acts"><button class="btn primary" data-closespec="${f.id}">Close ${f.ref}</button></div></div>`
+    : f.stage === "Shipped" && !f.retroDone && AP[f.id] && AP[f.id].skill === "/retro" ? `<div class="callout" data-ap="running" style="border-color:var(--ap-running);background:var(--ap-running-tint)"><span><strong>Shipped.</strong> Autopilot runs <b class="mono">/retro</b> for ${esc(f.name)}. Its follow-ups come back here as Ideas.</span></div>`
     : f.stage === "Shipped" && !f.retroDone ? `<div class="callout"><span><strong>Shipped.</strong> Run a Retro to capture what to change next. Its follow-ups come back here as Ideas.</span><div class="acts"><button class="btn primary" data-retro="${f.id}">Start Retro</button></div></div>`
     : f.suggest ? `<div class="callout"><span><strong>${f.suggest}.</strong> Link it to move this Idea on to Spec; fh closes ${f.ref} with “Continued in Spec #32”.</span><div class="acts"><button class="btn primary" data-toast="Spec #32 linked · ${f.ref} closed · ${esc(f.name)} moved to Spec">Link Spec #32</button></div></div>` : "";
   const tickets = f.tickets ? `<section class="card"><h3><span>Tickets · ${f.tickets.length}</span><span class="chain" style="text-transform:none;letter-spacing:0">Ticket → Session → PR → checks → review → merge</span></h3>
@@ -2759,6 +2761,15 @@ function openMerge(fid, n, o = {}) {
     },
   });
 }
+/* #297 builds Close Spec and Reopen Spec. Cases this example data doesn't draw, with the words the app uses:
+   - no Ticket has a merged PR: fh closes the Spec without --comment, and the dialog shows no quote and no "Commented" step.
+   - local markdown Spec: the title names the Feature's folder ("Close Spec login"), the dialog says "fh sets the Status line of
+     .scratch/login/spec.md to closed", no gh line shows, and the first success step is "Closed Spec login: the Status line of spec.md says closed".
+     Reopen Spec is GitHub's only: the callout of a local Spec says "To reopen it, change the Status line of .scratch/login/spec.md." and has no button.
+   - a Feature in Now that Autopilot didn't work on, or whose retro ran before: the note says "Autopilot runs the retro only of a Feature
+     it worked on, and only once, so it starts nothing. Start Retro shows on the Feature page."
+   - between Close Spec and the retro Session's start, the Feature page's callout says "Shipped. Autopilot starts /retro for … next."
+   - Reopen Spec's list says "open, at Tickets" for an open Ticket, with its Stage. */
 function openCloseSpec(fid, o = {}) {
   const { pid, f } = feat(fid), p = proj(pid), n = (f.ref.match(/#(\d+)/) || [])[1], tk = f.tickets || [];
   const prs = tk.filter(t => t.pr && t.pr.state === "merged").map(t => `PR #${t.pr.n}`), now = inNow(fid) && AP_ON[pid];
@@ -2770,8 +2781,8 @@ function openCloseSpec(fid, o = {}) {
     body: () => `<ul class="actd-list" aria-label="Tickets">${tk.map(t => `<li><i aria-hidden="true">✓</i><span class="mono">#${t.n}</span>${esc(t.t)}${t.pr ? ` <span class="crumb">· merged in PR #${t.pr.n}</span>` : ""}</li>`).join("")}</ul>
       <p class="hint2">Every Ticket is closed. fh closes ${f.ref} as completed with this comment, and ${esc(f.name)} moves to Shipped.</p>
       <blockquote class="actd-quote">${comment}</blockquote>
-      ${now ? `<div class="actd-note live">${apBadge({ st: "running", skill: "/retro", on: f.ref })}<span>${esc(f.name)} is in Now, so Autopilot starts the retro at once, without waiting for its next one-minute tick.</span></div>`
-        : `<div class="actd-note caution"><span>${esc(f.name)} isn't in Now, so Autopilot starts nothing. Start Retro shows on the Feature page.</span></div>`}`,
+      ${now ? `<div class="actd-note live">${apBadge({ st: "running", skill: "/retro", on: f.ref })}<span>${esc(f.name)} is in Now, so Autopilot takes it up at once, without waiting for its next one-minute tick. It starts the retro, unless it waits at a Stop point or runs another turn first.</span></div>`
+        : `<div class="actd-note caution"><span>${inNow(fid) ? `Autopilot is off for ${esc(p.name)}, so it starts nothing.` : `${esc(f.name)} isn't in Now, so Autopilot starts nothing.`} Start Retro shows on the Feature page.</span></div>`}`,
     apply() {
       f.allClosed = false; f.stage = "Shipped"; f.retroDone = false;
       if (now) AP[fid] = { st: "running", skill: "/retro", on: f.ref, tools: [`Read ${f.ref} and ${prs.join(", ")}`, `Read the Autopilot history of ${f.name}`, "Write the retro notes", "Run gh issue create --label idea"] };
@@ -2779,7 +2790,7 @@ function openCloseSpec(fid, o = {}) {
       toast(`${f.ref} closed · ${f.name} Shipped${now ? " · /retro started" : ""}`);
     },
     ok: () => ({ head: `Closed ${f.ref}`, steps: [{ t: `Closed ${f.ref} as completed` }, { t: `Commented “${comment}”` }, { t: `${esc(f.name)} is Shipped` },
-      now ? { t: "Autopilot started the retro", extra: apBadge(apStatus(pid, f)) } : { t: "Start Retro is on the Feature page", keep: true }],
+      now ? { t: `Autopilot looks at ${esc(f.name)} now: the retro is its next step` } : { t: "Start Retro is on the Feature page", keep: true }],
       acts: `<button type="button" class="btn" data-feat="${fid}">Open Feature</button>` }),
   });
 }
