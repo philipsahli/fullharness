@@ -671,7 +671,8 @@ func (s *session) settingsLocked() Settings {
 
 // Close removes a Session from fh and frees its Worktree. A live Session's
 // Agent is stopped first, which the caller must confirm. The Agent keeps
-// its own history; fh deletes the Session's log.
+// its own history; the Session's log stays for SweepLogs to delete once
+// it is older than logKeep (#480).
 func (m *Manager) Close(id string, confirm bool) error {
 	s, err := m.find(id)
 	if err != nil {
@@ -693,9 +694,6 @@ func (m *Manager) Close(id string, confirm bool) error {
 		proc.Stop()
 	}
 	s.settleAll(StatusExited)
-	if err := os.Remove(s.logPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		m.cfg.Log.Info("delete session log failed", "session", id, "err", err)
-	}
 	m.cfg.Log.Info("session closed", "session", id)
 	m.cfg.Broadcast(map[string]any{"type": "closed", "session": id})
 	m.publishInbox()
@@ -704,8 +702,14 @@ func (m *Manager) Close(id string, confirm bool) error {
 	return nil
 }
 
-// SweepLogs deletes Session logs in dir that belong to no Session fh
-// knows, e.g. from Sessions that were never saved before a crash.
+// logKeep is how long the log of a Session that is gone stays readable
+// (#480).
+const logKeep = 7 * 24 * time.Hour
+
+// SweepLogs deletes the Session logs that belong to no Session fh knows
+// (closed, or never saved before a crash) and were last written more than
+// logKeep ago. It runs at start, when no Agent of this fh holds a log
+// open, which Windows needs to delete a file.
 func (m *Manager) SweepLogs() {
 	known := map[string]bool{}
 	for _, s := range m.all() {
@@ -717,10 +721,15 @@ func (m *Manager) SweepLogs() {
 		return
 	}
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".log") && !known[e.Name()] {
-			if err := os.Remove(filepath.Join(m.cfg.LogDir, e.Name())); err != nil {
-				m.cfg.Log.Info("delete stale session log failed", "file", e.Name(), "err", err)
-			}
+		if !strings.HasSuffix(e.Name(), ".log") || known[e.Name()] {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || time.Since(info.ModTime()) <= logKeep {
+			continue // gone since ReadDir, or still within logKeep
+		}
+		if err := os.Remove(filepath.Join(m.cfg.LogDir, e.Name())); err != nil {
+			m.cfg.Log.Info("delete stale session log failed", "file", e.Name(), "err", err)
 		}
 	}
 }
