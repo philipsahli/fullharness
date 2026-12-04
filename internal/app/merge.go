@@ -26,14 +26,16 @@ const (
 	holdUnknown = "unknown"
 )
 
-// merger merges PRs from the Ticket row and the Session's Worktree panel
-// (#290, ADR-0016).
+// merger merges PRs from the Ticket row, the Session's Worktree panel and
+// the Inbox item Merge PR #N (#290, #292, ADR-0016).
 type merger struct {
 	reg        *project.Registry
 	boards     *boards
 	changes    *prChanges
 	pilot      *autopilot.Runner
 	background func(func(context.Context))
+	// changed runs after a merge: the PR's Inbox item goes at once.
+	changed func()
 }
 
 // hold says why fh won't merge pr in p, with a message for the user;
@@ -287,6 +289,7 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			m.reg.FetchPRs(p.Path)
 		}
 		server.WriteJSON(w, http.StatusOK, out)
+		m.changed()
 		stepAtOnce(m.reg, m.pilot, m.background, p.Path)
 	})
 }

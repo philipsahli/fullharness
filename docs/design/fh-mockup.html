@@ -12,6 +12,7 @@
        flowGraph, flowNodes, apPanel ... Flow.tsx
        renderRoadmap ................... Roadmap.tsx
        renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
+       prItem, checkChips, gitGraph .... PRItems.tsx (Merge PR #N; its ready state only, the others are #293)
        openShot ........................ ScreenshotReview.tsx (lightbox)
        openMerge ....................... Merge.tsx
        openPalette ..................... Switcher.tsx
@@ -21,7 +22,8 @@
        openUiPaths ..................... Projects.tsx
        showVersion, openFromHash ....... App.tsx (version line; the app has no hash routes yet, #455)
      Not built in web/src yet: openCloseSpec, openReopenSpec (#297), openReview (#331),
-     openCloseParent (#346), gitGraph in the Merge PR #N item (#292),
+     openCloseParent (#346), Update branch in the Merge PR #N item (#293), its Review (#331),
+     the Conflicts with main item (#295), the Close Spec #N item (#298),
      the Worktree panel in renderSession (#45, #452).
      Colours and @keyframes in <style> are checked against web/src/styles.css by
      scripts/mockup-drift.sh (make lint). -->

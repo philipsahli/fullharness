@@ -102,6 +102,18 @@ function subscribe(l: () => void) {
   return () => listeners.delete(l);
 }
 
+// openMerge opens the Merge dialog for PR number, as the Inbox item Merge
+// PR #N does (#292): fh has already said the PR can merge, so the button
+// is there before the dialog's own read. It answers why no dialog opened,
+// or "" when one did.
+export async function openMerge(project: string, number: number): Promise<string> {
+  const view = await readView(project, number);
+  if (!view) return "fh is not reachable";
+  if ("reason" in view) return view.error;
+  showDialog({ project, view });
+  return "";
+}
+
 export function MergeDialogHost() {
   const d = useSyncExternalStore(subscribe, () => shown);
   if (!d) return null;

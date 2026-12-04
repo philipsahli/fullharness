@@ -17,6 +17,7 @@ import {
 } from "./events";
 import { AgentChip, stateNames } from "./Chips";
 import { useConfirm } from "./Confirm";
+import { PRItems } from "./PRItems";
 import { StopPoints, awaitingUser } from "./StopPoints";
 import type {
   AutopilotStatus,
@@ -25,6 +26,7 @@ import type {
   Item,
   Link,
   PermissionRequest,
+  PRItem,
   Project,
   SessionState,
   SessionSummary,
@@ -1001,13 +1003,16 @@ export function PermissionCard({
   );
 }
 
-// Inbox lists Autopilot's Stop points, then every open Inbox item across
-// Sessions, oldest first.
+// Inbox lists Autopilot's Stop points, then the PRs that wait for a merge,
+// then every open Inbox item across Sessions, oldest first.
 export function Inbox(props: {
   inbox: InboxItem[];
   autopilot: AutopilotStatus[];
+  prItems: PRItem[];
+  projects: Project[];
   sessions: SessionSummary[];
   onOpen: (session: string) => void;
+  onOpenFeature: (project: string, feature: string) => void;
 }) {
   // Autopilot's Stop points come first: each holds a whole Feature or Ticket.
   const stops = awaitingUser(props.autopilot).length;
@@ -1015,7 +1020,14 @@ export function Inbox(props: {
     <section className="panel inbox" aria-label="Inbox">
       <h2>Inbox</h2>
       <StopPoints statuses={props.autopilot} sessions={props.sessions} onOpen={props.onOpen} />
-      {props.inbox.length === 0 && stops === 0 && (
+      <PRItems
+        items={props.prItems}
+        projects={props.projects}
+        sessions={props.sessions}
+        onOpen={props.onOpen}
+        onOpenFeature={props.onOpenFeature}
+      />
+      {props.inbox.length === 0 && stops === 0 && props.prItems.length === 0 && (
         <p className="empty">Nothing is waiting for your answer.</p>
       )}
       {props.inbox.map((item) => (

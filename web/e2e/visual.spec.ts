@@ -8,7 +8,7 @@ import { FakeReleases } from "./releases";
 import { Reads, boardReads, open, roadmapReads, threePolls } from "./reads";
 import { reachScreenshotReview, startScreenshotReview, startWithAgentWorktrees } from "./screens";
 
-// Local pixel tests (ADR 0012): twenty-one screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): twenty-two screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -544,6 +544,54 @@ for (const scheme of ["light", "dark"] as const) {
       } finally {
         await fh.dispose();
         await releases.stop();
+      }
+    });
+
+    // Merge PR #N in the Inbox (#292): Ticket #11's PR #5, opened by hand,
+    // with both checks passed.
+    test("Inbox with Merge PR", async ({ page }) => {
+      const check = (name: string) => ({
+        name,
+        status: "COMPLETED" as const,
+        conclusion: "SUCCESS",
+      });
+      const PATH = fakeGhPath(
+        [
+          { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
+          { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+        ],
+        {
+          prs: [
+            {
+              number: 5,
+              title: "Login form",
+              headRefName: "11-login-form",
+              state: "OPEN",
+              url: "https://github.com/someone/shop/pull/5",
+              headRefOid: "c0ffee5",
+              statusCheckRollup: [check("ubuntu"), check("macos")],
+            },
+          ],
+        },
+      );
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        await expect(
+          page.getByRole("group", { name: "Merge PR #5: Login form" }).locator(".chk"),
+        ).toHaveCount(2);
+        await expect(page).toHaveScreenshot(`inbox-merge-pr-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
       }
     });
 
