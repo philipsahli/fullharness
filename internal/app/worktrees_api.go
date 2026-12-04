@@ -79,9 +79,9 @@ func registerWorktreeRoutes(srv *server.Server, d worktreeDeps) {
 			return
 		}
 		if err := d.state.RemoveWorktree(req.Path); err != nil {
-			d.log.Warn("forget removed worktree", "path", req.Path, "err", err)
+			d.log.Warn("forget removed worktree", "project", req.Project, "path", req.Path, "err", err)
 		}
-		d.log.Info("worktree removed", "path", req.Path)
+		d.log.Info("worktree removed", "project", req.Project, "path", req.Path)
 		d.projects.Refresh()
 		w.WriteHeader(http.StatusNoContent)
 	})

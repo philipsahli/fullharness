@@ -7,6 +7,9 @@ import (
 	"github.com/philipsahli/fullharness/internal/desktop"
 )
 
+// build names this fh in the "fh started" log line.
+const build = "app"
+
 // launch starts fh and shows its UI in fh's own window; it returns when the
 // user quits fh. When the app already runs, it brings that window to the
 // front and returns at once, so the fh command opens no second window. An fh
