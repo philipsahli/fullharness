@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -49,6 +50,9 @@ type Options struct {
 	// stamped it, which fh reports as "dev". fh reads its Release channel
 	// from it (ADR 0011).
 	Version string
+	// Build says which fh this is, for the "fh started" log line: "app" for
+	// the macOS app build, else "cli", which "" also means.
+	Build string
 	// OpenBrowser opens a URL in the user's browser.
 	OpenBrowser func(url string)
 	// OpenExternal opens a URL with the system: a web link in the default
@@ -268,12 +272,12 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		},
 		Persist: func(saved []session.Saved) {
 			if err := st.SetSessions(saved); err != nil {
-				log.Info("save sessions failed", "err", err)
+				log.Error("save sessions failed", "err", err)
 			}
 		},
 		Commands: func(agentID string, names []string) {
 			if err := st.SetCommands(agentID, names); err != nil {
-				log.Info("save agent commands failed", "agent", agentID, "err", err)
+				log.Error("save agent commands failed", "agent", agentID, "err", err)
 			}
 		},
 		EnteredWaiting: func(sum session.Summary, what string, viewed bool) {
@@ -360,7 +364,8 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	if opts.Quit != nil {
 		registerQuitRoute(srv, opts.Quit, log)
 	}
-	log.Info("fh started", "version", ver, "port", port, "dir", opts.Dir, "dev", opts.Dev)
+	log.Info("fh started", "version", ver, "commit", commit(), "os", runtime.GOOS, "arch", runtime.GOARCH,
+		"build", cmp.Or(opts.Build, "cli"), "port", port, "dir", opts.Dir, "dev", opts.Dev)
 	// Nothing refreshes while no tab is open, so a tab that connects after a
 	// quiet spell gets the last state read, then the current one at once.
 	srv.OnConnect(reg.Refresh)

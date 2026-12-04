@@ -192,7 +192,7 @@ func (u *updates) run(ctx context.Context) {
 		if err != nil {
 			// Quiet on purpose: no network is a normal state, and the next
 			// check asks again. What the last good check found stays.
-			u.log.Info("update check failed", "url", u.opts.ReleasesURL, "err", err)
+			u.log.Warn("update check failed", "url", u.opts.ReleasesURL, "err", err)
 		} else {
 			// Asked before the notice shows, so the banner never changes
 			// its button under the user's hand; and outside u.mu, because

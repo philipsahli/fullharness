@@ -68,6 +68,7 @@ func run() error {
 	opts := app.Options{
 		Dir:           *dir,
 		Version:       version,
+		Build:         build,
 		Dev:           *dev,
 		Verbose:       *verbose,
 		Stderr:        os.Stderr,

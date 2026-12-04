@@ -449,6 +449,16 @@ fh records each call in `classifier.jsonl` next to `state.json`: the message, th
 
 fh logs to the terminal and to `~/.config/fullharness/fh.log`, which it starts over at 10 MB.
 
+The first line of a run is `fh started`, with the `version`, the `commit` and the `build` (`cli`, or `app` for the macOS app), your `os` and `arch`, and the `port` and `dir` in use. Put it in a bug report.
+
+The `level` of a line says how bad it is, so `grep level=ERROR fh.log` lists the failures:
+
+- `ERROR`: something failed and fh gave up on it. An Agent did not start or crashed, Autopilot could not start a Session, fh could not save its state.
+- `WARN`: something failed and fh goes on without it or tries again. An update check failed, a Notification could not be shown.
+- `INFO`: what happened. A cancelled turn and a closed Session are `INFO`.
+
+Every line about one Session has `session=<id>`, and every line about one Project has `project=<path>`.
+
 Each thing you do in fh is one `action` line with its `route`, the `session` it was about, the `status` of the answer and how long it took in `ms`. When it failed, the line also has the `error` the UI showed, including what `git` or `gh` reported, and a status of 500 or above is logged as `level=ERROR`. For example:
 
 ```text

@@ -420,7 +420,7 @@ func (r *Runner) start(p Project, step Step, ref, branch string) bool {
 		Link: tracker.Link{Feature: step.Feature, Ticket: step.Ticket}})
 	if err != nil {
 		// The next look tries again.
-		r.d.Log.Info("autopilot start failed", "project", p.Path, "feature", step.Feature, "ticket", step.Ticket, "skill", step.Skill, "err", err)
+		r.d.Log.Error("autopilot start failed", "project", p.Path, "feature", step.Feature, "ticket", step.Ticket, "skill", step.Skill, "err", err)
 		r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Error: err.Error()})
 		return false
 	}
@@ -476,7 +476,7 @@ func (r *Runner) review(p Project, step Step, t tracker.Ticket, sessions []sessi
 	}
 	if s := sessions[i]; s.State != session.Exited {
 		if err := r.d.FollowUp(s.ID, step.Skill, t.Ref, ""); err != nil {
-			r.d.Log.Info("autopilot follow-up failed", "session", s.ID, "skill", step.Skill, "err", err)
+			r.d.Log.Error("autopilot follow-up failed", "project", p.Path, "session", s.ID, "skill", step.Skill, "err", err)
 			r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Session: s.ID, Error: err.Error()})
 			return false
 		}
@@ -680,7 +680,7 @@ func (r *Runner) record(step Step, id string) {
 // record of this step, which a restart would repeat; the log says so.
 func (r *Runner) save() {
 	if err := r.d.Save(r.rec); err != nil {
-		r.d.Log.Info("save autopilot record failed", "err", err)
+		r.d.Log.Error("save autopilot record failed", "err", err)
 	}
 	if r.d.Changed != nil {
 		r.d.Changed()
@@ -789,7 +789,7 @@ func (r *Runner) revise(p Project) bool {
 			Branch: rev.Branch, Link: tracker.Link{Feature: rev.Feature, Ticket: rev.Ticket}})
 	}
 	if err != nil {
-		r.d.Log.Info("autopilot revision failed", "project", p.Path, "feature", rev.Feature, "err", err)
+		r.d.Log.Error("autopilot revision failed", "project", p.Path, "feature", rev.Feature, "err", err)
 		r.recordUnlessRepeated(Event{Step: rev.Step, Kind: KindFailed, Session: id, Error: err.Error()})
 		return false
 	}
