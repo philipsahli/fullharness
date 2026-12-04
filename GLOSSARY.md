@@ -70,6 +70,20 @@ _Avoid_: badge, unread count, notification dot
 Remove a Session from fullharness and free its Worktree; a live Session's Agent is stopped first. The Agent keeps its own history. Closing a Parent Session with open Child Sessions lists them in the Close dialog with **Also close them**, unticked; the Children the user keeps go on running in the Parent's Feature.
 _Avoid_: delete, kill, end
 
+## Navigation
+
+**Reference**:
+A name or number that fullharness shows for a thing, such as Spec #82, a Session's title or a branch. Every Reference leads somewhere: to the thing's screen in fullharness when it has one, and otherwise as a Link out (ADR 0023). From any Reference the user can walk the chain Spec ↔ Ticket ↔ Session ↔ PR ↔ Worktree in both directions.
+_Avoid_: link (say Reference or Link out), mention, ref (in UI and docs)
+
+**Address**:
+The location of one screen of fullharness, such as one Session or one Feature, shown in the browser's or app window's address bar. Following a Reference changes the Address, so Back returns to the screen before, and a reload stays on the same screen. A dialog has no Address.
+_Avoid_: URL (in UI and docs), route, deep link, permalink
+
+**Link out**:
+A Reference that leaves fullharness: to an issue, PR, branch or commit on GitHub, or to a file in VS Code. It carries a ↗ mark. A thing that has a screen in fullharness shows its Link out as a separate ↗ next to its Reference.
+_Avoid_: external link
+
 ## Software factory
 
 **Software factory**:
