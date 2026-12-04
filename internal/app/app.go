@@ -102,6 +102,10 @@ type Options struct {
 	// the removal is reserved; tests use it to hold a removal open. nil
 	// means nothing runs.
 	BeforeWorktreeRemove func()
+	// Now is the clock that ages a Project's cached gh read (ADR 0015);
+	// tests set it to make a read 60 s or 6 min old without waiting. nil
+	// means time.Now.
+	Now func() time.Time
 }
 
 // DefaultAgentStartTimeout leaves room for npx to download the Claude Code
@@ -316,7 +320,11 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	}
 	registerUpdateRoutes(srv, upd)
 	registerUpgradeRoutes(srv, upd)
-	boards := &boards{cache: map[string]*ghEntry{}}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	boards := &boards{cache: map[string]*ghEntry{}, now: now, background: inst.goBackground}
 	reg.ReadPRs(boards.prs)
 	registerBoardRoutes(srv, reg, boards, sessions)
 	registerTrackerWrites(srv, reg, boards, statuses.Kick)

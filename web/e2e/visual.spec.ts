@@ -2,43 +2,23 @@ import { test, expect, type Page } from "@playwright/test";
 import { Fh } from "./fh";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { tempRepo, tempRepoWith, withOrigin } from "./repo";
+import { shopRepo, tempRepo, tempRepoWith, ticket, withOrigin } from "./repo";
 import { fakeGhPath } from "./gh";
 import { FakeReleases } from "./releases";
+import { Reads, boardReads, open, roadmapReads, threePolls } from "./reads";
 import { reachScreenshotReview, startScreenshotReview, startWithAgentWorktrees } from "./screens";
 
-// Local pixel tests (ADR 0012): fifteen screens in light and dark, compared with
+// Local pixel tests (ADR 0012): twenty-one screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
 
-const ticket = (n: string, title: string, blockedBy: string) =>
-  `# ${n}: ${title}\n\n**Blocked by:** ${blockedBy}\n\n**Status:** ready-for-agent\n`;
-
-// A Project with a local markdown Feature: one Startable Ticket, one blocked.
-// The repo sits at a fixed path per test: the Session header shows the path,
-// and a random temp name changes its width, which can wrap the header.
-function shopRepo(): string {
+// fixed is a folder at a fixed path per test. A repo made in it shows the
+// same path on every run: the Session header shows the path, and a random
+// temp name changes its width, which can wrap the header.
+function fixed(): { parent: string } {
   const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
-  return tempRepoWith(
-    "shop",
-    {
-      ".scratch/login/spec.md": "# Login\n",
-      ".scratch/login/issues/01-form.md": ticket("01", "Login form", "None"),
-      ".scratch/login/issues/02-cookie.md": ticket("02", "Session cookie", "01"),
-    },
-    path.join(tmpdir(), "fh-visual", slug),
-  );
-}
-
-async function open(page: Page, fh: Fh, repo: string) {
-  await page.goto(fh.launchURL);
-  await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
-  const projects = page.getByRole("region", { name: "Projects" });
-  await projects.getByRole("button", { name: "+ Add Project" }).click();
-  await projects.getByLabel("Path to a git repository").fill(repo);
-  await projects.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(projects).toContainText("main tree");
+  return { parent: path.join(tmpdir(), "fh-visual", slug) };
 }
 
 // Text that changes between machines or runs: times and temp paths.
@@ -51,7 +31,7 @@ for (const scheme of ["light", "dark"] as const) {
     test("Software factory board", async ({ page }) => {
       const fh = await Fh.start({ ghPRs: [] });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         await page.getByRole("tab", { name: "Software factory" }).click();
         await expect(page.locator('.column[aria-label="Tickets"]')).toContainText("2 tickets");
         await expect(page).toHaveScreenshot(`board-${scheme}.png`, { mask: dynamic(page) });
@@ -60,10 +40,91 @@ for (const scheme of ["light", "dark"] as const) {
       }
     });
 
+    // The last read (ADR 0015, #272): the first visit's loading state on both
+    // tabs, the Refresh button while a read runs, and the note after a failed
+    // read. Animations are off in a pixel test, so the Refresh button shows
+    // its colour here, not its pulse.
+    test("Software factory loading, then Refresh while a read runs", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        await open(page, fh, shopRepo(fixed()));
+        const reads = await Reads.of(page, boardReads);
+        reads.hold();
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        const board = page.getByRole("region", { name: "Software factory" });
+        await expect(board.getByRole("status")).toBeVisible();
+        await expect(page).toHaveScreenshot(`board-loading-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+
+        reads.release();
+        await expect(page.locator('.column[aria-label="Tickets"]')).toContainText("2 tickets");
+        const refresh = board.getByRole("button", { name: "Refresh" });
+        await expect(refresh).toHaveAttribute("aria-busy", "false");
+        reads.hold();
+        await refresh.click();
+        await expect(refresh).toHaveAttribute("aria-busy", "true");
+        await page.mouse.move(0, 0); // off the button: no hover or focus look
+        await refresh.blur();
+        await expect(page).toHaveScreenshot(`board-reading-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+        reads.release();
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    test("Software factory after a failed read", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        await page.clock.install();
+        await open(page, fh, shopRepo(fixed()));
+        const reads = await Reads.of(page, boardReads);
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        await expect(page.locator('.column[aria-label="Tickets"]')).toContainText("2 tickets");
+        reads.failing = true;
+        await threePolls(page);
+        await expect(page.getByRole("region", { name: "Software factory" })).toContainText(
+          "Last read 3 min ago",
+        );
+        await expect(page).toHaveScreenshot(`board-stale-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    test("Roadmap loading, then after a failed read", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        await page.clock.install();
+        await open(page, fh, shopRepo(fixed()));
+        const reads = await Reads.of(page, roadmapReads);
+        reads.hold();
+        await page.getByRole("tab", { name: "Roadmap" }).click();
+        const roadmap = page.getByRole("region", { name: "Roadmap" });
+        await expect(roadmap.getByRole("status")).toBeVisible();
+        await expect(page).toHaveScreenshot(`roadmap-loading-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+
+        reads.release();
+        await expect(roadmap.getByRole("listitem").filter({ hasText: "Login" })).toBeVisible();
+        reads.failing = true;
+        await threePolls(page);
+        await expect(roadmap).toContainText("Last read 3 min ago");
+        await expect(page).toHaveScreenshot(`roadmap-stale-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
     test("Switcher with results by number", async ({ page }) => {
       const fh = await Fh.start({ ghPRs: [] });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         await page.getByRole("tab", { name: "Software factory" }).click();
         await expect(page.locator('.column[aria-label="Tickets"]')).toContainText("2 tickets");
         await page.keyboard.press("ControlOrMeta+k");
@@ -271,7 +332,7 @@ for (const scheme of ["light", "dark"] as const) {
     test("Feature detail", async ({ page }) => {
       const fh = await Fh.start({ ghPRs: [] });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         await page.getByRole("tab", { name: "Software factory" }).click();
         await page
           .locator('.column[aria-label="Tickets"]')
@@ -417,7 +478,7 @@ for (const scheme of ["light", "dark"] as const) {
         },
       });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         await page.getByRole("button", { name: "+ New Session" }).click();
         const form = page.getByRole("form", { name: "New Session" });
         await form.getByRole("radio", { name: /main/ }).check();
@@ -440,7 +501,7 @@ for (const scheme of ["light", "dark"] as const) {
       try {
         await page.goto(fh.launchURL);
         await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
-        await startWithAgentWorktrees(page, shopRepo());
+        await startWithAgentWorktrees(page, shopRepo(fixed()));
         const sessions = page.getByRole("region", { name: "Sessions" });
         await expect(sessions.locator(".srow .state")).toHaveText("Idle");
         await sessions.getByRole("button", { name: /2 Agent worktrees/ }).click();
@@ -457,7 +518,7 @@ for (const scheme of ["light", "dark"] as const) {
     test("Projects rail with the Add Project form", async ({ page }) => {
       const fh = await Fh.start({ ghPRs: [] });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         const projects = page.getByRole("region", { name: "Projects" });
         await projects.getByRole("button", { name: "+ Add Project" }).click();
         await expect(projects.getByRole("form", { name: "Add Project" })).toBeVisible();
@@ -477,7 +538,7 @@ for (const scheme of ["light", "dark"] as const) {
         brew: true, // the banner with its Update button (#391)
       });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         await expect(page.getByRole("status", { name: "Update notice" })).toBeVisible();
         await expect(page).toHaveScreenshot(`update-notice-${scheme}.png`, { mask: dynamic(page) });
       } finally {

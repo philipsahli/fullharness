@@ -184,6 +184,10 @@ _Avoid_: timeline, backlog, plan
 One of Now, Next or Later. For a Feature with a Spec it is recorded on the Spec in the Issue tracker; an Idea's group exists only in fullharness.
 _Avoid_: bucket, column, priority, lane
 
+**Last read**:
+The board of a Project, or the Roadmap, as fullharness last got it from the Issue tracker, together with the time that answer arrived.
+_Avoid_: stale board, cached board, snapshot (Stale is for an Assessment)
+
 **Readiness**:
 Whether a Spec and its Tickets can be handed to `/implement-spec` and left to run: either Ready or Not ready, decided by fixed checks.
 _Avoid_: score, quality, health, "plan" (say Spec and its Tickets)

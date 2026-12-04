@@ -32,6 +32,24 @@ Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-b
 
 While a Session is Starting, Working or Waiting, or an Autopilot turn runs, **Quit fh** and Cmd+Q first show the window with a list of them; fh quits when you pick **Quit**. With nothing running it quits at once. Ctrl+C in the terminal that started the app never asks.
 
+## Addresses
+
+Each screen of fh has an Address, which the address bar shows. Back and Forward move between the screens you saw, and a reload stays on the same screen.
+
+| Screen | Address |
+|---|---|
+| The Session list | `/` |
+| One Session | `/sessions/<id>` |
+| The Board of one Project | `/board/<project>` |
+| One Feature on the Board | `/board/<project>/<number>`, with `?ticket=<number>` for a highlighted Ticket |
+| Roadmap, Loop, Inbox | `/roadmap`, `/loop`, `/inbox` |
+
+`<project>` is the Project's folder name. When two Projects have the same folder name, the one added later gets `~` and six characters from its path, such as `shop~3f9a1c`.
+
+You can copy an Address into another tab of the same browser while fh runs. Opening one from outside fh, such as from a terminal, does not work yet. Dialogs, such as ⌘K or Merge, have no Address: Back never opens one again.
+
+When an Address names a Session, Project or Feature that is gone, fh says so and links back to its list.
+
 ## Configuration
 
 `scan_folder` suggestions go two levels deep, so both `~/work/<name>` and `~/work/<org>/<name>` show up. fh never adds a Project on its own.
@@ -199,8 +217,16 @@ For GitHub, fh reads issues, labels, sub-issues, blocking links and PRs through 
 - Each Ticket row lists its PRs, newest first, each with its PR state and checks, or **No PR yet**.
 - fh reads the 500 most recent PRs, so a long-closed Ticket's old PR may not show.
 - fh reuses a Project's GitHub results for 50 seconds, so several tabs share one `gh` call.
+- Results between 50 seconds and 5 minutes old still show at once on the board and the Roadmap.
+- fh then reads GitHub again in the background. The next read of the board shows the new results.
+- Past 5 minutes the board waits for GitHub.
 - fh reads PRs for the Session headers in the background, so a turn end never waits on GitHub.
 - **Refresh** reads GitHub again at once, PRs included.
+- fh keeps the last board of each Project while the page is open ([ADR 0015](adr/0015-board-and-roadmap-show-the-last-read-then-update.md)). When you come back to the tab or to a Project, that board shows at once and fh reads it again in the background.
+- The board can be up to 2 minutes behind GitHub. Press **Refresh** to read now.
+- **Refresh** pulses while a read runs. The board stays as it is until the new one arrives.
+- The first time you open a Project's board after loading the page, placeholders show until the board arrives.
+- When a read fails, the board stays and a note says how old it is: **Last read 3 min ago**. fh reads again every minute.
 
 A local markdown Project with a GitHub remote gets its PRs the same way, matched by branch `<N>-<slug>…`.
 
@@ -283,6 +309,9 @@ The **Roadmap** tab shows the Features of all Projects in three groups, Now, Nex
 - The ← and → buttons on a card move the Feature to the group before or after.
 - fh writes the group to the Spec: the label `roadmap:now`, `roadmap:next` or `roadmap:later` on GitHub, or the `**Roadmap:**` line in `spec.md` for local markdown.
 - Each card shows the Feature's Autopilot status. Autopilot works only on Features in Now.
+- Like the board, the Roadmap from your last visit shows at once when you come back to the tab, and fh reads it again in the background.
+- The first time you open the Roadmap after loading the page, placeholders show in the three groups until it arrives.
+- When a read fails, the Roadmap stays and a note says how old it is.
 
 ### Autopilot
 

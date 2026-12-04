@@ -19,7 +19,8 @@
        quitWarning ..................... Quit.tsx, Running.tsx
        updateBanner, updateDialog ...... Update.tsx
        openUiPaths ..................... Projects.tsx
-       showVersion, openFromHash ....... App.tsx (version line; the app has no hash routes yet, #455)
+       showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
+       renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
      Not built in web/src yet: openCloseSpec, openReopenSpec (#297), openReview (#331),
      openCloseParent (#346), gitGraph in the Merge PR #N item (#292),
      the Worktree panel in renderSession (#45, #452).
@@ -226,6 +227,11 @@ tr:last-child td { border-bottom: 0; }
 .stage.shipped { color: var(--good); } .stage.review { color: var(--accent); } .stage.implementing { color: var(--working); background: var(--working-soft); }
 .stage.startable { color: var(--on-accent); background: var(--accent); }
 .empty-note { padding: 14px 18px; color: var(--muted); }
+/* An Address whose target is gone (#497): Missing.tsx, .mhead-empty in styles.css. */
+.mhead-empty { padding: 18px; }
+.mhead-empty h2 { font-family: var(--f-display); font-size: 19px; letter-spacing: -0.01em; margin: 0 0 6px; }
+.mhead-empty p { color: var(--muted); margin: 0 0 6px; }
+.mhead-empty a { color: var(--accent); }
 /* Needs triage (#180): the Untriaged issues, at the top of the Idea column. */
 .triage { border: 1px dashed var(--line); background: var(--surface); border-radius: 8px; padding: 7px 9px; display: grid; gap: 6px; }
 .triage-head { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--fg); text-align: left; cursor: pointer; }
@@ -456,6 +462,11 @@ td a:focus-visible, .ext:focus-visible { outline: 2px solid var(--accent); outli
 .skel { background: linear-gradient(90deg, var(--sunken), var(--bg), var(--sunken)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 8px; height: 64px; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+/* ADR 0015: the Refresh button pulses while a read runs; a failed read keeps the last read on screen under a note with its age. */
+.btn[aria-busy="true"] { border-color: var(--working); color: var(--working); animation: pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .btn[aria-busy="true"] { animation: none; } }
+.notice.bad { border-left: 3px solid var(--bad); }
+.notice.stale-note { margin: 12px 18px 0; }
 .errbox { margin: 18px; border: 1px solid var(--bad); border-radius: 10px; padding: 14px 16px; display: grid; gap: 8px; max-width: 64ch; }
 .errbox strong { color: var(--bad); }
 .errbox pre { margin: 0; font-family: var(--f-mono); font-size: 12px; color: var(--muted); white-space: pre-wrap; }
@@ -1126,7 +1137,7 @@ button.rv-chip:hover { box-shadow: inset 0 0 0 1px var(--c), 0 0 12px -2px var(-
 
 <p class="mock-note"><strong>fullharness (fh) — design mockup, factory first.</strong> <span>All Projects, Sessions and issues are example data. Start on the Software factory board, open a Feature to follow each Ticket from Session to PR, checks and merge, then open a Session from the rail. Press ⌘K / Ctrl+K to jump.</span>
   <label>Show state <select class="demo" id="demo">
-    <option value="">Normal</option><option value="loading">Board loading</option><option value="error">Tracker read failed</option><option value="lost">Connection lost</option><option value="restarted">fh restarted</option><option value="apflow">Autopilot: play status changes</option><option value="rmfail">Roadmap: the next move fails</option><option value="nospecs">No Specs, 7 issues need triage</option><option value="sp-reject">Inbox: Reject a Spec, note open</option><option value="sp-changes">Inbox: Request changes, note open</option><option value="sp-shot">Inbox: a screenshot at full size</option><option value="sp-approved">Inbox: after Approve and Looks good</option><option value="sp-rejected">Inbox: after Reject and Request changes</option><option value="sp-back">Inbox: Screenshot review back with a new screenshot</option><option value="sp-paths">Projects: edit UI paths</option><option value="mg-update">Inbox: Update branch done, checks running</option><option value="mg-fixed">Inbox: after Ask the Agent to fix</option><option value="mg-row">Feature page: Update branch on a behind PR</option><option value="mg-closes">Merge dialog: Merging closes #10</option><option value="mg-also">Merge dialog: Also close #16</option><option value="mg-fail">Merge dialog: gh's error</option><option value="mg-ok">Merge dialog: merged, Close Session offered</option><option value="cs-dlg">Close Spec dialog</option><option value="cs-ok">Close Spec dialog: closed, retro started</option><option value="rs-dlg">Reopen Spec dialog</option><option value="rv-feature">Review: Feature page, Review in place of Implement spec</option><option value="rv-noskill">Review: no Agent has code-review, Review off</option><option value="rv-dlg">Review dialog: PR #21, queued to its Session</option><option value="rv-dlg-wt">Review dialog: PR #28, fh creates a Worktree</option><option value="rv-dlg-feat">Review dialog: the whole Feature, Spec #4</option><option value="rv-running">Findings card: Reviewing…</option><option value="rv-play">Findings card: play Reviewing… to findings</option><option value="rv-findings">Findings card: 3 findings, Post to PR</option><option value="rv-posted">Findings card: Posted</option><option value="rv-fixed">Findings card: after Ask the Agent to fix</option><option value="rv-stale">Findings card: Stale, Review again</option><option value="rv-nofile">Findings card: no findings file</option><option value="rv-spec">Findings card: Post to Spec on a Feature</option><option value="rv-session">Worktree panel: Review for the Session's PR</option><option value="rv-inbox">Inbox: Review on Merge PR #27 and #28</option><option value="rv-merge-none">Merge dialog: Review, No findings</option><option value="rv-merge-n">Merge dialog: Review, 3 findings</option><option value="rv-merge-not">Merge dialog: Review, Not reviewed</option><option value="rv-merge-stale">Merge dialog: Review, Stale</option><option value="ver-beta">Version: a beta release, at the foot of the rail</option><option value="ver-dev">Version: a source build</option>
+    <option value="">Normal</option><option value="loading">Board loading</option><option value="rm-loading">Roadmap loading</option><option value="reading">Board: Refresh pulses while a read runs</option><option value="stale">Board: read failed, last read 3 min ago</option><option value="rm-stale">Roadmap: read failed, last read 3 min ago</option><option value="error">Tracker read failed</option><option value="lost">Connection lost</option><option value="restarted">fh restarted</option><option value="apflow">Autopilot: play status changes</option><option value="rmfail">Roadmap: the next move fails</option><option value="nospecs">No Specs, 7 issues need triage</option><option value="sp-reject">Inbox: Reject a Spec, note open</option><option value="sp-changes">Inbox: Request changes, note open</option><option value="sp-shot">Inbox: a screenshot at full size</option><option value="sp-approved">Inbox: after Approve and Looks good</option><option value="sp-rejected">Inbox: after Reject and Request changes</option><option value="sp-back">Inbox: Screenshot review back with a new screenshot</option><option value="sp-paths">Projects: edit UI paths</option><option value="mg-update">Inbox: Update branch done, checks running</option><option value="mg-fixed">Inbox: after Ask the Agent to fix</option><option value="mg-row">Feature page: Update branch on a behind PR</option><option value="mg-closes">Merge dialog: Merging closes #10</option><option value="mg-also">Merge dialog: Also close #16</option><option value="mg-fail">Merge dialog: gh's error</option><option value="mg-ok">Merge dialog: merged, Close Session offered</option><option value="cs-dlg">Close Spec dialog</option><option value="cs-ok">Close Spec dialog: closed, retro started</option><option value="rs-dlg">Reopen Spec dialog</option><option value="rv-feature">Review: Feature page, Review in place of Implement spec</option><option value="rv-noskill">Review: no Agent has code-review, Review off</option><option value="rv-dlg">Review dialog: PR #21, queued to its Session</option><option value="rv-dlg-wt">Review dialog: PR #28, fh creates a Worktree</option><option value="rv-dlg-feat">Review dialog: the whole Feature, Spec #4</option><option value="rv-running">Findings card: Reviewing…</option><option value="rv-play">Findings card: play Reviewing… to findings</option><option value="rv-findings">Findings card: 3 findings, Post to PR</option><option value="rv-posted">Findings card: Posted</option><option value="rv-fixed">Findings card: after Ask the Agent to fix</option><option value="rv-stale">Findings card: Stale, Review again</option><option value="rv-nofile">Findings card: no findings file</option><option value="rv-spec">Findings card: Post to Spec on a Feature</option><option value="rv-session">Worktree panel: Review for the Session's PR</option><option value="rv-inbox">Inbox: Review on Merge PR #27 and #28</option><option value="rv-merge-none">Merge dialog: Review, No findings</option><option value="rv-merge-n">Merge dialog: Review, 3 findings</option><option value="rv-merge-not">Merge dialog: Review, Not reviewed</option><option value="rv-merge-stale">Merge dialog: Review, Stale</option><option value="ver-beta">Version: a beta release, at the foot of the rail</option><option value="ver-dev">Version: a source build</option>
   </select></label>
   <span class="browser-tab" id="browser-tab" title="The browser tab: the Waiting indicator and the Waiting count (#251). Answer a Waiting Session to see them change."><img id="browser-tab-icon" alt="" src="../../web/public/favicon.svg"><span id="browser-tab-title">fullharness</span></span></p>
 
@@ -1698,7 +1709,7 @@ function renderFactory() {
   const p = proj(ui.factoryProject);
   const chips = projects.map(x => `<button class="pchip" data-fproj="${x.id}" aria-pressed="${x.id === p.id}">${x.name}<small>${x.tracker ?? "set up tracker"}</small></button>`).join("");
   const head = `<div class="fhead">${chips}<button class="btn" data-fileidea="1" style="margin-left:auto">File an Idea</button><button class="btn primary" data-grill="1" style="margin-left:0">Grill new idea</button></div>`;
-  if (ui.demo === "loading") return $("#main").innerHTML = head + `<div class="board-wrap"><div class="board">${STAGES.map(([st]) => `<div class="col"><h4><span>${st}</span></h4><div class="col-body"><div class="skel"></div></div></div>`).join("")}</div></div><p class="empty-note" role="status">Reading Issues from GitHub…</p>`;
+  if (ui.demo === "loading") return $("#main").innerHTML = head + `<div class="board-wrap"><div class="board">${STAGES.map(([st]) => `<div class="col"><h4><span>${st}</span></h4><div class="col-body"><div class="skel"></div></div></div>`).join("")}</div></div><p class="empty-note" role="status">Reading the Issue tracker…</p>`;
   if (ui.demo === "error") return $("#main").innerHTML = head + `<div class="errbox" role="alert"><strong>Couldn't read ${p.name}'s Issue tracker</strong>
     <pre>gh: HTTP 401: Bad credentials (https://api.github.com/graphql)</pre>
     <span>Log in again with <code>gh auth login</code> in a terminal, then retry. The board shows the last good read from 6 min ago until then.</span>
@@ -1719,7 +1730,10 @@ function renderFactory() {
     const empty = st === "Idea" ? `<p class="hint" style="margin:4px">No Ideas yet: start one with Grill new idea.</p>` : `<p class="hint" style="margin:4px">—</p>`;
     return `<div class="col"><h4><span>${st}</span><span class="skill">${skill}</span></h4><div class="col-body">${top + (fs.map(featCard).join("") || empty)}</div></div>`;
   }).join("");
-  $("#main").innerHTML = head + apLegend() + note + `<div class="board-wrap"><div class="board">${cols}</div></div><p class="empty-note">Open a Feature to follow each Ticket from Session to PR, checks and merge. Read 40 s ago · <button class="btn small" data-toast="Board read again">Refresh</button></p>`;
+  /* ADR 0015: the board from the last read stays on screen while a read runs (Refresh pulses) and after one fails (the note says how old it is). */
+  const reading = ui.demo === "reading", stale = ui.demo === "stale";
+  const staleNote = stale ? `<p class="notice bad stale-note">Couldn't read the board. Last read 3 min ago. fh tries again in a minute.</p>` : "";
+  $("#main").innerHTML = head + apLegend() + staleNote + note + `<div class="board-wrap"><div class="board">${cols}</div></div><p class="empty-note">Open a Feature to follow each Ticket from Session to PR, checks and merge. Read ${stale ? "3 min" : "40 s"} ago · <button class="btn small" aria-busy="${reading}" data-toast="Board read again">Refresh</button></p>`;
 }
 
 /* ---------- Feature page ---------- */
@@ -1811,11 +1825,14 @@ function renderRoadmap() {
   const chips = `<button class="pchip" data-rmproj="" aria-pressed="${!filt}">All Projects</button>` +
     projects.filter(p => p.tracker).map(p => `<button class="pchip" data-rmproj="${p.id}" aria-pressed="${filt === p.id}">${p.name}<small>${p.tracker}</small></button>`).join("");
   $("#main").innerHTML = `<div class="mhead"><h2>Roadmap</h2><span class="crumb">Every Feature with a Spec, across all Projects. ← and → move a Feature to another Roadmap group and save it on the Spec at once: a roadmap:* label on GitHub, the Roadmap: line in spec.md on local markdown. Autopilot works only on Features in Now.</span></div>
-    <div class="fhead">${chips}</div>
+    ${ui.demo === "rm-stale" ? `<p class="notice bad stale-note">Couldn't read the Roadmap. Last read 3 min ago. fh tries again in a minute.</p>` : ""}
+    ${ui.demo === "rm-loading" ? "" : `<div class="fhead">${chips}</div>`}
     <div class="roadmap">${groups.map(([g, label, hint], gi) => {
+      /* ADR 0015: the first visit, before the first read arrives. */
+      if (ui.demo === "rm-loading") return `<section class="rcol" aria-label="${label}"><h4><span>${label}</span></h4><div class="rlist"><div class="skel"></div></div></section>`;
       const items = all[g].filter(([p]) => !filt || p === filt);
       return `<section class="rcol" data-group="${g}" aria-label="${label}"><h4><span>${label}${hint ? ` <small class="rhint">· ${hint}</small>` : ""}</span><span class="bd">${items.length}</span></h4><ol class="rlist">${items.map(([p, f, ng]) => rCard(p, f, g, gi, ng)).join("") || `<li class="rempty">No Features in ${label}</li>`}</ol></section>`;
-    }).join("")}</div>`;
+    }).join("")}</div>${ui.demo === "rm-loading" ? `<p class="empty-note" role="status">Reading every Project's Issue tracker…</p>` : ""}`;
   rmFlip();
 }
 function rCard(pid, fid, g, gi, nogroup) {
@@ -1895,9 +1912,9 @@ function renderInbox() {
 function render() {
   const banner = { lost: ["Connection to fh lost. Reconnecting…", ""], restarted: ["fh restarted. This tab shows old data.", `<button class="btn small" data-demo-clear="1">Reload</button>`] }[ui.demo];
   $("#banner").innerHTML = banner ? `<div class="banner" role="status">${banner[0]}${banner[1]}</div>` : ui.demo.startsWith("app-update") ? updateBanner() : "";
-  ({ factory: renderFactory, feature: renderFeature, sessions: renderSession, roadmap: renderRoadmap, loop: renderLoop, inbox: renderInbox })[ui.view]();
+  ({ factory: renderFactory, feature: renderFeature, sessions: renderSession, roadmap: renderRoadmap, loop: renderLoop, inbox: renderInbox, missing: renderMissing })[ui.view]();
   $("#shell").dataset.view = ui.view;
-  const tab = ui.view === "feature" ? "factory" : ui.view;
+  const tab = ui.view === "feature" ? "factory" : ui.view === "missing" ? ui.missing.tab : ui.view;
   document.querySelectorAll(".tab").forEach(t => { t.setAttribute("aria-selected", t.dataset.view === tab); t.tabIndex = t.dataset.view === tab ? 0 : -1; });
   renderRail();
 }
@@ -3540,15 +3557,27 @@ document.addEventListener("keydown", e => {
     ui.view = n.dataset.view; render(); n.focus(); e.preventDefault();
   }
 });
-$("#demo").addEventListener("change", e => { ui.demo = e.target.value; if (ui.demo === "loading" || ui.demo === "error" || ui.demo === "nospecs") ui.view = "factory"; if (ui.demo === "rmfail") ui.view = "roadmap"; render(); });
+$("#demo").addEventListener("change", e => { ui.demo = e.target.value; if (["loading", "error", "nospecs", "reading", "stale"].includes(ui.demo)) ui.view = "factory"; if (["rmfail", "rm-loading", "rm-stale"].includes(ui.demo)) ui.view = "roadmap"; render(); });
 // Deep links, so the landing page's buttons can open a screen in its demo frame:
 // #factory, #roadmap, #loop, #inbox, #feature/<Feature id>, #session/<Session id>.
 // An unknown hash or id changes nothing.
+// renderMissing: the app's Missing.tsx. An Address names a Session or a
+// Feature that is gone; try #session/gone or #feature/gone.
+function renderMissing() {
+  const m = ui.missing;
+  $("#main").innerHTML = `<div class="mhead-empty" role="status"><h2>${esc(m.title)}</h2><p>${esc(m.text)}</p><p><a href="${m.href}">${esc(m.back)}</a></p></div>`;
+}
 function openFromHash() {
   const [kind, id] = location.hash.slice(1).split("/");
   if (kind === "factory" || kind === "roadmap" || kind === "loop" || kind === "inbox") { ui.view = kind; closeOverlay(); render(); return true; }
   if (kind === "feature" && feat(id)) { openFeature(id); return true; }
   if (kind === "session" && sess(id)) { go(id); return true; }
+  const p = proj(ui.factoryProject);
+  const gone = {
+    session: { tab: "sessions", title: "Session not found", text: `fh has no Session ${id}.`, back: "Back to the Session list", href: "#session/" + ui.current },
+    feature: { tab: "factory", title: "Feature not found", text: `${p ? p.name : "This Project"} has no Feature ${id}.`, back: `Back to the board of ${p ? p.name : "this Project"}`, href: "#factory" },
+  }[kind];
+  if (gone && id) { ui.view = "missing"; ui.missing = gone; closeOverlay(); render(); return true; }
   return false;
 }
 if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");
