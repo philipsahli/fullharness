@@ -73,7 +73,7 @@ func (n *notifier) enteredWaiting(sum session.Summary, what string, viewed bool)
 		n.srv.Broadcast(map[string]any{"type": "notify", "session": sum.ID, "title": title, "body": what})
 		return
 	}
-	go n.native(title, what)
+	go n.native(sum.ID, title, what)
 }
 
 // throughApp hands note to the macOS app.
@@ -87,18 +87,18 @@ func (n *notifier) throughApp(note Notification) {
 	// their choice, so it is said once, not once per Notification. fh goes
 	// on asking the app, because the user can allow them at any time.
 	n.showFailed.Do(func() {
-		n.log.Info("fh could not show a Notification, and says so only once; if you refused them, allow fh in System Settings > Notifications", "err", err)
+		n.log.Warn("fh could not show a Notification, and says so only once; if you refused them, allow fh in System Settings > Notifications", "session", note.Session, "err", err)
 	})
 	n.log.Debug("the app did not show a Notification", "session", note.Session, "err", err)
 }
 
 // native shows a macOS notification with osascript.
-func (n *notifier) native(title, body string) {
+func (n *notifier) native(session, title, body string) {
 	script := "display notification " + appleString(body) + " with title " + appleString(title)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if out, err := exec.CommandContext(ctx, "osascript", "-e", script).CombinedOutput(); err != nil {
-		n.log.Info("native notification failed", "err", err, "output", strings.TrimSpace(string(out)))
+		n.log.Warn("native notification failed", "session", session, "err", err, "output", strings.TrimSpace(string(out)))
 	}
 }
 

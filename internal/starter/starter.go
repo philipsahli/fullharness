@@ -208,11 +208,11 @@ func (s *Starter) createWorktree(repo, branch string) (string, error) {
 	}
 	if _, err := worktree.Create(repo, branch); err != nil {
 		if rmErr := s.State.RemoveWorktree(path); rmErr != nil {
-			s.Log.Info("forget failed worktree", "path", path, "err", rmErr)
+			s.Log.Warn("forget failed worktree", "project", repo, "path", path, "err", rmErr)
 		}
 		return "", err
 	}
-	s.Log.Info("worktree created", "path", path)
+	s.Log.Info("worktree created", "project", repo, "path", path)
 	s.Projects.Refresh()
 	return path, nil
 }
