@@ -25,40 +25,60 @@ import { openExternal, useExternalLinks } from "./external";
 import { useInAppWindow, useOpenSessionFromApp } from "./appWindow";
 import { QuitWarning } from "./Quit";
 import { UpdateBanner } from "./Update";
+import {
+  findProject,
+  navigate,
+  projectKey,
+  toAddress,
+  useRoute,
+  type Route,
+  type View,
+} from "./navigation";
+import { Missing } from "./Missing";
 
 // The header tabs in screen order: the header renders them from this list,
-// ArrowLeft/ArrowRight step through it, and View comes from it, so a new
-// view is one line here.
-const tabs = [
+// and ArrowLeft/ArrowRight step through it. A new view is a line here and a
+// View and Address in navigation.ts.
+const tabs: { view: View; label: string }[] = [
   { view: "sessions", label: "Sessions" },
   { view: "factory", label: "Software factory" },
   { view: "roadmap", label: "Roadmap" },
   { view: "loop", label: "Loop" },
   { view: "inbox", label: "Inbox" },
-] as const;
-type View = (typeof tabs)[number]["view"];
+];
 const views = tabs.map((t) => t.view);
 
 export function App() {
-  const [view, setView] = useState<View>("sessions");
-  // What the Sessions view shows: the New Session dialog, or a Session.
-  const [opened, setOpened] = useState<"new" | string | undefined>();
-  // A board button's prefill for the New Session dialog (#13).
-  const [startFrom, setStartFrom] = useState<StartFrom | undefined>();
+  // The screen comes from the Address (navigation.ts); every move between
+  // screens is a navigate.
+  const route = useRoute();
+  const view = route.view;
+  const session = route.view === "sessions" ? route.session : undefined;
+  // The last Session shown: the rail keeps it marked on other tabs, and the
+  // Sessions tab goes back to it.
+  // State adjusted during render, as React's docs do for derived state.
+  const [lastSession, setLastSession] = useState<string | undefined>();
+  if (route.view === "sessions" && session !== lastSession) setLastSession(session);
+  // The New Session form has no Address, like a dialog: it shows on the
+  // Session list's Address and closes when the Address changes. from is a
+  // board button's prefill (#13).
+  const [newForm, setNewForm] = useState<{ from?: StartFrom } | undefined>();
+  if (newForm && toAddress(route) !== toAddress({ view: "sessions" })) setNewForm(undefined);
   const newSession = (from?: StartFrom) => {
-    setStartFrom(from);
-    setView("sessions");
-    setOpened("new");
+    navigate({ view: "sessions" });
+    setNewForm({ from });
   };
+  // A Session just started shows once fh sends it, without the
+  // missing-Session message before that.
+  const [started, setStarted] = useState<string | undefined>();
   const [notifyPermission, setNotifyPermission] = useState(() =>
     "Notification" in window ? Notification.permission : "denied",
   );
   // A Session started Waiting while nobody looks at it. Every open tab shows
   // it; the tag makes the browser keep one per Session, not one per tab.
   // A click on a Notification shows its Session.
-  const openSession = useCallback((session: string) => {
-    setView("sessions");
-    setOpened(session);
+  const openSession = useCallback((id: string) => {
+    navigate({ view: "sessions", session: id });
   }, []);
   const showNotification = useCallback(
     (n: Notify) => {
@@ -86,21 +106,48 @@ export function App() {
   const roadmaps = useLastReads<RoadmapData>();
 
   const [switcher, setSwitcher] = useState(false);
-  // A Feature the Roadmap's Open, or a Ticket a Switcher pick, asked the
-  // board to show. Picking a tab yourself drops it, so the board opens as
-  // you left it. The board reads focus only when it mounts, so each new
-  // focus remounts it (focusKey), even when the board is already shown.
-  const [focus, setFocus] = useState<BoardFocus | undefined>();
-  const [focusKey, setFocusKey] = useState(0);
+  const snapshot = conn.status === "open" ? conn.snapshot : undefined;
+  const projects = snapshot?.projects;
+  // showOnBoard shows a Project's board, a Feature, or a Ticket's row in
+  // it. Another Ticket of the Feature already shown replaces the history
+  // entry instead of adding one.
   const showOnBoard = (f: BoardFocus) => {
-    setFocus(f);
-    setFocusKey((n) => n + 1);
-    setView("factory");
+    const to: Route = {
+      view: "factory",
+      project: projectKey(projects ?? [], f.project),
+      feature: f.feature,
+      ticket: f.ticket,
+      triage: f.triage,
+    };
+    const sameFeature =
+      route.view === "factory" &&
+      !!f.feature &&
+      route.project === to.project &&
+      route.feature === f.feature;
+    navigate(to, { replace: sameFeature });
   };
+  // A tab goes to its screen as you left it: the Sessions tab to the last
+  // Session, the Software factory to the last picked Project's board.
   const pickTab = (v: View) => {
-    setFocus(undefined);
-    setView(v);
+    if (v === "sessions") {
+      const exists = !!snapshot?.sessions.some((s) => s.id === lastSession);
+      navigate(exists ? { view: "sessions", session: lastSession } : { view: "sessions" });
+    } else if (v === "factory") {
+      const p = projects && boardProject(projects);
+      navigate(p ? { view: "factory", project: projectKey(projects, p.path) } : { view: v });
+    } else {
+      navigate({ view: v });
+    }
   };
+  // /board names no Project; once the Projects are known it names the one
+  // the board shows, so a reload or a copied Address shows that board.
+  const bare = route.view === "factory" && !route.project;
+  const shown = bare && projects ? boardProject(projects) : undefined;
+  useEffect(() => {
+    if (shown && projects) {
+      navigate({ view: "factory", project: projectKey(projects, shown.path) }, { replace: true });
+    }
+  }, [shown, projects]);
   // ARIA tabs pattern: arrows select the next/previous tab, wrapping at the
   // ends, and focus follows because only the selected tab is focusable.
   const onTabKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -123,7 +170,7 @@ export function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const snapshot = conn.status === "open" ? conn.snapshot : undefined;
+  if (started && snapshot?.sessions.some((s) => s.id === started)) setStarted(undefined);
   const inboxCount =
     (snapshot?.inbox.length ?? 0) +
     awaitingUser(snapshot?.autopilot ?? []).length +
@@ -182,10 +229,7 @@ export function App() {
           sessions={snapshot.sessions}
           projects={snapshot.projects}
           boardProject={boardProject(snapshot.projects)}
-          onOpen={(id) => {
-            setView("sessions");
-            setOpened(id);
-          }}
+          onOpen={openSession}
           onOpenResult={(r) => {
             const o = r.opens;
             if (o.place === "github") {
@@ -206,11 +250,8 @@ export function App() {
             <SessionList
               sessions={snapshot.sessions}
               projects={snapshot.projects}
-              current={opened}
-              onOpen={(id) => {
-                setView("sessions");
-                setOpened(id);
-              }}
+              current={newForm ? "new" : (session ?? lastSession)}
+              onOpen={openSession}
               onNew={() => newSession()}
             />
           )}
@@ -219,20 +260,7 @@ export function App() {
         </nav>
         <main className="main" role="tabpanel" aria-labelledby={`tab-${view}`}>
           {view === "sessions" && sessionsView()}
-          {view === "factory" && snapshot && (
-            <Board
-              key={focusKey}
-              projects={snapshot.projects}
-              reads={boards}
-              autopilot={snapshot.autopilot}
-              onStart={newSession}
-              focus={focus}
-              onOpenSession={(id) => {
-                setView("sessions");
-                setOpened(id);
-              }}
-            />
-          )}
+          {view === "factory" && snapshot && boardView()}
           {view === "roadmap" && (
             <Roadmap
               reads={roadmaps}
@@ -254,10 +282,7 @@ export function App() {
               prItems={snapshot.prItems}
               projects={snapshot.projects}
               sessions={snapshot.sessions}
-              onOpen={(id) => {
-                setView("sessions");
-                setOpened(id);
-              }}
+              onOpen={openSession}
               onOpenFeature={(project, feature) => showOnBoard({ project, feature })}
             />
           )}
@@ -270,23 +295,71 @@ export function App() {
   // form keeps its input when an event re-renders App.
   function sessionsView() {
     if (!snapshot) return null;
-    if (opened === "new") {
+    if (newForm) {
+      const { from } = newForm;
       return (
         <NewSession
           // A new prefill starts the form over.
-          key={startFrom ? JSON.stringify(startFrom) : "new"}
+          key={from ? JSON.stringify(from) : "new"}
           projects={snapshot.projects}
           sessions={snapshot.sessions}
-          from={startFrom}
-          onStarted={setOpened}
-          onCancel={() => setOpened(undefined)}
+          from={from}
+          onStarted={(id) => {
+            setStarted(id);
+            openSession(id);
+          }}
+          onCancel={() => setNewForm(undefined)}
         />
       );
     }
-    const session = snapshot.sessions.find((s) => s.id === opened);
-    if (session) return <Conversation session={session} snapshot={snapshot} update={update} />;
+    const shown = snapshot.sessions.find((s) => s.id === session);
+    if (shown) return <Conversation session={shown} snapshot={snapshot} update={update} />;
+    if (session && session !== started) {
+      return (
+        <Missing
+          title="Session not found"
+          text="This Session was closed, or it ran in an earlier launch of fh."
+          back="Back to the Session list"
+          to={{ view: "sessions" }}
+        />
+      );
+    }
     return (
       <Empty title="Sessions" text="Start one with + New Session, or open one from the list." />
+    );
+  }
+
+  function boardView() {
+    if (!snapshot || route.view !== "factory") return null;
+    const key = route.project;
+    const project = key ? findProject(snapshot.projects, key) : undefined;
+    if (key && !project) {
+      return (
+        <Missing
+          title="Project not found"
+          text={`fh has no Project named ${key}.`}
+          back="Back to the Software factory"
+          to={{ view: "factory" }}
+        />
+      );
+    }
+    return (
+      <Board
+        projects={snapshot.projects}
+        reads={boards}
+        autopilot={snapshot.autopilot}
+        onStart={newSession}
+        focus={
+          project && {
+            project: project.path,
+            feature: route.feature,
+            ticket: route.ticket,
+            triage: route.triage,
+          }
+        }
+        onShow={showOnBoard}
+        onOpenSession={openSession}
+      />
     );
   }
 }

@@ -32,6 +32,24 @@ Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-b
 
 While a Session is Starting, Working or Waiting, or an Autopilot turn runs, **Quit fh** and Cmd+Q first show the window with a list of them; fh quits when you pick **Quit**. With nothing running it quits at once. Ctrl+C in the terminal that started the app never asks.
 
+## Addresses
+
+Each screen of fh has an Address, which the address bar shows. Back and Forward move between the screens you saw, and a reload stays on the same screen.
+
+| Screen | Address |
+|---|---|
+| The Session list | `/` |
+| One Session | `/sessions/<id>` |
+| The Board of one Project | `/board/<project>` |
+| One Feature on the Board | `/board/<project>/<number>`, with `?ticket=<number>` for a highlighted Ticket |
+| Roadmap, Loop, Inbox | `/roadmap`, `/loop`, `/inbox` |
+
+`<project>` is the Project's folder name. When two Projects have the same folder name, the one added later gets `~` and six characters from its path, such as `shop~3f9a1c`.
+
+You can copy an Address into another tab of the same browser while fh runs. Opening one from outside fh, such as from a terminal, does not work yet. Dialogs, such as ⌘K or Merge, have no Address: Back never opens one again.
+
+When an Address names a Session, Project or Feature that is gone, fh says so and links back to its list.
+
 ## Configuration
 
 `scan_folder` suggestions go two levels deep, so both `~/work/<name>` and `~/work/<org>/<name>` show up. fh never adds a Project on its own.
@@ -418,6 +436,16 @@ fh records each call in `classifier.jsonl` next to `state.json`: the message, th
 ## Logs
 
 fh logs to the terminal and to `~/.config/fullharness/fh.log`, which it starts over at 10 MB.
+
+The first line of a run is `fh started`, with the `version`, the `commit` and the `build` (`cli`, or `app` for the macOS app), your `os` and `arch`, and the `port` and `dir` in use. Put it in a bug report.
+
+The `level` of a line says how bad it is, so `grep level=ERROR fh.log` lists the failures:
+
+- `ERROR`: something failed and fh gave up on it. An Agent did not start or crashed, Autopilot could not start a Session, fh could not save its state.
+- `WARN`: something failed and fh goes on without it or tries again. An update check failed, a Notification could not be shown.
+- `INFO`: what happened. A cancelled turn and a closed Session are `INFO`.
+
+Every line about one Session has `session=<id>`, and every line about one Project has `project=<path>`.
 
 Each thing you do in fh is one `action` line with its `route`, the `session` it was about, the `status` of the answer and how long it took in `ms`. When it failed, the line also has the `error` the UI showed, including what `git` or `gh` reported, and a status of 500 or above is logged as `level=ERROR`. For example:
 

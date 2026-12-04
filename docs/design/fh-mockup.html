@@ -20,7 +20,8 @@
        quitWarning ..................... Quit.tsx, Running.tsx
        updateBanner, updateDialog ...... Update.tsx
        openUiPaths ..................... Projects.tsx
-       showVersion, openFromHash ....... App.tsx (version line; the app has no hash routes yet, #455)
+       showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
+       renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
      Not built in web/src yet: openCloseSpec, openReopenSpec (#297), openReview (#331),
      openCloseParent (#346), Update branch in the Merge PR #N item (#293), its Review (#331),
      the Conflicts with main item (#295), the Close Spec #N item (#298),
@@ -228,6 +229,11 @@ tr:last-child td { border-bottom: 0; }
 .stage.shipped { color: var(--good); } .stage.review { color: var(--accent); } .stage.implementing { color: var(--working); background: var(--working-soft); }
 .stage.startable { color: var(--on-accent); background: var(--accent); }
 .empty-note { padding: 14px 18px; color: var(--muted); }
+/* An Address whose target is gone (#497): Missing.tsx, .mhead-empty in styles.css. */
+.mhead-empty { padding: 18px; }
+.mhead-empty h2 { font-family: var(--f-display); font-size: 19px; letter-spacing: -0.01em; margin: 0 0 6px; }
+.mhead-empty p { color: var(--muted); margin: 0 0 6px; }
+.mhead-empty a { color: var(--accent); }
 /* Needs triage (#180): the Untriaged issues, at the top of the Idea column. */
 .triage { border: 1px dashed var(--line); background: var(--surface); border-radius: 8px; padding: 7px 9px; display: grid; gap: 6px; }
 .triage-head { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--fg); text-align: left; cursor: pointer; }
@@ -1908,9 +1914,9 @@ function renderInbox() {
 function render() {
   const banner = { lost: ["Connection to fh lost. Reconnecting…", ""], restarted: ["fh restarted. This tab shows old data.", `<button class="btn small" data-demo-clear="1">Reload</button>`] }[ui.demo];
   $("#banner").innerHTML = banner ? `<div class="banner" role="status">${banner[0]}${banner[1]}</div>` : ui.demo.startsWith("app-update") ? updateBanner() : "";
-  ({ factory: renderFactory, feature: renderFeature, sessions: renderSession, roadmap: renderRoadmap, loop: renderLoop, inbox: renderInbox })[ui.view]();
+  ({ factory: renderFactory, feature: renderFeature, sessions: renderSession, roadmap: renderRoadmap, loop: renderLoop, inbox: renderInbox, missing: renderMissing })[ui.view]();
   $("#shell").dataset.view = ui.view;
-  const tab = ui.view === "feature" ? "factory" : ui.view;
+  const tab = ui.view === "feature" ? "factory" : ui.view === "missing" ? ui.missing.tab : ui.view;
   document.querySelectorAll(".tab").forEach(t => { t.setAttribute("aria-selected", t.dataset.view === tab); t.tabIndex = t.dataset.view === tab ? 0 : -1; });
   renderRail();
 }
@@ -3557,11 +3563,23 @@ $("#demo").addEventListener("change", e => { ui.demo = e.target.value; if (["loa
 // Deep links, so the landing page's buttons can open a screen in its demo frame:
 // #factory, #roadmap, #loop, #inbox, #feature/<Feature id>, #session/<Session id>.
 // An unknown hash or id changes nothing.
+// renderMissing: the app's Missing.tsx. An Address names a Session or a
+// Feature that is gone; try #session/gone or #feature/gone.
+function renderMissing() {
+  const m = ui.missing;
+  $("#main").innerHTML = `<div class="mhead-empty" role="status"><h2>${esc(m.title)}</h2><p>${esc(m.text)}</p><p><a href="${m.href}">${esc(m.back)}</a></p></div>`;
+}
 function openFromHash() {
   const [kind, id] = location.hash.slice(1).split("/");
   if (kind === "factory" || kind === "roadmap" || kind === "loop" || kind === "inbox") { ui.view = kind; closeOverlay(); render(); return true; }
   if (kind === "feature" && feat(id)) { openFeature(id); return true; }
   if (kind === "session" && sess(id)) { go(id); return true; }
+  const p = proj(ui.factoryProject);
+  const gone = {
+    session: { tab: "sessions", title: "Session not found", text: `fh has no Session ${id}.`, back: "Back to the Session list", href: "#session/" + ui.current },
+    feature: { tab: "factory", title: "Feature not found", text: `${p ? p.name : "This Project"} has no Feature ${id}.`, back: `Back to the board of ${p ? p.name : "this Project"}`, href: "#factory" },
+  }[kind];
+  if (gone && id) { ui.view = "missing"; ui.missing = gone; closeOverlay(); render(); return true; }
   return false;
 }
 if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");

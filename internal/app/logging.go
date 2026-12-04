@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 )
 
@@ -64,3 +65,19 @@ func (c *cappedFile) Write(p []byte) (int, error) {
 }
 
 func (c *cappedFile) Close() error { return c.f.Close() }
+
+// commit is the git commit this fh was built from, as the Go toolchain
+// stamped it, or "unknown" for a build outside a git checkout (go test,
+// go run of a single file).
+func commit() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	for _, s := range info.Settings {
+		if s.Key == "vcs.revision" && s.Value != "" {
+			return s.Value[:min(12, len(s.Value))]
+		}
+	}
+	return "unknown"
+}
