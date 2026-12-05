@@ -180,8 +180,8 @@ export type AutopilotReason =
   | "autopilot-off"
   | "not-in-now"
   | "updating" // idle: fh is updating, so Autopilot starts no turn
-  // Only on the Inbox's Close Spec #N item (PRItems.tsx): status.Reason
-  // has no such value, because closing a Spec is never Autopilot's step.
+  // Close Spec #N is a Stop point (GLOSSARY.md), but one only the Inbox
+  // item names (PRItems.tsx): fh's status.Reason has no value for it.
   | "close-spec";
 export type AutopilotStatus = {
   project: string;

@@ -134,7 +134,10 @@ While the Agent is starting, working, or waiting on a permission request, you ca
 When the Agent wants to edit a file or run a command, it asks first:
 
 - The request shows as a card in its Session, with **Allow**, **Deny** and, when the Agent offers it, **Always allow**.
-- The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session: Autopilot's Stop points, a **Merge PR #N** item for each Ticket PR that is ready to merge, and a **Close Spec #N** item for each open Spec whose Tickets are all closed.
+- The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session:
+  - Autopilot's Stop points.
+  - A **Merge PR #N** item for each Ticket PR that is ready to merge.
+  - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
 - The Inbox count stays visible in the tab bar.
 - Answering in the Inbox or in the Session is the same answer; the request leaves both.
 - A Session with an open request is **Waiting**.
@@ -359,7 +362,8 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
 - A Spec to close: the Inbox shows **Close Spec #N**. Autopilot never closes one.
   - Every open Spec whose Tickets are all closed gets the item, in every Project, also with Autopilot off.
   - A Spec with an open Ticket or with no Tickets gets none.
-  - The item lists the Tickets with their merged PRs, and says whether closing starts Autopilot's retro.
+  - The item lists the Tickets with their merged PRs.
+  - It says whether closing starts Autopilot's retro.
   - **Close Spec #N** opens the Close Spec dialog. The item goes once the Spec is closed.
   - **Close Spec** is also on the Feature page.
 

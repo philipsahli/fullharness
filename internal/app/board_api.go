@@ -290,15 +290,15 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 	refresh := want == ghNew
 	kind, name := tracker.Detect(repo)
 	board = tracker.Board{Tracker: kind, Features: []tracker.Feature{}, Untriaged: []tracker.Untriaged{}}
-	readsGh := kind == tracker.KindGitHub || kind == tracker.KindLocal && tracker.HasGitHubRemote(repo)
-	if refresh && !readsGh {
+	gh := readsGh(kind, repo)
+	if refresh && !gh {
 		b.expire(repo)
 	}
 	switch kind {
 	case tracker.KindLocal:
 		ok = true
 		var prs []tracker.PR
-		if readsGh {
+		if gh {
 			// Without gh the board skips Review; the Tickets still show.
 			if gr := b.gh(context.Background(), repo, false, want); gr.err == nil {
 				prs = gr.prs
@@ -335,6 +335,13 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 	return board, ok
 }
 
+// readsGh: a board of this kind of tracker in repo reads gh. A GitHub
+// board reads its issues and PRs; a local markdown board reads the PRs
+// when repo has a GitHub remote.
+func readsGh(kind, repo string) bool {
+	return kind == tracker.KindGitHub || kind == tracker.KindLocal && tracker.HasGitHubRemote(repo)
+}
+
 // kept is repo's board and PRs from the last gh read, without a new one;
 // ok is false when there is none, or the tracker can't be read. A board
 // that reads no gh (local markdown without a GitHub remote) has no PRs
@@ -343,7 +350,7 @@ func (b *boards) kept(repo string) (board tracker.Board, prs []tracker.PR, ok bo
 	if board, ok = b.readFrom(repo, ghKept); !ok {
 		return board, nil, false
 	}
-	if board.Tracker == tracker.KindLocal && !tracker.HasGitHubRemote(repo) {
+	if !readsGh(board.Tracker, repo) {
 		return board, nil, true
 	}
 	gr := b.gh(context.Background(), repo, false, ghKept)
