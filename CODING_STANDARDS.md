@@ -17,13 +17,13 @@ Internal docs are exempt from its README structure and audience rules, but not f
 
 Mechanical rules live in the linters, which `make lint` runs (see [ADR 0007](docs/adr/0007-quality-gates.md)):
 
-- Go: [`.golangci.yml`](.golangci.yml) (golangci-lint's standard linters and gofmt), plus govulncheck
+- Go: [`.golangci.yml`](.golangci.yml) (golangci-lint's standard linters, gofmt, and forbidigo, which rejects `time.Sleep` in `_test.go` files), plus govulncheck
 - UI: [`web/eslint.config.js`](web/eslint.config.js) and Prettier ([`web/.prettierrc.json`](web/.prettierrc.json))
 
 This file holds only the rules a linter can't check:
 
 - **An ignored error says why.** When code drops an error on purpose, write `_ =` and a short comment giving the reason, for example `_ = resp.Body.Close() // only the status matters`. A linter suppression (`//nolint`) needs the same kind of comment.
 - **Tests go through the API.** Tests drive fh over HTTP and WebSocket, as the UI does, and never call unexported code (spec #1, Testing Decisions). The exception is a package of pure logic with no I/O, such as `internal/diff`: it can have table tests of its exported functions, in a `_test` package, when edge cases are too many to reach over HTTP (spec #81). The same holds for a package with one narrow job whose only I/O is its own file in a folder the test chooses and a command it runs, which the test fakes, such as `internal/classify` (#111). Tests in `internal/session` may drive the exported `session.Manager` directly when they need a timing hook the HTTP and WebSocket API can't reach, such as a `Broadcast` hook that runs synchronously; such a test says why in a comment (#56). A test in `internal/app` may call `Instance.RequestQuit`, which the macOS app calls in-process and no route reaches (#386).
-- **A test waits for an event, not for a time.** A test waits on a channel, a state change or a file a fake writes, never a fixed sleep or a deadline it expects to meet. A test that counts calls uses its own cache or state, not one shared with other tests. The wait budget in `fh_test.go` only guards against a hang. Raising a time limit is not a fix: #269 still failed after 61 s (#287).
+- **A test waits for an event, not for a time.** A test waits on a channel, a state change or a file a fake writes, never a fixed sleep or a deadline it expects to meet. The linter rejects `time.Sleep` in tests; a `//nolint:forbidigo` is for a poll inside a deadline loop or a sleep that is not a wait (a slow fake, two distinct timestamps), and its comment says which. The fixed sleeps that remain name #533. A test that counts calls uses its own cache or state, not one shared with other tests. The wait budget in `fh_test.go` only guards against a hang. Raising a time limit is not a fix: #269 still failed after 61 s (#287).
 
 Add a rule here when `/retro` or a review finds a judgement call worth enforcing. Turn mechanical rules into linter config instead.

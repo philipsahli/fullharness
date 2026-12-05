@@ -297,7 +297,7 @@ func TestAMergeStepsAutopilotAtOnce(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("turning Autopilot on never read the board")
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 
 	if status, body := f.merge(c, repo, 5, greenHead); status != http.StatusOK {
@@ -332,7 +332,7 @@ func TestAWorktreeWhosePRWasMergedAtItsHeadIsRemovable(t *testing.T) {
 		t.Helper()
 		boardRefresh(t, f, c, repo) // reads the PRs past gh's cache
 		f.post(c, "/api/projects/refresh", nil)
-		for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 			w := worktreeAt(t, projects(t, f.state(c))[0], wt)
 			if p, _ := w["pr"].(map[string]any); p != nil && p["state"] == "merged" && p["head"] == pr["headRefOid"] {
 				return w["removal"].(string)
