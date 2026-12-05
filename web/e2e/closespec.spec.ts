@@ -258,6 +258,8 @@ test("the Inbox has Close Spec #10 once every Ticket is closed; its button close
 
     await item.getByRole("button", { name: "Close Spec #10" }).click();
     const dialog = page.getByRole("dialog", { name: "Close Spec #10" });
+    // The Inbox spans Projects: the dialog names the Feature's.
+    await expect(dialog).toContainText("Login · shop");
     // Nothing is written before the user confirms.
     expect(fakeGhCloses(PATH)).toBe("");
     await dialog.getByRole("button", { name: "Close Spec #10" }).click();
@@ -284,18 +286,24 @@ test("the Inbox has Close Spec #10 once every Ticket is closed; its button close
 });
 
 test("a Spec with an open Ticket has no Close Spec item", async ({ page }) => {
-  const PATH = fakeGhPath(issues("OPEN", "OPEN"), { prs: [prs[0]] });
+  // Spec #20's Ticket is closed: its item shows that fh has worked the
+  // items out, so the missing one of Spec #10 isn't just not there yet.
+  const PATH = fakeGhPath(
+    [
+      ...issues("OPEN", "OPEN"),
+      { number: 20, title: "Audit log", labels: ["ready-for-agent"], subIssues: [21] },
+      { number: 21, title: "Write log", state: "CLOSED", labels: ["ready-for-agent"], parent: 20 },
+    ],
+    { prs: [prs[0]] },
+  );
   const fh = await Fh.start({ env: { PATH } });
   try {
     await addProject(page, fh, withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git"));
-    // The board is read: the Feature shows. Then the Inbox is empty.
-    await openLogin(page);
 
     await page.getByRole("tab", { name: /^Inbox/ }).click();
 
-    await expect(page.getByRole("region", { name: "Inbox" })).toContainText(
-      "Nothing is waiting for your answer.",
-    );
+    await expect(page.getByRole("group", { name: "Close Spec #20: Audit log" })).toBeVisible();
+    await expect(page.getByRole("group", { name: /^Close Spec #10/ })).toHaveCount(0);
   } finally {
     await fh.dispose();
   }
@@ -391,6 +399,11 @@ test("after a close from the Inbox the Feature page offers no Start Retro while 
     const feature = page.getByRole("region", { name: "Feature Login" });
     await expect(feature).toContainText("Autopilot starts /retro for Login next");
     await expect(feature.getByRole("button", { name: "Start Retro" })).toHaveCount(0);
+
+    // With Autopilot off nobody starts the retro: the page offers it again.
+    await autopilot.click();
+    await expect(autopilot).not.toBeChecked();
+    await expect(feature.getByRole("button", { name: "Start Retro" })).toBeVisible();
     writeFileSync(gate, "");
   } finally {
     await fh.dispose();

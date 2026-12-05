@@ -12,6 +12,7 @@ export type SpecFeature = {
   id: string;
   ref: string; // "#87", or a local markdown spec.md's path
   title: string;
+  projectName: string; // the dialogs name the Project: the Inbox spans Projects
   roadmap?: string;
   // The Stage a reopened Spec puts the Feature back at: the earliest among
   // its open Tickets, by name.
@@ -47,7 +48,9 @@ type Phase<Ok> =
 // The Features whose Close Spec answered that the retro is Autopilot's
 // next step. Until its Session runs, a Start Retro on the Feature page
 // would start a second one. They are kept here, not on the Feature page:
-// the Spec may be closed from the Inbox, before that page is open.
+// the Spec may be closed from the Inbox, before that page is open. An
+// entry stays for the tab's life, so the Feature page believes it only
+// while the Feature's Autopilot status still allows the retro (Board.tsx).
 const retroComing = new Set<string>();
 const retroListeners = new Set<() => void>();
 const retroKey = (project: string, feature: string) => `${project}\n${feature}`;
@@ -71,20 +74,20 @@ export function useRetroComing(project: string, feature: string): boolean {
 }
 
 // CloseFeature is the part of a Feature the Close Spec dialog shows.
-export type CloseFeature = Pick<SpecFeature, "id" | "ref" | "title"> & {
+export type CloseFeature = Pick<SpecFeature, "id" | "ref" | "title" | "projectName"> & {
   tickets: Pick<SpecFeature["tickets"][number], "number" | "title" | "merged">[];
 };
 
 // openCloseSpec opens the Close Spec dialog for feature. It asks the
 // server first what the dialog shows, and answers why no dialog opened (a
-// Spec fh won't close, say), or "" when one did. onWritten runs once the
-// Spec is closed. onOpenFeature shows the Feature, for the closed dialog's
-// Open Feature; the Feature page passes none, it shows the Feature already.
+// Spec fh won't close, say), or "" when one did. on.written runs once the
+// Spec is closed. on.openFeature shows the Feature, for the closed
+// dialog's Open Feature; the Feature page passes none, it shows the
+// Feature already.
 export async function openCloseSpec(
   project: string,
   feature: CloseFeature,
-  onWritten?: () => void,
-  onOpenFeature?: () => void,
+  on: { written?: () => void; openFeature?: () => void } = {},
 ): Promise<string> {
   let view: CloseView | undefined;
   let why = "fh is not reachable";
@@ -107,8 +110,8 @@ export async function openCloseSpec(
       feature={feature}
       view={v}
       onClose={close}
-      onWritten={onWritten}
-      onOpenFeature={onOpenFeature}
+      onWritten={on.written}
+      onOpenFeature={on.openFeature}
     />
   ));
   return "";
@@ -129,7 +132,7 @@ export function CloseSpecButton({
   const [error, setError] = useState("");
   const open = async () => {
     setBusy(true);
-    setError(await openCloseSpec(project, feature, onWritten));
+    setError(await openCloseSpec(project, feature, { written: onWritten }));
     setBusy(false);
   };
   return (
@@ -272,7 +275,7 @@ function CloseSpecDialog({
     <ActDialog
       kind="Close Spec"
       title={`Close ${name}`}
-      sub={feature.title}
+      sub={`${feature.title} · ${feature.projectName}`}
       tone={stepTone[phase.at]}
       busy={phase.at === "run"}
       step={phase.at}
@@ -407,7 +410,7 @@ function ReopenSpecDialog({
     <ActDialog
       kind="Reopen Spec"
       title={`Reopen ${name}`}
-      sub={feature.title}
+      sub={`${feature.title} · ${feature.projectName}`}
       tone={stepTone[phase.at]}
       busy={phase.at === "run"}
       step={phase.at}

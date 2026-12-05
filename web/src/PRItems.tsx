@@ -165,19 +165,28 @@ function CloseSpec({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // The Spec is closed: the item goes now, as in the mockup, and not only
+  // when fh has read the tracker again and sends the items without it.
+  const [closed, setClosed] = useState(false);
   const name = specName({ id: item.feature, ref: item.ref });
   const close = async () => {
     setBusy(true);
     setError(
       await openCloseSpec(
         item.project,
-        { id: item.feature, ref: item.ref, title: item.featureTitle, tickets: item.tickets },
-        undefined, // fh works the items out again after the close
-        onOpenFeature,
+        {
+          id: item.feature,
+          ref: item.ref,
+          title: item.featureTitle,
+          projectName: project,
+          tickets: item.tickets,
+        },
+        { written: () => setClosed(true), openFeature: onOpenFeature },
       ),
     );
     setBusy(false);
   };
+  if (closed) return null;
   return (
     <div
       className="ibox stop"
