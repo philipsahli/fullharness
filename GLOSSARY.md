@@ -204,6 +204,26 @@ _Avoid_: score, quality, health, "plan" (say Spec and its Tickets)
 An Agent's written verdict on a Spec's Readiness, posted to the Issue tracker by the `plan-readiness` skill. It is Stale once the Spec or one of its Tickets changes after it was posted.
 _Avoid_: review (that is `/code-review`), audit, evaluation
 
+**Table**:
+The second view of a Project's board: one row for each open Idea, Untriaged issue, Spec and Ticket and each Unmerged Pull request, which the user filters by Stage and by Kind and sorts by any heading. It shows what can be picked next, so nothing closed, Merged or Shipped is a row.
+_Avoid_: list view, backlog, grid
+
+**Kind**:
+What sort of work an item is, such as `bug` or `enhancement`, read from its labels and never guessed. An item with no such label is unlabelled; an item with several has each of them, and counts as a bug when `bug` is among them. Kind is not Stage: a bug can be an Idea, a Spec or a Ticket.
+_Avoid_: type, category, class
+
+**Estimate**:
+A model's judgement of one item in the Issue tracker: its Size, its Value and one line of reason, and nothing else. fullharness asks for Estimates only when the user starts a run. An Estimate is **Stale** once the item's title or body differs from the text the model saw; it stays on the row until the next run. A Size or Value the user **sets by hand** replaces the model's and a counted Size, never goes Stale, and stays until the user clears it. A Pull request has no Estimate of its own; it shows its Ticket's.
+_Avoid_: score, rating, priority, effort
+
+**Size**:
+How much work an item is for an Agent, by the shape the work will take: **S** is one Pull request, **M** is a few Tickets, **L** needs a Spec with many Tickets. A Ticket that is not S is too big and should be split. The Size of a Spec that has Tickets is **counted** from its open Tickets, not estimated: one is S, two to four are M, five or more are L. So a Spec gets smaller as its Tickets close.
+_Avoid_: effort (that is wayfinder's term), story points, complexity
+
+**Value**:
+How much an item moves the Project for its users, from 1 to 3; 3 is the most. A Ticket has no Value of its own; it shows its Spec's.
+_Avoid_: priority (a Roadmap group is the user's ordering), impact, importance, score
+
 ## Distribution
 
 **Release channel**:
