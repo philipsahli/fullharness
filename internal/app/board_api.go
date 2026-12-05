@@ -76,8 +76,9 @@ type specRef struct {
 // registerBoardRoutes adds GET /api/board?project=<path>[&refresh=1].
 // Local markdown is read fresh on every call; gh results are cached.
 // sessions gives the Session links, which make Tickets Implementing, and
-// the Ideas.
-func registerBoardRoutes(srv *server.Server, projects *project.Registry, b *boards, sessions *session.Manager) {
+// the Ideas. refreshed is called after a Refresh: what fh works out from
+// the board (the Inbox's PR items) follows the new read at once.
+func registerBoardRoutes(srv *server.Server, projects *project.Registry, b *boards, sessions *session.Manager, refreshed func()) {
 	srv.Handle("GET /api/board", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := projects.Get(r.URL.Query().Get("project"))
 		if !ok {
@@ -90,6 +91,7 @@ func registerBoardRoutes(srv *server.Server, projects *project.Registry, b *boar
 			// The Session header shows the new PRs through a projects
 			// event, without waiting for the next Refresh.
 			projects.FetchPRs(p.Path)
+			refreshed()
 		}
 		tracker.Derive(board.Features, sessions.Links(p.Path))
 		// p.URL is set only for a github.com origin, so a GitHub tracker

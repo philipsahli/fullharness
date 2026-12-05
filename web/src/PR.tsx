@@ -8,6 +8,10 @@ export type PR = {
   state: "draft" | "open" | "merged" | "closed";
   checks: "passed" | "failed" | "running" | "";
   head?: string; // the head commit
+  // For an Open PR that waits on its branch (ADR-0016). behind: behind
+  // main, so Update branch shows in place of Merge. updated: fh updated the
+  // branch and the new checks haven't finished.
+  merge?: "behind" | "updated";
 };
 
 // The glossary words for PR states and the marks for checks results.
@@ -48,6 +52,7 @@ export function PRPart({ pr, labelled }: { pr: PR; labelled?: boolean }) {
           <ChecksMark checks={pr.checks} />
         </>
       )}
+      {pr.merge === "behind" && <span className="mstate behind">behind main</span>}
     </span>
   );
 }

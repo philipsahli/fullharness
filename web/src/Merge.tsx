@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActDialog, AskActions, Burst, showAct, stepTone } from "./ActDialog";
 import { command, get } from "./api";
 import { BusyButton } from "./Busy";
@@ -38,21 +38,117 @@ const methodWord: Record<Method, string> = {
 // Screenshot review shows; for the other reasons no button shows at all.
 type Hold = { reason: string; error: string };
 
+// How long the button stays on "Updating…" after gh answered, for fh's
+// new read of the PR to arrive. Past it the button is live again, so a
+// read that never comes can't lock it.
+const updateBridgeMs = 15_000;
+
+// useUpdateBranch runs Update branch for pr (#293, ADR-0016): one click,
+// no dialog. updating stays true after gh answered until fh reads the PR
+// as no longer behind at that head (at most updateBridgeMs), so the
+// button can't run it twice. A failure is gh's message as it came.
+// onUpdated runs after gh answered.
+export function useUpdateBranch(project: string, pr: PR, onUpdated?: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<string>(); // the head fh updated
+  const [error, setError] = useState("");
+  // One timer at a time: an earlier click's timer must not end a later
+  // click's "Updating…" early.
+  const bridge = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(bridge.current), []);
+  const update = async () => {
+    clearTimeout(bridge.current);
+    setBusy(true);
+    setError("");
+    const r = await command("/api/prs/update-branch", { project, number: pr.number });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    setSent(pr.head ?? "");
+    bridge.current = setTimeout(() => setSent(undefined), updateBridgeMs);
+    onUpdated?.();
+  };
+  const updating = busy || (pr.merge === "behind" && sent === (pr.head ?? ""));
+  return { updating, error, update: () => void update() };
+}
+
+// UpdateBranchButton is Update branch, in place of Merge, for a PR that is
+// behind main.
+function UpdateBranchButton({
+  project,
+  pr,
+  onUpdated,
+}: {
+  project: string;
+  pr: PR;
+  onUpdated?: () => void;
+}) {
+  const { updating, error, update } = useUpdateBranch(project, pr, onUpdated);
+  return (
+    <>
+      <UpdateBranch small number={pr.number} updating={updating} onClick={update} />
+      {error && (
+        <span className="error" role="alert">
+          {error}
+        </span>
+      )}
+    </>
+  );
+}
+
+// UpdateBranch is the button itself, as the mockup draws it on the Ticket
+// row (small) and in the Inbox item.
+export function UpdateBranch({
+  number,
+  updating,
+  small,
+  onClick,
+}: {
+  number: number;
+  updating: boolean;
+  small?: boolean;
+  onClick: () => void;
+}) {
+  const size = small ? " small" : "";
+  if (updating)
+    return (
+      <button type="button" className={`btn primary${size} busy`} disabled>
+        <span className="bspin" aria-hidden="true" />
+        Updating…
+      </button>
+    );
+  return (
+    <button
+      type="button"
+      className={`btn primary${size}`}
+      title={`PR #${number} is behind main. fh runs gh pr update-branch ${number}, which adds a merge commit. Merge shows again once the new checks pass.`}
+      onClick={onClick}
+    >
+      Update branch
+    </button>
+  );
+}
+
 // MergeButton is Merge on the Ticket row and in the Session header for an
 // Open, non-Draft PR whose checks passed (#290). fh asks the server first,
-// because a PR that changes a screen waits for Looks good.
+// because a PR that changes a screen waits for Looks good. A PR that is
+// behind main gets Update branch in its place, and after that update a
+// note until the new checks passed (#293).
 export function MergeButton({
   project,
   pr,
   label = "Merge",
-  onMerged,
+  onWritten,
 }: {
   project: string;
   pr: PR;
   label?: string;
-  onMerged?: () => void; // e.g. the board reads again, so the row shows Merged
+  // After a merge or an Update branch: e.g. the board reads again, so the
+  // row shows the PR as it is now.
+  onWritten?: () => void;
 }) {
-  const green = pr.state === "open" && pr.checks === "passed";
+  const passed = pr.state === "open" && pr.checks === "passed";
+  // Only a PR fh may merge has a dialog to read.
+  const green = passed && !pr.merge;
   // The view is kept with the PR it was read for, so a new head or PR
   // shows nothing until its own read is back.
   const key = `${project}#${pr.number}@${pr.head ?? ""}`;
@@ -65,6 +161,17 @@ export function MergeButton({
       live = false;
     };
   }, [green, key, project, pr.number]);
+  if (pr.state === "open" && pr.merge === "updated")
+    return (
+      <span
+        className="chain"
+        title={`fh updated PR #${pr.number}'s branch. Merge shows again once the new checks pass.`}
+      >
+        Branch updated · checks running
+      </span>
+    );
+  if (passed && pr.merge === "behind")
+    return <UpdateBranchButton project={project} pr={pr} onUpdated={onWritten} />;
   const view = green && read?.key === key ? read.view : undefined;
   if (!view) return null;
   if ("reason" in view)
@@ -79,7 +186,7 @@ export function MergeButton({
       className="btn primary small"
       onClick={() =>
         showAct((close) => (
-          <MergeDialog project={project} view={view} onClose={close} onMerged={onMerged} />
+          <MergeDialog project={project} view={view} onClose={close} onMerged={onWritten} />
         ))
       }
     >

@@ -12,7 +12,8 @@
        flowGraph, flowNodes, apPanel ... Flow.tsx
        renderRoadmap ................... Roadmap.tsx
        renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
-       prItem, checkChips, gitGraph .... PRItems.tsx (Merge PR #N; its ready state only, the others are #293)
+       prItem, checkChips, gitGraph .... PRItems.tsx (Merge PR #N, with Update branch while the PR is behind)
+       mergeAct, mState, updateBranch .. Merge.tsx (MergeButton, UpdateBranch), PR.tsx (the behind main chip)
        openShot ........................ ScreenshotReview.tsx (lightbox)
        openMerge ....................... Merge.tsx
        actDialog, drawAct .............. ActDialog.tsx (the frame of Merge, Close Spec and Reopen Spec)
@@ -26,7 +27,9 @@
        renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
        busyThen ........................ Busy.tsx (a button while its command runs: Start Session, Close Session)
      Not built in web/src yet: openReview (#331), the Open Feature button of openCloseSpec and openReopenSpec (#298),
-     openCloseParent (#346), Update branch in the Merge PR #N item (#293), its Review (#331),
+     openCloseParent (#346), the Review of the Merge PR #N item (#331),
+     in the Merge PR #N item of a behind PR the sentence "Autopilot updates only its own PRs" (#294),
+     updateBranch's two toasts and mState's "updating" chip (the button says Updating… instead),
      the Conflicts with main item (#295), the Close Spec #N item (#298),
      the Worktree panel in renderSession (#45, #452).
      Colours and @keyframes in <style> are checked against web/src/styles.css by
@@ -1757,7 +1760,7 @@ function prPart(pr) {
 function mState(pr) {
   if (pr.state !== "open") return "";
   if (pr.updating) return `<span class="mstate run">updating</span>`;
-  if (pr.merge === "behind") return `<span class="mstate behind">${pr.behind} behind main</span>`;
+  if (pr.merge === "behind") return `<span class="mstate behind">behind main</span>`; // gh says BEHIND, not by how many commits
   if (pr.merge === "dirty") return `<span class="mstate dirty">${pr.fixing ? "Agent fixing" : "conflicts with main"}</span>`;
   return "";
 }
@@ -1766,7 +1769,7 @@ function mergeAct(fid, t, pr, label = "Merge") {
   const key = `${fid}:${t.n}`;
   if (pr.merge === "dirty") return pr.fixing ? `<span class="chain">Agent fixing…</span>` : `<button class="btn small" data-askfix="${key}">Ask the Agent to fix</button>`;
   if (pr.updating) return `<button class="btn primary small busy" disabled><span class="bspin" aria-hidden="true"></span>Updating…</button>`;
-  if (pr.merge === "behind") return `<button class="btn primary small" data-update="${key}" title="${esc(pr.branch)} is ${pr.behind} commits behind main. Merge shows again once the new checks pass.">Update branch</button>`;
+  if (pr.merge === "behind") return `<button class="btn primary small" data-update="${key}" title="PR #${pr.n} is behind main. fh runs gh pr update-branch ${pr.n}, which adds a merge commit. Merge shows again once the new checks pass.">Update branch</button>`;
   if (pr.screens === "wait" || pr.screens === "changes") return `<span class="chain" title="Merge shows after Looks good">Screenshot review first</span>`;
   return `<button class="btn primary small${pr.fresh ? " spring" : ""}" data-merge="${key}">${label}</button>`;
 }
@@ -1779,7 +1782,7 @@ function ticketRow(fid, t) {
   const pid = feat(fid).pid, rk = pr && (pr.state === "open" || pr.state === "draft") ? rvKey(pid, pr.n) : null;
   if (t.startable) act = `<button class="btn primary small" data-start="${fid}:${t.n}">Start Session</button>`;
   else if (pr && pr.state === "open" && (pr.ci === "pass" || pr.updating)) act = mergeAct(fid, t, pr);
-  else if (pr && pr.state === "open" && pr.ci === "run" && pr.justUpdated) act = `<span class="chain">checks running · ${pr.runDone || 0} of 4</span>`;
+  else if (pr && pr.state === "open" && pr.ci === "run" && pr.justUpdated) act = `<span class="chain" title="fh updated PR #${pr.n}'s branch. Merge shows again once the new checks pass.">Branch updated · checks running</span>`;
   else if (pr && pr.state === "open" && pr.ci === "fail") act = `<button class="btn small" data-toast="Session started on ${pr.checks.split(" ")[0]} failure of PR #${pr.n}">Fix checks</button>`;
   else if (t.label === "needs-info" || t.label === "needs-triage") act = `<button class="btn small" data-ready="${fid}:${t.n}">Mark ready-for-agent</button>${t.readyErr ? `<div class="error" role="alert">${esc(t.readyErr)}</div>` : ""}`;
   if (rk) act = `${rvBtn(rk)} ${act}`;
@@ -2572,9 +2575,9 @@ function checkChips(pr, review = true) {
    dirty: the branch runs into main and stops at a ✖. */
 function gitGraph(state, pr) {
   const tone = { ready: "done", behind: "waiting", upd: "running", run: "running", dirty: "failed" }[state];
-  const news = state === "ready" ? [] : [92, 120, 148].slice(0, state === "dirty" ? 2 : Math.min(pr.behind || 3, 3));
+  const news = state === "ready" ? [] : [92, 120, 148].slice(0, state === "dirty" ? 2 : 3); // always three: gh doesn't say how many commits the branch is behind
   const cm = (x, y, cls, r = 4.5) => `<circle class="${cls}" cx="${x}" cy="${y}" r="${r}"/>`;
-  const label = { ready: "ready to merge into main", behind: "", upd: "adding a merge commit", run: "merge commit · checks running", dirty: "conflicts with main" }[state];
+  const label = { ready: "ready to merge into main", behind: "behind main", upd: "adding a merge commit", run: "merge commit · checks running", dirty: "conflicts with main" }[state];
   const p = [`<path class="gg-main" d="M6 44 H250"/>`, `<path class="gg-br" d="M30 44 C46 44 40 16 58 16 H154"/>`];
   if (state === "ready") p.push(`<path class="gg-go" d="M154 16 H170 C190 16 184 44 206 44"/><circle class="gg-halo" cx="206" cy="44" r="10"/>${cm(206, 44, "gg-tgt")}`);
   if (state === "behind") p.push(`<path class="gg-ghost" d="M148 44 C166 44 160 16 182 16"/><path class="gg-ghost" d="M154 16 H176"/>${cm(182, 16, "gg-ghostc")}`);
@@ -2584,8 +2587,8 @@ function gitGraph(state, pr) {
     ...[76, 104, 132].map(x => cm(x, 16, "gg-bc", 4)), cm(154, 16, state === "upd" || state === "run" ? "gg-bc" : "gg-head", 5.5));
   if (state === "upd" || state === "run") p.push(`<circle class="gg-ring" cx="182" cy="16" r="5.5"/>${cm(182, 16, "gg-head", 5.5)}`);
   p.push(`<text x="58" y="7">${esc(pr.branch)}</text><text x="6" y="61">main</text>`);
-  p.push(state === "behind" ? `<text class="c" x="120" y="61" text-anchor="middle">${pr.behind} behind main</text>` : `<text class="c" x="250" y="61" text-anchor="end">${label}</text>`);
-  return `<svg class="gg" viewBox="0 0 256 64" data-ap="${tone}" role="img" aria-label="${esc(pr.branch)}: ${label || `${pr.behind} commits behind main`}">${p.join("")}</svg>`;
+  p.push(state === "behind" ? `<text class="c" x="120" y="61" text-anchor="middle">${label}</text>` : `<text class="c" x="250" y="61" text-anchor="end">${label}</text>`);
+  return `<svg class="gg" viewBox="0 0 256 64" data-ap="${tone}" role="img" aria-label="${esc(pr.branch)}: ${label}">${p.join("")}</svg>`;
 }
 const ring = (d, n) => `<svg class="ring" viewBox="0 0 46 46" aria-hidden="true"><circle class="ring-bg" cx="23" cy="23" r="18"/><circle class="ring-fg" cx="23" cy="23" r="18" pathLength="100" stroke-dasharray="${n ? d / n * 100 : 0} 100" transform="rotate(-90 23 23)"/><text x="23" y="27" text-anchor="middle">${d}/${n}</text></svg>`;
 
@@ -2617,7 +2620,7 @@ function prItem(x) {
   const state = pr.updating ? "upd" : pr.merge === "behind" ? "behind" : pr.ci === "run" ? "run" : "ready";
   const why = {
     ready: `Checks passed, and the review says ${esc(pr.review)}.${pr.screens === "ok" ? " You said Looks good at Screenshot review." : ""} ${pr.closes ? `Merging closes #${t.n}.` : `The PR doesn't close #${t.n}; the Merge dialog offers to close it.`}`,
-    behind: `<span class="mono">${esc(pr.branch)}</span> is ${pr.behind} commits behind main, and ${p.name} merges only up-to-date branches. Update branch adds a merge commit, GitHub's default; Merge shows again once the new checks pass.${pr.by === "hand" ? " Autopilot updates only its own PRs, so this one is yours." : ""}`,
+    behind: `<span class="mono">${esc(pr.branch)}</span> is behind main, and ${p.name} merges only up-to-date branches. Update branch adds a merge commit, GitHub's default; Merge shows again once the new checks pass.${pr.by === "hand" ? " Autopilot updates only its own PRs, so this one is yours." : ""}`,
     upd: `Running <span class="mono">gh pr update-branch ${pr.n}</span>…`,
     run: `Branch updated with a merge commit. The checks run again: ${pr.runDone || 0} of 4 passed. Merge shows once all of them pass.`,
   }[state];

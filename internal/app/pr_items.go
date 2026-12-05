@@ -25,7 +25,9 @@ type prItem struct {
 	FeatureTitle string `json:"featureTitle"`
 	Ticket       string `json:"ticket"`
 	TicketTitle  string `json:"ticketTitle"`
-	// PR, Branch and Checks are the PR as the item shows it.
+	// PR, Branch and Checks are the PR as the item shows it. PR.Merge says
+	// what the item offers: Merge, Update branch (behind), or nothing
+	// while the checks of an update run (updated).
 	PR     tracker.PRRecord      `json:"pr"`
 	Branch string                `json:"branch"`
 	Checks []tracker.CheckResult `json:"checks"`
@@ -71,7 +73,9 @@ func (s *prItems) set(next []prItem) (changed bool) {
 
 // items are the Inbox items of every Project: Merge PR #N for each PR of
 // a Ticket that fh would merge now (hold's rules), also one opened by
-// hand. A PR of no Ticket gets none. It reads the board the Autopilot
+// hand. The item is also there, with Update branch in place of Merge,
+// while the PR is behind main, and it stays while the checks of that
+// update run (inboxPR). A PR of no Ticket gets none. It reads the board the Autopilot
 // statuses read just before (boards.kept) and so adds no `gh pr list` of
 // its own. With no such read, the Project keeps its prev items, as the
 // Autopilot statuses do.
@@ -99,7 +103,7 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 						continue
 					}
 					seen[rec.Number] = true
-					if reason, _ := holdPR(pr); reason != "" {
+					if !inboxPR(pr) {
 						continue
 					}
 					switch reason, _ := m.holdScreen(ctx, p, pr, f.ID, t.Number, false); {
