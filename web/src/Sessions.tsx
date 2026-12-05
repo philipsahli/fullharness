@@ -17,6 +17,7 @@ import {
   tabID,
 } from "./events";
 import { AgentChip, stateNames } from "./Chips";
+import { navigate, projectKey } from "./navigation";
 import { useConfirm } from "./Confirm";
 import { PRItems } from "./PRItems";
 import { StopPoints, awaitingUser } from "./StopPoints";
@@ -44,7 +45,12 @@ export function SessionList(props: {
   sessions: SessionSummary[];
   projects: Project[];
   current?: string;
+  // The Feature whose page is shown: its header is marked.
+  currentFeature?: { project?: string; id: string };
+  // The Spec's title, once fh has read the Project's board.
+  featureTitle: (project: string, feature: string) => string | undefined;
   onOpen: (id: string) => void;
+  onOpenFeature: (project: string, feature: string) => void;
   onNew: () => void;
 }) {
   const groups = railGroups(props.sessions);
@@ -60,7 +66,17 @@ export function SessionList(props: {
       </button>
       {props.sessions.length === 0 && <p className="empty">No Sessions yet.</p>}
       {groups.map((g) => (
-        <RailGroupView key={g.key} group={g}>
+        <RailGroupView
+          key={g.key}
+          group={g}
+          title={g.feature === undefined ? undefined : props.featureTitle(g.project!, g.feature)}
+          current={
+            g.feature !== undefined &&
+            props.currentFeature?.id === g.feature &&
+            props.currentFeature.project === g.project
+          }
+          onOpen={() => props.onOpenFeature(g.project!, g.feature!)}
+        >
           {g.sessions.map((s) => (
             <li key={s.id} className="fam">
               <button
@@ -92,27 +108,52 @@ export function SessionList(props: {
   );
 }
 
-// RailGroupView is one group of the rail: a header with the Feature's
-// number (its name on a local markdown tracker) or "Loose" and the group's
-// counts, then its Sessions. The header is text only: the Feature's title
-// and the click to its page come with the Feature page (#509).
-function RailGroupView({ group, children }: { group: RailGroup; children: ReactNode }) {
+// RailGroupView is one group of the rail: a header, then its Sessions. A
+// Feature's header shows the Spec's number and, once fh has read the
+// Project's board, its title (on a local markdown tracker the title alone,
+// or the Spec's folder name until then); a click opens the Feature's page.
+// Loose has no page, so its header is text.
+function RailGroupView({
+  group,
+  title,
+  current,
+  onOpen,
+  children,
+}: {
+  group: RailGroup;
+  title?: string;
+  current: boolean;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
   const id = useId();
   const n = group.sessions.length;
+  const numbered = group.feature !== undefined && /^\d+$/.test(group.feature);
   const name =
     group.feature === undefined
       ? "Loose"
-      : /^\d+$/.test(group.feature)
-        ? `#${group.feature}`
-        : group.feature;
+      : numbered
+        ? `#${group.feature}${title ? ` ${title}` : ""}`
+        : (title ?? group.feature);
+  const head = (
+    <>
+      <span className="n">{name}</span>
+      <small>
+        {n} {n === 1 ? "Session" : "Sessions"} · {group.waiting} waiting
+      </small>
+    </>
+  );
   return (
     <div className="rgroup" role="group" aria-labelledby={id}>
-      <div className="rhead" id={id}>
-        <span className="n">{name}</span>
-        <small>
-          {n} {n === 1 ? "Session" : "Sessions"} · {group.waiting} waiting
-        </small>
-      </div>
+      {group.feature === undefined ? (
+        <div className="rhead" id={id}>
+          {head}
+        </div>
+      ) : (
+        <button type="button" className="rhead" id={id} aria-current={current} onClick={onOpen}>
+          {head}
+        </button>
+      )}
       <ul className="slist">{children}</ul>
     </div>
   );
@@ -594,6 +635,19 @@ export function Conversation(props: {
       command(`/api/sessions/${session.id}/close`, { confirm: live }),
     );
     if (r) setError(r.ok ? "" : r.error);
+    // A Feature's Session is gone: its Feature's page shows what is left
+    // to do there. It replaces the Session's Address, which now names
+    // nothing, so Back goes to the screen before the Session.
+    if (r?.ok && session.link) {
+      navigate(
+        {
+          view: "factory",
+          project: projectKey(props.snapshot.projects, session.project),
+          feature: session.link.feature,
+        },
+        { replace: true },
+      );
+    }
   };
 
   const send = async (e: FormEvent) => {

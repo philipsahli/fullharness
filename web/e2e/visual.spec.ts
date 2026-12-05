@@ -373,7 +373,7 @@ for (const scheme of ["light", "dark"] as const) {
       }
     });
 
-    test("Feature detail", async ({ page }) => {
+    test("Feature page", async ({ page }) => {
       const fh = await Fh.start({ ghPRs: [] });
       try {
         await open(page, fh, shopRepo(fixed()));

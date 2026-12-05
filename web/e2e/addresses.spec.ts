@@ -168,11 +168,11 @@ test("a Switcher pick of a Ticket has an Address; the Switcher itself has none",
     expect(address(page)).toBe("/roadmap");
     await expect(dialog).toBeHidden();
 
-    // A Feature card on the board is a screen too, and a Feature that is
+    // The Feature's page leads back to the board, and a Feature that is
     // not on the board says so.
     await page.goForward();
     await expect(detail).toBeVisible();
-    await page.getByRole("button", { name: /^Login/ }).click();
+    await detail.getByRole("button", { name: "← Software factory" }).click();
     await expect.poll(() => address(page)).toBe("/board/shop");
     await expect(detail).toBeHidden();
     await page.goto(new URL("/board/shop/999", page.url()).href);
