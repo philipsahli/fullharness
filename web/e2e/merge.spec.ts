@@ -471,3 +471,24 @@ test("the Worktree panel shows Update branch for the Session's behind PR", async
     await fh.dispose();
   }
 });
+
+test("after Update branch the item doesn't count the old commit's checks as the new ones", async ({
+  page,
+}) => {
+  // GitHub still lists the old head, behind and green, right after the update.
+  const PATH = fakeGhPath(issues, { prs: [behind], afterUpdate: [behind] });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+    const item = page.getByRole("group", { name: "Merge PR #5: Login form" });
+
+    await item.getByRole("button", { name: "Update branch" }).click();
+
+    await expect(item).toContainText("The new checks haven't started yet.");
+    await expect(item.locator(".chk.stale")).toHaveCount(2);
+    await expect(item.getByRole("button", { name: /Update branch|Merge/ })).toHaveCount(0);
+  } finally {
+    await fh.dispose();
+  }
+});

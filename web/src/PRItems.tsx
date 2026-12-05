@@ -89,6 +89,10 @@ function MergePR({
     was.current = item.pr.merge;
   }, [item.pr.merge]);
   const passed = item.checks.filter((c) => c.result === "passed").length;
+  // After an update GitHub can still list the old commit's checks, all
+  // passed, for a moment. They are not the new ones: the item says so and
+  // dims them, as while gh runs.
+  const old = state === "upd" || (state === "run" && passed === item.checks.length);
   const shown = error || upd.error;
   return (
     <div
@@ -158,13 +162,19 @@ function MergePR({
             </>
           )}
           {state === "run" &&
-            `Branch updated with a merge commit. The checks run again: ${passed} of ${item.checks.length} passed. Merge shows once all of them pass.`}
+            (old
+              ? "Branch updated with a merge commit. The new checks haven't started yet. Merge shows once all of them pass."
+              : `Branch updated with a merge commit. The checks run again: ${passed} of ${item.checks.length} passed. Merge shows once all of them pass.`)}
         </div>
         <div className="prstrip">
           <span
             className="chks"
             role="img"
-            aria-label={`Checks: ${passed} of ${item.checks.length} passed`}
+            aria-label={
+              old
+                ? "Checks: the new ones haven't started yet"
+                : `Checks: ${passed} of ${item.checks.length} passed`
+            }
           >
             {item.checks.map((c, i) =>
               state === "run" && c.result !== "passed" ? (
@@ -173,8 +183,7 @@ function MergePR({
                   {c.name || "check"}
                 </span>
               ) : (
-                // While gh runs, these are still the checks of the old head.
-                <span key={i} className={`chk ok${state === "upd" ? " stale" : ""}`}>
+                <span key={i} className={`chk ok${old ? " stale" : ""}`}>
                   ✓ {c.name || "check"}
                 </span>
               ),

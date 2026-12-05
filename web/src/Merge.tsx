@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActDialog, AskActions, Burst, showAct, stepTone } from "./ActDialog";
 import { command, get } from "./api";
 import type { Project, SessionSummary } from "./events";
@@ -51,14 +51,19 @@ export function useUpdateBranch(project: string, pr: PR, onUpdated?: () => void)
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string>(); // the head fh updated
   const [error, setError] = useState("");
+  // One timer at a time: an earlier click's timer must not end a later
+  // click's "Updating…" early.
+  const bridge = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(bridge.current), []);
   const update = async () => {
+    clearTimeout(bridge.current);
     setBusy(true);
     setError("");
     const r = await command("/api/prs/update-branch", { project, number: pr.number });
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setSent(pr.head ?? "");
-    setTimeout(() => setSent(undefined), updateBridgeMs);
+    bridge.current = setTimeout(() => setSent(undefined), updateBridgeMs);
     onUpdated?.();
   };
   const updating = busy || (pr.merge === "behind" && sent === (pr.head ?? ""));
