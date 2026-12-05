@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { command, get } from "./api";
 import { Highlighted, languageOfPath, unfence } from "./Code";
 import { ChangeCounts, Diffs } from "./Diff";
@@ -8,10 +8,10 @@ import { optionIds } from "./optionIds";
 import { PRPart } from "./PR";
 import { MergeButton } from "./Merge";
 import {
-  byListOrder,
   loadedConversation,
   loadingConversation,
   projectName,
+  railGroups,
   stopLoadingConversation,
   tabID,
 } from "./events";
@@ -26,6 +26,7 @@ import type {
   Link,
   PermissionRequest,
   Project,
+  RailGroup,
   SessionState,
   SessionSummary,
   Snapshot,
@@ -43,8 +44,11 @@ export function SessionList(props: {
   onOpen: (id: string) => void;
   onNew: () => void;
 }) {
-  const sorted = [...props.sessions].sort(byListOrder);
-  const nested = agentWorktreesBySession(sorted, props.projects);
+  const groups = railGroups(props.sessions);
+  const nested = agentWorktreesBySession(
+    groups.flatMap((g) => g.sessions),
+    props.projects,
+  );
   return (
     <section aria-label="Sessions">
       <h3>Sessions</h3>
@@ -52,34 +56,62 @@ export function SessionList(props: {
         + New Session
       </button>
       {props.sessions.length === 0 && <p className="empty">No Sessions yet.</p>}
-      <ul className="slist">
-        {sorted.map((s) => (
-          <li key={s.id} className="fam">
-            <button
-              type="button"
-              className={`srow ${s.state}`}
-              aria-current={s.id === props.current}
-              onClick={() => props.onOpen(s.id)}
-            >
-              <span className={`dot ${s.state}`} aria-hidden="true" />
-              <span className="t">{s.title}</span>
-              <StateBadge state={s.state} />
-              <span className="s">
-                {projectName(props.projects, s.project)} ·{" "}
-                <AgentChip id={s.agent} name={s.agentName} />
-                {s.autoApprove && " · auto-approve"}
-                {s.state === "exited" && s.reason && ` · ${s.reason}`}
-              </span>
-            </button>
-            {nested.has(s.id) && (
-              <ul className="kids">
-                <AgentWorktrees session={s} worktrees={nested.get(s.id)!} />
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
+      {groups.map((g) => (
+        <RailGroupView key={g.key} group={g}>
+          {g.sessions.map((s) => (
+            <li key={s.id} className="fam">
+              <button
+                type="button"
+                className={`srow ${s.state}`}
+                aria-current={s.id === props.current}
+                onClick={() => props.onOpen(s.id)}
+              >
+                <span className={`dot ${s.state}`} aria-hidden="true" />
+                <span className="t">{s.title}</span>
+                <StateBadge state={s.state} />
+                <span className="s">
+                  {projectName(props.projects, s.project)} ·{" "}
+                  <AgentChip id={s.agent} name={s.agentName} />
+                  {s.autoApprove && " · auto-approve"}
+                  {s.state === "exited" && s.reason && ` · ${s.reason}`}
+                </span>
+              </button>
+              {nested.has(s.id) && (
+                <ul className="kids">
+                  <AgentWorktrees session={s} worktrees={nested.get(s.id)!} />
+                </ul>
+              )}
+            </li>
+          ))}
+        </RailGroupView>
+      ))}
     </section>
+  );
+}
+
+// RailGroupView is one group of the rail: a header with the Feature's
+// number (its name on a local markdown tracker) or "Loose" and the group's
+// counts, then its Sessions. The header is text only: the Feature's title
+// and the click to its page come with the Feature page (#509).
+function RailGroupView({ group, children }: { group: RailGroup; children: ReactNode }) {
+  const id = useId();
+  const n = group.sessions.length;
+  const name =
+    group.feature === undefined
+      ? "Loose"
+      : /^\d+$/.test(group.feature)
+        ? `#${group.feature}`
+        : group.feature;
+  return (
+    <div className="rgroup" role="group" aria-labelledby={id}>
+      <div className="rhead" id={id}>
+        <span className="n">{name}</span>
+        <small>
+          {n} {n === 1 ? "Session" : "Sessions"} · {group.waiting} waiting
+        </small>
+      </div>
+      <ul className="slist">{children}</ul>
+    </div>
   );
 }
 
