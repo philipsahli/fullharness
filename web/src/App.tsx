@@ -15,7 +15,7 @@ import {
 import { Projects } from "./Projects";
 import { Conversation, Inbox, NewSession, SessionList, type StartFrom } from "./Sessions";
 import { Switcher } from "./Switcher";
-import { MergeDialogHost } from "./Merge";
+import { ActDialogHost } from "./ActDialog";
 import { Board, boardProject, type BoardData, type BoardFocus } from "./Board";
 import { Roadmap, type RoadmapData } from "./Roadmap";
 import { useLastReads } from "./lastRead";
@@ -219,7 +219,7 @@ export function App() {
       </header>
       <ConnectionBanner conn={conn} />
       {snapshot?.update && <UpdateBanner key={snapshot.update.version} update={snapshot.update} />}
-      <MergeDialogHost />
+      <ActDialogHost />
       <QuitWarning />
       {switcher && snapshot && (
         <Switcher

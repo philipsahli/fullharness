@@ -13,7 +13,7 @@ The [README](../README.md#from-idea-to-shipped) shows the flow as a diagram. The
 5. **Implement.** `implement` runs once per Ticket, in its own Session and Worktree, and opens a PR.
 6. **Review.** `code-review` checks the PR. Up to 2 Rework rounds fix what it finds.
 7. **Merge.** You merge the PR, with **Merge** in fh or on GitHub. When the PR's description doesn't close its Ticket, the Merge dialog shows a ticked **Also close #N** box: fh then closes the Ticket after the merge. Untick it when the PR is only one part of the Ticket. A PR that changes a screen shows you its screenshot in the Inbox first.
-8. **Close and retro.** You close the Spec once every Ticket is closed, and `retro` records what to do better next time.
+8. **Close and retro.** You close the Spec once every Ticket is closed, with **Close Spec** in fh or on GitHub, and `retro` records what to do better next time.
 
 Several Features can be in this flow at once, each at its own Stage, because every Ticket gets its own Session and Worktree. You start each step with a button on the board ([Starting Sessions from the board](#starting-sessions-from-the-board)), or let [Autopilot](#autopilot) start it.
 
@@ -212,6 +212,22 @@ fh reads the Issue tracker named in the Project's `docs/agents/issue-tracker.md`
 
 A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
 
+### Closing and reopening a Spec
+
+The Feature page of such a Feature shows **Close Spec**. It opens a dialog that lists the Tickets and what fh will run:
+
+- On GitHub, fh closes the Spec issue as completed, with a comment that names the merged PRs of its Tickets, such as "Shipped in PR #5, PR #7."
+- In local markdown, fh sets the `Status:` line of `spec.md` to `closed`.
+- fh reads the tracker again first, and closes nothing when a Ticket is open again.
+- When `gh` fails, the dialog shows its message unchanged.
+
+The Feature is then Shipped. When it is in Roadmap Now and [Autopilot](#autopilot) worked on it, the `retro` is Autopilot's next step: it starts at once, or after the Stop point or turn Autopilot is at. Otherwise the page offers **Start Retro**.
+
+A Spec that was closed while a Ticket is still open counts as Shipped, and its Feature page says so:
+
+- On GitHub the page offers **Reopen Spec** next to that note. It runs `gh issue reopen`, and the Feature reads at the earliest Stage of its open Tickets again.
+- In local markdown, edit the `Status:` line of `spec.md` yourself.
+
 For GitHub, fh reads issues, labels, sub-issues, blocking links and PRs through your own `gh` login (`brew install gh`, then `gh auth login`):
 
 - A Spec is an issue with sub-issues, or one that other issues name with `Part of #N` or a `## Parent` section. An issue without Tickets counts as a Spec only while open and labelled `ready-for-agent` or `spec`. The `spec` label lets an unapproved Spec wait at Approve spec before it has Tickets.
@@ -262,8 +278,8 @@ Each button opens New Session, prefilled with a Worktree, an Agent and a startin
 | --- | --- | --- | --- |
 | **Start Session** | a Startable Ticket | `implement` | new, on the Ticket's branch, e.g. `42-login-form` |
 | **Make tickets** | a Feature at Spec | `to-tickets` | the main tree |
-| **Implement spec** | a Feature at Tickets, Implementing or Review | `implement-spec` | new, on the Spec's branch, which the prompt names as the integration branch |
-| **Retro** | a Shipped Feature | `retro` | the main tree |
+| **Implement spec** | a Feature at Tickets, Implementing or Review with an open Ticket | `implement-spec` | new, on the Spec's branch, which the prompt names as the integration branch |
+| **Start Retro** | a Shipped Feature whose Tickets are all closed, unless Autopilot runs or ran its retro | `retro` | the main tree |
 | **Grill new idea** | the board header | `grill-with-docs` | new, on `idea/<name>`; the dialog asks for the Idea's name |
 | **Write spec** | the board header | `to-spec` | the main tree |
 | **Triage** | a row under Needs triage | `triage` | the main tree |
@@ -345,7 +361,7 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
 - A PR that changes a screen: the Inbox shows the Agent's screenshots from `.fh/screenshots/` in the Worktree. Pick **Looks good**, or **Request changes** with a note, which goes to the Ticket's Session.
 - A review that still finds problems after 2 Rework rounds: the Inbox shows **Stuck after rework** with a link to the Session.
 - A PR to merge: the Inbox shows **Merge PR #N**. Autopilot never merges.
-- A Spec to close: fh never closes one.
+- A Spec to close: you close it with **Close Spec** on the Feature page. Autopilot never closes one.
 
 A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.
 
