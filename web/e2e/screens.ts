@@ -5,7 +5,7 @@ import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { Fh } from "./fh";
 import { fakeGhPath, setFakeGhPRs } from "./gh";
-import { tempRepo, withOrigin, withWorktree } from "./repo";
+import { tempFolder, tempRepo, withOrigin, withWorktree } from "./repo";
 
 // Screenshot review (#226): helpers shared by its e2e and visual tests.
 
@@ -161,3 +161,37 @@ export async function startWithAgentWorktrees(page: Page, repo: string): Promise
   await projects.getByRole("button", { name: "Refresh" }).click();
   return wt;
 }
+
+// startGroupedRail starts three Sessions in a Project already added from
+// repo (#514): two from Tickets #13 and #14 of Spec #12, each in a new
+// Worktree and Working for as long as the test runs, and one in the main
+// tree with no prompt, which is Loose and Idle. The Agent's script needs
+// groupedRailScript.
+export async function startGroupedRail(page: Page, repo: string) {
+  const started = await page.evaluate(async (project) => {
+    const start = (body: object) =>
+      fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project, agent: "claude", ...body }),
+      }).then((r) => r.status);
+    const state = await (await fetch("/api/state")).json();
+    return [
+      await start({ branch: "13-form", prompt: "build", link: { feature: "12", ticket: "13" } }),
+      await start({ branch: "14-cookie", prompt: "build", link: { feature: "12", ticket: "14" } }),
+      await start({ worktree: state.projects[0].worktrees[0].path }),
+    ];
+  }, repo);
+  expect(started).toEqual([201, 201, 201]);
+  const rail = page.getByRole("region", { name: "Sessions" });
+  await expect(rail.getByRole("group", { name: /^#12/ }).locator(".srow.working")).toHaveCount(2);
+  await expect(rail.getByRole("group", { name: /^Loose/ }).locator(".srow.idle")).toHaveCount(1);
+}
+
+// groupedRailScript is the Agent's script for startGroupedRail: "build"
+// never ends, because nothing writes that file, and any other prompt asks
+// for permission.
+export const groupedRailScript = () => ({
+  prompts: { build: [{ waitFile: path.join(tempFolder(), "never") }] },
+  default: [{ permission: { id: "t1", title: "rm -rf build", kind: "execute" } }],
+});
