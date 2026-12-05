@@ -8,7 +8,9 @@ import { shopRepo } from "./repo";
 // button while fh has not answered yet.
 
 test("Start Session and Close spin and are disabled until fh answers", async ({ page }) => {
-  const fh = await Fh.start({ ghPRs: [] });
+  // The fake Agent: without one the form has no Agent to pick on a machine
+  // that has no Agent CLI, and Start Session stays disabled.
+  const fh = await Fh.start({ agentScript: {}, ghPRs: [] });
   try {
     await open(page, fh, shopRepo({ roadmap: "now" }));
     const starts = await Reads.of(page, /\/api\/sessions$/);
@@ -34,15 +36,11 @@ test("Start Session and Close spin and are disabled until fh answers", async ({ 
     await expect(close).toBeEnabled();
     expect(starts.urls).toHaveLength(1);
 
-    // fh asks before it closes a live Session only. The fake Agent can be
-    // Idle or, on a loaded machine, already Exited: wait until it is one of
-    // the two, so the question either comes or does not.
-    const state = conversation.locator(".mhead .state");
-    await expect(state).toHaveText(/^(Idle|Exited)$/);
-    const live = (await state.innerText()) === "Idle";
+    // fh asks before it closes a live Session.
+    await expect(conversation.locator(".mhead .state")).toHaveText("Idle");
     closes.hold();
     await close.click();
-    if (live) await page.getByRole("dialog").getByRole("button", { name: "Close Session" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Close Session" }).click();
     await closes.started(1);
     const closing = conversation.getByRole("button", { name: "Closing…" });
     await expect(closing).toBeDisabled();
