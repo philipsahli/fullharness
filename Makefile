@@ -13,14 +13,15 @@
 #             open tabs reload by themselves.
 # make lint:  Go and UI linters, including the UI typecheck (ADR 0007). Versions
 #             are pinned in tools/go.mod (Go) and web/package.json (UI).
-# make test:  Go tests with the race detector (the API tests in internal/app).
+# make test:  Go tests with the race detector (the API tests in internal/app),
+#             and the UI's unit tests (vitest, web/src/*.test.ts).
 # make load:  the 10-Session load test, without the race detector (ADR 0007).
 #             make check runs it only in CI: it adds a second build and about
 #             20 s, and a latency test means little on a busy dev Mac.
 # make e2e:   Playwright smoke tests in Chromium against a fresh bin/fh. The
 #             first run downloads Chromium; CI sets PLAYWRIGHT_INSTALL_FLAGS=--with-deps
 #             to also install its system libraries on Linux.
-# make e2e-visual: local pixel tests (ADR 0012): twenty-two screenshots each in light
+# make e2e-visual: local pixel tests (ADR 0012): twenty-three screenshots each in light
 #             and dark, against your own last baseline. Mac only, never in CI.
 # make e2e-visual-update: take new baselines after a deliberate look change.
 # make check: everything CI runs, but make load only in CI. Run it before
@@ -182,7 +183,8 @@ lint-web: web-deps
 	# The app's colours and animations follow the mockup (ADR 0012).
 	sh scripts/mockup-drift.sh
 
-test:
+test: web-deps
+	cd web && npm test
 	sh scripts/one-at-a-time_test.sh
 	sh scripts/side-by-side_test.sh
 	sh scripts/wait-ci_test.sh

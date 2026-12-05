@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 // `make dev` runs the Go server on FH_PORT and opens the UI here. The Go
@@ -18,4 +18,7 @@ export default defineConfig({
     proxy: { "/auth": proxy, "/api": proxy, "/ws": proxy },
   },
   build: { outDir: "dist", emptyOutDir: true },
+  // Unit tests of pure functions (#514). Without include, vitest would also
+  // take the Playwright tests in e2e/ for its own: they are *.spec.ts.
+  test: { include: ["src/**/*.test.ts"] },
 });
