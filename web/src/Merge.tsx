@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ActDialog, AskActions, Burst, showAct, stepTone } from "./ActDialog";
 import { command, get } from "./api";
+import { BusyButton } from "./Busy";
 import type { Project, SessionSummary } from "./events";
 import type { PR } from "./PR";
 
@@ -459,9 +460,9 @@ function CleanupOffer({
         The Worktree <span className="mono">{branch}</span> and its Session stay until you remove
         them.
       </span>
-      <button type="button" className="btn" disabled={state.at === "run"} onClick={onClean}>
+      <BusyButton busy={state.at === "run"} during="Closing and removing…" onClick={onClean}>
         Close Session and remove Worktree
-      </button>
+      </BusyButton>
       {state.at === "fail" && (
         <span className="error" role="alert">
           {state.error}
