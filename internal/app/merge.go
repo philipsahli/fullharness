@@ -379,7 +379,7 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			writeHold(w, reason, msg)
 			return
 		}
-		switch err := tracker.UpdateBranch(ctx, p.Path, pr.Number, pr.HeadRefOid); {
+		switch err := tracker.UpdateBranch(ctx, p.Path, pr); {
 		case errors.Is(err, tracker.ErrNoWrites):
 			server.WriteError(w, http.StatusBadRequest, err.Error())
 			return

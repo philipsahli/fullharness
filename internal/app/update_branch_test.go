@@ -135,6 +135,35 @@ func TestMergeShowsAgainOnceTheNewChecksPassed(t *testing.T) {
 	}
 }
 
+func TestMergeStaysAwayWhileNotAllOfTheNewChecksAreListed(t *testing.T) {
+	t.Parallel()
+	// The PR had two checks. After the update GitHub lists the fast one,
+	// passed, before the slow one: that is not "the new checks passed".
+	both := []map[string]any{namedCheck("ubuntu", "COMPLETED", "SUCCESS"), namedCheck("macos", "COMPLETED", "SUCCESS")}
+	behind := behindPR()
+	behind["statusCheckRollup"] = both
+	first := updatedPR("SUCCESS")
+	f, c, repo, g := mergeFh(t, behind)
+	g.afterBranchUpdate([]map[string]any{first})
+	if status, body := f.updateBranch(c, repo, 5); status != http.StatusOK {
+		t.Fatalf("update branch: status %d (%v)", status, body)
+	}
+
+	if pr := f.ticketPR(c, repo, "11"); pr["merge"] != "updated" {
+		t.Errorf("Ticket row's PR %v, want merge = updated with one of two checks listed", pr)
+	}
+	if status, view := f.mergeView(c, repo, 5); status != http.StatusConflict || view["reason"] != "checks" {
+		t.Errorf("Merge dialog: status %d (%v), want 409 until both checks are there", status, view)
+	}
+
+	all := updatedPR("SUCCESS")
+	all["statusCheckRollup"] = both
+	g.setPRs([]map[string]any{all})
+	if pr := f.ticketPR(c, repo, "11"); pr["merge"] != nil || pr["checks"] != "passed" {
+		t.Errorf("Ticket row's PR %v, want checks passed and no merge state", pr)
+	}
+}
+
 func TestAFailedUpdateBranchAnswersWithGhsOwnError(t *testing.T) {
 	t.Parallel()
 	f, c, repo, g := mergeFh(t, behindPR())

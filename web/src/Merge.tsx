@@ -37,10 +37,16 @@ const methodWord: Record<Method, string> = {
 // Screenshot review shows; for the other reasons no button shows at all.
 type Hold = { reason: string; error: string };
 
+// How long the button stays on "Updating…" after gh answered, for fh's
+// new read of the PR to arrive. Past it the button is live again, so a
+// read that never comes can't lock it.
+const updateBridgeMs = 15_000;
+
 // useUpdateBranch runs Update branch for pr (#293, ADR-0016): one click,
 // no dialog. updating stays true after gh answered until fh reads the PR
-// as no longer behind at that head, so the button can't run it twice. A
-// failure is gh's message as it came. onUpdated runs after gh answered.
+// as no longer behind at that head (at most updateBridgeMs), so the
+// button can't run it twice. A failure is gh's message as it came.
+// onUpdated runs after gh answered.
 export function useUpdateBranch(project: string, pr: PR, onUpdated?: () => void) {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string>(); // the head fh updated
@@ -52,6 +58,7 @@ export function useUpdateBranch(project: string, pr: PR, onUpdated?: () => void)
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setSent(pr.head ?? "");
+    setTimeout(() => setSent(undefined), updateBridgeMs);
     onUpdated?.();
   };
   const updating = busy || (pr.merge === "behind" && sent === (pr.head ?? ""));
@@ -124,12 +131,14 @@ export function MergeButton({
   project,
   pr,
   label = "Merge",
-  onMerged,
+  onWritten,
 }: {
   project: string;
   pr: PR;
   label?: string;
-  onMerged?: () => void; // e.g. the board reads again, so the row shows Merged
+  // After a merge or an Update branch: e.g. the board reads again, so the
+  // row shows the PR as it is now.
+  onWritten?: () => void;
 }) {
   const passed = pr.state === "open" && pr.checks === "passed";
   // Only a PR fh may merge has a dialog to read.
@@ -156,7 +165,7 @@ export function MergeButton({
       </span>
     );
   if (passed && pr.merge === "behind")
-    return <UpdateBranchButton project={project} pr={pr} onUpdated={onMerged} />;
+    return <UpdateBranchButton project={project} pr={pr} onUpdated={onWritten} />;
   const view = green && read?.key === key ? read.view : undefined;
   if (!view) return null;
   if ("reason" in view)
@@ -171,7 +180,7 @@ export function MergeButton({
       className="btn primary small"
       onClick={() =>
         showAct((close) => (
-          <MergeDialog project={project} view={view} onClose={close} onMerged={onMerged} />
+          <MergeDialog project={project} view={view} onClose={close} onMerged={onWritten} />
         ))
       }
     >

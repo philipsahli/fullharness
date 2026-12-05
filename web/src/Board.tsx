@@ -749,7 +749,7 @@ function FeatureDetail({
                   : t.prs.map((p) => <PRPart key={p.number} pr={p} />)}
               </span>
               {/* Merge for the Ticket's Open PR, the newest one (#290). */}
-              {open && <MergeButton project={project} pr={open} onMerged={onWritten} />}
+              {open && <MergeButton project={project} pr={open} onWritten={onWritten} />}
               {t.blockers.some((b) => b.open) && (
                 <span className="s">
                   blocked by {/* One element per blocker, so each number is its own link. */}

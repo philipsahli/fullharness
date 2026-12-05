@@ -358,7 +358,8 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - **Merge** opens the Merge dialog. The item goes once the PR is merged.
   - A PR that is behind `main`, in a repo that merges only up-to-date branches, shows **Update branch** in place of Merge.
     - You see it on the Ticket row, in the Session header and in the item.
-    - One click runs `gh pr update-branch`, which adds a merge commit to the PR's branch. fh asks nothing first.
+    - One click runs `gh pr update-branch`. fh asks nothing first.
+    - The update adds a merge commit to the PR's branch.
     - The item stays while the checks run again. **Merge** shows again once all of them passed.
     - When `gh` fails, fh shows its message unchanged.
     - The Worktree's branch is then behind its remote: the Agent pulls before its next push.
