@@ -6,9 +6,15 @@ import { shopRepo, tempRepo, tempRepoWith, ticket, withOrigin } from "./repo";
 import { fakeGhPath } from "./gh";
 import { FakeReleases } from "./releases";
 import { Reads, boardReads, open, roadmapReads, threePolls } from "./reads";
-import { reachScreenshotReview, startScreenshotReview, startWithAgentWorktrees } from "./screens";
+import {
+  groupedRailScript,
+  reachScreenshotReview,
+  startGroupedRail,
+  startScreenshotReview,
+  startWithAgentWorktrees,
+} from "./screens";
 
-// Local pixel tests (ADR 0012): twenty-two screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): twenty-three screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -548,6 +554,31 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(
           page.getByRole("navigation", { name: "Sessions and Projects" }),
         ).toHaveScreenshot(`rail-agent-worktrees-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // The rail's groups (#514): Loose first, because its Session waits on a
+    // permission request, then Spec #12 with two Working Sessions.
+    test("Rail grouped by Feature and Loose", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [], agentScript: groupedRailScript() });
+      try {
+        const repo = tempRepo("shop", fixed().parent);
+        await open(page, fh, repo);
+        await startGroupedRail(page, repo);
+        const sessions = page.getByRole("region", { name: "Sessions" });
+        const loose = sessions.getByRole("group", { name: /^Loose/ });
+        await loose.locator(".srow").click();
+        const conversation = page.getByRole("region", { name: /^Session / });
+        await conversation.getByLabel("Message").fill("tidy up");
+        await conversation.getByRole("button", { name: "Send" }).click();
+        await expect(loose.locator(".rhead")).toContainText("1 waiting");
+        await expect(sessions.getByRole("group").nth(0)).toContainText("Loose");
+        await page.mouse.move(900, 700); // no hover on a row
+        await expect(
+          page.getByRole("navigation", { name: "Sessions and Projects" }),
+        ).toHaveScreenshot(`rail-groups-${scheme}.png`, { mask: dynamic(page) });
       } finally {
         await fh.dispose();
       }

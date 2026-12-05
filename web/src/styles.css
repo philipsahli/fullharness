@@ -1250,10 +1250,43 @@ span.agent i {
   opacity: 0.6;
 }
 
+/* Rail groups (#509), after .rgroup and .rfeat in docs/design/fh-mockup.html:
+   the Sessions of one Feature, or the Loose ones, under a header with the
+   group's counts. */
+.rgroup {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+}
+.rgroup .slist {
+  margin-top: 0;
+}
+.rhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 8px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.rhead .n {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rhead small {
+  flex: none;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 /* Agent worktrees under their Session (ADR 0019, #345), after .kids and
    .awt-* in docs/design/fh-mockup.html: they fold into one row on a dashed
-   elbow from the Session's dot, because fh didn't make them. The rail has no
-   Feature groups yet, so the elbow sits where the mockup's Loose list has it. */
+   elbow from the Session's dot, because fh didn't make them. A Session row is
+   not indented under its group's header, so the elbow sits where the
+   mockup's Loose list has it. */
 .slist {
   --gx: 12px;
 }

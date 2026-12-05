@@ -155,12 +155,21 @@ Each Session shows its state:
 
 A turn counts as seen once its conversation is open in a visible tab. If a Session exits with **login needed**, it shows the command to run in your terminal (`claude auth login`, `copilot login` or `opencode auth login`).
 
-The Sessions list covers all Projects and puts what needs you first:
+The Sessions list in the left rail covers all Projects. It groups the Sessions by Feature:
+
+- A Session started from a Ticket or a Spec is in its Feature's group. The header shows the Spec's number, such as **#12** (on a local markdown tracker, the Spec's folder name).
+- Every other Session is in the **Loose** group, a Grill new idea Session included until its Idea has a Spec.
+- Each header counts its group, such as "2 Sessions · 1 waiting".
+- A Feature without a Session has no group. Find it on the Software factory tab.
+
+The list puts what needs you first. Inside a group the order is:
 
 1. Waiting, longest waiting first;
 2. Working and Starting;
 3. Idle;
 4. Exited, faded.
+
+The groups follow the same order, each ranked by its first Session: a group with a Waiting Session is above one whose Sessions only work, and that is above one whose Sessions are all Idle.
 
 When a Session starts Waiting and you're not looking at it, fh notifies you:
 

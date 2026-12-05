@@ -6,7 +6,7 @@ status: accepted, amends spec #1 (Testing Decisions)
 
 Every change passes the same gate locally and in CI. `make check` runs three targets:
 - `make lint`: golangci-lint (default linters, pinned version), a gofmt check, govulncheck, `tsc --noEmit`, ESLint (typescript-eslint and react-hooks rules) and a Prettier check;
-- `make test`: `go test -race ./...`;
+- `make test`: `go test -race ./...`, and since #514 `vitest run` for the UI's pure functions;
 - `make e2e`: a Playwright smoke test in Chromium against the built binary.
 
 GitHub Actions only calls these `make` targets, so the commands live in one place. We chose this because Agents write most of fh's code: a gate they can run themselves before opening a PR catches more than review does.
@@ -22,6 +22,7 @@ GitHub Actions only calls these `make` targets, so the commands live in one plac
   - the restart message appears after fh restarts.
 
   Chromium only, on every PR. A later UI ticket may add one smoke case for its main path; the UI stays mostly checked by hand.
+- **Unit tests for the UI's pure functions (#514).** How the rail groups and orders Sessions has more cases than a browser test can set up, so `web/src/events.test.ts` tests the function alone, with vitest. `make test` runs it. A component, or anything that needs a DOM or fh, stays with Playwright.
 - **PR rules run outside `make check`.** Checks that read the PR itself, its body or its changed files, are separate jobs in `pr-rules.yml`, each behind its own `make` target: `closes-open-spec` (#135) and `mockup-touched` (#136). They re-run when the PR body is edited, and #137's docs-only skip doesn't apply to them.
 - **No coverage threshold.** Spec #1's "Covered through the seam" list is what review checks. A percentage would mostly measure code behind the seam, which the tests deliberately leave alone.
 - **Dependencies.** Dependabot opens weekly PRs for gomod, npm and github-actions, with minor and patch updates grouped per ecosystem. govulncheck runs in `make lint`. There is no npm audit gate, because it mostly flags dev-only dependencies.

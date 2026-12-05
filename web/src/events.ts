@@ -522,6 +522,45 @@ export function byListOrder(a: SessionSummary, b: SessionSummary): number {
   return a.state === "waiting" ? t : -t;
 }
 
+// RailGroup is one group of the rail: the Sessions of one Feature, or the
+// Loose Sessions.
+export type RailGroup = {
+  key: string; // differs between groups; the same for a group across snapshots
+  project?: string; // the Feature's Project; none for Loose, which spans Projects
+  feature?: string; // link.feature; none for Loose
+  sessions: SessionSummary[]; // in byListOrder
+  waiting: number; // how many of them are Waiting
+};
+
+// railGroups groups Sessions for the rail (#509): one group per Feature,
+// and one, Loose, for the Sessions without a Feature. A group ranks as its
+// most urgent Session does in byListOrder, Loose like any other. Two
+// Projects can both have a Spec #12, so a Feature is its Project and its
+// link.feature.
+//
+// TODO(#515): an Idea's Session without a Spec gets an Idea group, and
+// Exited Sessions move to Finished; until then they are Loose or stay in
+// their group.
+export function railGroups(sessions: SessionSummary[]): RailGroup[] {
+  const groups = new Map<string, RailGroup>();
+  for (const s of [...sessions].sort(byListOrder)) {
+    const feature = s.link?.feature;
+    const key = feature === undefined ? "loose" : `feature\n${s.project}\n${feature}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { key, sessions: [], waiting: 0 };
+      if (feature !== undefined) Object.assign(g, { project: s.project, feature });
+      groups.set(key, g);
+    }
+    g.sessions.push(s);
+    if (s.state === "waiting") g.waiting++;
+  }
+  // The Sessions went in by list order, so a group's first one is its most
+  // urgent, and a Map keeps the order its groups were first seen in: the
+  // order of their most urgent Sessions.
+  return [...groups.values()];
+}
+
 // projectName is the Project's name for path, or the folder name.
 export function projectName(projects: Project[], path: string): string {
   return (
