@@ -38,7 +38,7 @@ func (f *fh) waitBackAtApproveSpec(c *http.Client, repo, id string, from int) []
 				return events
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 	f.t.Fatalf("Feature %s never came back to Approve spec; history %v", id, historyOf(f.t, f.autopilotFeatures(c, repo), id))
 	return nil
@@ -58,7 +58,7 @@ func lastUserEvent(events []map[string]any) int {
 func (f *fh) waitPrompts(c *http.Client, id string, n int) []string {
 	f.t.Helper()
 	var got []string
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		if got = userTexts(f.transcript(c, id)); len(got) >= n {
 			return got
 		}
