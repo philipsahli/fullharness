@@ -63,3 +63,5 @@ We triage new issues with the five default labels of [Matt Pocock's skills](http
 ## Review
 
 We review changes with the `code-review` skill from [Matt Pocock's skills](https://github.com/mattpocock/skills) (`/mattpocock-skills:code-review` in Claude Code), which checks them against [`CODING_STANDARDS.md`](CODING_STANDARDS.md).
+
+A change to [`.claude/settings.json`](.claude/settings.json) needs the maintainer's review. The file lists the calls that Claude Code runs in this repo without asking, and the rule for what may be on it is in [ADR 0025](docs/adr/0025-allow-list-for-calls-that-stay-in-the-worktree.md).
