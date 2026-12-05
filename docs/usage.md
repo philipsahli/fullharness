@@ -182,6 +182,7 @@ Quitting fh stops every Agent. When fh starts again, your Sessions are listed as
 - Reopen isn't offered for an Agent that can't reload Sessions, or one no longer configured. Use the Agent's own resume command instead.
 - Reopen is refused while another Session uses that Worktree.
 - **Close** removes a Session from fh and frees its Worktree. For a Session whose Agent still runs, fh asks first and stops the Agent.
+- Close can take a few seconds, because fh waits for the Agent to stop. Until fh answers, the button shows a spinner and **Closing…**, and takes no second click. Start Session and the other buttons that wait for git or GitHub do the same.
 - The Agent keeps its own history; fh keeps the Session's log for 7 days (see [Logs](#logs)).
 
 A Session whose Agent exited also frees its Worktree for a new Session.

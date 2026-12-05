@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { command, get } from "./api";
+import { BusyButton, useBusy } from "./Busy";
 import { AutopilotBadge } from "./Autopilot";
 import type { AutopilotStatus } from "./events";
 
@@ -38,7 +39,7 @@ export function ScreenshotReview(props: {
   const s = props.status;
   const [shots, setShots] = useState<Shots>();
   const [open, setOpen] = useState<number>(); // the screenshot shown full size
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const [error, setError] = useState("");
   // note is the open Request changes note box's text; undefined while it
   // is closed.
@@ -53,26 +54,28 @@ export function ScreenshotReview(props: {
   const src = (name: string) => `/api/autopilot/screenshot?${query(s, { name }).toString()}`;
   const names = shots?.screenshots ?? [];
   const looksGood = async () => {
-    setBusy(true);
-    const r = await command("/api/autopilot/looks-good", {
-      project: s.project,
-      feature: s.feature,
-      ticket: s.ticket,
-    });
-    setBusy(false);
+    const r = await run("good", () =>
+      command("/api/autopilot/looks-good", {
+        project: s.project,
+        feature: s.feature,
+        ticket: s.ticket,
+      }),
+    );
+    if (!r) return;
     setError(r.ok ? "" : r.error);
     // The item goes away by itself once fh's Autopilot status moves on.
     if (r.ok) props.onLooksGood(shots?.pr?.number);
   };
   const requestChanges = async () => {
-    setBusy(true);
-    const r = await command("/api/autopilot/request-changes", {
-      project: s.project,
-      feature: s.feature,
-      ticket: s.ticket,
-      note: note ?? "",
-    });
-    setBusy(false);
+    const r = await run("changes", () =>
+      command("/api/autopilot/request-changes", {
+        project: s.project,
+        feature: s.feature,
+        ticket: s.ticket,
+        note: note ?? "",
+      }),
+    );
+    if (!r) return;
     setError(r.ok ? "" : r.error);
     if (r.ok) {
       setNote(undefined);
@@ -170,14 +173,15 @@ export function ScreenshotReview(props: {
               <button type="button" className="btn" onClick={() => setNote(undefined)}>
                 Cancel
               </button>
-              <button
-                type="button"
+              <BusyButton
                 className="btn primary"
-                disabled={busy || note.trim() === ""}
+                busy={busy === "changes"}
+                during="Posting…"
+                disabled={busy !== "" || note.trim() === ""}
                 onClick={() => void requestChanges()}
               >
                 Post and send
-              </button>
+              </BusyButton>
             </div>
           </div>
         )}
@@ -188,18 +192,19 @@ export function ScreenshotReview(props: {
         )}
       </div>
       <div className="acts">
-        <button
-          type="button"
+        <BusyButton
           className="btn primary"
-          disabled={busy}
+          busy={busy === "good"}
+          during="Posting…"
+          disabled={busy !== ""}
           onClick={() => void looksGood()}
         >
           Looks good
-        </button>
+        </BusyButton>
         <button
           type="button"
           className="btn"
-          disabled={busy}
+          disabled={busy !== ""}
           aria-expanded={note !== undefined}
           onClick={() => setNote((n) => (n === undefined ? "" : undefined))}
         >
