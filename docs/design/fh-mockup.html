@@ -25,6 +25,7 @@
        openUiPaths ..................... Projects.tsx
        showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
        renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
+       busyThen ........................ Busy.tsx (a button while its command runs: Start Session, Close Session)
      Not built in web/src yet: openReview (#331), the Open Feature button of openCloseSpec and openReopenSpec (#298),
      openCloseParent (#346), the Review of the Merge PR #N item (#331),
      in the Merge PR #N item of a behind PR the sentence "Autopilot updates only its own PRs" (#294),
@@ -1705,12 +1706,12 @@ function openTriage(pid, ref) {
       <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary">Start Session</button></div>
     </form></div></div>`;
   $("#triage-form").addEventListener("submit", e => {
-    e.preventDefault();
+    e.preventDefault(); busyThen(e.submitter ?? e.target.querySelector("[type=submit]"), "Starting…", () => {
     const agent = new FormData(e.target).get("agent"), id = "tr" + Date.now();
     sessions.push({ id, title: `Triage ${ref}`, project: pid, wt: main, agent, state: "starting", acp: "—", started: "just now",
       git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: $("#tr-prompt").value }] });
     closeOverlay(); toast(`Session started in ${main}`); go(id);
-  });
+  }); });
 }
 function renderFactory() {
   const p = proj(ui.factoryProject);
@@ -3472,7 +3473,7 @@ function openNew(pid = ui.view === "sessions" ? sess(ui.current).project : ui.fa
     </form></div></div>`;
   $("#nw-proj").addEventListener("change", e => openNew(e.target.value));
   $("#new-form").addEventListener("submit", e => {
-    e.preventDefault();
+    e.preventDefault(); busyThen(e.submitter ?? e.target.querySelector("[type=submit]"), "Starting…", () => {
     const fd = new FormData(e.target), agent = fd.get("agent"), choice = fd.get("wt");
     const branch = choice === "__new" ? ($("#nw-branch").value.trim() || `quick-${sessions.length + 1}`) : choice;
     if (choice === "__new") p.worktrees.push({ path: branch, branch });
@@ -3480,7 +3481,7 @@ function openNew(pid = ui.view === "sessions" ? sess(ui.current).project : ui.fa
     sessions.push({ id, title: prompt ? (prompt.length > 44 ? prompt.slice(0, 44) + "…" : prompt) : "New Session", project: p.id, wt: branch, agent,
       state: "starting", acp: "—", started: "just now", git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: prompt ? [{ r: "user", t: prompt }] : [] });
     closeOverlay(); toast(`Starting ${AGENTS[agent].name} in ${p.name} / ${branch}`); go(id);
-  });
+  }); });
 }
 function openStart(fid, n) {
   const { pid, f } = feat(fid), t = f.tickets.find(x => x.n === n), p = proj(pid);
@@ -3494,16 +3495,25 @@ function openStart(fid, n) {
       <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary">Start Session</button></div>
     </form></div></div>`;
   $("#start-form").addEventListener("submit", e => {
-    e.preventDefault();
+    e.preventDefault(); busyThen(e.submitter ?? e.target.querySelector("[type=submit]"), "Starting…", () => {
     const agent = new FormData(e.target).get("agent"), id = "t" + Date.now();
     p.worktrees.push({ path: branch, branch });
     sessions.push({ id, title: `#${n} ${t.t}`, project: pid, wt: branch, agent, state: "starting", fid, ticket: n, acp: "—", started: "just now",
       git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: $("#st-prompt").value }] });
     t.stage = "Implementing"; t.startable = false; t.sid = id;
     closeOverlay(); toast(`Session started in ${branch}`); go(id);
-  });
+  }); });
 }
 function closeOverlay() { $("#overlay").innerHTML = ""; }
+/* A command that takes seconds (Busy.tsx): fh makes a Worktree for Start Session, and waits for the Agent to stop for Close.
+   Until fh answers, the button spins, says what runs, and it and the buttons beside it are disabled. The mockup waits 1.4 s in fh's place. */
+function busyThen(btn, during, done) {
+  if (!btn) return done();
+  btn.closest(".acts, .composer")?.querySelectorAll("button").forEach(b => { b.disabled = true; });
+  btn.disabled = true; btn.classList.add("busy");
+  btn.innerHTML = `<span class="bspin" aria-hidden="true"></span>${during}`;
+  setTimeout(done, 1400);
+}
 function go(id) { ui.view = "sessions"; ui.current = id; closeOverlay(); render(); }
 function openFeature(id) { ui.view = "feature"; ui.feature = id; ui.factoryProject = feat(id).pid; closeOverlay(); render(); }
 function ticketOf(key) { const [fid, n] = key.split(":"); return { f: feat(fid).f, t: feat(fid).f.tickets.find(x => x.n === +n) }; }
@@ -3526,7 +3536,7 @@ document.addEventListener("click", e => {
   if (d.diff) { ui.open[d.diff] = !ui.open[d.diff]; return render(); }
   if (d.reopen) { const s = sess(d.reopen); s.state = "idle"; s.exit = null; s.msgs.push({ r: "agent", t: "Session reopened via `session/load`. History restored." }); toast("Session reopened"); return render(); }
   if (d.closesess) { const s = sess(d.closesess); if (kidsOf(s.id).length || reqsOf(s.id).length) return openCloseParent(s); return confirmModal(`Close “${esc(s.title)}”?`, `<p style="margin:0">${s.state === "exited" ? "" : `${AGENTS[s.agent].name} is stopped first. `}${s.folderGone ? `The Worktree's folder <span class="mono">${s.wt}</span> is already gone` : `The Worktree <span class="mono">${s.wt}</span> and its commits stay`}; ${AGENTS[s.agent].name} keeps its own history.</p>`, "Close Session",
-      () => { sessions = sessions.filter(x => x.id !== s.id); toast(`Closed ${s.title}`); ui.view = s.fid ? "feature" : "factory"; if (s.fid) ui.feature = s.fid; render(); }, true); }
+      () => busyThen(document.querySelector(`[data-closesess="${s.id}"]`), "Closing…", () => { sessions = sessions.filter(x => x.id !== s.id); toast(`Closed ${s.title}`); ui.view = s.fid ? "feature" : "factory"; if (s.fid) ui.feature = s.fid; render(); }), true); }
   if (d.rmwt) { const s = sess(d.rmwt); return confirmModal("Remove Worktree?", `<p style="margin:0">Closes the Session and deletes <span class="mono">${s.wt}</span>. The branch is merged, so nothing is lost. Ignored files deleted with it: <span class="mono">.env.local</span></p>`, "Remove Worktree", () => toast(`Removed ${s.wt}`), true); }
   if (d.fproj) { ui.factoryProject = d.fproj; ui.view = "factory"; return render(); }
   if (d.start) { const [fid, n] = d.start.split(":"); return openStart(fid, +n); }
