@@ -102,6 +102,10 @@ _Avoid_: backlog, board
 One piece of work moving through the Software factory, from Idea to Shipped; matches a spec and its Tickets in the Issue tracker.
 _Avoid_: effort (that is wayfinder's term), initiative, work item, epic
 
+**Feature page**:
+The screen of one Feature: its Spec, Stage, Tickets with their Sessions and PRs, flow graph and Autopilot status. It has an Address.
+_Avoid_: Feature panel, Feature detail, drawer
+
 **Idea**:
 The first Stage of a Feature, and a Feature at that Stage. An Idea is an issue in the Issue tracker, whether or not anyone has grilled it yet. It outlives any Session that grills it. Linking the Spec its grilling wrote moves the Feature on to Spec.
 _Avoid_: draft, proposal; and never call a grilling Session the Idea
