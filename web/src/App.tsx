@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
@@ -16,7 +17,8 @@ import { Projects } from "./Projects";
 import { Conversation, Inbox, NewSession, SessionList, type StartFrom } from "./Sessions";
 import { Switcher } from "./Switcher";
 import { ActDialogHost } from "./ActDialog";
-import { Board, boardProject, type BoardData, type BoardFocus } from "./Board";
+import { Board, boardProject, boardURL, type BoardData, type BoardFocus } from "./Board";
+import { FeaturePage } from "./Feature";
 import { Roadmap, type RoadmapData } from "./Roadmap";
 import { useLastReads } from "./lastRead";
 import { Loop } from "./Loop";
@@ -108,8 +110,8 @@ export function App() {
   const [switcher, setSwitcher] = useState(false);
   const snapshot = conn.status === "open" ? conn.snapshot : undefined;
   const projects = snapshot?.projects;
-  // showOnBoard shows a Project's board, a Feature, or a Ticket's row in
-  // it. Another Ticket of the Feature already shown replaces the history
+  // showOnBoard shows a Project's board, a Feature's page, or a Ticket's
+  // row on that page. Another Ticket of the Feature already shown replaces the history
   // entry instead of adding one.
   const showOnBoard = (f: BoardFocus) => {
     const to: Route = {
@@ -126,6 +128,26 @@ export function App() {
       route.feature === f.feature;
     navigate(to, { replace: sameFeature });
   };
+  // The rail's Feature headers show the Spec's title, which is in the
+  // Project's board. A Project whose board this page load hasn't read yet
+  // gets one read, through fh's cache, so the titles show without a visit
+  // to the Software factory. Board and Feature page keep it current while
+  // they are open; the rail alone never reads again.
+  const railProjects = [
+    ...new Set((snapshot?.sessions ?? []).filter((s) => s.link).map((s) => s.project)),
+  ].join("\n");
+  const railRead = useRef(new Set<string>());
+  const readBoard = boards.read;
+  const boardEntries = boards.entries;
+  useEffect(() => {
+    for (const path of railProjects ? railProjects.split("\n") : []) {
+      if (railRead.current.has(path) || boardEntries[path]) continue;
+      railRead.current.add(path);
+      void readBoard(path, boardURL(path));
+    }
+  }, [railProjects, readBoard, boardEntries]);
+  const featureTitle = (project: string, feature: string) =>
+    boards.entries[project]?.data?.features.find((f) => f.id === feature)?.title;
   // A tab goes to its screen as you left it: the Sessions tab to the last
   // Session, the Software factory to the last picked Project's board.
   const pickTab = (v: View) => {
@@ -251,7 +273,17 @@ export function App() {
               sessions={snapshot.sessions}
               projects={snapshot.projects}
               current={newForm ? "new" : (session ?? lastSession)}
+              currentFeature={
+                route.view === "factory" && route.project && route.feature
+                  ? {
+                      project: findProject(snapshot.projects, route.project)?.path,
+                      id: route.feature,
+                    }
+                  : undefined
+              }
+              featureTitle={featureTitle}
               onOpen={openSession}
+              onOpenFeature={(project, feature) => showOnBoard({ project, feature })}
               onNew={() => newSession()}
             />
           )}
@@ -343,22 +375,29 @@ export function App() {
         />
       );
     }
+    if (project && route.feature) {
+      return (
+        <FeaturePage
+          projects={snapshot.projects}
+          project={project}
+          feature={route.feature}
+          ticket={route.ticket}
+          reads={boards}
+          autopilot={snapshot.autopilot}
+          sessions={snapshot.sessions}
+          onStart={newSession}
+          onOpenSession={openSession}
+        />
+      );
+    }
     return (
       <Board
         projects={snapshot.projects}
         reads={boards}
         autopilot={snapshot.autopilot}
         onStart={newSession}
-        focus={
-          project && {
-            project: project.path,
-            feature: route.feature,
-            ticket: route.ticket,
-            triage: route.triage,
-          }
-        }
+        focus={project && { project: project.path, triage: route.triage }}
         onShow={showOnBoard}
-        onOpenSession={openSession}
       />
     );
   }

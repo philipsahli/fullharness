@@ -71,7 +71,7 @@ test("no Merge while a check runs; Merge shows once the checks passed", async ({
 
     setFakeGhPRs(PATH, [pr([passed("ubuntu"), passed("macos")])]);
     await page
-      .getByRole("region", { name: "Software factory" })
+      .getByRole("region", { name: /^Feature / })
       .getByRole("button", { name: "Refresh" })
       .click();
 
@@ -135,10 +135,10 @@ test("after a merge, Close Session and remove Worktree does both", async ({ page
       .trim();
     setFakeGhPRs(PATH, [pr([passed("ubuntu")], head)]);
     setFakeGhAfterMerge(PATH, [pr([passed("ubuntu")], head, "MERGED")]);
-    const board = page.getByRole("region", { name: "Software factory" });
+    const feature = page.getByRole("region", { name: /^Feature / });
     // The Merge button reads the PR again once the board brings the new head.
     const reread = page.waitForResponse((r) => r.url().includes("/api/prs/merge?"));
-    await board.getByRole("button", { name: "Refresh" }).click();
+    await feature.getByRole("button", { name: "Refresh" }).click();
     await reread;
 
     await ticketRow(page).getByRole("button", { name: "Merge" }).click();

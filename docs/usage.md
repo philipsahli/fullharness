@@ -41,7 +41,7 @@ Each screen of fh has an Address, which the address bar shows. Back and Forward 
 | The Session list | `/` |
 | One Session | `/sessions/<id>` |
 | The Board of one Project | `/board/<project>` |
-| One Feature on the Board | `/board/<project>/<number>`, with `?ticket=<number>` for a highlighted Ticket |
+| One Feature's page | `/board/<project>/<number>`, with `?ticket=<number>` for a highlighted Ticket |
 | Roadmap, Loop, Inbox | `/roadmap`, `/loop`, `/inbox` |
 
 `<project>` is the Project's folder name. When two Projects have the same folder name, the one added later gets `~` and six characters from its path, such as `shop~3f9a1c`.
@@ -157,7 +157,8 @@ A turn counts as seen once its conversation is open in a visible tab. If a Sessi
 
 The Sessions list in the left rail covers all Projects. It groups the Sessions by Feature:
 
-- A Session started from a Ticket or a Spec is in its Feature's group. The header shows the Spec's number, such as **#12** (on a local markdown tracker, the Spec's folder name).
+- A Session started from a Ticket or a Spec is in its Feature's group. The header shows the Spec's number and title, such as **#12 Login**. The title shows once fh has read the Project's Issue tracker; until then the header shows the number alone (on a local markdown tracker, the Spec's folder name).
+- Click a Feature's header to open the Feature's page.
 - Every other Session is in the **Loose** group, a Grill new idea Session included until its Idea has a Spec.
 - Each header counts its group, such as "2 Sessions · 1 waiting".
 - A Feature without a Session has no group. Find it on the Software factory tab.
@@ -198,7 +199,16 @@ A Session whose Agent exited also frees its Worktree for a new Session.
 
 ## Software factory
 
-The **Software factory** tab shows one Project's Features, each under its Stage: Idea, Spec, Tickets, Implementing, Review, Shipped. Pick the Project at the top. Open a Feature to see its Tickets with their label, Stage and blockers; **Startable** marks the ones an Agent can pick up: labelled `ready-for-agent`, no open blockers, and not started yet (no branch with commits, no open PR).
+The **Software factory** tab shows one Project's Features, each under its Stage: Idea, Spec, Tickets, Implementing, Review, Shipped. Pick the Project at the top.
+
+Click a Feature's card to open its page. A Roadmap card's **Open** and the Feature's header in the left rail open the same page. It shows:
+
+- the Spec, linked to the Issue tracker, and the Feature's Stage among the six;
+- the Feature's Autopilot status, when it has one;
+- the flow graph, also for a Feature that Autopilot never ran on: it then shows the Stages reached by hand;
+- the Tickets with their label, Stage and blockers, each with its Sessions and PRs. Click a Session to open it. **Startable** marks the Tickets an Agent can pick up: labelled `ready-for-agent`, no open blockers, and not started yet (no branch with commits, no open PR).
+
+**← Software factory** goes back to the board of the Project picked there; opening a Feature of another Project doesn't change that pick. **Refresh** reads the Issue tracker again. Back returns to the screen you opened the Feature from. When you close a Session that belongs to a Feature, fh shows that Feature's page.
 
 fh reads the Issue tracker named in the Project's `docs/agents/issue-tracker.md`. Without that file, a `.scratch/` folder means local markdown, and a GitHub remote means GitHub. Local markdown follows the files [Matt Pocock's skills](https://github.com/mattpocock/skills) write:
 
