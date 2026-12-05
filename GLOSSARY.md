@@ -43,8 +43,12 @@ The single list of everything waiting for the user's answer across all Sessions:
 _Avoid_: queue (that is a Queued message), notifications, approvals
 
 **Switcher**:
-The dialog that ⌘K (Ctrl+K off macOS) opens. It finds a Session or an Idea by words, and a Spec, Ticket, PR or issue by its number across all Projects, and goes to it in fullharness. Closed and merged items show dimmed.
+The dialog that ⌘K (Ctrl+K off macOS) opens. It finds a Session or an Idea by words, and a Spec, Ticket, PR or issue by its number across all Projects, and goes to it in fullharness. Closed and merged items show dimmed. It also lists the Starters, first those for what the screen behind it shows; a Starter that cannot run now shows greyed with its reason.
 _Avoid_: command palette, search, ⌘K menu, jump bar
+
+**Starter**:
+Something the user picks to start a Session that runs one skill: Grill new idea, Write spec, Set up tracker, Triage, Make tickets, Implement spec, Retro, Start Session on a Ticket, or New Session. The Board and the Switcher offer the same Starters. An answer to something that waits (Merge, Approve, Looks good) is not a Starter.
+_Avoid_: action, command, shortcut
 
 **Session state**:
 Where a Session is in its life: **Starting** (the Agent is launching, not ready yet), **Working** (producing output), **Waiting** (the Agent wants input from the user: a permission request is open, or it finished a turn the user hasn't looked at), **Idle** (quiet, not asking for anything), or **Exited** (the Agent process is gone). An Exited Session always carries its reason: fh quit, Agent crashed, or login needed. (Closing a Session removes it, so "closed" is never shown as a reason.)
