@@ -130,3 +130,22 @@ func TestALocalSpecGetsItsCloseSpecItemWhileGhFails(t *testing.T) {
 
 	f.waitCloseSpecItems(c, "audit")
 }
+
+// fh closed the Spec itself, so the item goes without a new read of the
+// tracker: with gh failing after the close, fh has only its last items.
+func TestAClosedSpecLosesItsCloseSpecItemWhileGhFails(t *testing.T) {
+	t.Parallel()
+	repo := githubRepo(t)
+	g := newFakeGh(t, append(shippedIssues("OPEN", "CLOSED"), alwaysClosable...), shippedPRs(), true)
+	g.failReadsAfterClose()
+	f := startSlowAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "done")
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+	f.waitCloseSpecItems(c, "10", "20")
+
+	if status, body := f.closeSpec(c, repo, "10"); status != http.StatusOK {
+		t.Fatalf("close: status %d (%v)", status, body)
+	}
+
+	f.waitCloseSpecItems(c, "20")
+}

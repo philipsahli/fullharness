@@ -152,8 +152,8 @@ function MergePR({
 }
 
 // CloseSpec is one "Close Spec #N" item: every Ticket of an open Spec is
-// closed. Its button opens the dialog the Feature page opens; the item
-// goes by itself once fh reads the Spec as closed.
+// closed. Its button opens the dialog the Feature page opens; fh takes the
+// item out once it has closed the Spec.
 function CloseSpec({
   item,
   project,
@@ -165,9 +165,6 @@ function CloseSpec({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // The Spec is closed: the item goes now, as in the mockup, and not only
-  // when fh has read the tracker again and sends the items without it.
-  const [closed, setClosed] = useState(false);
   const name = specName({ id: item.feature, ref: item.ref });
   const close = async () => {
     setBusy(true);
@@ -181,12 +178,11 @@ function CloseSpec({
           projectName: project,
           tickets: item.tickets,
         },
-        { written: () => setClosed(true), openFeature: onOpenFeature },
+        { openFeature: onOpenFeature },
       ),
     );
     setBusy(false);
   };
-  if (closed) return null;
   return (
     <div
       className="ibox stop"

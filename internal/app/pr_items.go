@@ -93,6 +93,23 @@ func (s *prItems) set(next []prItem) (changed bool) {
 	return true
 }
 
+// dropCloseSpec takes out the Close Spec #N item of feature and returns
+// the items left; changed is false when there was none. fh closed that
+// Spec itself, so the item goes without a new read of the tracker: when
+// that read fails, the Project keeps the items it had (items).
+func (s *prItems) dropCloseSpec(project, feature string) (left []prItem, changed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	left = slices.DeleteFunc(slices.Clone(s.all), func(it prItem) bool {
+		return it.Kind == itemCloseSpec && it.Project == project && it.Feature == feature
+	})
+	if len(left) == len(s.all) {
+		return s.all, false
+	}
+	s.all = left
+	return left, true
+}
+
 // items are the Inbox items of every Project. Merge PR #N: one for each PR
 // of a Ticket that fh would merge now (hold's rules), also one opened by
 // hand; a PR of no Ticket gets none. Close Spec #N: one for each Spec fh

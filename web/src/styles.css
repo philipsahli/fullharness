@@ -3736,6 +3736,10 @@ svg.burst {
   .actd-kv dd {
     margin-bottom: 6px;
   }
+  .prstrip,
+  .spec-done {
+    max-width: none;
+  }
 }
 
 /* fh's version, as the mockup's .version: the last line of the rail, pushed

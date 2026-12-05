@@ -25,6 +25,9 @@ type specWriter struct {
 	// changed: a closed or reopened Spec changes the Feature's Autopilot
 	// status, which must not wait for Autopilot's next look (ADR-0013).
 	changed func()
+	// closed: fh closed the Spec of a Feature, so its Close Spec #N item
+	// leaves the Inbox.
+	closed func(project, feature string)
 }
 
 // feature is Feature id of Project path with its Stages derived. refresh
@@ -176,6 +179,7 @@ func registerSpecRoutes(srv *server.Server, s specWriter) {
 		}
 		retro, _ := retroNext(s.reg, s.pilot, p, f)
 		s.boards.expire(p.Path)
+		s.closed(p.Path, f.ID)
 		s.changed()
 		server.WriteJSON(w, http.StatusOK, map[string]any{"comment": closeComment(p.Path, f), "retro": retro})
 		stepAtOnce(s.reg, s.pilot, s.background, p.Path)
