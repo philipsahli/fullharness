@@ -20,6 +20,10 @@ Run `make check` before opening a PR; it runs exactly what CI runs. A PR is done
 
 A PR that adds or changes a Go test also runs `make stress` before it is pushed, and its description says what it ran and whether anything failed. It runs the added and changed tests 10 times under `-race`, which catches tests that fail on timing (#153). A PR that changes no Go test skips it: the nightly job stresses every test (ADR 0024).
 
+## Allow list
+
+`.claude/settings.json` lists the calls that run without a Permission request: edits in the Worktree, reads, `make check|lint|test|stress|e2e|web-deps`, `go test|build|vet`, `npm run`, `scripts/wait-ci.sh`, `git add`, `git commit` (ADR 0025). Any other call waits until the user answers, which can be hours. Write a call plainly so that it matches: no variable in front (`FOO=1 make check`), no `git -C`. A chain passes only when every part is on the list.
+
 ## UI changes
 
 A PR that changes what a screen shows or how it behaves updates the mockup, `docs/design/fh-mockup.html`, in the same branch. The PR description names the changed mockup screen and how to reach it (which Session or Feature to click). Show the user a screenshot of that screen in chat; it stays out of the repo. The PR is done when the Pull requests rule above is met, including the macOS job, and the user has reviewed the screen. A PR that Autopilot opens and that changes a screen stops at the **Screenshot review** Stop point until the user has reviewed it. Before such a PR is opened, save a PNG screenshot of each changed screen in the Worktree under `.fh/screenshots/`; fh shows these in the Inbox (see ADR 0014 for when a PR counts as changing a screen). A PR that touches `web/src` without a visible change says "No visible UI change" in its description. The comment at the top of the mockup maps each of its screens to a `web/src` file. `make lint` fails when the colours or animations of the two drift (`scripts/mockup-drift.sh`); a known difference goes in `scripts/mockup-drift.allow` with its issue.
