@@ -38,6 +38,14 @@ _Avoid_: spawn request, Child approval
 A Session that belongs to no Feature, because it was started outside the Software factory. The user can attach it to a Feature or turn it into a new Idea; until then it stays Loose.
 _Avoid_: orphan, ad-hoc session, scratch session
 
+**Permission request**:
+A call that an Agent asks the user about before it runs it. It waits in the Inbox, and the Session is Waiting until the user answers. A call that the Project's Allow list covers is not a Permission request: the Agent runs it without asking.
+_Avoid_: approval, permission prompt, confirmation
+
+**Allow list**:
+The calls that a Project lets an Agent run without a Permission request. The Project keeps it in its repository, so it holds for every Session in that Project, Autopilot's Sessions included. It is not auto-approve: fullharness answers nothing for the user, the Agent only asks about fewer calls.
+_Avoid_: allowlist, whitelist, auto-approve list
+
 **Inbox**:
 The single list of everything waiting for the user's answer across all Sessions: permission requests, Child Session requests, the Autopilot Stop points Approve spec, Screenshot review and Stuck after rework, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, **Close Spec #N** once every Ticket of a Spec is closed, and **#N has a branch but no Session** (with Resume and Discard branch) for a Ticket whose Feature is outside Now or whose Project has Autopilot off. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's, and also offers Review. A finished Review adds no item of its own.
 _Avoid_: queue (that is a Queued message), notifications, approvals
