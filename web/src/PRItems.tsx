@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AutopilotBadge } from "./Autopilot";
 import type { PRItem, Project, SessionSummary } from "./events";
 import { LinkOrText } from "./LinkOrText";
-import { openMerge } from "./Merge";
+import { openMerge, UpdateBranch, useUpdateBranch } from "./Merge";
 
 // The Inbox items fh works out for Ticket PRs (#292, ADR-0016), as the
 // mockup draws them. fh decides which PRs get one (internal/app
-// pr_items.go); this draws each and opens the Merge dialog.
+// pr_items.go); this draws each, opens the Merge dialog and runs Update
+// branch (#293).
 
 export function PRItems({
   items,
@@ -43,8 +44,15 @@ export function PRItems({
   );
 }
 
+// What a Merge PR #N item shows, as the mockup's prItem names it. ready:
+// Merge. behind: Update branch. upd: gh pr update-branch runs. run: the
+// branch is updated and its checks run again.
+type ItemState = "ready" | "behind" | "upd" | "run";
+
 // MergePR is one "Merge PR #N" item. Its Merge opens the dialog the Ticket
-// row opens; the item goes by itself once fh reads the PR as Merged.
+// row opens; the item goes by itself once fh reads the PR as Merged. While
+// the PR is behind main it offers Update branch in place of Merge, and it
+// stays while the new checks run, so Merge comes back in the same place.
 function MergePR({
   item,
   project,
@@ -64,9 +72,27 @@ function MergePR({
     setError(await openMerge(item.project, n));
     setBusy(false);
   };
+  const upd = useUpdateBranch(item.project, item.pr);
+  const state: ItemState =
+    item.pr.merge === "updated"
+      ? "run"
+      : upd.updating
+        ? "upd"
+        : item.pr.merge === "behind"
+          ? "behind"
+          : "ready";
+  // Merge is back after an update: the item flashes once.
+  const was = useRef(item.pr.merge);
+  const [flip, setFlip] = useState(false);
+  useEffect(() => {
+    if (was.current !== item.pr.merge) setFlip(was.current === "updated" && !item.pr.merge);
+    was.current = item.pr.merge;
+  }, [item.pr.merge]);
+  const passed = item.checks.filter((c) => c.result === "passed").length;
+  const shown = error || upd.error;
   return (
     <div
-      className="ibox stop"
+      className={`ibox stop${state === "run" || state === "upd" ? " is-run" : ""}${flip ? " flip" : ""}`}
       data-kind="merge"
       data-ap="waiting"
       role="group"
@@ -109,71 +135,166 @@ function MergePR({
           </span>
           <span className="crumb">{item.ticketTitle}</span>
         </div>
-        <div className="why">
-          Checks passed.
-          {item.looksGood && " You said Looks good at Screenshot review."}
-          {item.closesTicket && ` Merging closes #${item.ticket}.`}
-          {item.alsoClose &&
-            ` The PR doesn't close #${item.ticket}; the Merge dialog offers to close it.`}
+        <div className="why" aria-live="polite">
+          {state === "ready" && (
+            <>
+              Checks passed.
+              {item.looksGood && " You said Looks good at Screenshot review."}
+              {item.closesTicket && ` Merging closes #${item.ticket}.`}
+              {item.alsoClose &&
+                ` The PR doesn't close #${item.ticket}; the Merge dialog offers to close it.`}
+            </>
+          )}
+          {state === "behind" && (
+            <>
+              <span className="mono">{item.branch}</span> is behind main, and {project} merges only
+              up-to-date branches. Update branch adds a merge commit, GitHub&apos;s default; Merge
+              shows again once the new checks pass.
+            </>
+          )}
+          {state === "upd" && (
+            <>
+              Running <span className="mono">gh pr update-branch {n}</span>…
+            </>
+          )}
+          {state === "run" &&
+            `Branch updated with a merge commit. The checks run again: ${passed} of ${item.checks.length} passed. Merge shows once all of them pass.`}
         </div>
         <div className="prstrip">
-          <span className="chks" role="img" aria-label={`Checks: ${item.checks.length} passed`}>
-            {item.checks.map((c, i) => (
-              <span key={i} className="chk ok">
-                ✓ {c.name || "check"}
-              </span>
-            ))}
+          <span
+            className="chks"
+            role="img"
+            aria-label={`Checks: ${passed} of ${item.checks.length} passed`}
+          >
+            {item.checks.map((c, i) =>
+              state === "run" && c.result !== "passed" ? (
+                <span key={i} className="chk run">
+                  <i aria-hidden="true" />
+                  {c.name || "check"}
+                </span>
+              ) : (
+                // While gh runs, these are still the checks of the old head.
+                <span key={i} className={`chk ok${state === "upd" ? " stale" : ""}`}>
+                  ✓ {c.name || "check"}
+                </span>
+              ),
+            )}
           </span>
-          <BranchGraph branch={item.branch} />
+          <BranchGraph branch={item.branch} state={state} />
         </div>
-        {error && (
+        {shown && (
           <p className="error" role="alert">
-            {error}
+            {shown}
           </p>
         )}
       </div>
       <div className="acts">
-        <button type="button" className="btn primary" disabled={busy} onClick={() => void merge()}>
-          Merge
-        </button>
+        {state === "ready" && (
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy}
+            onClick={() => void merge()}
+          >
+            Merge
+          </button>
+        )}
+        {(state === "behind" || state === "upd") && (
+          <UpdateBranch number={n} updating={state === "upd"} onClick={upd.update} />
+        )}
+        {state === "run" && <span className="chain">Checks running…</span>}
       </div>
     </div>
   );
 }
 
-// BranchGraph is the mockup's gitGraph for a PR that is ready: main below,
-// the PR's branch above, and a dashed line that flows from the branch's
-// head into main, where the merge lands.
-function BranchGraph({ branch }: { branch: string }) {
-  const label = "ready to merge into main";
+const graphTone = { ready: "done", behind: "waiting", upd: "running", run: "running" } as const;
+const graphLabel = {
+  ready: "ready to merge into main",
+  behind: "behind main",
+  upd: "adding a merge commit",
+  run: "merge commit · checks running",
+} as const;
+
+// BranchGraph is the mockup's gitGraph: main below, the PR's branch above,
+// and what happens next. ready: a dashed line flows from the branch's head
+// into main, where the merge lands. behind: main's new commits pulse, and
+// a dotted line shows the merge commit Update branch adds. upd and run:
+// that merge commit, drawn in. GitHub doesn't say how many commits the
+// branch is behind, so the graph always draws three.
+function BranchGraph({ branch, state }: { branch: string; state: ItemState }) {
+  const label = graphLabel[state];
+  const updated = state === "upd" || state === "run";
   return (
     <svg
       className="gg"
       viewBox="0 0 256 64"
-      data-ap="done"
+      data-ap={graphTone[state]}
       role="img"
       aria-label={`${branch}: ${label}`}
     >
       <path className="gg-main" d="M6 44 H250" />
       <path className="gg-br" d="M30 44 C46 44 40 16 58 16 H154" />
-      <path className="gg-go" d="M154 16 H170 C190 16 184 44 206 44" />
-      <circle className="gg-halo" cx="206" cy="44" r="10" />
-      <circle className="gg-tgt" cx="206" cy="44" r="4.5" />
+      {state === "ready" && (
+        <>
+          <path className="gg-go" d="M154 16 H170 C190 16 184 44 206 44" />
+          <circle className="gg-halo" cx="206" cy="44" r="10" />
+          <circle className="gg-tgt" cx="206" cy="44" r="4.5" />
+        </>
+      )}
+      {state === "behind" && (
+        <>
+          <path className="gg-ghost" d="M148 44 C166 44 160 16 182 16" />
+          <path className="gg-ghost" d="M154 16 H176" />
+          <circle className="gg-ghostc" cx="182" cy="16" r="4.5" />
+        </>
+      )}
+      {updated && (
+        <>
+          <path
+            className={`gg-sync${state === "upd" ? " draw" : ""}`}
+            d="M148 44 C166 44 160 16 182 16"
+          />
+          <path className="gg-sync" d="M154 16 H182" />
+        </>
+      )}
       <circle className="gg-cm" cx="14" cy="44" r="4" />
       <circle className="gg-cm" cx="30" cy="44" r="4.5" />
+      {state !== "ready" &&
+        [92, 120, 148].map((x) => (
+          <circle
+            key={x}
+            className={state === "behind" ? "gg-new" : "gg-cm"}
+            cx={x}
+            cy="44"
+            r="4.5"
+          />
+        ))}
       {[76, 104, 132].map((x) => (
         <circle key={x} className="gg-bc" cx={x} cy="16" r="4" />
       ))}
-      <circle className="gg-head" cx="154" cy="16" r="5.5" />
+      <circle className={updated ? "gg-bc" : "gg-head"} cx="154" cy="16" r="5.5" />
+      {updated && (
+        <>
+          <circle className="gg-ring" cx="182" cy="16" r="5.5" />
+          <circle className="gg-head" cx="182" cy="16" r="5.5" />
+        </>
+      )}
       <text x="58" y="7">
         {branch}
       </text>
       <text x="6" y="61">
         main
       </text>
-      <text className="c" x="250" y="61" textAnchor="end">
-        {label}
-      </text>
+      {state === "behind" ? (
+        <text className="c" x="120" y="61" textAnchor="middle">
+          {label}
+        </text>
+      ) : (
+        <text className="c" x="250" y="61" textAnchor="end">
+          {label}
+        </text>
+      )}
     </svg>
   );
 }

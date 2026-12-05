@@ -27,6 +27,7 @@ export type GhPR = {
   url?: string;
   isDraft?: boolean;
   headRefOid?: string; // the head commit fh merges (#290)
+  mergeStateStatus?: "BEHIND" | "BLOCKED" | "CLEAN"; // BEHIND shows Update branch (#293)
   statusCheckRollup?: GhCheck[];
 };
 
@@ -46,6 +47,16 @@ export function setFakeGhAfterMerge(PATH: string, prs: GhPR[]) {
 export function fakeGhMerges(PATH: string): string {
   try {
     return readFileSync(path.join(fakeGhDir(PATH), "merges"), "utf8");
+  } catch {
+    return ""; // no file yet means none
+  }
+}
+
+// fakeGhUpdates are the `gh pr update-branch` commands the fake got, one
+// per line (#293).
+export function fakeGhUpdates(PATH: string): string {
+  try {
+    return readFileSync(path.join(fakeGhDir(PATH), "updates"), "utf8");
   } catch {
     return ""; // no file yet means none
   }
@@ -139,7 +150,9 @@ function issuesPage(issues: GhIssue[], repo: string) {
 // An `issue close` succeeds (fakeGhCloses lists them) and makes the issues
 // read afterClose from then on; with closeFails it fails with that message
 // on stderr instead. An `issue reopen` succeeds (fakeGhReopens) and makes
-// the issues read afterReopen.
+// the issues read afterReopen. A `pr update-branch` succeeds
+// (fakeGhUpdates) and makes the PRs read afterUpdate; with updateFails it
+// fails with that message on stderr instead.
 export function fakeGhPath(
   issues: GhIssue[],
   {
@@ -154,6 +167,8 @@ export function fakeGhPath(
     afterClose = undefined as GhIssue[] | undefined,
     closeFails = undefined as string | undefined,
     afterReopen = undefined as GhIssue[] | undefined,
+    afterUpdate = undefined as GhPR[] | undefined,
+    updateFails = undefined as string | undefined,
   } = {},
 ): string {
   const dir = mkdtempSync(path.join(tmpdir(), "fh-e2e-gh-"));
@@ -193,6 +208,12 @@ export function fakeGhPath(
       JSON.stringify(afterMerge.map((p) => ({ ...p, body: p.body ?? "" }))),
     );
   if (mergeFails !== undefined) writeFileSync(path.join(dir, "merge-fails"), mergeFails + "\n");
+  if (afterUpdate)
+    writeFileSync(
+      path.join(dir, "prs-after-update.json"),
+      JSON.stringify(afterUpdate.map((p) => ({ ...p, body: p.body ?? "" }))),
+    );
+  if (updateFails !== undefined) writeFileSync(path.join(dir, "update-fails"), updateFails + "\n");
   writeFileSync(
     path.join(dir, "repo.json"),
     JSON.stringify({
@@ -220,6 +241,9 @@ export function fakeGhPath(
       `  "pr merge "*) echo "$*" >> "${dir}/merges"`,
       `    if [ -f "${dir}/merge-fails" ]; then cat "${dir}/merge-fails" >&2; exit 1; fi`,
       `    if [ -f "${dir}/prs-after-merge.json" ]; then mv "${dir}/prs-after-merge.json" "${dir}/prs.json"; fi ;;`,
+      `  "pr update-branch "*) echo "$*" >> "${dir}/updates"`,
+      `    if [ -f "${dir}/update-fails" ]; then cat "${dir}/update-fails" >&2; exit 1; fi`,
+      `    if [ -f "${dir}/prs-after-update.json" ]; then mv "${dir}/prs-after-update.json" "${dir}/prs.json"; fi ;;`,
       `  "issue close "*) echo "$*" >> "${dir}/closes"`,
       `    if [ -f "${dir}/close-fails" ]; then cat "${dir}/close-fails" >&2; exit 1; fi`,
       `    if [ -f "${dir}/after-close.json" ]; then mv "${dir}/after-close.json" "${dir}/issues.json"; fi ;;`,

@@ -19,6 +19,12 @@ type PR struct {
 	IsDraft    bool    `json:"isDraft"`
 	URL        string  `json:"url"`
 	Checks     []Check `json:"statusCheckRollup"`
+	// MergeStateStatus is GitHub's word for how the PR stands to its base
+	// branch; fh reads only BEHIND from it (ADR-0016).
+	MergeStateStatus string `json:"mergeStateStatus"`
+	// Updated: fh updated the PR's branch and the new checks haven't
+	// finished. gh doesn't say it; FetchPRs sets it from fh's own updates.
+	Updated bool `json:"-"`
 	// Files are the paths the PR changes. `pr list` doesn't read them;
 	// FetchPRChanges does, for the one PR that needs them (#226).
 	Files []string `json:"-"`
@@ -104,11 +110,36 @@ type PRRecord struct {
 	// Head is the PR's head commit: a Worktree at that commit lost nothing
 	// once the PR is merged.
 	Head string `json:"head,omitempty"`
+	// Merge is MergeBehind or MergeUpdated for an Open PR that waits on
+	// its branch, else empty.
+	Merge string `json:"merge,omitempty"`
 }
+
+// What keeps an Open PR from Merge on the side of its branch (ADR-0016).
+const (
+	// MergeBehind: the branch is behind its base and the repo merges only
+	// up-to-date branches, so the PR shows Update branch in place of Merge.
+	MergeBehind = "behind"
+	// MergeUpdated: fh updated the branch and the new checks haven't
+	// finished, so Merge isn't back yet.
+	MergeUpdated = "updated"
+)
 
 // Record is p as the UI gets it.
 func (p PR) Record() PRRecord {
-	return PRRecord{Number: p.Number, URL: p.URL, State: p.state(), Checks: p.checks(), Head: p.HeadRefOid}
+	return PRRecord{Number: p.Number, URL: p.URL, State: p.state(), Checks: p.checks(), Head: p.HeadRefOid, Merge: p.merge()}
+}
+
+func (p PR) merge() string {
+	switch {
+	case p.state() != PROpen:
+		return ""
+	case p.Updated:
+		return MergeUpdated
+	case p.MergeStateStatus == "BEHIND":
+		return MergeBehind
+	}
+	return ""
 }
 
 // Unmerged: p is Open or Draft, the only PRs that count as work in progress

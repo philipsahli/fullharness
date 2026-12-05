@@ -21,6 +21,9 @@ const (
 	holdScreen = "screenshot-review" // a Ticket PR that changes a screen, before Looks good
 	holdHead   = "head"              // the PR moved since the dialog read it
 	holdMethod = "method"            // the repo's merge methods changed since the dialog read them
+	holdBehind = "behind"            // behind main: Update branch shows in place of Merge
+	// holdUpToDate: Update branch, for a PR that is not behind main.
+	holdUpToDate = "up-to-date"
 	// holdUnknown: fh can't tell yet whether the gates hold (gh or the
 	// board can't be read), so it shows no Merge rather than guess.
 	holdUnknown = "unknown"
@@ -57,8 +60,8 @@ func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fres
 	return m.holdScreen(ctx, p, pr, feature, t.Number, fresh)
 }
 
-// holdPR holds back a PR that is not Open, is a Draft, or whose checks
-// didn't all pass.
+// holdPR holds back a PR that is not Open, is a Draft, whose checks
+// didn't all pass, or that is behind main.
 func holdPR(pr tracker.PR) (reason, msg string) {
 	name := "PR #" + strconv.Itoa(pr.Number)
 	rec := pr.Record()
@@ -67,14 +70,43 @@ func holdPR(pr tracker.PR) (reason, msg string) {
 		return holdState, name + " is a Draft"
 	case rec.State != tracker.PROpen:
 		return holdState, name + " is " + rec.State
+	case rec.Merge == tracker.MergeUpdated:
+		// Also while GitHub still shows the old head with its passed checks.
+		return holdChecks, name + "'s branch was updated: Merge shows again once the new checks pass"
 	case rec.Checks == tracker.ChecksRunning:
 		return holdChecks, name + "'s checks are still running"
 	case rec.Checks == tracker.ChecksFailed:
 		return holdChecks, name + " has a failed check"
 	case rec.Checks == "":
 		return holdChecks, name + " has no checks, so none passed"
+	case rec.Merge == tracker.MergeBehind:
+		return holdBehind, name + " is behind main: update its branch first"
 	}
 	return "", ""
+}
+
+// holdUpdate says why fh won't update pr's branch; reason is "" when it
+// would. Update branch shows in place of Merge (ADR-0016), so it has
+// Merge's rules for the PR itself, and the PR must be behind main.
+// Screenshot review doesn't hold it back: an update merges nothing.
+func holdUpdate(pr tracker.PR) (reason, msg string) {
+	switch reason, msg = holdPR(pr); reason {
+	case holdBehind:
+		return "", ""
+	case "":
+		return holdUpToDate, "PR #" + strconv.Itoa(pr.Number) + " is not behind main"
+	}
+	return reason, msg
+}
+
+// inboxPR: pr gets a Merge PR #N item when Screenshot review doesn't hold
+// it back. That is a PR fh would merge, one that is behind main (the item
+// offers Update branch), and one fh updated whose new checks haven't
+// finished (the item waits with it, so Merge comes back in the same
+// place).
+func inboxPR(pr tracker.PR) bool {
+	reason, _ := holdPR(pr)
+	return reason == "" || reason == holdBehind || pr.Record().Merge == tracker.MergeUpdated
 }
 
 // holdScreen holds back pr, the PR of feature's Ticket ticket, when it
@@ -310,5 +342,61 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 		server.WriteJSON(w, http.StatusOK, out)
 		m.changed()
 		stepAtOnce(m.reg, m.pilot, m.background, p.Path)
+	})
+
+	// Update branch for PR number, which is behind main: one click, no
+	// dialog (ADR-0016). fh reads the PR again first and refuses, without
+	// calling gh pr update-branch, unless it is still Open, not a Draft,
+	// its checks passed and it is behind. gh adds a merge commit. A
+	// failure answers with gh's message unchanged.
+	srv.Handle("POST /api/prs/update-branch", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Project string `json:"project"`
+			Number  int    `json:"number"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Number == 0 {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>}`)
+			return
+		}
+		p, ok := m.reg.Get(req.Project)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		// The write runs to the end even if the tab goes away (#215).
+		ctx := context.WithoutCancel(r.Context())
+		prs, err := tracker.FetchPRs(ctx, p.Path)
+		if err != nil {
+			server.WriteError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		pr, ok := find(prs, req.Number)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no PR #"+strconv.Itoa(req.Number))
+			return
+		}
+		if reason, msg := holdUpdate(pr); reason != "" {
+			writeHold(w, reason, msg)
+			return
+		}
+		switch err := tracker.UpdateBranch(ctx, p.Path, pr.Number, pr.HeadRefOid); {
+		case errors.Is(err, tracker.ErrNoWrites):
+			server.WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		case err != nil:
+			server.WriteError(w, http.StatusBadGateway, ghMessage(err))
+			return
+		}
+		m.boards.expire(p.Path)
+		// The Worktrees show the updated PR before the answer.
+		if prs, ok := m.boards.prs(ctx, p.Path); ok {
+			m.reg.SetPRs(p.Path, prs)
+		} else {
+			m.reg.FetchPRs(p.Path)
+		}
+		server.WriteJSON(w, http.StatusOK, map[string]any{"branch": pr.HeadRefName})
+		// The PR's Inbox item shows the running checks at once. Autopilot
+		// has nothing to do until they pass, so fh doesn't step it.
+		m.changed()
 	})
 }
