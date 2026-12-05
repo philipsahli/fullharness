@@ -38,6 +38,14 @@ _Avoid_: spawn request, Child approval
 A Session that belongs to no Feature, because it was started outside the Software factory. The user can attach it to a Feature or turn it into a new Idea; until then it stays Loose.
 _Avoid_: orphan, ad-hoc session, scratch session
 
+**Permission request**:
+A call that an Agent asks the user about before it runs it. It waits in the Inbox, and the Session is Waiting until the user answers. A call that the Project's Allow list covers is not a Permission request: the Agent runs it without asking.
+_Avoid_: approval, permission prompt, confirmation
+
+**Allow list**:
+The calls that a Project lets an Agent run without a Permission request. The Project keeps it in its repository, so it holds for every Session in that Project, Autopilot's Sessions included. It is not auto-approve: fullharness answers nothing for the user, the Agent only asks about fewer calls.
+_Avoid_: allowlist, whitelist, auto-approve list
+
 **Inbox**:
 The single list of everything waiting for the user's answer across all Sessions: permission requests, Child Session requests, the Autopilot Stop points Approve spec, Screenshot review and Stuck after rework, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, **Close Spec #N** once every Ticket of a Spec is closed, and **#N has a branch but no Session** (with Resume and Discard branch) for a Ticket whose Feature is outside Now or whose Project has Autopilot off. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's, and also offers Review. A finished Review adds no item of its own.
 _Avoid_: queue (that is a Queued message), notifications, approvals
@@ -195,6 +203,26 @@ _Avoid_: score, quality, health, "plan" (say Spec and its Tickets)
 **Assessment**:
 An Agent's written verdict on a Spec's Readiness, posted to the Issue tracker by the `plan-readiness` skill. It is Stale once the Spec or one of its Tickets changes after it was posted.
 _Avoid_: review (that is `/code-review`), audit, evaluation
+
+**Table**:
+The second view of a Project's board: one row for each open Idea, Untriaged issue, Spec and Ticket and each Unmerged Pull request, which the user filters by Stage and by Kind and sorts by any heading. It shows what can be picked next, so nothing closed, Merged or Shipped is a row.
+_Avoid_: list view, backlog, grid
+
+**Kind**:
+What sort of work an item is, such as `bug` or `enhancement`, read from its labels and never guessed. An item with no such label is unlabelled; an item with several has each of them, and counts as a bug when `bug` is among them. Kind is not Stage: a bug can be an Idea, a Spec or a Ticket.
+_Avoid_: type, category, class
+
+**Estimate**:
+A model's judgement of one item in the Issue tracker: its Size, its Value and one line of reason, and nothing else. fullharness asks for Estimates only when the user starts a run. An Estimate is **Stale** once the item's title or body differs from the text the model saw; it stays on the row until the next run. A Size or Value the user **sets by hand** replaces the model's and a counted Size, never goes Stale, and stays until the user clears it. A Pull request has no Estimate of its own; it shows its Ticket's.
+_Avoid_: score, rating, priority, effort
+
+**Size**:
+How much work an item is for an Agent, by the shape the work will take: **S** is one Pull request, **M** is a few Tickets, **L** needs a Spec with many Tickets. A Ticket that is not S is too big and should be split. The Size of a Spec that has Tickets is **counted** from its open Tickets, not estimated: one is S, two to four are M, five or more are L. So a Spec gets smaller as its Tickets close.
+_Avoid_: effort (that is wayfinder's term), story points, complexity
+
+**Value**:
+How much an item moves the Project for its users, from 1 to 3; 3 is the most. A Ticket has no Value of its own; it shows its Spec's.
+_Avoid_: priority (a Roadmap group is the user's ordering), impact, importance, score
 
 ## Distribution
 

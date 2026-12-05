@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { command, get } from "./api";
+import { BusyButton, useBusy } from "./Busy";
 import { AutopilotBadge, AutopilotLive } from "./Autopilot";
 import type { AutopilotStatus, SessionSummary } from "./events";
 import { ScreenshotReview, awaitingScreens } from "./ScreenshotReview";
@@ -203,18 +204,19 @@ function ApproveSpec(props: {
   onApproved: () => void;
   onRejected: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const [error, setError] = useState("");
   // note is the open Reject note box's text; undefined while it is closed.
   const [note, setNote] = useState<string>();
   const reject = async () => {
-    setBusy(true);
-    const r = await command("/api/autopilot/reject", {
-      project: props.status.project,
-      feature: props.status.feature,
-      note: note ?? "",
-    });
-    setBusy(false);
+    const r = await run("reject", () =>
+      command("/api/autopilot/reject", {
+        project: props.status.project,
+        feature: props.status.feature,
+        note: note ?? "",
+      }),
+    );
+    if (!r) return;
     setError(r.ok ? "" : r.error);
     if (r.ok) {
       setNote(undefined);
@@ -222,12 +224,13 @@ function ApproveSpec(props: {
     }
   };
   const approve = async () => {
-    setBusy(true);
-    const r = await command("/api/autopilot/approve", {
-      project: props.status.project,
-      feature: props.status.feature,
-    });
-    setBusy(false);
+    const r = await run("approve", () =>
+      command("/api/autopilot/approve", {
+        project: props.status.project,
+        feature: props.status.feature,
+      }),
+    );
+    if (!r) return;
     setError(r.ok ? "" : r.error);
     // The item goes away by itself once fh's Autopilot status moves on.
     if (r.ok) props.onApproved();
@@ -285,14 +288,15 @@ function ApproveSpec(props: {
               <button type="button" className="btn" onClick={() => setNote(undefined)}>
                 Cancel
               </button>
-              <button
-                type="button"
+              <BusyButton
                 className="btn primary"
-                disabled={busy || note.trim() === ""}
+                busy={busy === "reject"}
+                during="Posting…"
+                disabled={busy !== "" || note.trim() === ""}
                 onClick={() => void reject()}
               >
                 Post and send
-              </button>
+              </BusyButton>
             </div>
           </div>
         )}
@@ -303,18 +307,19 @@ function ApproveSpec(props: {
         )}
       </div>
       <div className="acts">
-        <button
-          type="button"
+        <BusyButton
           className="btn primary"
-          disabled={busy}
+          busy={busy === "approve"}
+          during="Approving…"
+          disabled={busy !== ""}
           onClick={() => void approve()}
         >
           Approve
-        </button>
+        </BusyButton>
         <button
           type="button"
           className="btn"
-          disabled={busy}
+          disabled={busy !== ""}
           aria-expanded={note !== undefined}
           onClick={() => setNote((n) => (n === undefined ? "" : undefined))}
         >

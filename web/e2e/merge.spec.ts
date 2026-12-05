@@ -283,3 +283,62 @@ test("a PR with Closes #N says Merging closes #N and shows no box", async ({ pag
     await fh.dispose();
   }
 });
+
+// Merge PR #N in the Inbox (#292, ADR-0016).
+
+test("the Inbox has Merge PR #5 for a green PR; its Merge merges it and the item goes", async ({
+  page,
+}) => {
+  const PATH = fakeGhPath(issues, {
+    prs: [pr([passed("ubuntu"), passed("macos")])],
+    afterMerge: [pr([passed("ubuntu"), passed("macos")], "c0ffee5", "MERGED")],
+  });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    // The tab counts the item before the Inbox is open.
+    await expect(page.getByRole("tab", { name: /^Inbox/ }).locator(".count")).toHaveText("1");
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+    const item = page.getByRole("group", { name: "Merge PR #5: Login form" });
+    // Nobody started a Session for #11: the PR was opened by hand.
+    await expect(item).toContainText("PR opened by hand");
+    await expect(item.locator(".chk")).toHaveText(["✓ ubuntu", "✓ macos"]);
+    await expect(item).toContainText("The PR doesn't close #11");
+    await expect(
+      item.getByRole("img", { name: "11-login-form: ready to merge into main" }),
+    ).toBeVisible();
+
+    await item.getByRole("button", { name: "Merge", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Merge PR #5" });
+    await dialog.getByRole("button", { name: "Merge PR #5" }).click();
+
+    await expect(dialog.getByRole("heading", { name: "Merged PR #5" })).toBeVisible();
+    expect(fakeGhMerges(PATH).trim()).toBe("pr merge 5 --squash --match-head-commit c0ffee5");
+    // The item goes while the dialog still says what happened.
+    await expect(item).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("region", { name: "Inbox" })).toContainText(
+      "Nothing is waiting for your answer.",
+    );
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("Open Feature on the Inbox item shows the PR's Feature on the board", async ({ page }) => {
+  const PATH = fakeGhPath(issues, { prs: [pr([passed("ubuntu")])] });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+
+    await page
+      .getByRole("group", { name: "Merge PR #5: Login form" })
+      .getByRole("button", { name: "Open Feature" })
+      .click();
+
+    await expect(ticketRow(page)).toBeVisible();
+  } finally {
+    await fh.dispose();
+  }
+});

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { command } from "./api";
+import { BusyButton, useBusy } from "./Busy";
 import type { AutopilotStatus, Project } from "./events";
 import { AutopilotBadge, AutopilotLive, goToSwitch, OutsideNow, showsBadge } from "./Autopilot";
 import { FeatureFlow } from "./Flow";
@@ -164,7 +165,7 @@ export function Board({
   const readBoard = reads.read;
   useEffect(() => {
     if (!chosenPath) return;
-    const url = `/api/board?project=${encodeURIComponent(chosenPath)}`;
+    const url = boardURL(chosenPath);
     const load = (refresh = false) =>
       void readBoard(chosenPath, refresh ? `${url}&refresh=1` : url);
     load(refreshNext.current);
@@ -310,10 +311,8 @@ export function Board({
                   <IdeaCard
                     key={i.session}
                     idea={i}
-                    onLinked={() => {
-                      refreshNext.current = true;
-                      setReloads((n) => n + 1);
-                    }}
+                    // Past fh's GitHub cache, as Refresh reads.
+                    onLinked={() => readBoard(chosen.path, `${boardURL(chosen.path)}&refresh=1`)}
                   />
                 ))}
               </>
@@ -387,7 +386,7 @@ export function Board({
           github={board?.tracker === "github"}
           autopilot={autopilot.find((x) => x.project === chosen.path && x.feature === feature.id)}
           // fh expired its cached read with the write: a plain read shows it.
-          onWritten={() => setReloads((n) => n + 1)}
+          onWritten={() => readBoard(chosen.path, boardURL(chosen.path))}
           focusTicket={focus?.feature === feature.id ? focus.ticket : undefined}
           flow={
             <FeatureFlow
@@ -412,21 +411,32 @@ export function Board({
 
 // IdeaCard is one Idea in the Idea column. Once a Spec appears that its
 // grilling may have written, it offers to link it: one click (story 74).
-function IdeaCard({ idea, onLinked }: { idea: Idea; onLinked: () => void }) {
+// onLinked reads the board again; the button stays busy until that read
+// ends, because only the new board takes the button away.
+function IdeaCard({ idea, onLinked }: { idea: Idea; onLinked: () => Promise<unknown> }) {
   const [error, setError] = useState("");
-  const link = async (spec: string) => {
-    const r = await command(`/api/sessions/${idea.session}/link-spec`, { spec });
-    if (r.ok) onLinked();
-    else setError(r.error);
-  };
+  const [busy, run] = useBusy();
+  const link = (spec: string) =>
+    run(spec, async () => {
+      const r = await command(`/api/sessions/${idea.session}/link-spec`, { spec });
+      if (r.ok) await onLinked();
+      else setError(r.error);
+    });
   return (
     <div className="fcard">
       <span className="t">{idea.name}</span>
       {idea.suggest.length === 0 && <span className="s">grilling: no Spec yet</span>}
       {idea.suggest.map((s) => (
-        <button key={s.id} className="btn small" type="button" onClick={() => void link(s.id)}>
+        <BusyButton
+          key={s.id}
+          className="btn small"
+          busy={busy === s.id}
+          during={`Linking ${s.ref}…`}
+          disabled={busy !== ""}
+          onClick={() => void link(s.id)}
+        >
           Link {s.ref}: {s.title}
-        </button>
+        </BusyButton>
       ))}
       {error && (
         <span className="s error" role="alert">
@@ -510,6 +520,8 @@ function breakdown(f: Feature): string {
 
 // MarkReady is Mark ready-for-agent on a Spec or Ticket: fh writes the
 // label itself (ADR 0008, #192). A failure shows gh's message beside it.
+// onWritten reads the board again; the button stays busy until that read
+// ends, because only the new board takes the button away.
 function MarkReady({
   project,
   itemRef,
@@ -517,23 +529,27 @@ function MarkReady({
 }: {
   project: string;
   itemRef: string;
-  onWritten: () => void;
+  onWritten: () => Promise<unknown>;
 }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const [error, setError] = useState("");
-  const mark = async () => {
-    setBusy(true);
-    setError("");
-    const r = await command("/api/tracker/mark-ready", { project, ref: itemRef });
-    setBusy(false);
-    if (r.ok) onWritten();
-    else setError(r.error);
-  };
+  const mark = () =>
+    run("mark", async () => {
+      setError("");
+      const r = await command("/api/tracker/mark-ready", { project, ref: itemRef });
+      if (r.ok) await onWritten();
+      else setError(r.error);
+    });
   return (
     <>
-      <button className="btn small" type="button" disabled={busy} onClick={() => void mark()}>
+      <BusyButton
+        className="btn small"
+        busy={busy !== ""}
+        during="Marking…"
+        onClick={() => void mark()}
+      >
         Mark ready-for-agent
-      </button>
+      </BusyButton>
       {error && (
         <span className="error" role="alert">
           {error}
@@ -560,7 +576,7 @@ function FeatureDetail({
   mainTree: string;
   github: boolean; // the tracker is GitHub: Reopen Spec is GitHub's only
   autopilot?: AutopilotStatus; // the Feature's Autopilot status
-  onWritten: () => void;
+  onWritten: () => Promise<unknown>;
   focusTicket?: string; // the Ticket a Switcher pick landed on: its row glows
   flow: ReactNode; // the Feature's flow graph (Flow.tsx)
 }) {
@@ -749,7 +765,9 @@ function FeatureDetail({
                   : t.prs.map((p) => <PRPart key={p.number} pr={p} />)}
               </span>
               {/* Merge for the Ticket's Open PR, the newest one (#290). */}
-              {open && <MergeButton project={project} pr={open} onMerged={onWritten} />}
+              {open && (
+                <MergeButton project={project} pr={open} onMerged={() => void onWritten()} />
+              )}
               {t.blockers.some((b) => b.open) && (
                 <span className="s">
                   blocked by {/* One element per blocker, so each number is its own link. */}
@@ -770,4 +788,8 @@ function FeatureDetail({
       </ul>
     </section>
   );
+}
+
+function boardURL(project: string): string {
+  return `/api/board?project=${encodeURIComponent(project)}`;
 }

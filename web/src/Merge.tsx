@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ActDialog, AskActions, Burst, showAct, stepTone } from "./ActDialog";
 import { command, get } from "./api";
+import { BusyButton } from "./Busy";
 import type { Project, SessionSummary } from "./events";
 import type { PR } from "./PR";
 
@@ -85,6 +86,18 @@ export function MergeButton({
       {label}
     </button>
   );
+}
+
+// openMerge opens the Merge dialog for PR number, as the Inbox item Merge
+// PR #N does (#292): fh has already said the PR can merge, so the button
+// is there before the dialog's own read. It answers why no dialog opened,
+// or "" when one did.
+export async function openMerge(project: string, number: number): Promise<string> {
+  const view = await readView(project, number);
+  if (!view) return "fh is not reachable";
+  if ("reason" in view) return view.error;
+  showAct((close) => <MergeDialog project={project} view={view} onClose={close} />);
+  return "";
 }
 
 async function readView(project: string, n: number): Promise<MergeView | Hold | undefined> {
@@ -447,9 +460,9 @@ function CleanupOffer({
         The Worktree <span className="mono">{branch}</span> and its Session stay until you remove
         them.
       </span>
-      <button type="button" className="btn" disabled={state.at === "run"} onClick={onClean}>
+      <BusyButton busy={state.at === "run"} during="Closing and removing…" onClick={onClean}>
         Close Session and remove Worktree
-      </button>
+      </BusyButton>
       {state.at === "fail" && (
         <span className="error" role="alert">
           {state.error}

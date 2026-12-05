@@ -134,7 +134,7 @@ While the Agent is starting, working, or waiting on a permission request, you ca
 When the Agent wants to edit a file or run a command, it asks first:
 
 - The request shows as a card in its Session, with **Allow**, **Deny** and, when the Agent offers it, **Always allow**.
-- The **Inbox** lists every open request across Sessions, oldest first.
+- The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session: Autopilot's Stop points and a **Merge PR #N** item for each Ticket PR that is ready to merge.
 - The Inbox count stays visible in the tab bar.
 - Answering in the Inbox or in the Session is the same answer; the request leaves both.
 - A Session with an open request is **Waiting**.
@@ -191,6 +191,7 @@ Quitting fh stops every Agent. When fh starts again, your Sessions are listed as
 - Reopen isn't offered for an Agent that can't reload Sessions, or one no longer configured. Use the Agent's own resume command instead.
 - Reopen is refused while another Session uses that Worktree.
 - **Close** removes a Session from fh and frees its Worktree. For a Session whose Agent still runs, fh asks first and stops the Agent.
+- Close can take a few seconds, because fh waits for the Agent to stop. Until fh answers, the button shows a spinner and **Closing…**, and takes no second click. Start Session and the other buttons that wait for git or GitHub do the same.
 - The Agent keeps its own history; fh keeps the Session's log for 7 days (see [Logs](#logs)).
 
 A Session whose Agent exited also frees its Worktree for a new Session.
@@ -361,6 +362,10 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
 - A PR that changes a screen: the Inbox shows the Agent's screenshots from `.fh/screenshots/` in the Worktree. Pick **Looks good**, or **Request changes** with a note, which goes to the Ticket's Session.
 - A review that still finds problems after 2 Rework rounds: the Inbox shows **Stuck after rework** with a link to the Session.
 - A PR to merge: the Inbox shows **Merge PR #N**. Autopilot never merges.
+  - Every Open Ticket PR whose checks passed gets the item, also a PR you opened by hand.
+  - A PR that changes a screen gets it after **Looks good**.
+  - A Draft, a PR with a running or failed check, and a PR that belongs to no Ticket get none.
+  - **Merge** opens the Merge dialog. The item goes once the PR is merged.
 - A Spec to close: you close it with **Close Spec** on the Feature page. Autopilot never closes one.
 
 A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.

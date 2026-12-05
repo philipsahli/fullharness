@@ -26,20 +26,40 @@ const (
 	holdUnknown = "unknown"
 )
 
-// merger merges PRs from the Ticket row and the Session's Worktree panel
-// (#290, ADR-0016).
+// merger merges PRs from the Ticket row, the Session's Worktree panel and
+// the Inbox item Merge PR #N (#290, #292, ADR-0016).
 type merger struct {
 	reg        *project.Registry
 	boards     *boards
 	changes    *prChanges
 	pilot      *autopilot.Runner
 	background func(func(context.Context))
+	// changed runs after a merge: the PR's Inbox item goes at once.
+	changed func()
 }
 
 // hold says why fh won't merge pr in p, with a message for the user;
 // reason is "" when it would. fresh reads the PR's changed files past the
 // cache, as the merge itself does.
 func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fresh bool) (reason, msg string) {
+	if reason, msg = holdPR(pr); reason != "" {
+		return reason, msg
+	}
+	feature, t, ok, read := m.ticketOf(p.Path, pr.Number)
+	switch {
+	case !read:
+		// An unread board can't say whether this is a Ticket PR, which
+		// Screenshot review may hold back.
+		return holdUnknown, "fh can't read this Project's board to tell whether PR #" + strconv.Itoa(pr.Number) + " is a Ticket's"
+	case !ok:
+		return "", "" // Screenshot review is for Ticket PRs only
+	}
+	return m.holdScreen(ctx, p, pr, feature, t.Number, fresh)
+}
+
+// holdPR holds back a PR that is not Open, is a Draft, or whose checks
+// didn't all pass.
+func holdPR(pr tracker.PR) (reason, msg string) {
 	name := "PR #" + strconv.Itoa(pr.Number)
 	rec := pr.Record()
 	switch {
@@ -54,25 +74,26 @@ func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fres
 	case rec.Checks == "":
 		return holdChecks, name + " has no checks, so none passed"
 	}
-	feature, t, ok, read := m.ticketOf(p.Path, pr.Number)
-	switch {
-	case !read:
-		// An unread board can't say whether this is a Ticket PR, which
-		// Screenshot review may hold back.
-		return holdUnknown, "fh can't read this Project's board to tell whether " + name + " is a Ticket's"
-	case !ok:
-		return "", "" // Screenshot review is for Ticket PRs only
-	}
+	return "", ""
+}
+
+// holdScreen holds back pr, the PR of feature's Ticket ticket, when it
+// changes a screen and the user hasn't said Looks good (ADR-0016).
+func (m merger) holdScreen(ctx context.Context, p project.Project, pr tracker.PR, feature, ticket string, fresh bool) (reason, msg string) {
+	name := "PR #" + strconv.Itoa(pr.Number)
 	var changed tracker.PR
 	if fresh {
 		var err error
 		if changed, err = tracker.FetchPRChanges(ctx, p.Path, pr.Number); err != nil {
 			return holdUnknown, "fh can't tell whether " + name + " changes a screen: " + err.Error()
 		}
-	} else if changed, ok = m.changes.read(ctx, p.Path, pr.Number); !ok {
-		return holdUnknown, "fh can't tell yet whether " + name + " changes a screen"
+	} else {
+		var ok bool
+		if changed, ok = m.changes.read(ctx, p.Path, pr.Number); !ok {
+			return holdUnknown, "fh can't tell yet whether " + name + " changes a screen"
+		}
 	}
-	if changed.ChangesScreen(p.ScreenPaths()) && !m.lookedGood(p.Path, feature, t.Number) {
+	if changed.ChangesScreen(p.ScreenPaths()) && !m.lookedGood(p.Path, feature, ticket) {
 		return holdScreen, name + " changes a screen: Merge shows after Looks good at Screenshot review"
 	}
 	return "", ""
@@ -287,6 +308,7 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			m.reg.FetchPRs(p.Path)
 		}
 		server.WriteJSON(w, http.StatusOK, out)
+		m.changed()
 		stepAtOnce(m.reg, m.pilot, m.background, p.Path)
 	})
 }

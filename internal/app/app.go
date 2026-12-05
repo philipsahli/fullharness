@@ -230,6 +230,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	}
 	var srv *server.Server
 	statuses := newAutopilotStatuses()
+	prInbox := newPRItems()
 	// sessions doesn't exist yet when Open reads the Projects; a Relabel
 	// once sessions are restored fills in the Session rule.
 	var sessions *session.Manager
@@ -307,7 +308,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
 		// channel is the Release channel, "" for a source build.
-		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
+		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "prItems": prInbox.List(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
 	}, log)
 	reg.Relabel() // broadcasts, so only once srv exists
 	notes = newNotifier(srv, log, opts.Notify)
@@ -355,7 +356,8 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerScreenshotReviewRoutes(srv, reg, boards, changes, sessions, pilot, inst.goBackground)
 	registerRequestChangesRoute(srv, reg, boards, sessions, pilot, inst.goBackground)
 	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
-	registerMergeRoutes(srv, merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground})
+	merges := merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick}
+	registerMergeRoutes(srv, merges)
 	registerSpecRoutes(srv, specWriter{reg: reg, boards: boards, sessions: sessions, pilot: pilot, background: inst.goBackground, changed: statuses.Kick})
 	registerAutopilotFlowRoute(srv, reg, boards, sessions, pilot, statuses)
 	titles := &featureTitles{}
@@ -387,6 +389,10 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		}, func(ev any) {
 			srv.Broadcast(ev)
 			upd.kick() // "Update when nothing runs" may have waited for this Autopilot turn
+		}, func(ctx context.Context) {
+			if next := merges.items(ctx, sessions.List(), prInbox.List()); prInbox.set(next) {
+				srv.Broadcast(map[string]any{"type": "prItems", "items": next})
+			}
 		})
 	})
 	statuses.Kick()

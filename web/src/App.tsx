@@ -171,7 +171,10 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   if (started && snapshot?.sessions.some((s) => s.id === started)) setStarted(undefined);
-  const inboxCount = (snapshot?.inbox.length ?? 0) + awaitingUser(snapshot?.autopilot ?? []).length;
+  const inboxCount =
+    (snapshot?.inbox.length ?? 0) +
+    awaitingUser(snapshot?.autopilot ?? []).length +
+    (snapshot?.prItems.length ?? 0);
   const waitingCount = snapshot?.sessions.filter((s) => s.state === "waiting").length ?? 0;
   useWaitingIndicator(waitingCount);
   useExternalLinks();
@@ -276,8 +279,11 @@ export function App() {
             <Inbox
               inbox={snapshot.inbox}
               autopilot={snapshot.autopilot}
+              prItems={snapshot.prItems}
+              projects={snapshot.projects}
               sessions={snapshot.sessions}
               onOpen={openSession}
+              onOpenFeature={(project, feature) => showOnBoard({ project, feature })}
             />
           )}
         </main>
