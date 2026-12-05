@@ -18,9 +18,9 @@ mockup-only keyframes row-flash #487 Ticket row flashes when its PR turns green
 mockup-only keyframes stop-out #487 answered Inbox item leaves
 
 # Motion of screens that are not built yet.
-mockup-only keyframes item-flip #292 Merge PR #N Inbox item
-mockup-only keyframes gg-draw #292 branch graph
-mockup-only keyframes gg-pop #292 branch graph
+mockup-only keyframes item-flip #293 Merge PR #N flips when Merge comes back after Update branch
+mockup-only keyframes gg-draw #293 branch graph draws Update branch's merge commit
+mockup-only keyframes gg-pop #293 branch graph, the commits a PR is behind
 mockup-only keyframes ring-draw #298 Close Spec ring
 mockup-only keyframes rv-land #331 findings card
 mockup-only keyframes rv-scan #331 findings card

@@ -43,7 +43,14 @@ const (
 	ghLastRead
 	// ghNew is always a new read: Refresh.
 	ghNew
+	// ghKept is the last read, however old, and never a new one: for a
+	// reader that runs right after another one read (the Inbox's PR items
+	// after the Autopilot statuses), so it adds no gh call of its own.
+	ghKept
 )
+
+// errNoGhRead: ghKept found no read that has what was asked for.
+var errNoGhRead = errors.New("no gh read yet")
 
 // boardView is a board with its Ideas, which only fh knows (ADR 0004).
 type boardView struct {
@@ -328,6 +335,16 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 	return board, ok
 }
 
+// kept is repo's board and PRs from the last gh read, without a new one;
+// ok is false when there is none, or the tracker can't be read.
+func (b *boards) kept(repo string) (board tracker.Board, prs []tracker.PR, ok bool) {
+	if board, ok = b.readFrom(repo, ghKept); !ok {
+		return board, nil, false
+	}
+	gr := b.gh(context.Background(), repo, false, ghKept)
+	return board, gr.prs, gr.err == nil
+}
+
 // specs lists repo's Specs as its board has them now, for a new Idea's
 // record; ok is false when the tracker can't be read.
 func (b *boards) specs(repo string) (ids []string, ok bool) {
@@ -372,6 +389,12 @@ func (b *boards) gh(ctx context.Context, repo string, withIssues bool, want ghWa
 	e := b.entry(repo)
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if want == ghKept {
+		if e.at.IsZero() || e.err != nil || withIssues && !e.withIssues {
+			return ghResult{err: errNoGhRead}
+		}
+		return e.ghResult
+	}
 	age := b.now().Sub(e.at)
 	fresh := !e.at.IsZero() && age < ghCacheFor
 	if fresh && !refresh && (e.withIssues || !withIssues || e.err != nil) {

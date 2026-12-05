@@ -194,6 +194,26 @@ export type AutopilotStatus = {
   outsideNow?: boolean;
 };
 
+// PRItem matches internal/app prItem: an Inbox item fh works out for a
+// Ticket's PR (ADR-0016). Merge PR #N is there for every Open, non-Draft
+// Ticket PR whose checks passed, after Looks good when it changes a screen.
+export type PRItem = {
+  kind: "merge";
+  project: string;
+  feature: string;
+  featureTitle: string;
+  ticket: string;
+  ticketTitle: string;
+  pr: PR;
+  branch: string;
+  checks: { name: string; result: "passed" | "failed" | "running" }[];
+  closesTicket?: boolean; // the merge closes the Ticket
+  alsoClose?: boolean; // it would leave the Ticket open: the Merge dialog offers Also close
+  looksGood?: boolean; // the user said Looks good at Screenshot review
+  session?: string; // the Session in the Worktree on the PR's branch
+  autopilot?: boolean; // Autopilot's PR, not one opened by hand
+};
+
 // UpdateNotice says that fh's Release channel has a newer release (#390),
 // and where its update is (#391). It matches internal/app updateNotice.
 export type UpdateNotice = {
@@ -228,6 +248,7 @@ export type Snapshot = {
   inbox: InboxItem[]; // open items, oldest first
   projects: Project[];
   autopilot: AutopilotStatus[]; // the Autopilot status of every Feature fh could read
+  prItems: PRItem[]; // the Inbox items fh works out from the tracker's PRs
   transcripts: Record<string, Item[]>;
   seqs: Record<string, number>; // the last event in each open conversation
   held: Record<string, ConversationEvent[]>; // events not applied yet: the fetch or an earlier event is still to come
@@ -406,6 +427,8 @@ function apply(snap: Snapshot, ev: Record<string, unknown>): Snapshot {
       return { ...snap, inbox: ev.inbox as InboxItem[] };
     case "autopilot":
       return { ...snap, autopilot: ev.statuses as AutopilotStatus[] };
+    case "prItems":
+      return { ...snap, prItems: ev.items as PRItem[] };
     case "update":
       return { ...snap, update: ev.update as UpdateNotice | null };
     case "reset":
