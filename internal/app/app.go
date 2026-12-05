@@ -358,6 +358,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
 	merges := merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick}
 	registerMergeRoutes(srv, merges)
+	registerSpecRoutes(srv, specWriter{reg: reg, boards: boards, sessions: sessions, pilot: pilot, background: inst.goBackground, changed: statuses.Kick})
 	registerAutopilotFlowRoute(srv, reg, boards, sessions, pilot, statuses)
 	titles := &featureTitles{}
 	inst.running = func() Running { return runningNow(reg, sessions, statuses, titles) }

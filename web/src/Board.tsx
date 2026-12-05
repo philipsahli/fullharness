@@ -5,6 +5,7 @@ import { AutopilotBadge, AutopilotLive, goToSwitch, OutsideNow, showsBadge } fro
 import { FeatureFlow } from "./Flow";
 import { PRPart, type PR } from "./PR";
 import { MergeButton } from "./Merge";
+import { CloseSpecButton, ReopenSpecButton, specName, type SpecFeature } from "./SpecDialog";
 import { LinkOrText } from "./LinkOrText";
 import { failedNote, lastRead, type LastReads } from "./lastRead";
 import { Missing } from "./Missing";
@@ -383,6 +384,8 @@ export function Board({
           project={chosen.path}
           start={(from) => onStart({ project: chosen.path, ...from })}
           mainTree={mainTree(chosen)}
+          github={board?.tracker === "github"}
+          autopilot={autopilot.find((x) => x.project === chosen.path && x.feature === feature.id)}
           // fh expired its cached read with the write: a plain read shows it.
           onWritten={() => setReloads((n) => n + 1)}
           focusTicket={focus?.feature === feature.id ? focus.ticket : undefined}
@@ -493,6 +496,9 @@ function NeedsTriage({
   );
 }
 
+// refList names Tickets as the page does: "#12, #13".
+const refList = (tickets: Ticket[]) => tickets.map((t) => `#${t.number}`).join(", ");
+
 function breakdown(f: Feature): string {
   if (f.tickets.length === 0) return "no Tickets yet";
   return [...columns]
@@ -542,6 +548,8 @@ function FeatureDetail({
   project,
   start,
   mainTree,
+  github,
+  autopilot,
   onWritten,
   focusTicket,
   flow,
@@ -550,6 +558,8 @@ function FeatureDetail({
   project: string;
   start: (from: Omit<StartFrom, "project">) => void;
   mainTree: string;
+  github: boolean; // the tracker is GitHub: Reopen Spec is GitHub's only
+  autopilot?: AutopilotStatus; // the Feature's Autopilot status
   onWritten: () => void;
   focusTicket?: string; // the Ticket a Switcher pick landed on: its row glows
   flow: ReactNode; // the Feature's flow graph (Flow.tsx)
@@ -565,6 +575,51 @@ function FeatureDetail({
   }, [hasFocusRow]);
   // A Spec is never Startable itself; it offers its Stage's next skill.
   const step = feature.next;
+  const startStep = (s: Step) =>
+    start({
+      title: `${s.label}: ${feature.ref}`,
+      skill: s.skill,
+      ref: feature.ref,
+      ...(s.implements
+        ? {
+            branch: feature.branch,
+            note: `(use this Worktree's branch, ${feature.branch}, as the integration branch)`,
+            link: { feature: feature.id, allTickets: true },
+          }
+        : { worktree: mainTree, link: { feature: feature.id } }),
+    });
+  // Close Spec answered that the retro is Autopilot's next step: until its
+  // Session runs, a Start Retro here would start a second one.
+  const [retroComing, setRetroComing] = useState(false);
+  const openTickets = feature.tickets.filter((t) => !t.closed);
+  // Review with every Ticket closed: the next step is the user's Close
+  // Spec, not a skill.
+  const allClosed = !feature.closed && feature.tickets.length > 0 && openTickets.length === 0;
+  const closedEarly = feature.closed && openTickets.length > 0;
+  const name = specName(feature);
+  const spec: SpecFeature = {
+    id: feature.id,
+    ref: feature.ref,
+    title: feature.title,
+    roadmap: feature.roadmap,
+    backTo: columns.find((c) => openTickets.some((t) => t.stage === c.stage))?.name,
+    tickets: feature.tickets.map((t) => ({
+      number: t.number,
+      title: t.title,
+      closed: t.closed,
+      stage: stageName[t.stage],
+      merged: t.prs
+        .filter((p) => p.state === "merged")
+        .map((p) => p.number)
+        .sort((a, b) => a - b),
+    })),
+  };
+  // Autopilot's retro of this Feature: running now, or done. Done is
+  // Autopilot's status only for a closed Spec whose retro turn ended.
+  const retro =
+    autopilot?.kind === "done" || (autopilot?.kind === "running" && autopilot.skill === step?.skill)
+      ? autopilot.kind
+      : "";
   return (
     <section className="fdetail" aria-label={`Feature ${feature.title}`}>
       <h3>{feature.title}</h3>
@@ -584,30 +639,70 @@ function FeatureDetail({
           />
         </p>
       )}
-      {step && (
+      {step && !allClosed && !feature.closed && (
         <p>
-          <button
-            className="btn primary"
-            type="button"
-            onClick={() =>
-              start({
-                title: `${step.label}: ${feature.ref}`,
-                skill: step.skill,
-                ref: feature.ref,
-                ...(step.implements
-                  ? {
-                      branch: feature.branch,
-                      note: `(use this Worktree's branch, ${feature.branch}, as the integration branch)`,
-                      link: { feature: feature.id, allTickets: true },
-                    }
-                  : { worktree: mainTree, link: { feature: feature.id } }),
-              })
-            }
-          >
+          <button className="btn primary" type="button" onClick={() => startStep(step)}>
             {step.label}
           </button>
         </p>
       )}
+      {closedEarly ? (
+        <div className="callout warn">
+          <span>
+            <strong>
+              {name} is closed, but {refList(openTickets)} {openTickets.length === 1 ? "is" : "are"}{" "}
+              still open.
+            </strong>{" "}
+            The Feature counts as Shipped.{" "}
+            {github
+              ? `Reopen the Spec if ${refList(openTickets)} ${openTickets.length === 1 ? "is" : "are"} still wanted.`
+              : `To reopen it, change the Status line of ${feature.ref}.`}
+          </span>
+          {github && (
+            <div className="acts">
+              <ReopenSpecButton project={project} feature={spec} onWritten={onWritten} />
+            </div>
+          )}
+        </div>
+      ) : allClosed ? (
+        <div className="callout">
+          <span>
+            <strong>All Tickets are closed.</strong> Close {name} to mark this Feature Shipped. fh
+            writes this to the tracker.
+          </span>
+          <div className="acts">
+            <CloseSpecButton
+              key={feature.id}
+              project={project}
+              feature={spec}
+              onWritten={(coming) => {
+                setRetroComing(coming);
+                onWritten();
+              }}
+            />
+          </div>
+        </div>
+      ) : feature.closed && step && (retro === "running" || (retroComing && retro !== "done")) ? (
+        <div className="callout live">
+          <span>
+            <strong>Shipped.</strong> Autopilot {retro === "running" ? "runs" : "starts"}{" "}
+            <b className="mono">/{step.skill}</b> for {feature.title}
+            {retro === "running" ? "" : " next"}. Its follow-ups come back here as Ideas.
+          </span>
+        </div>
+      ) : feature.closed && step && retro !== "done" ? (
+        <div className="callout">
+          <span>
+            <strong>Shipped.</strong> Run a Retro to capture what to change next. Its follow-ups
+            come back here as Ideas.
+          </span>
+          <div className="acts">
+            <button className="btn primary" type="button" onClick={() => startStep(step)}>
+              Start {step.label}
+            </button>
+          </div>
+        </div>
+      ) : null}
       {flow}
       {feature.tickets.length === 0 && <p className="empty">No Tickets yet.</p>}
       <ul className="ticketlist" ref={tickets}>
