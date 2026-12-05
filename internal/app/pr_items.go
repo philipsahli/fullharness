@@ -31,7 +31,9 @@ type prItem struct {
 	// A Merge PR #N item names its Ticket and its PR.
 	Ticket      string `json:"ticket,omitempty"`
 	TicketTitle string `json:"ticketTitle,omitempty"`
-	// PR, Branch and Checks are the PR as the item shows it.
+	// PR, Branch and Checks are the PR as the item shows it. PR.Merge says
+	// what the item offers: Merge, Update branch (behind), or nothing
+	// while the checks of an update run (updated).
 	PR     tracker.PRRecord      `json:"pr,omitzero"`
 	Branch string                `json:"branch,omitempty"`
 	Checks []tracker.CheckResult `json:"checks,omitempty"`
@@ -112,8 +114,11 @@ func (s *prItems) dropCloseSpec(project, feature string) (left []prItem, changed
 
 // items are the Inbox items of every Project. Merge PR #N: one for each PR
 // of a Ticket that fh would merge now (hold's rules), also one opened by
-// hand; a PR of no Ticket gets none. Close Spec #N: one for each Spec fh
-// would close now (whyNotClosable), after the Feature's Merge items.
+// hand. The item is also there, with Update branch in place of Merge,
+// while the PR is behind main, and it stays while the checks of that
+// update run (inboxPR). A PR of no Ticket gets none. Close Spec #N: one
+// for each Spec fh would close now (whyNotClosable), after the Feature's
+// Merge items.
 //
 // It reads the board the Autopilot statuses read just before (boards.kept)
 // and so adds no `gh pr list` of its own. With no such read, the Project
@@ -146,7 +151,7 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 						continue
 					}
 					seen[rec.Number] = true
-					if reason, _ := holdPR(pr); reason != "" {
+					if !inboxPR(pr) {
 						continue
 					}
 					switch reason, _ := m.holdScreen(ctx, p, pr, f.ID, t.Number, false); {

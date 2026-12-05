@@ -136,7 +136,7 @@ When the Agent wants to edit a file or run a command, it asks first:
 - The request shows as a card in its Session, with **Allow**, **Deny** and, when the Agent offers it, **Always allow**.
 - The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session:
   - Autopilot's Stop points.
-  - A **Merge PR #N** item for each Ticket PR that is ready to merge.
+  - A **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
   - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
 - The Inbox count stays visible in the tab bar.
 - Answering in the Inbox or in the Session is the same answer; the request leaves both.
@@ -369,6 +369,13 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - A PR that changes a screen gets it after **Looks good**.
   - A Draft, a PR with a running or failed check, and a PR that belongs to no Ticket get none.
   - **Merge** opens the Merge dialog. The item goes once the PR is merged.
+  - A PR that is behind `main`, in a repo that merges only up-to-date branches, shows **Update branch** in place of Merge.
+    - You see it on the Ticket row, in the Session header and in the item.
+    - One click runs `gh pr update-branch`. fh asks nothing first.
+    - The update adds a merge commit to the PR's branch.
+    - The item stays while the checks run again. **Merge** shows again once all of them passed.
+    - When `gh` fails, fh shows its message unchanged.
+    - The Worktree's branch is then behind its remote: the Agent pulls before its next push.
 - A Spec to close: the Inbox shows **Close Spec #N**. Autopilot never closes one.
   - Every open Spec whose Tickets are all closed gets the item, in every Project, also with Autopilot off.
   - A Spec with an open Ticket or with no Tickets gets none.

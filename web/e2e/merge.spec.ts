@@ -7,6 +7,7 @@ import {
   fakeGhCloses,
   fakeGhMerges,
   fakeGhPath,
+  fakeGhUpdates,
   setFakeGhAfterMerge,
   setFakeGhPRs,
   type GhCheck,
@@ -338,6 +339,155 @@ test("Open Feature on the Inbox item shows the PR's Feature on the board", async
       .click();
 
     await expect(ticketRow(page)).toBeVisible();
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// Update branch for a PR that is behind main (#293, ADR-0016).
+
+const running = (name: string): GhCheck => ({ name, status: "IN_PROGRESS", conclusion: "" });
+const green = [passed("ubuntu"), passed("macos")];
+// PR #5 behind main, then with Update branch's merge commit while its
+// checks run again, then with those checks passed.
+const behind: GhPR = { ...pr(green), mergeStateStatus: "BEHIND" };
+const updated: GhPR = {
+  ...pr([passed("ubuntu"), running("macos")], "e81d4b3"),
+  mergeStateStatus: "BLOCKED",
+};
+const upToDate: GhPR = { ...pr(green, "e81d4b3"), mergeStateStatus: "CLEAN" };
+
+const refreshBoard = (page: Page) =>
+  page.getByRole("region", { name: "Software factory" }).getByRole("button", { name: "Refresh" });
+
+test("a behind PR shows Update branch on its Ticket row; Merge shows again once the new checks passed", async ({
+  page,
+}) => {
+  const PATH = fakeGhPath(issues, { prs: [behind], afterUpdate: [updated] });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    const row = ticketRow(page);
+    await expect(row.locator(".mstate.behind")).toHaveText("behind main");
+    await expect(row.getByRole("button", { name: "Merge" })).toHaveCount(0);
+
+    // One click, no dialog.
+    await row.getByRole("button", { name: "Update branch" }).click();
+
+    await expect(row).toContainText("Branch updated · checks running");
+    expect(fakeGhUpdates(PATH).trim()).toBe("pr update-branch 5");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(row.getByRole("button", { name: /Update branch|Updating|Merge/ })).toHaveCount(0);
+
+    setFakeGhPRs(PATH, [upToDate]);
+    await refreshBoard(page).click();
+
+    await expect(row.getByRole("button", { name: "Merge" })).toBeVisible();
+    await expect(row.locator(".mstate")).toHaveCount(0);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("a failed Update branch shows gh's error on the Ticket row", async ({ page }) => {
+  const stderr = "GraphQL: Resource not accessible by integration (updatePullRequestBranch)";
+  const PATH = fakeGhPath(issues, { prs: [behind], updateFails: stderr });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    const row = ticketRow(page);
+
+    await row.getByRole("button", { name: "Update branch" }).click();
+
+    // gh's message as it came, and Update branch to try again.
+    await expect(row.getByRole("alert")).toHaveText(stderr);
+    await expect(row.getByRole("button", { name: "Update branch" })).toBeEnabled();
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("the Inbox item of a behind PR offers Update branch, waits for the new checks and gets Merge back", async ({
+  page,
+}) => {
+  const PATH = fakeGhPath(issues, { prs: [behind], afterUpdate: [updated] });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+    const item = page.getByRole("group", { name: "Merge PR #5: Login form" });
+    await expect(item).toContainText("is behind main");
+    await expect(item.getByRole("img", { name: "11-login-form: behind main" })).toBeVisible();
+    await expect(item.getByRole("button", { name: "Merge", exact: true })).toHaveCount(0);
+
+    await item.getByRole("button", { name: "Update branch" }).click();
+
+    // The item stays while the checks run again on the merge commit.
+    await expect(item).toContainText("The checks run again: 1 of 2 passed.");
+    await expect(item.locator(".chk.run")).toHaveText("macos");
+    await expect(
+      item.getByRole("img", { name: "11-login-form: merge commit · checks running" }),
+    ).toBeVisible();
+    await expect(item.getByRole("button")).toHaveText(["Open Feature"]);
+    expect(fakeGhUpdates(PATH).trim()).toBe("pr update-branch 5");
+
+    setFakeGhPRs(PATH, [upToDate]);
+    await page.getByRole("tab", { name: "Software factory" }).click();
+    await refreshBoard(page).click();
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+
+    await expect(item.getByRole("button", { name: "Merge", exact: true })).toBeVisible();
+    await expect(item).toContainText("Checks passed.");
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("the Worktree panel shows Update branch for the Session's behind PR", async ({ page }) => {
+  const PATH = fakeGhPath(issues, { prs: [behind], afterUpdate: [updated] });
+  const fh = await Fh.start({ env: { PATH }, agentScript: {} });
+  try {
+    const repo = await openFeature(page, fh);
+    await page.evaluate(async (project) => {
+      await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project, branch: "11-login-form", agent: "claude" }),
+      });
+    }, repo);
+    await page.getByRole("tab", { name: "Sessions" }).click();
+    await page
+      .getByRole("region", { name: "Sessions" })
+      .getByRole("button", { name: /^11-login-form/ })
+      .click();
+    const header = page.getByRole("region", { name: /^Session / }).locator("header");
+    await expect(header.locator(".mstate.behind")).toBeVisible();
+
+    await header.getByRole("button", { name: "Update branch" }).click();
+
+    await expect(header).toContainText("Branch updated · checks running");
+    expect(fakeGhUpdates(PATH).trim()).toBe("pr update-branch 5");
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("after Update branch the item doesn't count the old commit's checks as the new ones", async ({
+  page,
+}) => {
+  // GitHub still lists the old head, behind and green, right after the update.
+  const PATH = fakeGhPath(issues, { prs: [behind], afterUpdate: [behind] });
+  const fh = await Fh.start({ env: { PATH } });
+  try {
+    await openFeature(page, fh);
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+    const item = page.getByRole("group", { name: "Merge PR #5: Login form" });
+
+    await item.getByRole("button", { name: "Update branch" }).click();
+
+    await expect(item).toContainText("The new checks haven't started yet.");
+    await expect(item.locator(".chk.stale")).toHaveCount(2);
+    await expect(item.getByRole("button", { name: /Update branch|Merge/ })).toHaveCount(0);
   } finally {
     await fh.dispose();
   }

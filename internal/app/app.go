@@ -327,7 +327,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	}
 	boards := &boards{cache: map[string]*ghEntry{}, now: now, background: inst.goBackground}
 	reg.ReadPRs(boards.prs)
-	registerBoardRoutes(srv, reg, boards, sessions)
+	registerBoardRoutes(srv, reg, boards, sessions, statuses.Kick)
 	registerTrackerWrites(srv, reg, boards, statuses.Kick)
 	registerRoadmapRoutes(srv, reg, boards, sessions)
 	registerSwitcherRoutes(srv, reg, boards)

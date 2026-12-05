@@ -134,6 +134,13 @@ type ghFake struct {
 	issueReopens     func() string
 	failIssueReopens func(msg string)
 	afterReopen      func([]ghIssue)
+	// branchUpdates are the `pr update-branch` commands, one per line
+	// (#293); unexpected lists them too. failBranchUpdates makes every one
+	// fail with msg on stderr; afterBranchUpdate sets the PRs gh answers
+	// with once one ran.
+	branchUpdates     func() string
+	failBranchUpdates func(msg string)
+	afterBranchUpdate func(prs []map[string]any)
 }
 
 // newFakeGh writes this test's fake gh. gh runs it in the repos linkFakeGh
@@ -178,6 +185,8 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	readsFailAfterClose := filepath.Join(dir, "reads-fail-after-close")
 	reopensFile := filepath.Join(dir, "issue-reopens")
 	reopenFails := filepath.Join(dir, "issue-reopen-fails")
+	updatesFile := filepath.Join(dir, "branch-updates")
+	updateFails := filepath.Join(dir, "branch-update-fails")
 	write("repo.json", map[string]bool{"squashMergeAllowed": true, "mergeCommitAllowed": true, "rebaseMergeAllowed": true})
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
 		"  *\"auth status\"*) [ " + auth + " = 0 ] || echo 'You are not logged into any GitHub hosts' >&2; exit " + auth + " ;;\n" +
@@ -197,6 +206,9 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		"    if [ -f \"" + mergeFails + "\" ]; then cat \"" + mergeFails + "\" >&2; exit 1; fi\n" +
 		"    if [ -f \"" + dir + "/issues-after-merge.json\" ]; then mv \"" + dir + "/issues-after-merge.json\" \"" + dir + "/issues.json\"; fi\n" +
 		"    if [ -f \"" + dir + "/prs-after-merge.json\" ]; then mv \"" + dir + "/prs-after-merge.json\" \"" + dir + "/prs.json\"; fi ;;\n" +
+		"  \"pr update-branch \"*) echo \"$*\" >> \"" + updatesFile + "\"\n" +
+		"    if [ -f \"" + updateFails + "\" ]; then cat \"" + updateFails + "\" >&2; exit 1; fi\n" +
+		"    if [ -f \"" + dir + "/prs-after-update.json\" ]; then mv \"" + dir + "/prs-after-update.json\" \"" + dir + "/prs.json\"; fi ;;\n" +
 		"  \"issue close \"*) if [ -f \"" + mergesFile + "\" ]; then echo \"$*\" >> \"" + closesFile + "\"; else echo \"before the merge: $*\" >> \"" + closesFile + "\"; fi\n" +
 		"    if [ -f \"" + closeFails + "\" ]; then cat \"" + closeFails + "\" >&2; exit 1; fi\n" +
 		"    if [ -f \"" + readsFailAfterClose + "\" ]; then touch \"" + graphqlFails + "\"; fi\n" +
@@ -232,8 +244,15 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 			b, _ := os.ReadFile(unexpectedFile) // no file yet means none
 			m, _ := os.ReadFile(mergesFile)     // no file yet means none
 			c, _ := os.ReadFile(closesFile)     // no file yet means none
-			return string(b) + string(m) + string(c)
+			u, _ := os.ReadFile(updatesFile)    // no file yet means none
+			return string(b) + string(m) + string(c) + string(u)
 		},
+		branchUpdates: func() string {
+			b, _ := os.ReadFile(updatesFile) // no file yet means none
+			return string(b)
+		},
+		failBranchUpdates: func(msg string) { writeFile(t, updateFails, msg+"\n") },
+		afterBranchUpdate: func(prs []map[string]any) { write("prs-after-update.json", prs) },
 		merges: func() string {
 			b, _ := os.ReadFile(mergesFile) // no file yet means none
 			return string(b)
