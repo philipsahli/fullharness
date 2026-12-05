@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { command, get } from "./api";
+import { BusyButton, useBusy } from "./Busy";
 import { Highlighted, languageOfPath, unfence } from "./Code";
 import { ChangeCounts, Diffs } from "./Diff";
 import { LinkOrText } from "./LinkOrText";
@@ -301,13 +302,16 @@ export function NewSession(props: {
     return "";
   };
 
+  const [busy, run] = useBusy();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const req: Record<string, unknown> = { project, agent, prompt, autoApprove, link: from?.link };
     if (from?.idea) req.idea = ideaName.trim();
     else if (worktree) req.worktree = worktree;
     else req.branch = branch.trim();
-    const r = await command("/api/sessions", req);
+    // fh makes the Worktree and reads the Project again before it answers.
+    const r = await run("start", () => command("/api/sessions", req));
+    if (!r) return;
     if (!r.ok) {
       setError(r.error);
       return;
@@ -439,14 +443,16 @@ export function NewSession(props: {
         </p>
       )}
       <div className="row">
-        <button
+        <BusyButton
           className="btn primary"
           type="submit"
+          busy={busy === "start"}
+          during="Starting…"
           disabled={!agent || (from?.idea ? !ideaName.trim() : !worktree && !branch.trim())}
         >
           Start Session
-        </button>
-        <button className="btn" type="button" onClick={props.onCancel}>
+        </BusyButton>
+        <button className="btn" type="button" disabled={busy !== ""} onClick={props.onCancel}>
           Cancel
         </button>
       </div>
@@ -524,9 +530,14 @@ export function Conversation(props: {
   // Tied to the Session: if another Session is shown while fh asks, the
   // question goes away with the one it was about.
   const [ask, confirmDialog] = useConfirm(session.id);
+  // Named with the Session's ID: this component stays when another Session
+  // is shown, and that one's buttons must not spin for this one's command.
+  const [busy, run] = useBusy();
   const reopen = async () => {
-    const r = await command(`/api/sessions/${session.id}/reopen`);
-    setError(r.ok ? "" : r.error);
+    const r = await run(`reopen ${session.id}`, () =>
+      command(`/api/sessions/${session.id}/reopen`),
+    );
+    if (r) setError(r.ok ? "" : r.error);
   };
   const close = async () => {
     const live = session.state !== "exited";
@@ -546,8 +557,11 @@ export function Conversation(props: {
       }))
     )
       return;
-    const r = await command(`/api/sessions/${session.id}/close`, { confirm: live });
-    setError(r.ok ? "" : r.error);
+    // fh waits up to 3 s for the Agent to stop before it answers.
+    const r = await run(`close ${session.id}`, () =>
+      command(`/api/sessions/${session.id}/close`, { confirm: live }),
+    );
+    if (r) setError(r.ok ? "" : r.error);
   };
 
   const send = async (e: FormEvent) => {
@@ -632,9 +646,14 @@ export function Conversation(props: {
         <AgentChip id={session.agent} name={session.agentName} />
         <StateBadge state={session.state} />
         {session.autoApprove && <span className="tag">auto-approve</span>}
-        <button type="button" className="btn small close" onClick={() => void close()}>
+        <BusyButton
+          className="btn small close"
+          busy={busy === `close ${session.id}`}
+          during="Closing…"
+          onClick={() => void close()}
+        >
           Close
-        </button>
+        </BusyButton>
         <span className="crumb" title={session.worktree}>
           {session.worktree}
           {session.idea && ` · Idea "${session.idea}"`}
@@ -667,9 +686,14 @@ export function Conversation(props: {
             {session.folderGone && <p>Can't reopen: the Worktree's folder is gone.</p>}
             {session.canReopen && (
               <p>
-                <button className="btn primary" type="button" onClick={() => void reopen()}>
+                <BusyButton
+                  className="btn primary"
+                  busy={busy === `reopen ${session.id}`}
+                  during="Reopening…"
+                  onClick={() => void reopen()}
+                >
                   Reopen
-                </button>{" "}
+                </BusyButton>{" "}
                 restarts the Agent and loads this conversation again.
               </p>
             )}
