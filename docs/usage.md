@@ -134,7 +134,7 @@ While the Agent is starting, working, or waiting on a permission request, you ca
 When the Agent wants to edit a file or run a command, it asks first:
 
 - The request shows as a card in its Session, with **Allow**, **Deny** and, when the Agent offers it, **Always allow**.
-- The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session: Autopilot's Stop points and a **Merge PR #N** item for each Ticket PR that is ready to merge.
+- The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session: Autopilot's Stop points, a **Merge PR #N** item for each Ticket PR that is ready to merge, and a **Close Spec #N** item for each open Spec whose Tickets are all closed.
 - The Inbox count stays visible in the tab bar.
 - Answering in the Inbox or in the Session is the same answer; the request leaves both.
 - A Session with an open request is **Waiting**.
@@ -205,7 +205,7 @@ A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Impleme
 
 ### Closing and reopening a Spec
 
-The Feature page of such a Feature shows **Close Spec**. It opens a dialog that lists the Tickets and what fh will run:
+The Feature page of such a Feature shows **Close Spec**, and the Inbox shows a **Close Spec #N** item with the same button. It opens a dialog that lists the Tickets and what fh will run:
 
 - On GitHub, fh closes the Spec issue as completed, with a comment that names the merged PRs of its Tickets, such as "Shipped in PR #5, PR #7."
 - In local markdown, fh sets the `Status:` line of `spec.md` to `closed`.
@@ -356,7 +356,12 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - A PR that changes a screen gets it after **Looks good**.
   - A Draft, a PR with a running or failed check, and a PR that belongs to no Ticket get none.
   - **Merge** opens the Merge dialog. The item goes once the PR is merged.
-- A Spec to close: you close it with **Close Spec** on the Feature page. Autopilot never closes one.
+- A Spec to close: the Inbox shows **Close Spec #N**. Autopilot never closes one.
+  - Every open Spec whose Tickets are all closed gets the item, in every Project, also with Autopilot off.
+  - A Spec with an open Ticket or with no Tickets gets none.
+  - The item lists the Tickets with their merged PRs, and says whether closing starts Autopilot's retro.
+  - **Close Spec #N** opens the Close Spec dialog. The item goes once the Spec is closed.
+  - **Close Spec** is also on the Feature page.
 
 A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.
 

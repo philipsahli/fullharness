@@ -3,8 +3,9 @@ import { ActDialog, AskActions, Burst, showAct, stepTone } from "./ActDialog";
 import { command } from "./api";
 import { AutopilotBadge } from "./Autopilot";
 
-// Close Spec and Reopen Spec on the Feature page (#297, ADR-0016), in the
-// dialog Merge uses.
+// Close Spec and Reopen Spec (#297, ADR-0016), in the dialog Merge uses.
+// Both are on the Feature page; Close Spec is also the button of the
+// Inbox item Close Spec #N (#298).
 
 // SpecFeature is what the two dialogs show of a Feature, from the board.
 export type SpecFeature = {
@@ -43,16 +44,60 @@ export function specName(f: { id: string; ref: string }): string {
 type Phase<Ok> =
   { at: "ask" } | { at: "run" } | { at: "fail"; error: string } | ({ at: "ok" } & Ok);
 
-// CloseSpecButton is Close Spec in a Feature page callout. It asks the
-// server first what the dialog shows; a Spec fh won't close shows the
-// reason beside the button.
+// CloseFeature is the part of a Feature the Close Spec dialog shows.
+export type CloseFeature = Pick<SpecFeature, "id" | "ref" | "title"> & {
+  tickets: Pick<SpecFeature["tickets"][number], "number" | "title" | "merged">[];
+};
+
+// openCloseSpec opens the Close Spec dialog for feature. It asks the
+// server first what the dialog shows, and answers why no dialog opened (a
+// Spec fh won't close, say), or "" when one did. onWritten runs once the
+// Spec is closed; retro: the retro is Autopilot's next step. With
+// onOpenFeature the closed dialog offers Open Feature: the Inbox passes
+// it, the Feature page shows the Feature already.
+export async function openCloseSpec(
+  project: string,
+  feature: CloseFeature,
+  onWritten: (retro: boolean) => void,
+  onOpenFeature?: () => void,
+): Promise<string> {
+  let view: CloseView | undefined;
+  let why = "fh is not reachable";
+  try {
+    const resp = await fetch(
+      `/api/specs/close?project=${encodeURIComponent(project)}&feature=${encodeURIComponent(feature.id)}`,
+      { credentials: "same-origin", cache: "no-store" },
+    );
+    const body = await resp.json();
+    if (resp.ok) view = body as CloseView;
+    else why = (body as { error?: string }).error ?? `fh answered ${resp.status}`;
+  } catch {
+    // fh unreachable: why says so
+  }
+  if (!view) return why;
+  const v = view;
+  showAct((close) => (
+    <CloseSpecDialog
+      project={project}
+      feature={feature}
+      view={v}
+      onClose={close}
+      onWritten={onWritten}
+      onOpenFeature={onOpenFeature}
+    />
+  ));
+  return "";
+}
+
+// CloseSpecButton is Close Spec in a Feature page callout. A Spec fh won't
+// close shows the reason beside the button.
 export function CloseSpecButton({
   project,
   feature,
   onWritten,
 }: {
   project: string;
-  feature: SpecFeature;
+  feature: CloseFeature;
   // The board reads again. retro: the retro is Autopilot's next step, so
   // the page offers no Start Retro.
   onWritten: (retro: boolean) => void;
@@ -61,32 +106,8 @@ export function CloseSpecButton({
   const [error, setError] = useState("");
   const open = async () => {
     setBusy(true);
-    setError("");
-    let view: CloseView | undefined;
-    let why = "fh is not reachable";
-    try {
-      const resp = await fetch(
-        `/api/specs/close?project=${encodeURIComponent(project)}&feature=${encodeURIComponent(feature.id)}`,
-        { credentials: "same-origin", cache: "no-store" },
-      );
-      const body = await resp.json();
-      if (resp.ok) view = body as CloseView;
-      else why = (body as { error?: string }).error ?? `fh answered ${resp.status}`;
-    } catch {
-      // fh unreachable: why says so
-    }
+    setError(await openCloseSpec(project, feature, onWritten));
     setBusy(false);
-    if (!view) return setError(why);
-    const v = view;
-    showAct((close) => (
-      <CloseSpecDialog
-        project={project}
-        feature={feature}
-        view={v}
-        onClose={close}
-        onWritten={onWritten}
-      />
-    ));
   };
   return (
     <>
@@ -173,12 +194,14 @@ function CloseSpecDialog({
   view,
   onClose,
   onWritten,
+  onOpenFeature,
 }: {
   project: string;
-  feature: SpecFeature;
+  feature: CloseFeature;
   view: CloseView;
   onClose: () => void;
   onWritten: (retro: boolean) => void;
+  onOpenFeature?: () => void;
 }) {
   const [phase, setPhase] = useState<Phase<{ comment: string; retro: boolean }>>({ at: "ask" });
   const name = specName(feature);
@@ -209,7 +232,21 @@ function CloseSpecDialog({
       onSubmit={() => (phase.at === "ok" ? onClose() : phase.at !== "run" && void run())}
       actions={
         phase.at === "ok" ? (
-          doneButton
+          <>
+            {onOpenFeature && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  onClose();
+                  onOpenFeature();
+                }}
+              >
+                Open Feature
+              </button>
+            )}
+            {doneButton}
+          </>
         ) : (
           <AskActions
             at={phase.at}

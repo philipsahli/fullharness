@@ -21,7 +21,6 @@ mockup-only keyframes stop-out #487 answered Inbox item leaves
 mockup-only keyframes item-flip #293 Merge PR #N flips when Merge comes back after Update branch
 mockup-only keyframes gg-draw #293 branch graph draws Update branch's merge commit
 mockup-only keyframes gg-pop #293 branch graph, the commits a PR is behind
-mockup-only keyframes ring-draw #298 Close Spec ring
 mockup-only keyframes rv-land #331 findings card
 mockup-only keyframes rv-scan #331 findings card
 mockup-only keyframes kid-glow #342 Child Sessions

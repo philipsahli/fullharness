@@ -38,6 +38,9 @@ func (f *fh) waitPRItems(c *http.Client, want ...int) map[int]map[string]any {
 		items := map[int]map[string]any{}
 		got = []int{}
 		for _, it := range objects(f.t, f.state(c), "prItems") {
+			if it["kind"] != "merge" {
+				continue
+			}
 			n := int(it["pr"].(map[string]any)["number"].(float64))
 			items[n] = it
 			got = append(got, n)

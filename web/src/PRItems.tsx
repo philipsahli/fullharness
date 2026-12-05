@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { AutopilotBadge } from "./Autopilot";
-import type { PRItem, Project, SessionSummary } from "./events";
+import type { CloseSpecItem, MergeItem, PRItem, Project, SessionSummary } from "./events";
 import { LinkOrText } from "./LinkOrText";
 import { openMerge } from "./Merge";
+import { openCloseSpec, specName } from "./SpecDialog";
 
-// The Inbox items fh works out for Ticket PRs (#292, ADR-0016), as the
-// mockup draws them. fh decides which PRs get one (internal/app
-// pr_items.go); this draws each and opens the Merge dialog.
+// The Inbox items fh works out for Ticket PRs (#292) and for Specs (#298,
+// ADR-0016), as the mockup draws them. fh decides which PRs and Specs get
+// one (internal/app pr_items.go); this draws each and opens its dialog.
 
 export function PRItems({
   items,
@@ -25,20 +26,29 @@ export function PRItems({
     projects.find((p) => p.path === path)?.name ?? path.split("/").pop() ?? path;
   return (
     <>
-      {items.map((it) => (
-        <MergePR
-          key={`${it.project}\n${it.pr.number}`}
-          item={it}
-          project={projectName(it.project)}
-          // A Session the user closed can't be opened any more.
-          onOpen={
-            it.session && sessions.some((s) => s.id === it.session)
-              ? () => onOpen(it.session ?? "")
-              : undefined
-          }
-          onOpenFeature={() => onOpenFeature(it.project, it.feature)}
-        />
-      ))}
+      {items.map((it) =>
+        it.kind === "closeSpec" ? (
+          <CloseSpec
+            key={`${it.project}\nspec ${it.feature}`}
+            item={it}
+            project={projectName(it.project)}
+            onOpenFeature={() => onOpenFeature(it.project, it.feature)}
+          />
+        ) : (
+          <MergePR
+            key={`${it.project}\n${it.pr.number}`}
+            item={it}
+            project={projectName(it.project)}
+            // A Session the user closed can't be opened any more.
+            onOpen={
+              it.session && sessions.some((s) => s.id === it.session)
+                ? () => onOpen(it.session ?? "")
+                : undefined
+            }
+            onOpenFeature={() => onOpenFeature(it.project, it.feature)}
+          />
+        ),
+      )}
     </>
   );
 }
@@ -51,7 +61,7 @@ function MergePR({
   onOpen,
   onOpenFeature,
 }: {
-  item: PRItem;
+  item: MergeItem;
   project: string;
   onOpen?: () => void;
   onOpenFeature: () => void;
@@ -138,6 +148,136 @@ function MergePR({
         </button>
       </div>
     </div>
+  );
+}
+
+// CloseSpec is one "Close Spec #N" item: every Ticket of an open Spec is
+// closed. Its button opens the dialog the Feature page opens; the item
+// goes by itself once fh reads the Spec as closed.
+function CloseSpec({
+  item,
+  project,
+  onOpenFeature,
+}: {
+  item: CloseSpecItem;
+  project: string;
+  onOpenFeature: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const name = specName({ id: item.feature, ref: item.ref });
+  const close = async () => {
+    setBusy(true);
+    setError(
+      await openCloseSpec(
+        item.project,
+        { id: item.feature, ref: item.ref, title: item.featureTitle, tickets: item.tickets },
+        // fh works the items out again after the close; nothing to do here.
+        () => {},
+        onOpenFeature,
+      ),
+    );
+    setBusy(false);
+  };
+  return (
+    <div
+      className="ibox stop"
+      data-kind="closespec"
+      data-ap="waiting"
+      role="group"
+      aria-label={`Close ${name}: ${item.featureTitle}`}
+    >
+      <div>
+        <div className="meta">
+          <AutopilotBadge
+            status={{
+              project: item.project,
+              feature: item.feature,
+              kind: "waiting",
+              reason: "close-spec",
+            }}
+          />
+          <span>
+            {project} · {item.featureTitle}
+          </span>
+          <button type="button" className="btn small" onClick={onOpenFeature}>
+            Open Feature
+          </button>
+        </div>
+        <div className="kind">
+          <strong>Close {name}</strong>
+          <span className="mono">
+            <LinkOrText
+              url={item.url}
+              title={item.ref.startsWith("#") ? `${name} on GitHub` : item.ref}
+            >
+              {name} ↗
+            </LinkOrText>
+          </span>
+        </div>
+        <div className="why">
+          Every Ticket of {name} is closed.{" "}
+          {item.retro ? (
+            <>
+              {item.featureTitle} is in Now, so closing the Spec starts Autopilot's{" "}
+              <b className="mono">/retro</b> at once.
+            </>
+          ) : (
+            "After you close it, Start Retro shows on the Feature page."
+          )}
+        </div>
+        <div className="spec-done">
+          <Ring done={item.tickets.length} of={item.tickets.length} />
+          <ul aria-label="Tickets">
+            {item.tickets.map((t) => (
+              <li key={t.number}>
+                <i aria-hidden="true">✓</i>
+                <span className="mono">#{t.number}</span>
+                {t.title}
+                {t.merged.length > 0 && (
+                  <span className="crumb">
+                    · merged in {t.merged.map((n) => `PR #${n}`).join(", ")}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <div className="acts">
+        <button type="button" className="btn primary" disabled={busy} onClick={() => void close()}>
+          Close {name}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Ring is the mockup's ring: how many of the Spec's Tickets are closed.
+// The list beside it says the same in words, so it is hidden from a
+// screen reader.
+function Ring({ done, of }: { done: number; of: number }) {
+  return (
+    <svg className="ring" viewBox="0 0 46 46" aria-hidden="true">
+      <circle className="ring-bg" cx="23" cy="23" r="18" />
+      <circle
+        className="ring-fg"
+        cx="23"
+        cy="23"
+        r="18"
+        pathLength="100"
+        strokeDasharray={`${of ? (done / of) * 100 : 0} 100`}
+        transform="rotate(-90 23 23)"
+      />
+      <text x="23" y="27" textAnchor="middle">
+        {done}/{of}
+      </text>
+    </svg>
   );
 }
 

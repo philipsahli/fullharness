@@ -336,10 +336,15 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 }
 
 // kept is repo's board and PRs from the last gh read, without a new one;
-// ok is false when there is none, or the tracker can't be read.
+// ok is false when there is none, or the tracker can't be read. A board
+// that reads no gh (local markdown without a GitHub remote) has no PRs
+// and is always there.
 func (b *boards) kept(repo string) (board tracker.Board, prs []tracker.PR, ok bool) {
 	if board, ok = b.readFrom(repo, ghKept); !ok {
 		return board, nil, false
+	}
+	if board.Tracker == tracker.KindLocal && !tracker.HasGitHubRemote(repo) {
+		return board, nil, true
 	}
 	gr := b.gh(context.Background(), repo, false, ghKept)
 	return board, gr.prs, gr.err == nil
