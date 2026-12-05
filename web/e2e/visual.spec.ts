@@ -31,31 +31,40 @@ function fixed(): { parent: string } {
 const dynamic = (page: Page) => [page.locator("time"), page.getByText(/fh-visual/)];
 
 // greenPRPath is a PATH whose fake gh has Spec #10 with Ticket #11 and its
-// PR #5: Open, opened by hand, with both checks passed (#290, #292).
-function greenPRPath(): string {
+// PR #5: Open, opened by hand, with both checks passed (#290, #292). With
+// behind, the PR's branch is behind main, and after `pr update-branch` it
+// has a merge commit whose macos check runs again (#293).
+function greenPRPath(behind = false): string {
   const check = (name: string) => ({
     name,
     status: "COMPLETED" as const,
     conclusion: "SUCCESS",
   });
+  const pr = {
+    number: 5,
+    title: "Login form",
+    headRefName: "11-login-form",
+    state: "OPEN" as const,
+    url: "https://github.com/someone/shop/pull/5",
+    headRefOid: "c0ffee5",
+    statusCheckRollup: [check("ubuntu"), check("macos")],
+  };
+  const updated = {
+    ...pr,
+    headRefOid: "e81d4b3",
+    statusCheckRollup: [
+      check("ubuntu"),
+      { name: "macos", status: "IN_PROGRESS" as const, conclusion: "" },
+    ],
+  };
   return fakeGhPath(
     [
       { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
       { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
     ],
-    {
-      prs: [
-        {
-          number: 5,
-          title: "Login form",
-          headRefName: "11-login-form",
-          state: "OPEN",
-          url: "https://github.com/someone/shop/pull/5",
-          headRefOid: "c0ffee5",
-          statusCheckRollup: [check("ubuntu"), check("macos")],
-        },
-      ],
-    },
+    behind
+      ? { prs: [{ ...pr, mergeStateStatus: "BEHIND" }], afterUpdate: [updated] }
+      : { prs: [pr] },
   );
 }
 
@@ -624,6 +633,81 @@ for (const scheme of ["light", "dark"] as const) {
           page.getByRole("group", { name: "Merge PR #5: Login form" }).locator(".chk"),
         ).toHaveCount(2);
         await expect(page).toHaveScreenshot(`inbox-merge-pr-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // Update branch for a PR that is behind main (#293): the Ticket row
+    // with Update branch in place of Merge.
+    test("Ticket row with Update branch", async ({ page }) => {
+      const PATH = greenPRPath(true);
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        await page.locator(".column").getByRole("button", { name: /Login/ }).click();
+        await expect(page.getByRole("button", { name: "Update branch" })).toBeVisible();
+        await expect(page).toHaveScreenshot(`ticket-row-update-branch-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // The same PR in the Inbox: the Merge PR #N item offers Update branch.
+    test("Inbox with Update branch", async ({ page }) => {
+      const PATH = greenPRPath(true);
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        await expect(
+          page
+            .getByRole("group", { name: "Merge PR #5: Login form" })
+            .getByRole("button", { name: "Update branch" }),
+        ).toBeVisible();
+        await expect(page).toHaveScreenshot(`inbox-update-branch-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // After Update branch: the item stays, in the running colours, while
+    // the checks run again on the merge commit.
+    test("Inbox after Update branch", async ({ page }) => {
+      const PATH = greenPRPath(true);
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        const item = page.getByRole("group", { name: "Merge PR #5: Login form" });
+        await item.getByRole("button", { name: "Update branch" }).click();
+        await expect(item.locator(".chk.run")).toHaveText("macos");
+        await expect(page).toHaveScreenshot(`inbox-after-update-branch-${scheme}.png`, {
           mask: dynamic(page),
           animations: "disabled",
         });

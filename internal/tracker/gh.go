@@ -95,10 +95,11 @@ func FetchIssues(ctx context.Context, repo string) ([]Issue, error) {
 const prLimit = "500"
 
 // FetchPRs reads the repository's PRs in every state, the prLimit most
-// recent, with what a PRRecord needs.
+// recent, with what a PRRecord needs. It marks the PRs whose branch fh
+// updated as Updated until their new checks finish.
 func FetchPRs(ctx context.Context, repo string) ([]PR, error) {
 	out, err := gh(ctx, repo, "pr", "list", "--state", "all", "--limit", prLimit,
-		"--json", "number,title,headRefName,headRefOid,body,state,isDraft,url,statusCheckRollup")
+		"--json", "number,title,headRefName,headRefOid,body,state,isDraft,url,statusCheckRollup,mergeStateStatus")
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +107,7 @@ func FetchPRs(ctx context.Context, repo string) ([]PR, error) {
 	if err := json.Unmarshal(out, &prs); err != nil {
 		return nil, fmt.Errorf("reading gh's PRs: %w", err)
 	}
+	updates.stamp(repo, prs, time.Now())
 	return prs, nil
 }
 

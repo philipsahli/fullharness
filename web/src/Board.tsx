@@ -766,7 +766,7 @@ function FeatureDetail({
               </span>
               {/* Merge for the Ticket's Open PR, the newest one (#290). */}
               {open && (
-                <MergeButton project={project} pr={open} onMerged={() => void onWritten()} />
+                <MergeButton project={project} pr={open} onWritten={() => void onWritten()} />
               )}
               {t.blockers.some((b) => b.open) && (
                 <span className="s">
