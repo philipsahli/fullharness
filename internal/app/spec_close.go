@@ -25,6 +25,9 @@ type specWriter struct {
 	// changed: a closed or reopened Spec changes the Feature's Autopilot
 	// status, which must not wait for Autopilot's next look (ADR-0013).
 	changed func()
+	// closed: fh closed the Spec of a Feature, so its Close Spec #N item
+	// leaves the Inbox.
+	closed func(project, feature string)
 }
 
 // feature is Feature id of Project path with its Stages derived. refresh
@@ -103,27 +106,35 @@ func whyNotClosable(f tracker.Feature) string {
 func mergedPRs(f tracker.Feature) []int {
 	prs := []int{}
 	for _, t := range f.Tickets {
-		for _, pr := range t.PRs {
-			if pr.State == tracker.PRMerged {
-				prs = append(prs, pr.Number)
-			}
-		}
+		prs = append(prs, mergedOf(t)...)
 	}
 	return prs
 }
 
-// retro: once f's Spec is closed, the retro is Autopilot's next step for
+// mergedOf are t's merged PRs, ascending; never nil.
+func mergedOf(t tracker.Ticket) []int {
+	prs := []int{}
+	for _, pr := range t.PRs {
+		if pr.State == tracker.PRMerged {
+			prs = append(prs, pr.Number)
+		}
+	}
+	slices.Sort(prs)
+	return prs
+}
+
+// retroNext: once f's Spec is closed, the retro is Autopilot's next step for
 // the Feature. The step fh takes at once starts it, unless Autopilot waits
 // at a Stop point or runs another turn of the Project; then it starts when
 // that is over. why says, for the dialog, why the retro isn't Autopilot's.
-func (s specWriter) retro(p project.Project, f tracker.Feature) (starts bool, why string) {
-	on := slices.ContainsFunc(autopilotProjects(s.reg), func(ap autopilot.Project) bool { return ap.Path == p.Path })
+func retroNext(reg *project.Registry, pilot *autopilot.Runner, p project.Project, f tracker.Feature) (starts bool, why string) {
+	on := slices.ContainsFunc(autopilotProjects(reg), func(ap autopilot.Project) bool { return ap.Path == p.Path })
 	switch {
 	case f.Roadmap != tracker.RoadmapNow:
 		return false, f.Title + " isn't in Now, so Autopilot starts nothing."
 	case !on:
 		return false, "Autopilot is off for " + p.Name + ", so it starts nothing."
-	case !s.pilot.StartsRetro(p.Path, f.ID):
+	case !pilot.StartsRetro(p.Path, f.ID):
 		return false, "Autopilot runs the retro only of a Feature it worked on, and only once, so it starts nothing."
 	}
 	return true, ""
@@ -143,7 +154,7 @@ func registerSpecRoutes(srv *server.Server, s specWriter) {
 			return
 		}
 		kind, _ := tracker.Detect(p.Path)
-		retro, why := s.retro(p, f)
+		retro, why := retroNext(s.reg, s.pilot, p, f)
 		server.WriteJSON(w, http.StatusOK, map[string]any{"ref": f.Ref, "title": f.Title, "tracker": kind,
 			"comment": closeComment(p.Path, f), "retro": retro, "noRetro": why})
 	})
@@ -166,8 +177,9 @@ func registerSpecRoutes(srv *server.Server, s specWriter) {
 		if !writeDone(w, tracker.CloseSpec(context.WithoutCancel(r.Context()), p.Path, f.Ref, mergedPRs(f))) {
 			return
 		}
-		retro, _ := s.retro(p, f)
+		retro, _ := retroNext(s.reg, s.pilot, p, f)
 		s.boards.expire(p.Path)
+		s.closed(p.Path, f.ID)
 		s.changed()
 		server.WriteJSON(w, http.StatusOK, map[string]any{"comment": closeComment(p.Path, f), "retro": retro})
 		stepAtOnce(s.reg, s.pilot, s.background, p.Path)

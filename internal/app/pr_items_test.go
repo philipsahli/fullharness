@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
 	"slices"
@@ -28,26 +29,37 @@ func alwaysGreenPR() map[string]any {
 	return pr
 }
 
-// waitPRItems waits until the snapshot's prItems are those of the PRs
+// waitPRItems waits until the snapshot's Merge items are those of the PRs
 // want, in any order, and returns them by PR number.
 func (f *fh) waitPRItems(c *http.Client, want ...int) map[int]map[string]any {
 	f.t.Helper()
+	return waitItems(f, c, "merge", func(it map[string]any) int {
+		return int(it["pr"].(map[string]any)["number"].(float64))
+	}, want)
+}
+
+// waitItems waits until the snapshot's Inbox items of kind are those with
+// the keys want, in any order, and returns them by key.
+func waitItems[K cmp.Ordered](f *fh, c *http.Client, kind string, key func(map[string]any) K, want []K) map[K]map[string]any {
+	f.t.Helper()
 	slices.Sort(want)
-	var got []int
+	var got []K
 	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		items := map[int]map[string]any{}
-		got = []int{}
+		items := map[K]map[string]any{}
+		got = []K{}
 		for _, it := range objects(f.t, f.state(c), "prItems") {
-			n := int(it["pr"].(map[string]any)["number"].(float64))
-			items[n] = it
-			got = append(got, n)
+			if it["kind"] != kind {
+				continue
+			}
+			items[key(it)] = it
+			got = append(got, key(it))
 		}
 		slices.Sort(got)
 		if slices.Equal(got, want) {
 			return items
 		}
 	}
-	f.t.Fatalf("Inbox has Merge items for PRs %v, want %v", got, want)
+	f.t.Fatalf("Inbox has %s items for %v, want %v", kind, got, want)
 	return nil
 }
 

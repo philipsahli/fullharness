@@ -358,7 +358,12 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
 	merges := merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick}
 	registerMergeRoutes(srv, merges)
-	registerSpecRoutes(srv, specWriter{reg: reg, boards: boards, sessions: sessions, pilot: pilot, background: inst.goBackground, changed: statuses.Kick})
+	registerSpecRoutes(srv, specWriter{reg: reg, boards: boards, sessions: sessions, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
+		closed: func(project, feature string) {
+			if left, changed := prInbox.dropCloseSpec(project, feature); changed {
+				srv.Broadcast(map[string]any{"type": "prItems", "items": left})
+			}
+		}})
 	registerAutopilotFlowRoute(srv, reg, boards, sessions, pilot, statuses)
 	titles := &featureTitles{}
 	inst.running = func() Running { return runningNow(reg, sessions, statuses, titles) }

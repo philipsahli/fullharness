@@ -6,7 +6,13 @@ import { AutopilotBadge, AutopilotLive, goToSwitch, OutsideNow, showsBadge } fro
 import { FeatureFlow } from "./Flow";
 import { PRPart, type PR } from "./PR";
 import { MergeButton } from "./Merge";
-import { CloseSpecButton, ReopenSpecButton, specName, type SpecFeature } from "./SpecDialog";
+import {
+  CloseSpecButton,
+  ReopenSpecButton,
+  specName,
+  useRetroComing,
+  type SpecFeature,
+} from "./SpecDialog";
 import { LinkOrText } from "./LinkOrText";
 import { failedNote, lastRead, type LastReads } from "./lastRead";
 import { Missing } from "./Missing";
@@ -381,6 +387,7 @@ export function Board({
           key={`${feature.id}:${focus?.ticket ?? ""}`}
           feature={feature}
           project={chosen.path}
+          projectName={chosen.name}
           start={(from) => onStart({ project: chosen.path, ...from })}
           mainTree={mainTree(chosen)}
           github={board?.tracker === "github"}
@@ -562,6 +569,7 @@ function MarkReady({
 function FeatureDetail({
   feature,
   project,
+  projectName,
   start,
   mainTree,
   github,
@@ -572,6 +580,7 @@ function FeatureDetail({
 }: {
   feature: Feature;
   project: string;
+  projectName: string;
   start: (from: Omit<StartFrom, "project">) => void;
   mainTree: string;
   github: boolean; // the tracker is GitHub: Reopen Spec is GitHub's only
@@ -606,7 +615,13 @@ function FeatureDetail({
     });
   // Close Spec answered that the retro is Autopilot's next step: until its
   // Session runs, a Start Retro here would start a second one.
-  const [retroComing, setRetroComing] = useState(false);
+  // That holds only while Autopilot can still start it: with Autopilot off
+  // for the Project, the Feature out of Now, or a failed start, the page
+  // offers Start Retro again.
+  const retroComing =
+    useRetroComing(project, feature.id) &&
+    autopilot?.kind !== "off" &&
+    autopilot?.kind !== "failed";
   const openTickets = feature.tickets.filter((t) => !t.closed);
   // Review with every Ticket closed: the next step is the user's Close
   // Spec, not a skill.
@@ -617,6 +632,7 @@ function FeatureDetail({
     id: feature.id,
     ref: feature.ref,
     title: feature.title,
+    projectName,
     roadmap: feature.roadmap,
     backTo: columns.find((c) => openTickets.some((t) => t.stage === c.stage))?.name,
     tickets: feature.tickets.map((t) => ({
@@ -691,10 +707,7 @@ function FeatureDetail({
               key={feature.id}
               project={project}
               feature={spec}
-              onWritten={(coming) => {
-                setRetroComing(coming);
-                onWritten();
-              }}
+              onWritten={onWritten}
             />
           </div>
         </div>

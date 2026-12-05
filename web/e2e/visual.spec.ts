@@ -14,7 +14,7 @@ import {
   startWithAgentWorktrees,
 } from "./screens";
 
-// Local pixel tests (ADR 0012): twenty-three screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): twenty-seven screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -633,6 +633,55 @@ for (const scheme of ["light", "dark"] as const) {
           page.getByRole("group", { name: "Merge PR #5: Login form" }).locator(".chk"),
         ).toHaveCount(2);
         await expect(page).toHaveScreenshot(`inbox-merge-pr-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // Close Spec #N in the Inbox (#298): Spec #10, whose Tickets #11 and
+    // #12 are closed, each with a merged PR.
+    test("Inbox with Close Spec", async ({ page }) => {
+      const PATH = fakeGhPath(
+        [
+          { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11, 12] },
+          {
+            number: 11,
+            title: "Login form",
+            state: "CLOSED",
+            labels: ["ready-for-agent"],
+            parent: 10,
+          },
+          {
+            number: 12,
+            title: "Error messages",
+            state: "CLOSED",
+            labels: ["ready-for-agent"],
+            parent: 10,
+          },
+        ],
+        {
+          prs: [
+            { number: 5, headRefName: "11-login-form", state: "MERGED" },
+            { number: 7, headRefName: "12-error-messages", state: "MERGED" },
+          ],
+        },
+      );
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        await expect(
+          page.getByRole("group", { name: "Close Spec #10: Login" }).getByRole("listitem"),
+        ).toHaveCount(2);
+        await expect(page).toHaveScreenshot(`inbox-close-spec-${scheme}.png`, {
           mask: dynamic(page),
           animations: "disabled",
         });

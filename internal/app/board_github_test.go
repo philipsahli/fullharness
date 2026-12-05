@@ -125,7 +125,9 @@ type ghFake struct {
 	// afterClose sets the issues gh answers with once a close ran.
 	issueCloses     func() string
 	failIssueCloses func(msg string)
-	afterClose      func([]ghIssue)
+	// failReadsAfterClose makes every issue read fail once a close ran.
+	failReadsAfterClose func()
+	afterClose          func([]ghIssue)
 	// issueReopens are the `issue reopen` commands, one per line (#297).
 	// failIssueReopens makes every reopen fail with msg on stderr;
 	// afterReopen sets the issues gh answers with once a reopen ran.
@@ -180,6 +182,7 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	mergeFails := filepath.Join(dir, "merge-fails")
 	closesFile := filepath.Join(dir, "issue-closes")
 	closeFails := filepath.Join(dir, "issue-close-fails")
+	readsFailAfterClose := filepath.Join(dir, "reads-fail-after-close")
 	reopensFile := filepath.Join(dir, "issue-reopens")
 	reopenFails := filepath.Join(dir, "issue-reopen-fails")
 	updatesFile := filepath.Join(dir, "branch-updates")
@@ -208,6 +211,7 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		"    if [ -f \"" + dir + "/prs-after-update.json\" ]; then mv \"" + dir + "/prs-after-update.json\" \"" + dir + "/prs.json\"; fi ;;\n" +
 		"  \"issue close \"*) if [ -f \"" + mergesFile + "\" ]; then echo \"$*\" >> \"" + closesFile + "\"; else echo \"before the merge: $*\" >> \"" + closesFile + "\"; fi\n" +
 		"    if [ -f \"" + closeFails + "\" ]; then cat \"" + closeFails + "\" >&2; exit 1; fi\n" +
+		"    if [ -f \"" + readsFailAfterClose + "\" ]; then touch \"" + graphqlFails + "\"; fi\n" +
 		"    if [ -f \"" + dir + "/issues-after-close.json\" ]; then mv \"" + dir + "/issues-after-close.json\" \"" + dir + "/issues.json\"; fi ;;\n" +
 		"  \"issue reopen \"*) echo \"$*\" >> \"" + reopensFile + "\"\n" +
 		"    if [ -f \"" + reopenFails + "\" ]; then cat \"" + reopenFails + "\" >&2; exit 1; fi\n" +
@@ -258,8 +262,9 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 			b, _ := os.ReadFile(closesFile) // no file yet means none
 			return string(b)
 		},
-		failIssueCloses: func(msg string) { writeFile(t, closeFails, msg+"\n") },
-		afterClose:      func(issues []ghIssue) { write("issues-after-close.json", issuesPage(issues)) },
+		failIssueCloses:     func(msg string) { writeFile(t, closeFails, msg+"\n") },
+		failReadsAfterClose: func() { writeFile(t, readsFailAfterClose, "") },
+		afterClose:          func(issues []ghIssue) { write("issues-after-close.json", issuesPage(issues)) },
 		issueReopens: func() string {
 			b, _ := os.ReadFile(reopensFile) // no file yet means none
 			return string(b)
