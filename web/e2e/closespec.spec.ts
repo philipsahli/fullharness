@@ -85,6 +85,7 @@ test("Close Spec closes the Spec with a comment naming the merged PRs; outside N
 
     await expect(dialog.getByRole("heading", { name: "Closed Spec #10" })).toBeVisible();
     await expect(dialog).toContainText("Start Retro is on the Feature page");
+    await expect(dialog.getByRole("button", { name: "Open Feature" })).toBeVisible();
     // The shell drops the quotes around the comment.
     expect(fakeGhCloses(PATH).trim()).toBe(cmd.slice(3).replaceAll('"', ""));
     await shot(page, "close-spec-done");
@@ -154,7 +155,10 @@ test("Reopen Spec shows next to the Note of a Spec closed with a Ticket open, an
     await expect(dialog.getByRole("heading", { name: "Reopened Spec #10" })).toBeVisible();
     await expect(dialog).toContainText("Login is at Tickets again");
     expect(fakeGhReopens(PATH).trim()).toBe("issue reopen 10");
-    await dialog.getByRole("button", { name: "Done" }).click();
+    await shot(page, "reopen-spec-done");
+    // The Feature is under the dialog already: Open Feature closes it.
+    await dialog.getByRole("button", { name: "Open Feature" }).click();
+    await expect(dialog).toHaveCount(0);
 
     await expect(feature.locator(".crumb .stage")).toHaveText("Tickets");
     await expect(feature.getByRole("button", { name: "Reopen Spec #10" })).toHaveCount(0);
@@ -167,10 +171,12 @@ test("Reopen Spec shows next to the Note of a Spec closed with a Ticket open, an
 // its one Ticket done, and with Autopilot having worked on it: Autopilot
 // runs the retro only of such a Feature. The retro turn holds on the gate
 // file, so the page shows it running.
-async function loginInNow() {
+// more adds files to the repo.
+async function loginInNow(more: Record<string, string> = {}) {
   const repo = tempRepoWith("shop", {
     ".scratch/login/spec.md": "# Login\n\n**Roadmap:** now\n\n**Status:** ready-for-agent\n",
     ".scratch/login/issues/01-form.md": "# 01: Login form\n\n**Status:** done\n",
+    ...more,
   });
   const gate = path.join(mkdtempSync(path.join(tmpdir(), "fh-gate-")), "gate");
   const fh = await Fh.start({
@@ -346,6 +352,44 @@ test("closing the Spec from the Inbox starts the retro Session at once for a Fea
     // bound the wait on a busy machine (#220); they aren't what is checked.
     const feature = page.getByRole("region", { name: "Feature Login" });
     await expect(feature).toContainText("Autopilot runs /retro for Login", { timeout: 30_000 });
+    await expect(feature.getByRole("button", { name: "Start Retro" })).toHaveCount(0);
+    writeFileSync(gate, "");
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// Autopilot runs one turn of the Project at a time here: while it works on
+// Search, the retro of Login waits. The Feature page must not offer Start
+// Retro meanwhile, also when the Spec was closed from the Inbox: a click
+// would start a second retro.
+test("after a close from the Inbox the Feature page offers no Start Retro while the retro waits for Autopilot", async ({
+  page,
+}) => {
+  const { gate, fh, repo } = await loginInNow({
+    ".scratch/search/spec.md": "# Search\n\n**Roadmap:** now\n\n**Status:** ready-for-agent\n",
+    ".scratch/search/issues/01-index.md": "# 01: Index\n\n**Status:** ready-for-agent\n",
+  });
+  try {
+    const projects = await addProject(page, fh, repo);
+    const autopilot = projects.getByRole("checkbox", { name: "Autopilot" });
+    await autopilot.click();
+    await expect(autopilot).toBeChecked();
+    // Autopilot's turn for Search holds on the gate file.
+    await expect(page.getByRole("region", { name: "Sessions" }).getByRole("listitem")).toHaveCount(
+      1,
+    );
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+    const item = page.getByRole("group", { name: "Close Spec login: Login" });
+
+    await item.getByRole("button", { name: "Close Spec login" }).click();
+    const dialog = page.getByRole("dialog", { name: "Close Spec login" });
+    await dialog.getByRole("button", { name: "Close Spec login" }).click();
+    await expect(dialog).toContainText("Autopilot looks at Login now: the retro is its next step");
+    await dialog.getByRole("button", { name: "Open Feature" }).click();
+
+    const feature = page.getByRole("region", { name: "Feature Login" });
+    await expect(feature).toContainText("Autopilot starts /retro for Login next");
     await expect(feature.getByRole("button", { name: "Start Retro" })).toHaveCount(0);
     writeFileSync(gate, "");
   } finally {

@@ -23,7 +23,7 @@ const (
 // Autopilot history and the Sessions, like the Autopilot status
 // (ADR-0013); the UI only draws them.
 type prItem struct {
-	Kind         string `json:"kind"`
+	Kind         string `json:"kind"` // itemMerge or itemCloseSpec
 	Project      string `json:"project"`
 	Feature      string `json:"feature"`
 	FeatureTitle string `json:"featureTitle"`
@@ -96,23 +96,28 @@ func (s *prItems) set(next []prItem) (changed bool) {
 // items are the Inbox items of every Project. Merge PR #N: one for each PR
 // of a Ticket that fh would merge now (hold's rules), also one opened by
 // hand; a PR of no Ticket gets none. Close Spec #N: one for each Spec fh
-// would close now (whyNotClosable), after the Feature's Merge items. It reads the board the Autopilot
-// statuses read just before (boards.kept) and so adds no `gh pr list` of
-// its own. With no such read, the Project keeps its prev items, as the
-// Autopilot statuses do.
+// would close now (whyNotClosable), after the Feature's Merge items.
+//
+// It reads the board the Autopilot statuses read just before (boards.kept)
+// and so adds no `gh pr list` of its own. With no such read, the Project
+// keeps its prev items, as the Autopilot statuses do. A local markdown
+// board needs gh only for its PRs: without that read the Project keeps
+// its prev Merge items, and its Close Spec items come from the files.
 func (m merger) items(ctx context.Context, sessions []session.Summary, prev []prItem) []prItem {
 	out := []prItem{}
 	for _, p := range m.reg.List() {
 		if p.Missing {
 			continue
 		}
-		board, prs, ok := m.boards.kept(p.Path)
-		if !ok {
+		board, prs, hasBoard, hasPRs := m.boards.kept(p.Path)
+		if !hasBoard || !hasPRs {
 			for _, it := range prev {
-				if it.Project == p.Path {
+				if it.Project == p.Path && (!hasBoard || it.Kind == itemMerge) {
 					out = append(out, it)
 				}
 			}
+		}
+		if !hasBoard {
 			continue
 		}
 		seen := map[int]bool{} // a PR of two Tickets gets one item, as ticketOf names its Ticket

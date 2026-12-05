@@ -5,7 +5,13 @@ import { AutopilotBadge, AutopilotLive, goToSwitch, OutsideNow, showsBadge } fro
 import { FeatureFlow } from "./Flow";
 import { PRPart, type PR } from "./PR";
 import { MergeButton } from "./Merge";
-import { CloseSpecButton, ReopenSpecButton, specName, type SpecFeature } from "./SpecDialog";
+import {
+  CloseSpecButton,
+  ReopenSpecButton,
+  specName,
+  useRetroComing,
+  type SpecFeature,
+} from "./SpecDialog";
 import { LinkOrText } from "./LinkOrText";
 import { failedNote, lastRead, type LastReads } from "./lastRead";
 import { Missing } from "./Missing";
@@ -590,7 +596,7 @@ function FeatureDetail({
     });
   // Close Spec answered that the retro is Autopilot's next step: until its
   // Session runs, a Start Retro here would start a second one.
-  const [retroComing, setRetroComing] = useState(false);
+  const retroComing = useRetroComing(project, feature.id);
   const openTickets = feature.tickets.filter((t) => !t.closed);
   // Review with every Ticket closed: the next step is the user's Close
   // Spec, not a skill.
@@ -675,10 +681,7 @@ function FeatureDetail({
               key={feature.id}
               project={project}
               feature={spec}
-              onWritten={(coming) => {
-                setRetroComing(coming);
-                onWritten();
-              }}
+              onWritten={onWritten}
             />
           </div>
         </div>

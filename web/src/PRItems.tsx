@@ -172,8 +172,7 @@ function CloseSpec({
       await openCloseSpec(
         item.project,
         { id: item.feature, ref: item.ref, title: item.featureTitle, tickets: item.tickets },
-        // fh works the items out again after the close; nothing to do here.
-        () => {},
+        undefined, // fh works the items out again after the close
         onOpenFeature,
       ),
     );

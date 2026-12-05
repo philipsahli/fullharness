@@ -3,9 +3,7 @@ package app_test
 import (
 	"net/http"
 	"reflect"
-	"slices"
 	"testing"
-	"time"
 )
 
 // Close Spec #N in the Inbox (#298, ADR-0016): the snapshot's prItems hold
@@ -23,26 +21,10 @@ var alwaysClosable = []ghIssue{
 // of the Features want, in any order, and returns them by Feature.
 func (f *fh) waitCloseSpecItems(c *http.Client, want ...string) map[string]map[string]any {
 	f.t.Helper()
-	slices.Sort(want)
-	var got []string
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		items := map[string]map[string]any{}
-		got = []string{}
-		for _, it := range objects(f.t, f.state(c), "prItems") {
-			if it["kind"] != "closeSpec" {
-				continue
-			}
-			id, _ := it["feature"].(string)
-			items[id] = it
-			got = append(got, id)
-		}
-		slices.Sort(got)
-		if slices.Equal(got, want) {
-			return items
-		}
-	}
-	f.t.Fatalf("Inbox has Close Spec items for Features %v, want %v", got, want)
-	return nil
+	return waitItems(f, c, "closeSpec", func(it map[string]any) string {
+		id, _ := it["feature"].(string) // an item without one has the key ""
+		return id
+	}, want)
 }
 
 func TestASpecWhoseTicketsAreAllClosedGetsACloseSpecItem(t *testing.T) {
@@ -129,4 +111,22 @@ func TestALocalSpecWhoseTicketsAreAllDoneGetsACloseSpecItem(t *testing.T) {
 	if !reflect.DeepEqual(item["tickets"], tickets) {
 		t.Errorf("tickets %v, want %v", item["tickets"], tickets)
 	}
+}
+
+// A local markdown board needs gh only for its PRs: with gh failing, the
+// Feature page still offers Close Spec, and so does the Inbox.
+func TestALocalSpecGetsItsCloseSpecItemWhileGhFails(t *testing.T) {
+	t.Parallel()
+	repo := githubRepo(t)
+	newFakeGh(t, nil, nil, false) // not logged in: every gh read fails
+	scratch(t, repo, "audit/spec.md", "# Audit log\n\n**Status:** ready-for-agent\n")
+	scratch(t, repo, "audit/issues/01-log.md", ticket("01", "Write log", "done", "None"))
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+	if b := f.board(c, repo); b["tracker"] != "local" {
+		t.Fatalf("board %v, want a local markdown board", b)
+	}
+
+	f.waitCloseSpecItems(c, "audit")
 }

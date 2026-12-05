@@ -16,8 +16,7 @@
        openShot ........................ ScreenshotReview.tsx (lightbox)
        openMerge ....................... Merge.tsx
        actDialog, drawAct .............. ActDialog.tsx (the frame of Merge, Close Spec and Reopen Spec)
-       openCloseSpec, openReopenSpec ... SpecDialog.tsx; their callouts in renderFeature are in Board.tsx (#297).
-                                         Close Spec opened from the Inbox item ends with Open Feature (#298)
+       openCloseSpec, openReopenSpec ... SpecDialog.tsx; their callouts in renderFeature are in Board.tsx (#297)
        openPalette ..................... Switcher.tsx
        confirmModal .................... Confirm.tsx
        quitWarning ..................... Quit.tsx, Running.tsx
@@ -2776,7 +2775,7 @@ function openMerge(fid, n, o = {}) {
 function openCloseSpec(fid, o = {}) {
   const { pid, f } = feat(fid), p = proj(pid), n = (f.ref.match(/#(\d+)/) || [])[1], tk = f.tickets || [];
   const prs = tk.filter(t => t.pr && t.pr.state === "merged").map(t => `PR #${t.pr.n}`), now = inNow(fid) && AP_ON[pid];
-  const comment = `Shipped in ${prs.join(", ")}.`, fromInbox = ui.view === "inbox";
+  const comment = `Shipped in ${prs.join(", ")}.`;
   actDialog({
     kind: "Close Spec", title: `Close ${f.ref}`, item: `cs${fid}`, label: `Close ${f.ref}`, busy: "Closing…", sub: `${esc(f.name)} · ${esc(p.name)}`, failOnce: !!o.fail,
     err: "GraphQL: Could not resolve to an issue or pull request with the number of 87. (repository.issue)", failNote: "fh shows gh's message as it came. Nothing was closed.",
@@ -2794,8 +2793,7 @@ function openCloseSpec(fid, o = {}) {
     },
     ok: () => ({ head: `Closed ${f.ref}`, steps: [{ t: `Closed ${f.ref} as completed` }, { t: `Commented “${comment}”` }, { t: `${esc(f.name)} is Shipped` },
       now ? { t: `Autopilot looks at ${esc(f.name)} now: the retro is its next step` } : { t: "Start Retro is on the Feature page", keep: true }],
-      // Open Feature only from the Inbox item: the Feature page shows the Feature already (#298).
-      acts: fromInbox ? `<button type="button" class="btn" data-feat="${fid}">Open Feature</button>` : "" }),
+      acts: `<button type="button" class="btn" data-feat="${fid}">Open Feature</button>` }),
   });
 }
 function openReopenSpec(fid) {
@@ -2812,7 +2810,8 @@ function openReopenSpec(fid) {
       justNow.unshift({ id: "j" + Date.now(), fid, mark: "↺", text: `Reopened ${f.ref}`, what: `${f.name} is at ${to} again` });
       toast(`${f.ref} reopened`);
     },
-    ok: () => ({ head: `Reopened ${f.ref}`, steps: [{ t: `Reopened ${f.ref}` }, { t: `${esc(f.name)} is at ${to} again` }, ...open.map(t => ({ t: `#${t.n} ${esc(t.t)} is open and part of ${f.ref}`, keep: true }))] }),
+    ok: () => ({ head: `Reopened ${f.ref}`, steps: [{ t: `Reopened ${f.ref}` }, { t: `${esc(f.name)} is at ${to} again` }, ...open.map(t => ({ t: `#${t.n} ${esc(t.t)} is open and part of ${f.ref}`, keep: true }))],
+      acts: `<button type="button" class="btn" data-feat="${fid}">Open Feature</button>` }),
   });
 }
 /* Close Session and remove Worktree, offered after a merge. fh removes nothing until you click it. */

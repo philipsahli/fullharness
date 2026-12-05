@@ -364,7 +364,8 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - A Spec with an open Ticket or with no Tickets gets none.
   - The item lists the Tickets with their merged PRs.
   - It says whether closing starts Autopilot's retro.
-  - **Close Spec #N** opens the Close Spec dialog. The item goes once the Spec is closed.
+  - **Close Spec #N** opens the Close Spec dialog.
+  - The item goes once the Spec is closed.
   - **Close Spec** is also on the Feature page.
 
 A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.
