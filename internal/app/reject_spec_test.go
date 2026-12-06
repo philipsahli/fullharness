@@ -149,7 +149,11 @@ func TestASecondRejectIsTheNextTurnOfTheSessionThatRevisedTheSpec(t *testing.T) 
 
 func TestARejectAfterTheWritingSessionExitedStartsANewOne(t *testing.T) {
 	t.Parallel()
-	exitLater := []any{map[string]any{"say": "Revised the Spec."}, map[string]any{"exitAfter": 300}}
+	// The writing Session exits only once its turn end was seen: an exit on
+	// a timer could come before end_turn under load, and then no turn end
+	// is recorded (#267).
+	exit, openExit := turnGate(t)
+	exitLater := []any{map[string]any{"say": "Revised the Spec."}, map[string]any{"exitOnFile": exit}}
 	f := startSlowAutopilotFh(t, script{
 		"prompts": map[string]any{revisionPrompt("Name the index."): exitLater},
 		"default": []any{map[string]any{"say": "Revised again."}},
@@ -166,6 +170,7 @@ func TestARejectAfterTheWritingSessionExitedStartsANewOne(t *testing.T) {
 	}
 	first, _ := f.waitAutopilotSessions(c, 1)[0]["id"].(string)
 	events := f.waitBackAtApproveSpec(c, repo, "search", before)
+	openExit()
 	f.waitAutopilotState(c, first, "exited")
 
 	if status, body := f.rejectSpec(c, repo, "search", "Drop the ranking story."); status != http.StatusNoContent {
