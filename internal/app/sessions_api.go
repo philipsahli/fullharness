@@ -170,7 +170,7 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 	// old Session's note turn first and answers once it has ended (#577).
 	srv.Handle("POST /api/sessions/{id}/refused", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			ID          string        `json:"id"`
+			ID          string            `json:"id"`
 			Action      scopecheck.Button `json:"action"`
 			WithContext bool              `json:"withContext"`
 		}

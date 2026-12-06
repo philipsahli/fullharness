@@ -293,9 +293,7 @@ test("a Ticket's Session sends a sibling Ticket, moves another Feature's work ou
       "now do Ticket 02, the session cookie",
       here,
     ]);
-    await expect(conversation.locator(".mhead .purpose-add")).toHaveText(
-      "+ Fix the billing page",
-    );
+    await expect(conversation.locator(".mhead .purpose-add")).toHaveText("+ Fix the billing page");
     await expect(purpose).toHaveText("PurposeTicket #01: Login form");
     expect(fh.scopeCalls()).toBe(3);
   } finally {
