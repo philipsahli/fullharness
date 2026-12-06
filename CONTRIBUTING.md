@@ -22,11 +22,21 @@ You need Go 1.27.2 or later, and Node 22.12 or later with npm.
 | `make e2e-visual` | Takes twenty-seven screenshots each in light and dark (among them the rail grouped by Feature and Loose, the rail with Agent worktrees under a Session, the Software factory board with Autopilot badges in two states, the Switcher with results by number and with a closed item, the Roadmap, the Inbox with Approve spec, the Inbox with Screenshot review, the Feature page with its flow graph, the Ticket row and the Inbox with Update branch, and the Merge dialog) and compares them with your last baselines. Mac only; CI never runs it. |
 | `make e2e-visual-update` | Takes new baselines in `web/e2e/__visual__/`, which git ignores. |
 | `make smoke` | Runs the release smoke test against the real Claude Code, Copilot CLI and OpenCode. It needs all three installed and logged in, and spends real tokens, so CI never runs it. See [Releasing](docs/releasing.md). |
-| `make scope-replay` | Runs the Scope check's replay set, `internal/scopecheck/replayset.jsonl`, against the classifier your `config.toml` sets (the default `claude -p` with Haiku when it has no `[classifier]`). It prints agreement, median and 95th-percentile latency, cost per check, and each message the check got wrong. It spends real tokens, so `make check` and CI never run it. `go run ./scripts/scopereplay --dir <folder>` reads another fh folder. |
+| `make scope-replay` | Runs the Scope check's replay set against your classifier and prints how it did. It spends real tokens, so `make check` and CI never run it. See [The Scope check's replay](#the-scope-checks-replay). |
 
 The lint tool versions are pinned in `tools/go.mod` (Go) and `web/package.json` (UI). `cd web && npm run format` fixes Prettier findings.
 
 The Go tests in `internal/app` start fh in-process against a temp folder and drive it over HTTP and WebSocket, the same way the UI does. New tests go through that API, not against unexported code.
+
+### The Scope check's replay
+
+`make scope-replay` sends each message of `internal/scopecheck/replayset.jsonl` to the Scope check, one at a time:
+
+- It uses the classifier your `config.toml` sets, or the default `claude -p` with Haiku when it has no `[classifier]`.
+- Each check gets 30 seconds, as in fh. A check that runs out of time counts as in.
+- It prints the agreement, the median and 95th-percentile latency, the checks that timed out, and the cost per check.
+- It lists each message the check got wrong.
+- `go run ./scripts/scopereplay --dir <folder>` reads the `config.toml` of another fh folder.
 
 ## Filing an issue
 

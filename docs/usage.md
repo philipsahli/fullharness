@@ -139,7 +139,9 @@ The header also shows the Session's **Purpose**, one line that says what the Ses
 - A derived line is at most 80 characters. fh cuts a longer answer.
 - A slash command, such as `/compact`, is not the first message: fh derives the line from the first message that is no slash command.
 - When the classifier command fails or takes more than 30 seconds, the Session has no Purpose.
-- The order of sources is: your edit, the Ticket's or the Feature's title, the Idea's name, the derived line. **Do it here** on a refused message widens the Purpose (see [Scope check](#scope-check)). A Session with a Ticket, a Spec or an Idea gets no derived line.
+- The order of sources is: your edit, the Ticket's or the Feature's title, the Idea's name, the derived line.
+- **Do it here** on a refused message widens the Purpose (see [Scope check](#scope-check)).
+- A Session with a Ticket, a Spec or an Idea gets no derived line.
 - Click the Purpose to edit it, then **Save** or press Enter. Escape or **Cancel** leaves it as it was.
 - A Session without a Purpose shows "None yet. Add one…". Click it to type one.
 - Your text shows at once in every open tab, and fh keeps it across restarts.
@@ -600,10 +602,15 @@ command = ["claude", "-p", "--model", "claude-haiku-5-5", "--output-format", "js
 ```
 
 - The [classifier command](#turn-end-classifier) reads the Session's scope, the Agent's last message and your message, and answers in, out or unsure.
-- The scope of a Session with a Feature is the whole Feature: the Spec's title and the titles of all its Tickets, open and closed. This holds for a Session started from a Ticket or a Spec, and for one you attached to a Feature. In a Ticket's Session you can ask for rework, for a fix of a review finding or for another Ticket of the same Feature, and the message is sent. A message about another Feature is held back.
+- The scope of a Session with a Feature is the whole Feature: the Spec's title and the titles of all its Tickets, open and closed.
+- That holds for a Session started from a Ticket or a Spec, and for one you attached to a Feature.
+- In a Ticket's Session you can ask for rework, for a fix of a review finding or for another Ticket of the same Feature, and the message is sent.
+- In a Ticket's Session, a message about another Feature is held back.
 - fh reads the Feature from the Issue tracker at each check, so a Ticket added later counts. On GitHub it uses the last read of the Issues if that is younger than 50 seconds.
 - The scope of any other Session is its Purpose line. That is also the scope of a Session with a Feature when fh cannot read the Feature from the Issue tracker, and of a Session after you detach it.
-- The Agent's last message is the last text it wrote in its last turn, without tool output, cut to its last 2 KB. A reply to a question in it is in, also a reply of one word such as "yes" or "the second one". A message that ignores the question and asks for other work is still checked against the scope.
+- The Agent's last message is the last text it wrote in its last turn, without tool output, cut to its last 2 KB.
+- A reply to a question in it is in, also a reply of one word such as "yes" or "the second one".
+- A message that ignores the question and asks for other work is still checked against the scope.
 - Before the Agent's first message, and after a restart of fh when the reopened Agent did not replay the conversation, the check runs without the Agent's last message.
 - While it runs, **Send** shows **Sending…**. A check takes a few seconds, at most 30.
 - You can type on while it runs. Once the message is sent, only its text leaves the composer; what you typed after it stays.
@@ -611,16 +618,37 @@ command = ["claude", "-p", "--model", "claude-haiku-5-5", "--output-format", "js
 - Not checked: a slash command, a Session's first prompt, a skill button's prompt, Autopilot's prompts, and any message to a Session with no Purpose.
 - If the check is unsure, fails or takes more than 30 seconds, your message goes out as usual, with no notice.
 
-A message the check calls out is not sent and not queued. It shows under the conversation, in every open tab, as "Not sent: outside this Session's Purpose" with the check's reason:
+A message the check calls out is not sent and not queued. It shows under the conversation, in every open tab, as "Not sent: outside this Session's Purpose" with the check's reason, and three buttons.
 
-- **Start as new Session** starts a new Session with your message, exactly as you typed it, as its first prompt. No dialog opens. The new Session is in the same Project with the same Agent, in a new Worktree on a branch fh names `loose/<words of your message>`, with `-2`, `-3` and so on added when that name is taken. It has no Feature, so it shows in the Loose group, and auto-approve and the other start settings are a new Session's defaults. The tab shows the new Session. The old Session's Agent never gets the message. If the start fails, the message stays and fh shows why.
-- **with context**, a checkbox beside **Start as new Session**, is not ticked by default. Tick it, and before the new Session starts, the old Session runs one more turn: fh asks its Agent for a short note on what the new Session needs to know. The conversation shows that prompt as "Sent by fh"; the Scope check does not check it. If a turn runs, the note turn waits for it to end. Meanwhile every open tab shows "Waiting for this Session's handoff note…" and none of the buttons can be clicked. The new Session's first prompt is then the note, a blank line, and your message. The branch is still named after your message. If the note turn fails, is cancelled or gives no text, the new Session starts with your message alone, and its conversation starts with a notice that the note is missing.
+### Start as new Session
+
+- **Start as new Session** starts a new Session with your message, exactly as you typed it, as its first prompt. No dialog opens.
+- The new Session is in the same Project with the same Agent, in a new Worktree.
+- fh names its branch `loose/<words of your message>`, with `-2`, `-3` and so on added when that name is taken.
+- It has no Feature, so it shows in the Loose group.
+- Auto-approve and the other start settings are a new Session's defaults.
+- The tab shows the new Session. The old Session's Agent never gets the message.
+- If the start fails, the message stays and fh shows why.
+
+**with context** is a checkbox beside **Start as new Session**, not ticked by default. Tick it, and before the new Session starts, the old Session runs one more turn: fh asks its Agent for a short note on what the new Session needs to know.
+
+- The conversation shows that prompt as "Sent by fh". The Scope check does not check it.
+- If a turn runs, the note turn waits for it to end.
+- Meanwhile every open tab shows "Waiting for this Session's handoff note…", and none of the buttons can be clicked.
+- The new Session's first prompt is the note, a blank line, and your message. The branch is still named after your message.
+- If the note turn fails, is cancelled or gives no text, the new Session starts with your message alone. Its conversation starts with a notice that the note is missing.
+
+### Do it here
+
 - **Do it here** sends it exactly as you typed it, or queues it while a turn runs.
 - **Do it here** also widens the Purpose to cover the message. The classifier command writes one line from the old Purpose and the message, and the header shows it a few seconds later. The message does not wait for it.
 - The next message on the same topic is then in scope and goes out without a check refusing it.
 - A Session with a Ticket or a Spec keeps its Purpose. The widening shows beside it as "+ <one line>", and the Scope check reads both. Click the addition to edit it; save it empty to remove it.
 - You can edit a widened Purpose like any other. fh keeps the widened Purpose, the addition and your edits across restarts.
 - When the classifier command fails or takes more than 30 seconds, the message is still sent and the Purpose stays as it was.
+
+### Dismiss, and how long a held message stays
+
 - **Dismiss** removes it and puts its text back in the composer, after anything you have typed there since.
 - It stays until you pick one, also when you reload the tab. A restart of fh drops it.
 - A Session holds one. If a second message is held back, the first one's text goes back to the composer.
