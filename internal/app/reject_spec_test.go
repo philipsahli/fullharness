@@ -153,9 +153,9 @@ func TestARejectAfterTheWritingSessionExitedStartsANewOne(t *testing.T) {
 	// a timer could come before end_turn under load, and then no turn end
 	// is recorded (#267).
 	exit, openExit := turnGate(t)
-	exitLater := []any{map[string]any{"say": "Revised the Spec."}, map[string]any{"exitOnFile": exit}}
+	reviseThenExit := []any{map[string]any{"say": "Revised the Spec."}, map[string]any{"exitOnFile": exit}}
 	f := startSlowAutopilotFh(t, script{
-		"prompts": map[string]any{revisionPrompt("Name the index."): exitLater},
+		"prompts": map[string]any{revisionPrompt("Name the index."): reviseThenExit},
 		"default": []any{map[string]any{"say": "Revised again."}},
 	}, "done")
 	c := f.authorisedClient()

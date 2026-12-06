@@ -52,8 +52,9 @@ type action struct {
 
 	PIDFile   string `json:"pidFile,omitempty"`   // write the process ID to this path
 	// ExitOnFile exits with code 3 once this path exists, without blocking.
-	// A test opens the gate once it has seen the turn end. An exit on a
-	// timer could overtake the turn's end_turn on a loaded machine (#267).
+	// A test opens the gate once it has seen what must come before the exit,
+	// such as the turn end. An exit on a timer could overtake that on a
+	// loaded machine (#267).
 	ExitOnFile string `json:"exitOnFile,omitempty"`
 	AuthError bool   `json:"authError,omitempty"` // fail the request with ACP's "authentication required"
 	Fail      string `json:"fail,omitempty"`      // fail the request with this message (an ordinary error)
