@@ -199,6 +199,25 @@ func TestWhenTheClassifierFailsTheSessionHasNoPurpose(t *testing.T) {
 	}
 }
 
+// #573: without a [classifier] table no Purpose is derived. The turn-end
+// call falls back to claude -p; a Purpose call must not, or every Loose
+// Session would send its first prompt to the user's Claude login.
+func TestWithoutAClassifierTableNoPurposeIsDerived(t *testing.T) {
+	t.Parallel()
+	f := startFhWithAgent(t, script{})
+	c, tab, id, _ := newSessionIn(t, f, "please tidy up the readme")
+	waitEnded(t, tab, id)
+	if status, body := f.prompt(c, id, "and the changelog"); status != http.StatusAccepted {
+		t.Fatalf("prompt: status %d (%v)", status, body)
+	}
+	waitTurn(t, tab, id)
+	f.stop() // waits for any call's goroutine
+
+	if calls := purposeCalls(t, f.opts.Dir); len(calls) != 0 {
+		t.Errorf("records %v, want no call that derives a Purpose", calls)
+	}
+}
+
 func TestADerivedPurposeIsOneLineAndCut(t *testing.T) {
 	t.Parallel()
 	answer := `\n  Rename   the config file and move every reader of it to the new name so nothing breaks anywhere\nSecond line`

@@ -90,11 +90,25 @@ func purposeLine(text string) string {
 	return strings.TrimSpace(string(runes[:maxDerivedPurpose-1])) + "…"
 }
 
+// purposeClassifier is the classifier the Purpose calls use: c when
+// config.toml has a [classifier] table, else nil. Without the table a
+// derived or widened Purpose is never asked for (#573), as the Scope check
+// is never run (scopeChecker): only the turn-end call falls back to
+// claude -p.
+func purposeClassifier(cfg config, c *classify.Classifier) *classify.Classifier {
+	if !cfg.Classifier.set {
+		return nil
+	}
+	return c
+}
+
 // purposes derives the Purpose of a Session that has none from the first
 // message the user sends it: its starting prompt, or the first one sent
 // from the composer. The call runs in the background, so no turn waits for
 // it, and a failed call leaves the Session without a Purpose.
 type purposes struct {
+	// classifier is nil when config.toml has no [classifier] table
+	// (purposeClassifier): then no Purpose is derived.
 	classifier *classify.Classifier
 	sessions   *session.Manager
 	background func(func(context.Context))
@@ -112,7 +126,7 @@ type purposes struct {
 // message of a Session with no Purpose and no Ticket, Spec or Idea starts a
 // call: any of those gives the Session its Purpose instead.
 func (p *purposes) sent(sum session.Summary, text string) {
-	if strings.TrimSpace(text) == "" || sum.Link != nil || sum.Idea != "" || sum.PurposeSource != "" {
+	if p.classifier == nil || strings.TrimSpace(text) == "" || sum.Link != nil || sum.Idea != "" || sum.PurposeSource != "" {
 		return
 	}
 	p.mu.Lock()

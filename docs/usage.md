@@ -135,6 +135,7 @@ The header also shows the Session's **Purpose**, one line that says what the Ses
 | with **+ New Session** and no prompt | one line fh derives from the first message you send |
 
 - fh derives the line with the [classifier](#turn-end-classifier) command. The first turn does not wait for it: the line shows a few seconds after the Session starts.
+- fh derives a line only when `config.toml` has a `[classifier]` table. Without one, the Session has no Purpose until you type one.
 - A derived line is at most 80 characters. fh cuts a longer answer.
 - When the classifier command fails or takes more than 30 seconds, the Session has no Purpose.
 - The order of sources is: your edit, the Ticket's or the Feature's title, the Idea's name, the derived line. **Do it here** on a refused message widens the Purpose (see [Scope check](#scope-check)). A Session with a Ticket, a Spec or an Idea gets no derived line.
@@ -578,7 +579,7 @@ name = "claude sonnet"                         # how the measurements record it
 command = ["claude", "-p", "--model", "claude-sonnet-5-5", "--output-format", "json", "--tools", ""]
 ```
 
-The same command derives a new Session's [Purpose](#sessions) from its first message, runs the [Scope check](#scope-check), and widens a Purpose after **Do it here**, each with its own question.
+The same command derives a new Session's [Purpose](#sessions) from its first message, runs the [Scope check](#scope-check), and widens a Purpose after **Do it here**, each with its own question. These three calls need the `[classifier]` table: without it, fh makes none of them and does not fall back to `claude -p`.
 
 fh records each call in `classifier.jsonl` next to `state.json`: its kind (`turn-end`, `purpose` for a derived Purpose, `scope` for a Scope check, or `widen` for a widened Purpose), the message, the verdict, the latency and the cost. A Scope check that held a message back also gets the button you clicked, as a `button` line after it. A record without a kind, written by an older fh, is a `turn-end` record. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals of the `turn-end` calls. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
 

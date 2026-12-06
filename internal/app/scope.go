@@ -26,7 +26,8 @@ type scopes struct {
 	// [classifier]: then nothing is checked and no classifier call is made.
 	checker  *scopecheck.Checker
 	sessions *session.Manager
-	// classifier widens the Purpose after Do it here, in background.
+	// classifier widens the Purpose after Do it here, in background; nil
+	// without a [classifier] table (purposeClassifier).
 	classifier *classify.Classifier
 	background func(func(context.Context))
 	// board reads a Project's board for a Session with a Feature. On GitHub
@@ -243,6 +244,9 @@ func (sc *scopes) handoffNote(id string) handoff {
 // it; a failed call leaves the Purpose as it was. A Session with a
 // Feature widens its PurposeAddition instead (session.WidenPurpose).
 func (sc *scopes) widen(id, text string) {
+	if sc.classifier == nil {
+		return
+	}
 	det, err := sc.sessions.Get(id)
 	if err != nil {
 		return
