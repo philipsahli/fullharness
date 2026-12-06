@@ -15,7 +15,7 @@ import {
   startWithAgentWorktrees,
 } from "./screens";
 
-// Local pixel tests (ADR 0012): thirty screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): thirty-three screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -736,6 +736,79 @@ for (const scheme of ["light", "dark"] as const) {
           mask: dynamic(page),
           animations: "disabled",
         });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // Idle says why (#560): Spec #10 in Now, with Autopilot on. Ticket
+    // #11's PR #5, opened by hand, waits for the merge, and Ticket #12 is
+    // blocked by #11. Nothing is Startable, so Autopilot starts no Agent.
+    test("Idle reason on the badge, the Roadmap card and the Feature page", async ({ page }) => {
+      const PATH = fakeGhPath(
+        [
+          {
+            number: 10,
+            title: "Login",
+            labels: ["ready-for-agent", "roadmap:now"],
+            subIssues: [11, 12],
+          },
+          { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+          {
+            number: 12,
+            title: "Error messages",
+            labels: ["ready-for-agent"],
+            parent: 10,
+            blockedBy: { 11: "OPEN" },
+          },
+        ],
+        {
+          prs: [
+            {
+              number: 5,
+              title: "Login form",
+              headRefName: "11-login-form",
+              state: "OPEN",
+              url: "https://github.com/someone/shop/pull/5",
+              headRefOid: "c0ffee5",
+              statusCheckRollup: [{ name: "ubuntu", status: "COMPLETED", conclusion: "SUCCESS" }],
+            },
+          ],
+        },
+      );
+      const fh = await Fh.start({ env: { PATH }, agentScript: {} });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page
+          .getByRole("region", { name: "Projects" })
+          .getByRole("checkbox", { name: "Autopilot" })
+          .click();
+        await page.getByRole("tab", { name: "Roadmap" }).click();
+        const now = page.getByRole("region", { name: "Now", exact: true });
+        const card = now.getByRole("listitem").filter({ hasText: "Login" });
+        await expect(
+          card.getByRole("button", { name: "PR #5 waits for your merge" }),
+        ).toBeVisible();
+        await expect(card).toHaveScreenshot(`roadmap-card-idle-reason-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+        await card.getByRole("img", { name: /^Autopilot status/ }).hover();
+        await expect(card.getByRole("tooltip")).toBeVisible();
+        await expect(now).toHaveScreenshot(`idle-reason-tooltip-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+        await card.getByRole("button", { name: "Open" }).click();
+        const reasons = page.getByRole("list", { name: "Why Autopilot is idle" });
+        await expect(reasons.getByRole("listitem")).toHaveCount(2);
+        await expect(page.getByRole("region", { name: "Feature Login" })).toHaveScreenshot(
+          `feature-idle-reasons-${scheme}.png`,
+          { mask: dynamic(page) },
+        );
       } finally {
         await fh.dispose();
       }
