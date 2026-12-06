@@ -16,13 +16,13 @@ import (
 // Working and before session/prompt is written. Over HTTP and WebSocket that
 // moment can't be hit on purpose, only by chance (#56).
 
-// hangGuard only guards against a hang. Every wait in this file is for an
-// event (a Broadcast, a turn end) and goes on the moment it comes, so a
-// passing test never waits the guard out; a loaded machine can't fail one by
-// being slow (#258). It is also the StartTimeout, so the product's own start
+// waitBudget only guards against a hang. A wait in this file is for an event
+// (a Broadcast, a turn end) and goes on the moment it comes, so a passing
+// test never waits the budget out; a loaded machine can't fail one by being
+// slow (#258). It is also the StartTimeout, so the product's own start
 // deadline can't fail a slow start first. Same value as the app tests'
-// waitBudget.
-const hangGuard = 60 * time.Second
+// waitBudget. The one fixed sleep left, in the overtaking test, is #287's.
+const waitBudget = 60 * time.Second
 
 // startHooked starts a Session of the fake Agent running script and waits
 // until it is Idle. It calls onItem from the Broadcast hook for each item
@@ -61,7 +61,7 @@ func startHooked(t *testing.T, script map[string]any, onItem func(m *session.Man
 			}
 		},
 		Log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
-		StartTimeout: hangGuard,
+		StartTimeout: waitBudget,
 		TurnEnded:    func(e session.TurnEnd) { ends <- e },
 	})
 	t.Cleanup(m.StopAll)
@@ -74,7 +74,7 @@ func startHooked(t *testing.T, script map[string]any, onItem func(m *session.Man
 	// Prompt queues while Starting; wait for Idle so "go" starts a turn.
 	select {
 	case <-idle:
-	case <-time.After(hangGuard):
+	case <-time.After(waitBudget):
 		t.Fatalf("Session never became Idle: %v", detail(t, m, sum.ID).State)
 	}
 	return m, sum.ID, ends
@@ -105,7 +105,7 @@ func nextEnd(t *testing.T, ends chan session.TurnEnd, what string) session.TurnE
 	select {
 	case e := <-ends:
 		return e
-	case <-time.After(hangGuard):
+	case <-time.After(waitBudget):
 		t.Fatalf("%s never ended: the cancel was lost", what)
 		return session.TurnEnd{}
 	}
@@ -130,7 +130,7 @@ func TestACancelBeforeThePromptIsSentEndsTheTurn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("cancel: %v", err)
 		}
-	case <-time.After(hangGuard):
+	case <-time.After(waitBudget):
 		t.Fatal("the user's message was never emitted")
 	}
 	if e := nextEnd(t, ends, "the turn"); e.StopReason != "cancelled" || e.Err != nil {
@@ -167,7 +167,7 @@ func TestSendNowBeforeThePromptIsSentSendsTheQueuedMessage(t *testing.T) {
 		if err != nil {
 			t.Fatalf("queue and send now: %v", err)
 		}
-	case <-time.After(hangGuard):
+	case <-time.After(waitBudget):
 		t.Fatal("the user's message was never emitted")
 	}
 	if e := nextEnd(t, ends, "the first turn"); e.StopReason != "cancelled" || e.Err != nil {
@@ -214,8 +214,13 @@ func TestACancelThatOvertakesThePromptStillEndsTheTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := <-cancelled; err != nil {
-		t.Fatalf("cancel: %v", err)
+	select {
+	case err := <-cancelled:
+		if err != nil {
+			t.Fatalf("cancel: %v", err)
+		}
+	case <-time.After(waitBudget):
+		t.Fatal("the prompt was never written")
 	}
 	if e := nextEnd(t, ends, "the turn"); e.StopReason != "cancelled" || e.Err != nil {
 		t.Errorf("turn end = %+v, want cancelled", e)
@@ -239,7 +244,10 @@ func TestACancelDuringAStepTheAgentCantInterruptEndsTheTurnCancelled(t *testing.
 		map[string]any{"say": "late"},
 	}}, func(_ *session.Manager, _ string, it session.Item) {
 		if it.Type == "agent" && it.Text == "started" {
-			started <- struct{}{}
+			select {
+			case started <- struct{}{}:
+			default:
+			}
 		}
 	})
 	if err := m.Prompt(id, "go"); err != nil {
@@ -247,7 +255,7 @@ func TestACancelDuringAStepTheAgentCantInterruptEndsTheTurnCancelled(t *testing.
 	}
 	select {
 	case <-started:
-	case <-time.After(hangGuard):
+	case <-time.After(waitBudget):
 		t.Fatal("the Agent never said started")
 	}
 	if err := m.Cancel(id); err != nil {
