@@ -5,7 +5,9 @@ package starter
 
 import (
 	"log/slog"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/philipsahli/fullharness/internal/agent"
@@ -154,6 +156,36 @@ func (s *Starter) Start(req Request) (session.Summary, error) {
 		launch.Purpose, launch.PurposeSource = s.Purpose(p.Path, *req.Link)
 	}
 	return s.Sessions.Start(def, launch)
+}
+
+// StartLoose starts a Loose Session in Project project with Agent agent and
+// prompt as its first prompt, in a new Worktree on a branch fh picks
+// (Start as new Session, #576). The Session gets a new Session's defaults:
+// no link and no auto-approve.
+func (s *Starter) StartLoose(project, agent, prompt string) (session.Summary, error) {
+	p, ok := s.Projects.Get(project)
+	if !ok {
+		return session.Summary{}, refused(NoProject, "no Project at "+project)
+	}
+	return s.Start(Request{Project: project, Branch: freeBranch(p.Path, tracker.LooseBranch(prompt)), Agent: agent, Prompt: prompt})
+}
+
+// freeBranch is name, or name-2, name-3 and so on: the first that is no
+// branch, here or on origin, and whose Worktree folder does not exist, so
+// Create makes a new branch in a new folder. Two clicks at the same moment
+// can still pick the same name; then git refuses the second, and the
+// caller shows why.
+func freeBranch(repo, name string) string {
+	branch := name
+	for n := 2; worktree.HasBranch(repo, branch) || exists(worktree.NewPath(repo, branch)); n++ {
+		branch = name + "-" + strconv.Itoa(n)
+	}
+	return branch
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 // Agent finds an Agent definition by ID.

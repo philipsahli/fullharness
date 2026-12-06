@@ -161,7 +161,9 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 	})
 
 	// A button on the refused message (#574), one of RefusedAction:
-	// "dismiss" returns its text for the composer; "do-it-here" answers 202.
+	// "dismiss" returns its text for the composer; "start-new-session"
+	// answers 201 with the new Session, like POST /api/sessions;
+	// "do-it-here" answers 202.
 	srv.Handle("POST /api/sessions/{id}/refused", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ID     string        `json:"id"`
@@ -171,14 +173,17 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 			writeSessionError(w, errRefusedAction)
 			return
 		}
-		if req.Action == RefusedDoItHere && d.updating() {
+		if req.Action != RefusedDismiss && d.updating() {
 			server.WriteError(w, http.StatusConflict, errUpdating.Error())
 			return
 		}
-		text, err := d.scopes.act(r.PathValue("id"), req.ID, req.Action)
+		text, started, err := d.scopes.act(r.PathValue("id"), req.ID, req.Action)
 		switch {
 		case err != nil:
 			writeSessionError(w, err)
+		case started != nil:
+			d.purposes.sent(*started, text)
+			server.WriteJSON(w, http.StatusCreated, started)
 		case req.Action == RefusedDismiss:
 			server.WriteJSON(w, http.StatusOK, map[string]string{"text": text})
 		default:

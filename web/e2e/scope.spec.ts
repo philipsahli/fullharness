@@ -155,6 +155,41 @@ test("in a Ticket's Session Do it here adds to the Purpose; the Ticket stays and
   }
 });
 
+test("Start as new Session starts a Loose Session with the message and shows it; the old Session never gets it", async ({
+  page,
+}) => {
+  const fh = await Fh.start({ agentScript: { default: [{ say: "ok" }] }, scopeCheck: true });
+  try {
+    const conversation = await sessionWithPurpose(page, fh);
+    const message = conversation.getByRole("textbox", { name: "Message" });
+    const refused = conversation.getByRole("status", { name: "Refused message" });
+    await message.fill("[out] fix the billing page");
+    await conversation.getByRole("button", { name: "Send" }).click();
+    await expect(refused.getByRole("button", { name: "Do it here" })).toBeVisible();
+    await expect(refused.getByRole("button", { name: "Dismiss" })).toBeVisible();
+
+    await refused.getByRole("button", { name: "Start as new Session" }).click();
+
+    // The tab shows the new Session, which got the message as typed.
+    const fresh = page.getByRole("region", { name: /^Session loose\// });
+    await expect(fresh.locator(".msg.user")).toHaveText(["[out] fix the billing page"], {
+      timeout: started,
+    });
+    await expect(fresh.locator(".msg.agent")).toHaveText(["ok"]);
+    // Both Sessions are Loose, so the Loose group holds both.
+    const loose = page.getByRole("region", { name: "Sessions" }).getByRole("group", { name: /^Loose/ });
+    await expect(loose.locator(".srow")).toHaveCount(2);
+
+    // The old Session: no refused message, and its Agent got nothing.
+    await loose.locator(".srow", { hasText: "Tidy the README" }).click();
+    await expect(conversation.getByRole("status", { name: "Refused message" })).toHaveCount(0);
+    await expect(conversation.locator(".msg.user")).toHaveCount(0);
+    expect(fh.scopeCalls()).toBe(1);
+  } finally {
+    await fh.dispose();
+  }
+});
+
 test("a message inside the Purpose and a slash command are sent; only the first is checked", async ({
   page,
 }) => {

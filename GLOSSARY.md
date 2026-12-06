@@ -63,7 +63,7 @@ fh's question, before it sends a message the user typed, whether the message bel
 _Avoid_: topic filter, drift check, guard
 
 **Refused message**:
-A message the user typed that the Scope check called out. fh did not send it to the Agent and did not queue it; the Session keeps it, with the check's reason, and every tab shows it under the conversation until the user picks Do it here, which sends it as typed (or queues it while a turn runs), or Dismiss, which puts its text back in the composer. A Session has at most one: a newer one puts the older one's text back in the composer. It is kept while fh runs, not across a restart. The button the user picks is recorded with the check.
+A message the user typed that the Scope check called out. fh did not send it to the Agent and did not queue it; the Session keeps it, with the check's reason, and every tab shows it under the conversation until the user picks Start as new Session, which starts a Loose Session in a new Worktree with it as the first prompt, Do it here, which sends it as typed (or queues it while a turn runs), or Dismiss, which puts its text back in the composer. A Session has at most one: a newer one puts the older one's text back in the composer. It is kept while fh runs, not across a restart. The button the user picks is recorded with the check.
 _Avoid_: rejected message, blocked message, unsent message
 
 **Permission request**:

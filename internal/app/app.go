@@ -343,15 +343,16 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return fail(err)
 	}
 	registerClassifierRoutes(srv, classifier)
+	start := &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Purpose: boards.startPurpose, Log: log}
 	deps := sessionDeps{
 		projects: reg,
 		sessions: sessions,
 		state:    st,
-		start:    &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Purpose: boards.startPurpose, Log: log},
+		start:    start,
 		updating: upd.upgrading,
 		purposes: &purposes{classifier: classifier, sessions: sessions, background: inst.goBackground, log: log},
 		scopes: &scopes{checker: scopeChecker(cfg, classifier), sessions: sessions,
-			classifier: classifier, background: inst.goBackground, log: log},
+			classifier: classifier, background: inst.goBackground, start: start, log: log},
 		boards: boards,
 		log:    log,
 	}

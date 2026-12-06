@@ -8,6 +8,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/classify"
 	"github.com/philipsahli/fullharness/internal/scopecheck"
 	"github.com/philipsahli/fullharness/internal/session"
+	"github.com/philipsahli/fullharness/internal/starter"
 )
 
 // scopes runs the Scope check on the typed-message path (#574, ADR 0028):
@@ -25,7 +26,9 @@ type scopes struct {
 	// classifier widens the Purpose after Do it here, in background.
 	classifier *classify.Classifier
 	background func(func(context.Context))
-	log        *slog.Logger
+	// start starts the Session for Start as new Session.
+	start *starter.Starter
+	log   *slog.Logger
 }
 
 // scopeChecker is the Scope check config.toml asks for: nil unless
@@ -94,37 +97,59 @@ const (
 	// RefusedDismiss drops the refused message; its text goes back to the
 	// composer of the tab that clicked.
 	RefusedDismiss RefusedAction = "dismiss"
+	// RefusedStartNewSession starts a Loose Session with the message as its
+	// first prompt (#576); the old Session's Agent never gets it.
+	RefusedStartNewSession RefusedAction = "start-new-session"
 )
 
-var errRefusedAction = errors.New(`send {"id": "<the refused message's id>", "action": "do-it-here" | "dismiss"}`)
+var errRefusedAction = errors.New(`send {"id": "<the refused message's id>", "action": "do-it-here" | "dismiss" | "start-new-session"}`)
 
 // act does what the user clicked on Session id's refused message refusedID
-// and records the click against the check. text is the message's text for
-// Dismiss.
-func (sc *scopes) act(id, refusedID string, action RefusedAction) (text string, err error) {
-	if action != RefusedDoItHere && action != RefusedDismiss {
-		return "", errRefusedAction
+// and records the click against the check. text is the message's text;
+// started is the new Session for Start as new Session. When sending or
+// starting fails, the refused message stays, so no text is lost.
+func (sc *scopes) act(id, refusedID string, action RefusedAction) (text string, started *session.Summary, err error) {
+	if action != RefusedDoItHere && action != RefusedDismiss && action != RefusedStartNewSession {
+		return "", nil, errRefusedAction
 	}
 	r, err := sc.sessions.TakeRefused(id, refusedID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	button := scopecheck.Dismiss
-	if action == RefusedDoItHere {
+	switch action {
+	case RefusedDoItHere:
 		if err := sc.sessions.Prompt(id, r.Text); err != nil {
-			// The Agent is gone: the message stays, so no text is lost.
+			// The Agent is gone.
 			_ = sc.sessions.Refuse(id, r) // fails only for a Session closed meanwhile
-			return "", err
+			return "", nil, err
 		}
 		button = scopecheck.DoItHere
 		sc.widen(id, r.Text)
+	case RefusedStartNewSession:
+		sum, err := sc.startNew(id, r)
+		if err != nil {
+			_ = sc.sessions.Refuse(id, r) // fails only for a Session closed meanwhile
+			return "", nil, err
+		}
+		started, button = &sum, scopecheck.StartNewSession
 	}
 	if sc.checker != nil {
 		if err := sc.checker.Clicked(r.ID, button); err != nil {
 			sc.log.Error("record refused-message button failed", "session", id, "err", err)
 		}
 	}
-	return r.Text, nil
+	return r.Text, started, nil
+}
+
+// startNew starts the Session for Start as new Session: in Session id's
+// Project, with its Agent, and refused message r as its first prompt.
+func (sc *scopes) startNew(id string, r session.Refused) (session.Summary, error) {
+	det, err := sc.sessions.Get(id)
+	if err != nil {
+		return session.Summary{}, err
+	}
+	return sc.start.StartLoose(det.Project, det.Agent, r.Text)
 }
 
 // widen widens Session id's Purpose to cover text, which Do it here just

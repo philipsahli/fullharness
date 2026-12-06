@@ -116,6 +116,8 @@ type Button string
 const (
 	DoItHere Button = "do-it-here" // the message was sent as typed
 	Dismiss  Button = "dismiss"    // the text went back to the composer
+	// StartNewSession: the message started a new Session (#576).
+	StartNewSession Button = "start-new-session"
 )
 
 // Clicked records that the user clicked b on the message that check id

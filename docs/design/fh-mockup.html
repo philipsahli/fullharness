@@ -4,7 +4,7 @@
        renderRail, awtRow, permCard ... Sessions.tsx (Session rail, Agent worktrees, permission card)
        renderRail (Projects part) ...... Projects.tsx
        renderSession, renderMsgs ....... Sessions.tsx (Session view, transcript, composer)
-       refusedMsg ...................... Sessions.tsx RefusedMessage (a message the Scope check held back, #574)
+       refusedMsg ...................... Sessions.tsx RefusedMessage (a message the Scope check held back, #574; Start as new Session, #576)
        attachCtl ....................... Attach.tsx (Attach to a Feature… and Detach in the Session header, #571)
        purposeLine, purposeOf .......... Purpose.tsx (the header's Purpose line, #510); events.ts railTitle (a Loose row's title)
        openNew, openStart, openTriage .. Sessions.tsx (New Session panel), Board.tsx (fills it)
@@ -1640,12 +1640,12 @@ function permCard(s) {
     <div class="acts"><button class="btn primary" data-allow="${s.id}">Allow</button><button class="btn" data-allow-always="${s.id}">Always allow</button><button class="btn" data-deny="${s.id}">Deny</button></div>
   </div>`;
 }
-/* The refused message (#574): with scope_check on, a typed message the Scope check calls outside the Purpose is not sent. Do it here sends it as typed; Dismiss puts it back in the composer. */
+/* The refused message (#574): with scope_check on, a typed message the Scope check calls outside the Purpose is not sent. Start as new Session (#576) starts a Loose Session with it as the first prompt, in a new Worktree, and shows it; Do it here sends it as typed; Dismiss puts it back in the composer. */
 function refusedMsg(s) {
   const r = s.refused;
   if (!r) return "";
   return `<div class="refused" role="status" aria-label="Refused message"><span class="why">Not sent: outside this Session's Purpose</span><p class="reason">${esc(r.reason)}</p><p>${esc(r.text)}</p>
-    <div class="acts"><button class="btn small primary" data-refusedhere="${s.id}">Do it here</button><button class="btn small" data-refuseddismiss="${s.id}">Dismiss</button></div></div>`;
+    <div class="acts"><button class="btn small primary" data-refusednew="${s.id}">Start as new Session</button><button class="btn small" data-refusedhere="${s.id}">Do it here</button><button class="btn small" data-refuseddismiss="${s.id}">Dismiss</button></div></div>`;
 }
 function renderMsgs(s) {
   if (s.state === "starting") return `<div class="skel" style="max-width:60ch"></div><p class="hint">Starting ${AGENTS[s.agent].name}… The first message is sent once it is ready.</p>`;
@@ -3713,6 +3713,15 @@ document.addEventListener("click", e => {
   if (d.allowAlways) return answer(d.allowAlways, true, true);
   if (d.deny) return answer(d.deny, false);
   if (d.diff) { ui.open[d.diff] = !ui.open[d.diff]; return render(); }
+  if (d.refusednew) return busyThen(b, "Starting…", () => {
+    const s = sess(d.refusednew), text = s.refused.text, id = "r" + Date.now();
+    const branch = `loose/${text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40).replace(/-$/, "")}`;
+    proj(s.project).worktrees?.push({ path: branch, branch });
+    s.refused = null;
+    sessions.push({ id, title: branch, project: s.project, wt: branch, agent: s.agent, state: "working", acp: "—", started: "just now",
+      git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: text }] });
+    toast(`Started a new Session in ${branch}`); go(id);
+  });
   if (d.refusedhere) {
     const s = sess(d.refusedhere), r = s.refused;
     s.msgs.push({ r: "user", t: r.text }); s.refused = null; s.state = "working"; s.turnDone = false;

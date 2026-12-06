@@ -304,6 +304,17 @@ func IdeaBranch(name string) (branch string, ok bool) {
 	return "idea/" + s, s != ""
 }
 
+// LooseBranch is the branch fh names after a Loose Session's first prompt
+// when it picks the name itself (Start as new Session, #576):
+// "loose/<slug of prompt>", or "loose/session" for a prompt with no letters
+// or digits. The caller adds a suffix when the branch is taken.
+func LooseBranch(prompt string) string {
+	if s := slug(prompt); s != "" {
+		return "loose/" + s
+	}
+	return "loose/session"
+}
+
 // slug is text lowercased, every run of other characters one "-", cut at a
 // word to at most maxSlug characters.
 func slug(text string) string {

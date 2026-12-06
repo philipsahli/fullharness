@@ -955,8 +955,10 @@ function BranchLine({ worktree: w, project }: { worktree?: Worktree; project: st
 
 // RefusedMessage is a typed message the Scope check held back (#574): fh
 // did not send it. Do it here sends it as typed (queued while a turn
-// runs); Dismiss gives its text back to this tab's composer. Every tab
-// shows it until one of them picks a button.
+// runs); Dismiss gives its text back to this tab's composer; Start as new
+// Session starts a Loose Session with it as its first prompt (#576) and
+// this tab shows that Session. Every tab shows it until one of them picks
+// a button.
 function RefusedMessage(props: {
   session: string;
   refused: Refused;
@@ -965,13 +967,17 @@ function RefusedMessage(props: {
 }) {
   const { session, refused } = props;
   const [busy, run] = useBusy();
-  const act = async (action: "do-it-here" | "dismiss") => {
+  const act = async (action: "start-new-session" | "do-it-here" | "dismiss") => {
     const r = await run(action, () =>
       command(`/api/sessions/${session}/refused`, { id: refused.id, action }),
     );
     if (!r) return;
     if (!r.ok) return props.onError(r.error);
     props.onError("");
+    if (action === "start-new-session") {
+      navigate({ view: "sessions", session: (r.body as SessionSummary).id });
+      return;
+    }
     const back = (r.body as { text?: string } | undefined)?.text;
     if (action === "dismiss" && back) props.onDismissed(back);
   };
@@ -983,6 +989,14 @@ function RefusedMessage(props: {
       <div className="row">
         <BusyButton
           className="btn small primary"
+          busy={busy === "start-new-session"}
+          during="Starting…"
+          onClick={() => void act("start-new-session")}
+        >
+          Start as new Session
+        </BusyButton>
+        <BusyButton
+          className="btn small"
           busy={busy === "do-it-here"}
           during="Sending…"
           onClick={() => void act("do-it-here")}
