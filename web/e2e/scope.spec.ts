@@ -177,7 +177,9 @@ test("Start as new Session starts a Loose Session with the message and shows it;
     });
     await expect(fresh.locator(".msg.agent")).toHaveText(["ok"]);
     // Both Sessions are Loose, so the Loose group holds both.
-    const loose = page.getByRole("region", { name: "Sessions" }).getByRole("group", { name: /^Loose/ });
+    const loose = page
+      .getByRole("region", { name: "Sessions" })
+      .getByRole("group", { name: /^Loose/ });
     await expect(loose.locator(".srow")).toHaveCount(2);
 
     // The old Session: no refused message, and its Agent got nothing.
