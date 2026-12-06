@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { command, get } from "./api";
+import { BusyButton, useBusy } from "./Busy";
 import { Highlighted, languageOfPath, unfence } from "./Code";
 import { ChangeCounts, Diffs } from "./Diff";
 import { LinkOrText } from "./LinkOrText";
@@ -8,15 +9,17 @@ import { optionIds } from "./optionIds";
 import { PRPart } from "./PR";
 import { MergeButton } from "./Merge";
 import {
-  byListOrder,
   loadedConversation,
   loadingConversation,
   projectName,
+  railGroups,
   stopLoadingConversation,
   tabID,
 } from "./events";
 import { AgentChip, stateNames } from "./Chips";
+import { navigate, projectKey } from "./navigation";
 import { useConfirm } from "./Confirm";
+import { PRItems } from "./PRItems";
 import { StopPoints, awaitingUser } from "./StopPoints";
 import type {
   AutopilotStatus,
@@ -25,7 +28,9 @@ import type {
   Item,
   Link,
   PermissionRequest,
+  PRItem,
   Project,
+  RailGroup,
   SessionState,
   SessionSummary,
   Snapshot,
@@ -40,11 +45,19 @@ export function SessionList(props: {
   sessions: SessionSummary[];
   projects: Project[];
   current?: string;
+  // The Feature whose page is shown: its header is marked.
+  currentFeature?: { project?: string; id: string };
+  // The Spec's title, once fh has read the Project's board.
+  featureTitle: (project: string, feature: string) => string | undefined;
   onOpen: (id: string) => void;
+  onOpenFeature: (project: string, feature: string) => void;
   onNew: () => void;
 }) {
-  const sorted = [...props.sessions].sort(byListOrder);
-  const nested = agentWorktreesBySession(sorted, props.projects);
+  const groups = railGroups(props.sessions);
+  const nested = agentWorktreesBySession(
+    groups.flatMap((g) => g.sessions),
+    props.projects,
+  );
   return (
     <section aria-label="Sessions">
       <h3>Sessions</h3>
@@ -52,34 +65,97 @@ export function SessionList(props: {
         + New Session
       </button>
       {props.sessions.length === 0 && <p className="empty">No Sessions yet.</p>}
-      <ul className="slist">
-        {sorted.map((s) => (
-          <li key={s.id} className="fam">
-            <button
-              type="button"
-              className={`srow ${s.state}`}
-              aria-current={s.id === props.current}
-              onClick={() => props.onOpen(s.id)}
-            >
-              <span className={`dot ${s.state}`} aria-hidden="true" />
-              <span className="t">{s.title}</span>
-              <StateBadge state={s.state} />
-              <span className="s">
-                {projectName(props.projects, s.project)} ·{" "}
-                <AgentChip id={s.agent} name={s.agentName} />
-                {s.autoApprove && " · auto-approve"}
-                {s.state === "exited" && s.reason && ` · ${s.reason}`}
-              </span>
-            </button>
-            {nested.has(s.id) && (
-              <ul className="kids">
-                <AgentWorktrees session={s} worktrees={nested.get(s.id)!} />
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
+      {groups.map((g) => (
+        <RailGroupView
+          key={g.key}
+          group={g}
+          title={g.feature === undefined ? undefined : props.featureTitle(g.project!, g.feature)}
+          current={
+            g.feature !== undefined &&
+            props.currentFeature?.id === g.feature &&
+            props.currentFeature.project === g.project
+          }
+          onOpen={() => props.onOpenFeature(g.project!, g.feature!)}
+        >
+          {g.sessions.map((s) => (
+            <li key={s.id} className="fam">
+              <button
+                type="button"
+                className={`srow ${s.state}`}
+                aria-current={s.id === props.current}
+                onClick={() => props.onOpen(s.id)}
+              >
+                <span className={`dot ${s.state}`} aria-hidden="true" />
+                <span className="t">{s.title}</span>
+                <StateBadge state={s.state} />
+                <span className="s">
+                  {projectName(props.projects, s.project)} ·{" "}
+                  <AgentChip id={s.agent} name={s.agentName} />
+                  {s.autoApprove && " · auto-approve"}
+                  {s.state === "exited" && s.reason && ` · ${s.reason}`}
+                </span>
+              </button>
+              {nested.has(s.id) && (
+                <ul className="kids">
+                  <AgentWorktrees session={s} worktrees={nested.get(s.id)!} />
+                </ul>
+              )}
+            </li>
+          ))}
+        </RailGroupView>
+      ))}
     </section>
+  );
+}
+
+// RailGroupView is one group of the rail: a header, then its Sessions. A
+// Feature's header shows the Spec's number and, once fh has read the
+// Project's board, its title (on a local markdown tracker the title alone,
+// or the Spec's folder name until then); a click opens the Feature's page.
+// Loose has no page, so its header is text.
+function RailGroupView({
+  group,
+  title,
+  current,
+  onOpen,
+  children,
+}: {
+  group: RailGroup;
+  title?: string;
+  current: boolean;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const n = group.sessions.length;
+  const numbered = group.feature !== undefined && /^\d+$/.test(group.feature);
+  const name =
+    group.feature === undefined
+      ? "Loose"
+      : numbered
+        ? `#${group.feature}${title ? ` ${title}` : ""}`
+        : (title ?? group.feature);
+  const head = (
+    <>
+      <span className="n">{name}</span>
+      <small>
+        {n} {n === 1 ? "Session" : "Sessions"} · {group.waiting} waiting
+      </small>
+    </>
+  );
+  return (
+    <div className="rgroup" role="group" aria-labelledby={id}>
+      {group.feature === undefined ? (
+        <div className="rhead" id={id}>
+          {head}
+        </div>
+      ) : (
+        <button type="button" className="rhead" id={id} aria-current={current} onClick={onOpen}>
+          {head}
+        </button>
+      )}
+      <ul className="slist">{children}</ul>
+    </div>
   );
 }
 
@@ -299,13 +375,16 @@ export function NewSession(props: {
     return "";
   };
 
+  const [busy, run] = useBusy();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const req: Record<string, unknown> = { project, agent, prompt, autoApprove, link: from?.link };
     if (from?.idea) req.idea = ideaName.trim();
     else if (worktree) req.worktree = worktree;
     else req.branch = branch.trim();
-    const r = await command("/api/sessions", req);
+    // fh makes the Worktree and reads the Project again before it answers.
+    const r = await run("start", () => command("/api/sessions", req));
+    if (!r) return;
     if (!r.ok) {
       setError(r.error);
       return;
@@ -437,14 +516,16 @@ export function NewSession(props: {
         </p>
       )}
       <div className="row">
-        <button
+        <BusyButton
           className="btn primary"
           type="submit"
+          busy={busy === "start"}
+          during="Starting…"
           disabled={!agent || (from?.idea ? !ideaName.trim() : !worktree && !branch.trim())}
         >
           Start Session
-        </button>
-        <button className="btn" type="button" onClick={props.onCancel}>
+        </BusyButton>
+        <button className="btn" type="button" disabled={busy !== ""} onClick={props.onCancel}>
           Cancel
         </button>
       </div>
@@ -522,9 +603,14 @@ export function Conversation(props: {
   // Tied to the Session: if another Session is shown while fh asks, the
   // question goes away with the one it was about.
   const [ask, confirmDialog] = useConfirm(session.id);
+  // Named with the Session's ID: this component stays when another Session
+  // is shown, and that one's buttons must not spin for this one's command.
+  const [busy, run] = useBusy();
   const reopen = async () => {
-    const r = await command(`/api/sessions/${session.id}/reopen`);
-    setError(r.ok ? "" : r.error);
+    const r = await run(`reopen ${session.id}`, () =>
+      command(`/api/sessions/${session.id}/reopen`),
+    );
+    if (r) setError(r.ok ? "" : r.error);
   };
   const close = async () => {
     const live = session.state !== "exited";
@@ -544,8 +630,24 @@ export function Conversation(props: {
       }))
     )
       return;
-    const r = await command(`/api/sessions/${session.id}/close`, { confirm: live });
-    setError(r.ok ? "" : r.error);
+    // fh waits up to 3 s for the Agent to stop before it answers.
+    const r = await run(`close ${session.id}`, () =>
+      command(`/api/sessions/${session.id}/close`, { confirm: live }),
+    );
+    if (r) setError(r.ok ? "" : r.error);
+    // A Feature's Session is gone: its Feature's page shows what is left
+    // to do there. It replaces the Session's Address, which now names
+    // nothing, so Back goes to the screen before the Session.
+    if (r?.ok && session.link) {
+      navigate(
+        {
+          view: "factory",
+          project: projectKey(props.snapshot.projects, session.project),
+          feature: session.link.feature,
+        },
+        { replace: true },
+      );
+    }
   };
 
   const send = async (e: FormEvent) => {
@@ -630,9 +732,14 @@ export function Conversation(props: {
         <AgentChip id={session.agent} name={session.agentName} />
         <StateBadge state={session.state} />
         {session.autoApprove && <span className="tag">auto-approve</span>}
-        <button type="button" className="btn small close" onClick={() => void close()}>
+        <BusyButton
+          className="btn small close"
+          busy={busy === `close ${session.id}`}
+          during="Closing…"
+          onClick={() => void close()}
+        >
           Close
-        </button>
+        </BusyButton>
         <span className="crumb" title={session.worktree}>
           {session.worktree}
           {session.idea && ` · Idea "${session.idea}"`}
@@ -665,9 +772,14 @@ export function Conversation(props: {
             {session.folderGone && <p>Can't reopen: the Worktree's folder is gone.</p>}
             {session.canReopen && (
               <p>
-                <button className="btn primary" type="button" onClick={() => void reopen()}>
+                <BusyButton
+                  className="btn primary"
+                  busy={busy === `reopen ${session.id}`}
+                  during="Reopening…"
+                  onClick={() => void reopen()}
+                >
                   Reopen
-                </button>{" "}
+                </BusyButton>{" "}
                 restarts the Agent and loads this conversation again.
               </p>
             )}
@@ -1001,13 +1113,16 @@ export function PermissionCard({
   );
 }
 
-// Inbox lists Autopilot's Stop points, then every open Inbox item across
-// Sessions, oldest first.
+// Inbox lists Autopilot's Stop points, then the PRs that wait for a merge,
+// then every open Inbox item across Sessions, oldest first.
 export function Inbox(props: {
   inbox: InboxItem[];
   autopilot: AutopilotStatus[];
+  prItems: PRItem[];
+  projects: Project[];
   sessions: SessionSummary[];
   onOpen: (session: string) => void;
+  onOpenFeature: (project: string, feature: string) => void;
 }) {
   // Autopilot's Stop points come first: each holds a whole Feature or Ticket.
   const stops = awaitingUser(props.autopilot).length;
@@ -1015,7 +1130,14 @@ export function Inbox(props: {
     <section className="panel inbox" aria-label="Inbox">
       <h2>Inbox</h2>
       <StopPoints statuses={props.autopilot} sessions={props.sessions} onOpen={props.onOpen} />
-      {props.inbox.length === 0 && stops === 0 && (
+      <PRItems
+        items={props.prItems}
+        projects={props.projects}
+        sessions={props.sessions}
+        onOpen={props.onOpen}
+        onOpenFeature={props.onOpenFeature}
+      />
+      {props.inbox.length === 0 && stops === 0 && props.prItems.length === 0 && (
         <p className="empty">Nothing is waiting for your answer.</p>
       )}
       {props.inbox.map((item) => (

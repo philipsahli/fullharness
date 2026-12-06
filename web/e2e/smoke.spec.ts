@@ -298,10 +298,13 @@ test("the Autopilot badge follows a Feature through Approve spec without a reloa
     // its next look; stepping at once after Approve is #199 (ADR 0014), so
     // here the switch, which steps the Project when turned on, does it.
     await card.click();
-    await page
-      .getByRole("region", { name: "Feature Search" })
-      .getByRole("button", { name: "Mark ready-for-agent" })
-      .click();
+    const feature = page.getByRole("region", { name: "Feature Search" });
+    await feature.getByRole("button", { name: "Mark ready-for-agent" }).click();
+    // The Feature's page shows the Autopilot status too; then back to the board.
+    await expect(feature.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(
+      "Autopilot status: Idle",
+    );
+    await feature.getByRole("button", { name: "← Software factory" }).click();
     await expect(badge).toHaveAccessibleName("Autopilot status: Idle");
     await toggle.click();
     await expect(badge).toHaveAccessibleName("Autopilot status: Autopilot off");

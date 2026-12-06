@@ -79,9 +79,9 @@ func registerWorktreeRoutes(srv *server.Server, d worktreeDeps) {
 			return
 		}
 		if err := d.state.RemoveWorktree(req.Path); err != nil {
-			d.log.Warn("forget removed worktree", "path", req.Path, "err", err)
+			d.log.Warn("forget removed worktree", "project", req.Project, "path", req.Path, "err", err)
 		}
-		d.log.Info("worktree removed", "path", req.Path)
+		d.log.Info("worktree removed", "project", req.Project, "path", req.Path)
 		d.projects.Refresh()
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -109,8 +109,7 @@ func (d worktreeDeps) askToConfirm(w http.ResponseWriter, path string) {
 		server.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	server.WriteJSON(w, http.StatusConflict, map[string]any{
-		"error":   "confirm to remove the Worktree",
+	server.WriteErrorWith(w, http.StatusConflict, "confirm to remove the Worktree", map[string]any{
 		"confirm": true,
 		"ignored": append([]string{}, ignored...), // [] rather than null
 	})

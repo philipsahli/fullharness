@@ -7,7 +7,7 @@ import (
 
 // What is running (#386): the Sessions and Autopilot turns that a quit of
 // fh would stop. GET /api/running lists them; the Quit warning shows the
-// list, and the update button will (Spec #382).
+// list, and so does the update button (#391).
 
 // running returns GET /api/running.
 func (f *fh) running(c *http.Client) map[string]any {

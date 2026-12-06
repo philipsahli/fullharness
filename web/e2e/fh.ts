@@ -27,6 +27,7 @@ const betaBinary = path.resolve(import.meta.dirname, "../../bin/fh-beta");
 export class Fh {
   private proc?: ChildProcess;
   private binary = binary;
+  private releasesURL?: string;
   launchURL = "";
 
   private constructor(
@@ -46,7 +47,13 @@ export class Fh {
   // real Claude Code. autopilotHistory seeds Autopilot's history in
   // state.json (internal/autopilot Event, oldest first), for screens that
   // draw a history no fake turn can reach quickly, such as a failed start.
-  // beta runs the fh stamped as the beta release betaVersion.
+  // autopilotActions seeds the steps Autopilot took (internal/autopilot
+  // Action), such as work on a Feature, whose retro it then runs.
+  // beta runs the fh stamped as the beta release betaVersion. releasesURL
+  // is where fh asks for newer releases (releases.ts); without it fh starts
+  // with update_check = false, so no test asks GitHub (#390). brew makes
+  // the fake brew on fh's PATH one that has installed fh's cask (see
+  // installFakeBrew); without it, that brew knows no fh.
   static async start({
     dev = false,
     beta = false,
@@ -55,15 +62,19 @@ export class Fh {
     env = {} as Record<string, string>,
     verdict = undefined as string | undefined,
     autopilotHistory = undefined as object[] | undefined,
+    autopilotActions = undefined as object[] | undefined,
+    releasesURL = undefined as string | undefined,
+    brew = false,
   } = {}): Promise<Fh> {
     const fh = new Fh(await freePort(), mkdtempSync(path.join(tmpdir(), "fh-e2e-")), dev, env);
     if (beta) fh.binary = betaBinary;
-    if (autopilotHistory) {
+    fh.releasesURL = releasesURL;
+    if (autopilotHistory || autopilotActions) {
       writeFileSync(
         path.join(fh.dir, "state.json"),
         JSON.stringify({
           createdWorktrees: [],
-          autopilot: { actions: [], history: autopilotHistory },
+          autopilot: { actions: autopilotActions ?? [], history: autopilotHistory ?? [] },
         }),
       );
     }
@@ -72,6 +83,13 @@ export class Fh {
     const bin = path.join(fh.dir, "bin");
     mkdirSync(bin);
     installAgentGuard(bin, env.PATH ?? process.env.PATH ?? "");
+    installFakeBrew(bin);
+    if (brew) {
+      mkdirSync(path.join(fh.dir, "fake-brew"));
+      writeFileSync(path.join(fh.dir, "fake-brew", "installed"), "");
+      // A good upgrade installs 0.3.0, the release the update tests list.
+      writeFileSync(path.join(fh.dir, "fake-brew", "installs"), "0.3.0");
+    }
     if (ghPRs) {
       writeFileSync(path.join(fh.dir, "prs.json"), JSON.stringify(ghPRs));
       writeFileSync(
@@ -81,7 +99,8 @@ export class Fh {
       chmodSync(path.join(bin, "gh"), 0o755);
     }
     fh.env = { ...fh.env, PATH: `${bin}${path.delimiter}${env.PATH ?? process.env.PATH ?? ""}` };
-    let config = "";
+    // A top-level key, so it comes before the first table.
+    let config = releasesURL ? "" : "update_check = false\n";
     if (agentScript) {
       config += `[agents.claude]\ncommand = [${JSON.stringify(fakeAgent)}]\nenv = { FH_FAKE_SCRIPT = ${JSON.stringify(JSON.stringify(agentScript))} }\n`;
     }
@@ -104,6 +123,44 @@ export class Fh {
   guardCalls(): string[] {
     try {
       return readFileSync(path.join(this.dir, "bin", "calls.log"), "utf8")
+        .split("\n")
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
+  // brewFails makes the fake brew's next upgrades print output and exit
+  // with code; brewSucceeds makes them exit 0.
+  brewFails(code: number, output: string): void {
+    writeFileSync(path.join(this.dir, "fake-brew", "out"), output);
+    writeFileSync(path.join(this.dir, "fake-brew", "exit"), String(code));
+  }
+
+  brewSucceeds(): void {
+    this.brewFails(0, "");
+  }
+
+  // brewHold makes the fake brew's upgrades wait until the returned
+  // function is called.
+  brewHold(): () => void {
+    writeFileSync(path.join(this.dir, "fake-brew", "hold"), "");
+    return () => writeFileSync(path.join(this.dir, "fake-brew", "go"), "");
+  }
+
+  // brewInstalls sets the version a good upgrade of the fake brew leaves
+  // installed; "" makes it install nothing, as when Homebrew's tap does not
+  // have the release yet.
+  brewInstalls(version: string): void {
+    const file = path.join(this.dir, "fake-brew", "installs");
+    if (version) writeFileSync(file, version);
+    else rmSync(file, { force: true });
+  }
+
+  // brewCalls are the arguments of each run of the fake brew.
+  brewCalls(): string[] {
+    try {
+      return readFileSync(path.join(this.dir, "fake-brew", "calls"), "utf8")
         .split("\n")
         .filter(Boolean);
     } catch {
@@ -141,6 +198,7 @@ export class Fh {
   private launch(): Promise<void> {
     const args = ["--no-open", "--port", String(this.port), "--dir", this.dir];
     if (this.dev) args.push("--dev");
+    if (this.releasesURL) args.push("--releases-url", this.releasesURL);
     const proc = spawn(this.binary, args, {
       stdio: ["ignore", "pipe", "inherit"],
       env: { ...process.env, ...this.env },
@@ -196,6 +254,49 @@ function installAgentGuard(bin: string, searchPath: string): void {
     );
     chmodSync(guard, 0o755);
   }
+}
+
+// installFakeBrew writes a brew into bin, first on fh's PATH, so no test
+// runs the real Homebrew (#391). fh runs brew in its own folder; the fake
+// keeps its files there, in fake-brew. Without that folder it fails, which
+// is what brew answers when Homebrew did not install fh. With it, `brew
+// list` succeeds when the file installed is there, and with --versions it
+// prints the version in the file version (0.3.0-beta.2 without one). `brew
+// upgrade` waits for the file go when the file hold is there, prints the
+// file out and exits with the code in the file exit (0 without one); a good
+// upgrade copies the file installs to version. Each run adds its arguments
+// to the file calls.
+function installFakeBrew(bin: string): void {
+  writeFileSync(
+    path.join(bin, "brew"),
+    `#!/bin/sh
+if ! cd fake-brew 2>/dev/null; then
+	echo "fake brew: Cask 'fh' is not installed." >&2
+	exit 1
+fi
+echo "$*" >>calls
+case "$1" in
+list)
+	[ -e installed ] || exit 1
+	if [ "$3" = "--versions" ]; then
+		echo "$4 $(cat version 2>/dev/null || echo 0.3.0-beta.2)"
+	fi
+	exit 0
+	;;
+upgrade)
+	if [ -e hold ]; then
+		while [ ! -e go ]; do sleep 0.02; done
+	fi
+	cat out 2>/dev/null
+	code="$(cat exit 2>/dev/null || echo 0)"
+	[ "$code" = 0 ] && [ -e installs ] && cp installs version
+	exit "$code"
+	;;
+esac
+exit 1
+`,
+  );
+  chmodSync(path.join(bin, "brew"), 0o755);
 }
 
 function freePort(): Promise<number> {

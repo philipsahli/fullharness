@@ -13,7 +13,7 @@ test("arrow keys move between the view tabs and only the selected tab is in the 
     await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
     const tablist = page.getByRole("tablist", { name: "Views" });
     const tab = (name: string) => tablist.getByRole("tab", { name, exact: false });
-    const names = ["Sessions", "Software factory", "Roadmap", "Inbox"];
+    const names = ["Sessions", "Software factory", "Roadmap", "Loop", "Inbox"];
 
     const expectSelected = async (selected: string) => {
       await expect(tab(selected)).toBeFocused();
@@ -30,6 +30,8 @@ test("arrow keys move between the view tabs and only the selected tab is in the 
     await page.keyboard.press("ArrowRight");
     await expectSelected("Roadmap");
     await page.keyboard.press("ArrowRight");
+    await expectSelected("Loop");
+    await page.keyboard.press("ArrowRight");
     await expectSelected("Inbox");
     // Wraps from the last tab to the first, and back.
     await page.keyboard.press("ArrowRight");
@@ -37,7 +39,7 @@ test("arrow keys move between the view tabs and only the selected tab is in the 
     await page.keyboard.press("ArrowLeft");
     await expectSelected("Inbox");
     await page.keyboard.press("ArrowLeft");
-    await expectSelected("Roadmap");
+    await expectSelected("Loop");
   } finally {
     await fh.dispose();
   }

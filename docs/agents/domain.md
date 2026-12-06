@@ -1,3 +1,5 @@
+<!-- Copied from skills/engineering/setup-matt-pocock-skills/domain.md in https://github.com/mattpocock/skills. Copyright (c) 2026 Matt Pocock, MIT License; see NOTICE at the repo root. -->
+
 # Domain Docs
 
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.

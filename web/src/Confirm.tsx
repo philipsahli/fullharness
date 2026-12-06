@@ -12,6 +12,10 @@ export type Question = {
   // the body is a <p>, which can't hold one.
   details?: ReactNode;
   action: string; // the label of the button that goes ahead, e.g. "Close Session"
+  // A second way to go ahead that costs less, such as "Update when nothing runs":
+  // a button between Cancel and the action. Focus starts on it, so Enter
+  // picks it. Only useChoice can tell it from the action.
+  other?: string;
   danger?: boolean; // the action deletes something
   // Focus starts on Cancel, so Enter cancels. For a question that a key
   // press can raise by accident, such as the Quit warning after Cmd+Q. The
@@ -19,7 +23,11 @@ export type Question = {
   enterCancels?: boolean;
 };
 
-type Pending = Question & { answer: (ok: boolean) => void; opener: Element | null };
+// Answer is what the user picked: false for Cancel, true for the action,
+// "other" for the question's other button.
+export type Answer = boolean | "other";
+
+type Pending = Question & { answer: (a: Answer) => void; opener: Element | null };
 
 // lastClicked is the control the user clicked last. WebKit, and so the macOS
 // app's window, does not focus a button on a click, so document.activeElement
@@ -46,10 +54,18 @@ if (typeof document !== "undefined") {
 //   const [ask, dialog] = useConfirm(session.id);
 //   if (!(await ask({ title: "Close?", body: "…", action: "Close" }))) return;
 export function useConfirm(subject?: unknown): [(q: Question) => Promise<boolean>, ReactNode] {
+  const [choose, dialog] = useChoice(subject);
+  const ask = useCallback((q: Question) => choose(q).then((a) => a === true), [choose]);
+  return [ask, dialog];
+}
+
+// useChoice is useConfirm for a question with an other button: `ask`
+// resolves to which of the three the user picked.
+export function useChoice(subject?: unknown): [(q: Question) => Promise<Answer>, ReactNode] {
   const [pending, setPending] = useState<Pending | undefined>();
   const ask = useCallback(
     (q: Question) =>
-      new Promise<boolean>((resolve) => {
+      new Promise<Answer>((resolve) => {
         const focused = document.activeElement;
         const opener = focused && focused !== document.body ? focused : lastClicked;
         setPending({ ...q, opener, answer: resolve });
@@ -57,14 +73,14 @@ export function useConfirm(subject?: unknown): [(q: Question) => Promise<boolean
     [],
   );
   const settle = useCallback(
-    (ok: boolean) => {
+    (a: Answer) => {
       if (!pending) return;
       setPending(undefined);
       // Back to the control that asked, so a keyboard user is where they
       // were. It may be gone by now; then focus stays where the browser put it.
       if (pending.opener instanceof HTMLElement && pending.opener.isConnected)
         pending.opener.focus();
-      pending.answer(ok);
+      pending.answer(a);
     },
     [pending],
   );
@@ -80,13 +96,7 @@ export function useConfirm(subject?: unknown): [(q: Question) => Promise<boolean
   return [ask, pending ? <ConfirmDialog question={pending} settle={settle} /> : null];
 }
 
-function ConfirmDialog({
-  question,
-  settle,
-}: {
-  question: Question;
-  settle: (ok: boolean) => void;
-}) {
+function ConfirmDialog({ question, settle }: { question: Question; settle: (a: Answer) => void }) {
   const titleId = useId();
   const bodyId = useId();
   const form = useRef<HTMLFormElement>(null);
@@ -101,8 +111,8 @@ function ConfirmDialog({
         return;
       }
       if (e.key !== "Tab") return;
-      // Tab stays inside: the dialog has two buttons, so the ends wrap, and
-      // focus that got outside comes back in.
+      // Tab stays inside: the dialog has two or three buttons, so the ends
+      // wrap, and focus that got outside comes back in.
       const buttons = form.current?.querySelectorAll("button");
       if (!buttons?.length) return;
       const first = buttons[0];
@@ -161,12 +171,18 @@ function ConfirmDialog({
           >
             Cancel
           </button>
+          {question.other && (
+            <button type="button" className="btn" autoFocus onClick={() => settle("other")}>
+              {question.other}
+            </button>
+          )}
           {/* Focus starts on the action, as in the mockup, so Enter goes
-              ahead; with enterCancels it starts on Cancel. */}
+              ahead; with enterCancels it starts on Cancel, and with an other
+              button on that. */}
           <button
             type="submit"
             className={question.danger ? "btn primary danger" : "btn primary"}
-            autoFocus={!question.enterCancels}
+            autoFocus={!question.enterCancels && !question.other}
           >
             {question.action}
           </button>

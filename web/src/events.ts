@@ -178,7 +178,11 @@ export type AutopilotReason =
   | "changes"
   | "stuck-after-rework"
   | "autopilot-off"
-  | "not-in-now";
+  | "not-in-now"
+  | "updating" // idle: fh is updating, so Autopilot starts no turn
+  // Close Spec #N is a Stop point (GLOSSARY.md), but one only the Inbox
+  // item names (PRItems.tsx): fh's status.Reason has no value for it.
+  | "close-spec";
 export type AutopilotStatus = {
   project: string;
   feature: string;
@@ -193,6 +197,59 @@ export type AutopilotStatus = {
   outsideNow?: boolean;
 };
 
+// PRItem matches internal/app prItem: an Inbox item fh works out for a
+// Ticket's PR or for a Spec (ADR-0016).
+export type PRItem = MergeItem | CloseSpecItem;
+
+// Merge PR #N is there for every Open, non-Draft Ticket PR whose checks
+// passed, after Looks good when it changes a screen.
+export type MergeItem = {
+  kind: "merge";
+  project: string;
+  feature: string;
+  featureTitle: string;
+  ticket: string;
+  ticketTitle: string;
+  pr: PR;
+  branch: string;
+  checks: { name: string; result: "passed" | "failed" | "running" }[];
+  closesTicket?: boolean; // the merge closes the Ticket
+  alsoClose?: boolean; // it would leave the Ticket open: the Merge dialog offers Also close
+  looksGood?: boolean; // the user said Looks good at Screenshot review
+  session?: string; // the Session in the Worktree on the PR's branch
+  autopilot?: boolean; // Autopilot's PR, not one opened by hand
+};
+
+// Close Spec #N is there for every open Spec whose Tickets are all closed
+// (#298).
+export type CloseSpecItem = {
+  kind: "closeSpec";
+  project: string;
+  feature: string;
+  featureTitle: string;
+  ref: string; // "#87", or a local markdown spec.md's path
+  url?: string; // opens the Spec in its tracker
+  tickets: { number: string; title: string; merged: number[] }[]; // merged: its merged PRs
+  retro?: boolean; // once the Spec is closed, the retro is Autopilot's next step
+};
+
+// UpdateNotice says that fh's Release channel has a newer release (#390),
+// and where its update is (#391). It matches internal/app updateNotice.
+export type UpdateNotice = {
+  version: string; // the release's tag, such as v0.4.0
+  brew: boolean; // Homebrew installed this fh: the update button runs command
+  command: string; // brew upgrade --cask fh, as the user would type it
+  dmg: string; // the release's DMG on GitHub, for an fh without Homebrew
+  // Missing: the notice offers the update. waiting: "Update when nothing
+  // runs", fh updates once nothing holds it back. upgrading: brew runs.
+  // failed: brew failed, and output is what it printed. not-yet: brew ran
+  // and the release is not installed, because Homebrew does not have it
+  // yet. updated: the release is installed and nobody starts this fh again
+  // (fh from a terminal).
+  status?: "waiting" | "upgrading" | "failed" | "not-yet" | "updated";
+  output?: string;
+};
+
 // Snapshot is the full state the server sends when the event channel opens.
 // transcripts holds only the conversations this tab opened; events keep
 // them current. The other fields are this tab's own (#69): fh numbers each
@@ -205,10 +262,12 @@ export type Snapshot = {
   dev: boolean; // fh --dev: the token survives restarts, so a tab reloads
   version: string; // what the build was stamped with: a release's tag without its v (0.3.0), a git describe, or "dev"
   channel: "stable" | "beta" | ""; // the Release channel fh reads from version; "" for a source build
+  update: UpdateNotice | null; // null: no newer release, or the user dismissed or skipped it
   sessions: SessionSummary[];
   inbox: InboxItem[]; // open items, oldest first
   projects: Project[];
   autopilot: AutopilotStatus[]; // the Autopilot status of every Feature fh could read
+  prItems: PRItem[]; // the Inbox items fh works out from the tracker's PRs and Specs
   transcripts: Record<string, Item[]>;
   seqs: Record<string, number>; // the last event in each open conversation
   held: Record<string, ConversationEvent[]>; // events not applied yet: the fetch or an earlier event is still to come
@@ -387,6 +446,10 @@ function apply(snap: Snapshot, ev: Record<string, unknown>): Snapshot {
       return { ...snap, inbox: ev.inbox as InboxItem[] };
     case "autopilot":
       return { ...snap, autopilot: ev.statuses as AutopilotStatus[] };
+    case "prItems":
+      return { ...snap, prItems: ev.items as PRItem[] };
+    case "update":
+      return { ...snap, update: ev.update as UpdateNotice | null };
     case "reset":
     case "item":
     case "chunk": {
@@ -476,6 +539,45 @@ export function byListOrder(a: SessionSummary, b: SessionSummary): number {
   if (g !== 0) return g;
   const t = Date.parse(a.since) - Date.parse(b.since);
   return a.state === "waiting" ? t : -t;
+}
+
+// RailGroup is one group of the rail: the Sessions of one Feature, or the
+// Loose Sessions.
+export type RailGroup = {
+  key: string; // differs between groups; the same for a group across snapshots
+  project?: string; // the Feature's Project; none for Loose, which spans Projects
+  feature?: string; // link.feature; none for Loose
+  sessions: SessionSummary[]; // in byListOrder
+  waiting: number; // how many of them are Waiting
+};
+
+// railGroups groups Sessions for the rail (#509): one group per Feature,
+// and one, Loose, for the Sessions without a Feature. A group ranks as its
+// most urgent Session does in byListOrder, Loose like any other. Two
+// Projects can both have a Spec #12, so a Feature is its Project and its
+// link.feature.
+//
+// TODO(#515): an Idea's Session without a Spec gets an Idea group, and
+// Exited Sessions move to Finished; until then they are Loose or stay in
+// their group.
+export function railGroups(sessions: SessionSummary[]): RailGroup[] {
+  const groups = new Map<string, RailGroup>();
+  for (const s of [...sessions].sort(byListOrder)) {
+    const feature = s.link?.feature;
+    const key = feature === undefined ? "loose" : `feature\n${s.project}\n${feature}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { key, sessions: [], waiting: 0 };
+      if (feature !== undefined) Object.assign(g, { project: s.project, feature });
+      groups.set(key, g);
+    }
+    g.sessions.push(s);
+    if (s.state === "waiting") g.waiting++;
+  }
+  // The Sessions went in by list order, so a group's first one is its most
+  // urgent, and a Map keeps the order its groups were first seen in: the
+  // order of their most urgent Sessions.
+  return [...groups.values()];
 }
 
 // projectName is the Project's name for path, or the folder name.

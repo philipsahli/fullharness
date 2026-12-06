@@ -21,7 +21,11 @@ type sessionDeps struct {
 	state    *state.Store
 	// start starts Sessions for the route and for Autopilot.
 	start *starter.Starter
-	log   *slog.Logger
+	// updating reports whether brew runs for an update (upgrade.go): fh
+	// then takes no new Session and no new message, and Autopilot starts
+	// no turn, because the restart would cut them.
+	updating func() bool
+	log      *slog.Logger
 }
 
 // agentInfo is an Agent as the New Session and Start dialogs list it.
@@ -84,6 +88,10 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 			server.WriteError(w, http.StatusBadRequest, "send {project, worktree or branch, agent, prompt}")
 			return
 		}
+		if d.updating() {
+			server.WriteError(w, http.StatusConflict, errUpdating.Error())
+			return
+		}
 		sum, err := d.start.Start(starter.Request(req))
 		if err != nil {
 			writeSessionError(w, err)
@@ -118,6 +126,10 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Text == "" {
 			server.WriteError(w, http.StatusBadRequest, `send {"text": "…"}`)
+			return
+		}
+		if d.updating() {
+			server.WriteError(w, http.StatusConflict, errUpdating.Error())
 			return
 		}
 		accepted(w, d.sessions.Prompt(r.PathValue("id"), req.Text))

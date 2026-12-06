@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>fullharness (fh): many ideas in, shipped Features out</title>
-<meta name="description" content="fh is a local Mac app that takes your ideas through one fixed flow, from Idea to Shipped. Coding agents do the work in parallel, you decide at the Stop points, and one browser tab shows all of it.">
+<meta name="description" content="fh is a local Mac app that takes your ideas through one fixed flow, from Idea to Shipped. Coding agents do the work in parallel, you decide at the Stop points, and one browser tab shows all of it. The flow runs Matt Pocock's engineering skills.">
 <meta property="og:title" content="fullharness (fh): many ideas in, shipped Features out">
-<meta property="og:description" content="A local Mac app: a Software factory that takes several ideas at once from Idea to Shipped, with coding agents doing the work.">
+<meta property="og:description" content="A local Mac app: a Software factory that takes several ideas at once from Idea to Shipped, with coding agents running Matt Pocock's skills.">
 <meta property="og:type" content="website">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -59,6 +59,7 @@ section { padding: clamp(88px, 12vw, 168px) 0; }
 .eyebrow { font-size: 17px; font-weight: 600; color: var(--accent); margin-bottom: 10px; }
 .lede { color: var(--muted); font-size: clamp(19px, 2vw, 24px); line-height: 1.4; max-width: 30em; margin-top: 22px; }
 .fine { color: var(--muted); font-size: 13.5px; line-height: 1.5; max-width: 62em; margin: 28px auto 0; text-align: center; }
+.credit { font-size: 17px; line-height: 1.5; max-width: 44em; margin: 36px auto 0; text-align: center; }
 .head-center { text-align: center; }
 .head-center .lede { margin-inline: auto; }
 
@@ -276,7 +277,7 @@ footer .sp { margin-right: auto; }
   <div class="wrap">
     <h1>Many ideas in. <em>Shipped Features out.</em></h1>
     <p class="lede">fh takes every idea through one flow, from Idea to Shipped. Agents do the work. You make the decisions.</p>
-    <p class="sub">A Mac app for Claude Code, Copilot CLI and OpenCode.</p>
+    <p class="sub">A Mac app for Claude Code, Copilot CLI and OpenCode. The flow runs <a href="https://github.com/mattpocock/skills">Matt Pocock's engineering skills</a>.</p>
     <div class="cta">
       <a class="btn primary" href="#demo">Try the demo</a>
       <a class="more" href="https://github.com/philipsahli/fullharness">View on GitHub</a>
@@ -358,7 +359,7 @@ footer .sp { margin-right: auto; }
       <li class="stop"><div class="top"><span class="by you">You</span></div><h3>Merge PR</h3><p>A PR that changes a screen shows you its screenshot in the Inbox first. Then you merge it on GitHub; fh waits for you.</p></li>
       <li><div class="top"><span class="by you">You</span><span class="by agent">Agent</span></div><h3>Close and retro</h3><p>You close the Spec once every Ticket is closed. <code>/retro</code> then writes down what to do better next time.</p></li>
     </ol>
-    <p class="fine">The skills are <a href="https://github.com/mattpocock/skills">Matt Pocock's engineering skills</a>. fh starts them and reads the result from your Issue tracker (GitHub Issues or local markdown files). It never re-implements a skill.</p>
+    <p class="credit">The skills are <a href="https://github.com/mattpocock/skills">Matt Pocock's engineering skills</a>: his work, which you install yourself. fh starts them and reads the result from your Issue tracker (GitHub Issues or local markdown files). It never re-implements a skill.</p>
   </div>
 </section>
 
@@ -457,7 +458,7 @@ fh
           <li>The agent CLIs you want to use</li>
           <li>Node, only for Claude Code</li>
         </ul>
-        <p class="other">Then add a Project and open the Software factory: file an Idea, or start a Session on a Ticket. The <a href="https://github.com/philipsahli/fullharness#software-factory">README</a> has the details.</p>
+        <p class="other">Then add a Project and open the Software factory: file an Idea, or start a Session on a Ticket. The <a href="https://github.com/philipsahli/fullharness/blob/main/docs/usage.md#software-factory">usage guide</a> has the details.</p>
       </div>
     </div>
   </div>
@@ -468,6 +469,7 @@ fh
 <footer>
   <div class="wrap">
     <span class="sp">fullharness (fh) · MIT licence</span>
+    <a href="https://github.com/mattpocock/skills">Skills by Matt Pocock</a>
     <a href="https://github.com/philipsahli/fullharness">GitHub</a>
     <a href="https://github.com/philipsahli/fullharness/releases/latest">Releases</a>
     <a href="https://github.com/philipsahli/fullharness/blob/main/GLOSSARY.md">Glossary</a>

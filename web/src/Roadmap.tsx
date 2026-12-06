@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { command, get } from "./api";
+import { command } from "./api";
 import { AutopilotBadge, AutopilotLive, OutsideNow, goToSwitch, showsBadge } from "./Autopilot";
 import type { AutopilotStatus } from "./events";
 import { LinkOrText } from "./LinkOrText";
+import { failedNote, lastRead, type LastReads } from "./lastRead";
 
 // These types match internal/app's roadmapView (GET /api/roadmap).
 type RoadmapProject = { path: string; name: string; tracker: string; note?: string };
@@ -17,7 +18,11 @@ type RoadmapFeature = {
   roadmap: Group;
   noGroup?: boolean; // the Spec names no group, so it is in Later
 };
-type RoadmapData = { projects: RoadmapProject[]; features: RoadmapFeature[] };
+export type RoadmapData = { projects: RoadmapProject[]; features: RoadmapFeature[] };
+
+// There is one Roadmap for all Projects, so its reads have one key.
+const roadmapKey = "roadmap";
+const roadmapURL = "/api/roadmap";
 
 const groups: { group: Group; name: string; hint?: string }[] = [
   { group: "now", name: "Now", hint: "Autopilot works here" },
@@ -52,18 +57,25 @@ const without = <T,>(m: Record<string, T>, key: string) => {
 
 // Roadmap is every Project's open Features in their Roadmap groups (ADR
 // 0005). It reads them in one request while it's shown, and every 60 s.
+// The last read lives in App (reads), so it shows at once when you come
+// back to the tab, while the next read runs (ADR 0015).
 // Open shows a Feature on the Software factory board (onOpen). Each card's
 // Autopilot status comes from the snapshot and the autopilot event
 // (autopilot), as on the Feature card (#216, ADR 0013).
 export function Roadmap({
+  reads,
   autopilot,
   onOpen,
 }: {
+  reads: LastReads<RoadmapData>;
   autopilot: AutopilotStatus[];
   onOpen: (project: string, feature: string) => void;
 }) {
-  const [data, setData] = useState<RoadmapData | undefined>();
-  const [failed, setFailed] = useState(false);
+  const last = lastRead(reads, roadmapKey);
+  const data = last.data;
+  const failed = last.failedAt !== undefined;
+  // Nothing kept yet and no read has failed: the first read still runs.
+  const loading = !data && !failed;
   // The chip filter: a Project's path, or undefined for All Projects.
   const [only, setOnly] = useState<string | undefined>();
   // A move shows at once (no confirm step, #197): placed holds a card's new
@@ -77,18 +89,15 @@ export function Roadmap({
     undefined,
   );
 
+  const readRoadmap = reads.read;
   useEffect(() => {
-    const read = () =>
-      void get<RoadmapData>("/api/roadmap").then((d) => {
-        setFailed(!d);
-        if (d) setData(d);
-      });
+    const read = () => void readRoadmap(roadmapKey, roadmapURL);
     read();
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") read();
     }, refreshEvery);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [readRoadmap]);
 
   const snap = () => {
     const at = new Map<string, DOMRect>();
@@ -137,11 +146,8 @@ export function Roadmap({
     setPlaced((p) => ({ ...p, [key]: to }));
     const r = await command("/api/tracker/roadmap", { project: f.project, ref: f.ref, group: to });
     if (r.ok) {
-      const d = await get<RoadmapData>("/api/roadmap");
-      if (d) {
-        setData(d);
-        setPlaced((p) => without(p, key));
-      }
+      const d = await readRoadmap(roadmapKey, roadmapURL);
+      if (d) setPlaced((p) => without(p, key));
     } else {
       await new Promise((done) => window.setTimeout(done, bounceAfter - (Date.now() - started)));
       flip.current = { key, cls: "bounced", before: snap() };
@@ -171,8 +177,23 @@ export function Roadmap({
           spec.md on local markdown. Autopilot works only on Features in Now.
         </p>
       </header>
-      {failed && (
-        <p className="notice bad">Couldn't read the Roadmap. fh tries again in a minute.</p>
+      {failed && <p className="notice bad">{failedNote("Couldn't read the Roadmap.", last)}</p>}
+      {loading && (
+        <>
+          <div className="roadmap">
+            {groups.map(({ group, name: label }) => (
+              <section key={group} className="rcol" aria-label={label}>
+                <h3>{label}</h3>
+                <div className="rlist">
+                  <div className="skel" aria-hidden="true" />
+                </div>
+              </section>
+            ))}
+          </div>
+          <p className="empty" role="status">
+            Reading every Project's Issue tracker…
+          </p>
+        </>
       )}
       {data && data.projects.length === 0 && (
         <p className="notice">

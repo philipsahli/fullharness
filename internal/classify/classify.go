@@ -145,7 +145,7 @@ func (c *Classifier) Classify(ctx context.Context, in Input) Result {
 	}
 	// A record that can't be written loses a measurement, not the verdict.
 	if err := c.set.addCall(call); err != nil {
-		c.log.Info("record classifier call failed", "err", err)
+		c.log.Error("record classifier call failed", "err", err)
 	}
 	return Result{Verdict: call.Verdict, By: call.Provider, ID: call.ID}
 }
