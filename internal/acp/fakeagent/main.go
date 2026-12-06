@@ -50,15 +50,15 @@ type action struct {
 	WriteFile  string      `json:"writeFile,omitempty"`
 	ReadFile   string      `json:"readFile,omitempty"` // ask the client for fs/read_text_file of this path, which fh refuses
 
-	PIDFile   string `json:"pidFile,omitempty"`   // write the process ID to this path
+	PIDFile string `json:"pidFile,omitempty"` // write the process ID to this path
 	// ExitOnFile exits with code 3 once this path exists, without blocking.
 	// A test opens the gate once it has seen what must come before the exit,
 	// such as the turn end. An exit on a timer could overtake that on a
 	// loaded machine (#267).
 	ExitOnFile string `json:"exitOnFile,omitempty"`
-	AuthError bool   `json:"authError,omitempty"` // fail the request with ACP's "authentication required"
-	Fail      string `json:"fail,omitempty"`      // fail the request with this message (an ordinary error)
-	Stop      string `json:"stop,omitempty"`      // end the turn with this stop reason instead of end_turn
+	AuthError  bool   `json:"authError,omitempty"` // fail the request with ACP's "authentication required"
+	Fail       string `json:"fail,omitempty"`      // fail the request with this message (an ordinary error)
+	Stop       string `json:"stop,omitempty"`      // end the turn with this stop reason instead of end_turn
 	// Stream sends Count chunks, PerSecond a second, each "t=<unix nanos>;"
 	// so a test can measure how long fh takes to deliver them.
 	Stream *struct {

@@ -26,15 +26,21 @@ func revisionPrompt(note string) string {
 		"The user rejected this Spec at Approve spec. Revise it with their note:\n\n" + note
 }
 
-// waitBackAtApproveSpec waits until Feature id's history has a new wait
-// at Approve spec after its from-th event.
+// waitBackAtApproveSpec waits until Feature id's history has a wait at
+// Approve spec after the revision that started after its from-th event.
+// A wait between the Reject and the revision's start doesn't count: a look
+// that began before the Reject can record it, while the revision hasn't
+// run yet (#267). Once the revision started, the Project is held until its
+// turn ends.
 func (f *fh) waitBackAtApproveSpec(c *http.Client, repo, id string, from int) []map[string]any {
 	f.t.Helper()
 	deadline := time.Now().Add(waitBudget)
 	for time.Now().Before(deadline) {
 		events := historyOf(f.t, f.autopilotFeatures(c, repo), id)
+		revised := false
 		for _, e := range events[min(from, len(events)):] {
-			if e["kind"] == "stop" && e["reason"] == "spec-approval" {
+			revised = revised || e["kind"] == "skill"
+			if revised && e["kind"] == "stop" && e["reason"] == "spec-approval" {
 				return events
 			}
 		}
