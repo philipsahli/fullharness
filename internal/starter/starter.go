@@ -55,6 +55,8 @@ type Request struct {
 	// InAgentWorktree: the user picked Worktree, an Agent worktree, for this
 	// one Session (Ask the Agent to fix, #645), so fh starts it there.
 	InAgentWorktree bool
+	// Notice is shown first in the conversation; may be empty.
+	Notice string
 }
 
 // Why is the kind of request a Starter refuses.
@@ -101,7 +103,8 @@ func (s *Starter) Start(req Request) (session.Summary, error) {
 	if missing := def.Missing(); missing != "" {
 		return session.Summary{}, refused(AgentMissing, def.Name+" can't start: "+missing)
 	}
-	launch := session.Launch{Project: p.Path, Prompt: req.Prompt, AutoApprove: req.AutoApprove, Link: req.Link, Autopilot: req.Autopilot}
+	launch := session.Launch{Project: p.Path, Prompt: req.Prompt, AutoApprove: req.AutoApprove, Link: req.Link, Autopilot: req.Autopilot,
+		Notice: req.Notice}
 	if name := strings.TrimSpace(req.Idea); name != "" {
 		branch, ok := tracker.IdeaBranch(name)
 		switch {
@@ -162,12 +165,30 @@ func (s *Starter) Start(req Request) (session.Summary, error) {
 // prompt as its first prompt, in a new Worktree on a branch fh picks
 // (Start as new Session, #576). The Session gets a new Session's defaults:
 // no link and no auto-approve.
-func (s *Starter) StartLoose(project, agent, prompt string) (session.Summary, error) {
+func (s *Starter) StartLoose(project, agent string, l Loose) (session.Summary, error) {
 	p, ok := s.Projects.Get(project)
 	if !ok {
 		return session.Summary{}, refused(NoProject, "no Project at "+project)
 	}
-	return s.Start(Request{Project: project, Branch: freeBranch(p.Path, tracker.LooseBranch(prompt)), Agent: agent, Prompt: prompt})
+	prompt := l.Message
+	if l.Note != "" {
+		prompt = l.Note + "\n\n" + l.Message
+	}
+	return s.Start(Request{Project: project, Branch: freeBranch(p.Path, tracker.LooseBranch(l.Message)), Agent: agent,
+		Prompt: prompt, Notice: l.Notice})
+}
+
+// Loose is the first prompt of a Loose Session that StartLoose starts.
+type Loose struct {
+	// Message is the user's message: it names the branch and ends the
+	// prompt.
+	Message string
+	// Note is the old Session's handoff note (#577), put before Message; may
+	// be empty.
+	Note string
+	// Notice is shown first in the conversation, such as why the note is
+	// missing; may be empty.
+	Notice string
 }
 
 // freeBranch is name, or name-2, name-3 and so on: the first that is no

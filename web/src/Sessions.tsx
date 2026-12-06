@@ -957,8 +957,10 @@ function BranchLine({ worktree: w, project }: { worktree?: Worktree; project: st
 // did not send it. Do it here sends it as typed (queued while a turn
 // runs); Dismiss gives its text back to this tab's composer; Start as new
 // Session starts a Loose Session with it as its first prompt (#576) and
-// this tab shows that Session. Every tab shows it until one of them picks
-// a button.
+// this tab shows that Session. With "with context" ticked, the old Session
+// first writes a handoff note for the new one (#577); while fh waits for
+// it, every tab says so and no button can be clicked. Every tab shows the
+// message until one of them picks a button.
 function RefusedMessage(props: {
   session: string;
   refused: Refused;
@@ -967,10 +969,14 @@ function RefusedMessage(props: {
 }) {
   const { session, refused } = props;
   const [busy, run] = useBusy();
+  const [withContext, setWithContext] = useState(false);
+  const waiting = !!refused.writingNote;
   const act = async (action: "start-new-session" | "do-it-here" | "dismiss") => {
-    const r = await run(action, () =>
-      command(`/api/sessions/${session}/refused`, { id: refused.id, action }),
-    );
+    const body =
+      action === "start-new-session" && withContext
+        ? { id: refused.id, action, withContext: true }
+        : { id: refused.id, action };
+    const r = await run(action, () => command(`/api/sessions/${session}/refused`, body));
     if (!r) return;
     if (!r.ok) return props.onError(r.error);
     props.onError("");
@@ -986,19 +992,36 @@ function RefusedMessage(props: {
       <span className="why">Not sent: outside this Session's Purpose</span>
       <p className="reason">{refused.reason}</p>
       <p className="text">{refused.text}</p>
+      {waiting && (
+        <p className="waitnote">
+          <span className="bspin" aria-hidden="true" />
+          Waiting for this Session's handoff note…
+        </p>
+      )}
       <div className="row">
         <BusyButton
           className="btn small primary"
           busy={busy === "start-new-session"}
-          during="Starting…"
+          during={withContext ? "Writing note…" : "Starting…"}
+          disabled={waiting || !!busy}
           onClick={() => void act("start-new-session")}
         >
           Start as new Session
         </BusyButton>
+        <label className="withcontext">
+          <input
+            type="checkbox"
+            checked={withContext}
+            disabled={waiting || !!busy}
+            onChange={(e) => setWithContext(e.target.checked)}
+          />
+          with context
+        </label>
         <BusyButton
           className="btn small"
           busy={busy === "do-it-here"}
           during="Sending…"
+          disabled={waiting || !!busy}
           onClick={() => void act("do-it-here")}
         >
           Do it here
@@ -1007,6 +1030,7 @@ function RefusedMessage(props: {
           className="btn small"
           busy={busy === "dismiss"}
           during="Dismissing…"
+          disabled={waiting || !!busy}
           onClick={() => void act("dismiss")}
         >
           Dismiss
@@ -1116,6 +1140,13 @@ function money(amount: number, unit: string): string {
 function ItemView({ item, session }: { item: Item; session: string }) {
   switch (item.type) {
     case "user":
+      if (item.from === "fh")
+        return (
+          <div className="msg user fromfh">
+            <span className="from">Sent by fh</span>
+            {item.text}
+          </div>
+        );
       return <div className="msg user">{item.text}</div>;
     case "agent":
       return (

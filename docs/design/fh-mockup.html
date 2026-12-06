@@ -4,7 +4,7 @@
        renderRail, awtRow, permCard ... Sessions.tsx (Session rail, Agent worktrees, permission card)
        renderRail (Projects part) ...... Projects.tsx
        renderSession, renderMsgs ....... Sessions.tsx (Session view, transcript, composer)
-       refusedMsg ...................... Sessions.tsx RefusedMessage (a message the Scope check held back, #574; Start as new Session, #576)
+       refusedMsg ...................... Sessions.tsx RefusedMessage (a message the Scope check held back, #574; Start as new Session, #576; with context, #577)
        attachCtl ....................... Attach.tsx (Attach to a Feature… and Detach in the Session header, #571)
        purposeLine, purposeOf .......... Purpose.tsx (the header's Purpose line, #510); events.ts railTitle (a Loose row's title)
        openNew, openStart, openTriage .. Sessions.tsx (New Session panel), Board.tsx (fills it)
@@ -199,6 +199,10 @@ span.agent i { width: 8px; height: 8px; border-radius: 2px; display: inline-bloc
 .refused .why { color: var(--waiting); font-weight: 600; font-size: 12px; }
 .refused p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .refused .reason { color: var(--muted); font-size: 13px; }
+/* "with context" (#577): ticked, the old Session writes a handoff note before the new one starts; .waitnote says fh waits for it. */
+.refused .withcontext { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.refused .waitnote { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.msg.user.fromfh .from { display: block; font-size: 11px; font-weight: 600; opacity: .7; margin-bottom: 2px; }
 .perm code { display: block; background: var(--surface); padding: 6px 10px; border-radius: 6px; color: var(--fg); overflow-x: auto; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 7px; padding: 5px 12px; font-weight: 500; }
@@ -1641,11 +1645,14 @@ function permCard(s) {
   </div>`;
 }
 /* The refused message (#574): with scope_check on, a typed message the Scope check calls outside the Purpose is not sent. Start as new Session (#576) starts a Loose Session with it as the first prompt, in a new Worktree, and shows it; Do it here sends it as typed; Dismiss puts it back in the composer. */
+/* "with context" (#577), not ticked by default: the old Session first runs one turn with a fixed prompt, shown as "Sent by fh", and the new Session's first prompt begins with its note. While fh waits for the note, every tab says so and no button can be clicked. */
 function refusedMsg(s) {
   const r = s.refused;
   if (!r) return "";
+  const off = r.writingNote ? " disabled" : "";
   return `<div class="refused" role="status" aria-label="Refused message"><span class="why">Not sent: outside this Session's Purpose</span><p class="reason">${esc(r.reason)}</p><p>${esc(r.text)}</p>
-    <div class="acts"><button class="btn small primary" data-refusednew="${s.id}">Start as new Session</button><button class="btn small" data-refusedhere="${s.id}">Do it here</button><button class="btn small" data-refuseddismiss="${s.id}">Dismiss</button></div></div>`;
+    ${r.writingNote ? `<p class="waitnote"><span class="bspin" aria-hidden="true"></span>Waiting for this Session's handoff note…</p>` : ""}
+    <div class="acts"><button class="btn small primary" data-refusednew="${s.id}"${off}>Start as new Session</button><label class="withcontext"><input type="checkbox" data-withcontext="${s.id}"${r.withContext ? " checked" : ""}${off}> with context</label><button class="btn small" data-refusedhere="${s.id}"${off}>Do it here</button><button class="btn small" data-refuseddismiss="${s.id}"${off}>Dismiss</button></div></div>`;
 }
 function renderMsgs(s) {
   if (s.state === "starting") return `<div class="skel" style="max-width:60ch"></div><p class="hint">Starting ${AGENTS[s.agent].name}… The first message is sent once it is ready.</p>`;
@@ -1655,6 +1662,7 @@ function renderMsgs(s) {
 function renderItems(s) {
   return s.msgs.map(m => {
     if (m.r === "user") return `<div class="msg user">${inline(m.t)}</div>`;
+    if (m.r === "fh") return `<div class="msg user fromfh"><span class="from">Sent by fh</span>${inline(m.t)}</div>`;
     if (m.r === "agent") return `<div class="msg agent"><div class="who">${AGENTS[s.agent].name}</div>${md(m.t)}</div>`;
     if (m.r === "tool") return `<details class="tool"${m.diff ? " open" : ""}><summary><span class="k">${m.k}</span><code>${esc(m.d)}</code><span class="${m.s === "ok" ? "ok" : "run"}">${m.st || (m.s === "ok" ? "Done" : "Running…")}</span></summary>${m.diff ? diffView(m.diff) : `<pre>${esc(m.out)}</pre>`}</details>`;
     if (m.r === "perm") return permCard(s);
@@ -3713,15 +3721,24 @@ document.addEventListener("click", e => {
   if (d.allowAlways) return answer(d.allowAlways, true, true);
   if (d.deny) return answer(d.deny, false);
   if (d.diff) { ui.open[d.diff] = !ui.open[d.diff]; return render(); }
-  if (d.refusednew) return busyThen(b, "Starting…", () => {
+  if (d.refusednew) {
     const s = sess(d.refusednew), text = s.refused.text, id = "r" + Date.now();
-    const branch = `loose/${text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40).replace(/-$/, "")}`;
-    proj(s.project).worktrees?.push({ path: branch, branch });
-    s.refused = null;
-    sessions.push({ id, title: branch, project: s.project, wt: branch, agent: s.agent, state: "working", acp: "—", started: "just now",
-      git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: text }] });
-    toast(`Started a new Session in ${branch}`); go(id);
-  });
+    const start = (note) => {
+      const branch = `loose/${text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40).replace(/-$/, "")}`;
+      proj(s.project).worktrees?.push({ path: branch, branch });
+      s.refused = null;
+      sessions.push({ id, title: branch, project: s.project, wt: branch, agent: s.agent, state: "working", acp: "—", started: "just now",
+        git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: note ? `${note}\n\n${text}` : text }] });
+      toast(`Started a new Session in ${branch}`); go(id);
+    };
+    if (!s.refused.withContext) return busyThen(b, "Starting…", () => start(""));
+    // The note turn: one turn of this Session with a fixed prompt that fh sends; the mockup waits 2.4 s in the Agent's place.
+    const note = "The README uses British spelling; the badges live in docs/badges.md.";
+    s.refused.writingNote = true;
+    s.msgs.push({ r: "fh", t: "The user moves a piece of work out of this Session into a new Session… Write a short note for the Agent of the new Session." });
+    render();
+    return setTimeout(() => { s.msgs.push({ r: "agent", t: note }); start(note); }, 2400);
+  }
   if (d.refusedhere) {
     const s = sess(d.refusedhere), r = s.refused;
     s.msgs.push({ r: "user", t: r.text }); s.refused = null; s.state = "working"; s.turnDone = false;
@@ -3775,6 +3792,11 @@ document.addEventListener("change", e => {
   if (e.target.id !== "attach-pick") return;
   const s = sess(ui.attach); s.fid = e.target.value; s.attached = true; ui.attach = "";
   toast(`Attached to ${feat(s.fid).f.name} · Worktree and branch stay`); render();
+});
+// "with context" on the refused message (#577).
+document.addEventListener("change", e => {
+  const id = e.target.dataset?.withcontext;
+  if (id && sess(id).refused) sess(id).refused.withContext = e.target.checked;
 });
 document.addEventListener("submit", e => {
   // The Purpose field (#510): Save keeps the text as the user's edit; empty takes the edit back.

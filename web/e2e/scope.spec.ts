@@ -192,6 +192,41 @@ test("Start as new Session starts a Loose Session with the message and shows it;
   }
 });
 
+test("with context, the new Session's first prompt begins with the old Session's note", async ({
+  page,
+}) => {
+  // The fake Agent answers every prompt "ok", the note prompt too: "ok" is
+  // the note.
+  const fh = await Fh.start({ agentScript: { default: [{ say: "ok" }] }, scopeCheck: true });
+  try {
+    const conversation = await sessionWithPurpose(page, fh);
+    const message = conversation.getByRole("textbox", { name: "Message" });
+    const refused = conversation.getByRole("status", { name: "Refused message" });
+    await message.fill("[out] fix the billing page");
+    await conversation.getByRole("button", { name: "Send" }).click();
+    const withContext = refused.getByRole("checkbox", { name: "with context" });
+    await expect(withContext).not.toBeChecked();
+
+    await withContext.check();
+    await refused.getByRole("button", { name: "Start as new Session" }).click();
+
+    const fresh = page.getByRole("region", { name: /^Session loose\// });
+    await expect(fresh.locator(".msg.user")).toHaveText(["ok\n\n[out] fix the billing page"], {
+      timeout: started,
+    });
+    // The old Session shows the note prompt as one fh sent.
+    const loose = page
+      .getByRole("region", { name: "Sessions" })
+      .getByRole("group", { name: /^Loose/ });
+    await loose.locator(".srow", { hasText: "Tidy the README" }).click();
+    await expect(conversation.locator(".msg.user.fromfh .from")).toHaveText(["Sent by fh"]);
+    await expect(conversation.locator(".msg.user")).toHaveCount(1);
+    expect(fh.scopeCalls()).toBe(1);
+  } finally {
+    await fh.dispose();
+  }
+});
+
 test("a message inside the Purpose and a slash command are sent; only the first is checked", async ({
   page,
 }) => {

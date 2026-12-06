@@ -184,8 +184,11 @@ type Command struct {
 
 // Item is one entry of a conversation.
 type Item struct {
-	Type       string   `json:"type"` // user, agent, tool, permission or notice
-	Text       string   `json:"text,omitempty"`
+	Type string `json:"type"` // user, agent, tool, permission or notice
+	Text string `json:"text,omitempty"`
+	// From is FromFh on a user item whose prompt fh sent on its own (Ask),
+	// such as the handoff note's; empty for one the user sent.
+	From       string   `json:"from,omitempty"`
 	Tool       *Tool    `json:"tool,omitempty"`
 	Permission *Request `json:"permission,omitempty"`
 }
@@ -412,6 +415,9 @@ type session struct {
 	// ones are in sum while the Agent has reported them (settingsLocked).
 	settings Settings
 	idea     Idea // empty for a Session that is no Idea
+	// asks are the turns fh asked for (Ask) that wait for the running turn
+	// to end; they go out before the Queued message.
+	asks []*ask
 }
 
 // pending is an open permission request: where its card is, which option
@@ -434,6 +440,9 @@ type Launch struct {
 	Link        *tracker.Link
 	// Idea is set for a Grill new idea Session.
 	Idea Idea
+	// Notice is shown first in the conversation, before the starting
+	// prompt; may be empty.
+	Notice string
 	// Purpose is the Session's Purpose as the Issue tracker gives it for
 	// Link, with PurposeSource PurposeTicket or PurposeFeature; both empty
 	// when there is no Link or the tracker couldn't be read. An Idea
@@ -474,6 +483,11 @@ func (m *Manager) Start(def agent.Definition, l Launch) (Summary, error) {
 		s.sum.Purpose, s.sum.PurposeSource = l.Idea.Name, PurposeIdea
 	}
 	s.idea = l.Idea
+	if l.Notice != "" {
+		// No tab has the conversation yet, so no event: a tab gets it when it
+		// fetches the conversation.
+		s.transcript = append(s.transcript, Item{Type: "notice", Text: l.Notice})
+	}
 	m.sessions = append(m.sessions, s)
 	m.work.Add(1) // under the lock that checked closed; done when run returns
 	m.mu.Unlock()
@@ -860,7 +874,7 @@ func (m *Manager) Prompt(id, text string) error {
 	if started && m.track() {
 		go func() {
 			defer m.work.Done()
-			s.prompt(text)
+			s.prompt(text, nil)
 		}()
 	}
 	return nil
@@ -1200,6 +1214,13 @@ func (s *session) run(load bool, prompt string) {
 	// prompt would be dropped, or a second message let in before it.
 	// A message sent while Starting is the first turn when there is no
 	// starting prompt; otherwise it waits for that turn to end.
+	// A turn fh asked for (Ask) goes before it.
+	var a *ask
+	if prompt == "" {
+		if a = s.nextAskLocked(); a != nil {
+			prompt = a.text
+		}
+	}
 	if prompt == "" && s.sum.Queued != "" {
 		prompt, s.sum.Queued = s.sum.Queued, ""
 	}
@@ -1214,7 +1235,9 @@ func (s *session) run(load bool, prompt string) {
 	s.m.persist()
 	s.publish()
 	if prompt != "" && !exited {
-		s.prompt(prompt)
+		s.prompt(prompt, a)
+	} else {
+		a.answer("", ErrNotRunning)
 	}
 }
 
@@ -1420,7 +1443,9 @@ func (s *session) watch(proc *acp.Process) {
 // the prompt it is meant for.
 var beforePromptWrite func(id string)
 
-func (s *session) prompt(text string) {
+// prompt sends text as the running turn. a is the ask when fh asked for the
+// turn (Ask), else nil; it is answered before the next turn starts.
+func (s *session) prompt(text string, a *ask) {
 	s.mu.Lock()
 	proc, sid := s.proc, s.acpID
 	turn := s.turns
@@ -1429,8 +1454,13 @@ func (s *session) prompt(text string) {
 	// The log names what happened in a turn, never what was said in it
 	// (ADR 0022): no prompt text, no Agent text, no tool call title.
 	s.m.cfg.Log.Info("turn started", "session", s.sum.ID, "turn", turn)
-	s.addItem(Item{Type: "user", Text: text})
+	item := Item{Type: "user", Text: text}
+	if a != nil {
+		item.From = FromFh
+	}
+	s.addItem(item)
 	s.mu.Lock()
+	from := len(s.transcript) // the turn's Agent messages come after this
 	cancelled := s.cancelRequested
 	s.promptSent = !cancelled
 	s.mu.Unlock()
@@ -1438,6 +1468,7 @@ func (s *session) prompt(text string) {
 		// Cancelled before it went out (#56): end the turn as the Agent
 		// would have, without sending it.
 		s.addItem(Item{Type: "notice", Text: "Turn cancelled."})
+		a.answer("", ErrTurnCancelled)
 		s.finishTurn(turnCancelled, TurnEnd{Session: s.sum.ID, StopReason: string(sdk.StopReasonCancelled)})
 		return
 	}
@@ -1449,6 +1480,7 @@ func (s *session) prompt(text string) {
 	}
 	reason, err := proc.Prompt(context.Background(), sid, text)
 	if err != nil {
+		a.answer("", err)
 		select {
 		case <-proc.Done():
 			// watch reports the exit, and whether it was a failure: a
@@ -1478,6 +1510,17 @@ func (s *session) prompt(text string) {
 	cancelledTurn := reason == sdk.StopReasonCancelled
 	if cancelledTurn {
 		s.addItem(Item{Type: "notice", Text: "Turn cancelled."})
+		a.answer("", ErrTurnCancelled)
+	} else if a != nil {
+		s.mu.Lock()
+		// An Agent can end a cancelled turn with end_turn (EndAfterCancel).
+		note, cancelled := s.lastAgentTextLocked(from), s.cancelRequested
+		s.mu.Unlock()
+		if cancelled {
+			a.answer("", ErrTurnCancelled)
+		} else {
+			a.answer(note, nil)
+		}
 	}
 	// A turn you cancelled needs no second look; any other ending (end_turn,
 	// max_tokens, refusal) waits for you, unless a Queued message goes out.
@@ -1502,10 +1545,10 @@ func (s *session) finishTurn(end turnEnd, e TurnEnd) {
 		attrs = append(attrs, "stop", e.StopReason)
 	}
 	s.m.cfg.Log.Info("turn ended", append(attrs, "ms", ms, "tools", tools)...)
-	next := s.endTurn(end)
+	next, a := s.endTurn(end)
 	s.turnEnded(e)
 	if next != "" {
-		s.prompt(next)
+		s.prompt(next, a)
 	}
 }
 
@@ -1907,7 +1950,9 @@ const (
 // goes out as the next turn: then the Session stays Working, with no
 // "finished a turn" stop in between. A cancelled or failed turn moves the
 // Queued message to the unsent text instead, unless the cancel was "Send now".
-func (s *session) endTurn(end turnEnd) (next string) {
+// A turn fh asked for (Ask) goes out before the Queued message, after any
+// ending, unless the user clicked "Send now"; then a is its ask.
+func (s *session) endTurn(end turnEnd) (next string, a *ask) {
 	s.mu.Lock()
 	failed := end == turnFailed
 	cancelled := end == turnCancelled || s.cancelRequested
@@ -1916,8 +1961,13 @@ func (s *session) endTurn(end turnEnd) (next string) {
 	if q := s.sum.Queued; q != "" {
 		if failed || (cancelled && !s.sendNow) {
 			s.giveBackQueuedLocked()
-		} else {
+		} else if s.sendNow || len(s.asks) == 0 {
 			next, s.sum.Queued = q, ""
+		}
+	}
+	if next == "" {
+		if a = s.nextAskLocked(); a != nil {
+			next = a.text
 		}
 	}
 	s.sendNow = false
@@ -1930,7 +1980,7 @@ func (s *session) endTurn(end turnEnd) (next string) {
 	s.deriveLocked()
 	s.mu.Unlock()
 	s.publish()
-	return next
+	return next, a
 }
 
 // startTurnLocked marks a new turn as running; the caller holds s.mu and
@@ -2018,6 +2068,7 @@ func (s *session) exit(reason string, stderr []string) {
 	s.sum.State, s.sum.Waiting, s.sum.Since = Exited, "", time.Now()
 	s.sum.Reason, s.sum.Stderr = reason, stderr
 	s.giveBackQueuedLocked() // never lost: back to the composer
+	s.dropAsksLocked()
 	s.sendNow = false
 	if reason == ReasonLogin {
 		s.sum.Login = s.def.Login

@@ -72,6 +72,8 @@ type newSession struct {
 	Autopilot bool `json:"-"`
 	// Only Ask the Agent to fix starts a Session in an Agent worktree (#645).
 	InAgentWorktree bool `json:"-"`
+	// Notice is fh's own, for Start as new Session (#577); a tab can't send one.
+	Notice string `json:"-"`
 }
 
 func registerSessionRoutes(srv *server.Server, d sessionDeps) {
@@ -163,11 +165,13 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 	// A button on the refused message (#574), one of RefusedAction:
 	// "dismiss" returns its text for the composer; "start-new-session"
 	// answers 201 with the new Session, like POST /api/sessions;
-	// "do-it-here" answers 202.
+	// "do-it-here" answers 202. "withContext" on "start-new-session" runs the
+	// old Session's note turn first and answers once it has ended (#577).
 	srv.Handle("POST /api/sessions/{id}/refused", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			ID     string        `json:"id"`
-			Action RefusedAction `json:"action"`
+			ID          string        `json:"id"`
+			Action      RefusedAction `json:"action"`
+			WithContext bool          `json:"withContext"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeSessionError(w, errRefusedAction)
@@ -177,7 +181,7 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 			server.WriteError(w, http.StatusConflict, errUpdating.Error())
 			return
 		}
-		text, started, err := d.scopes.act(r.PathValue("id"), req.ID, req.Action)
+		text, started, err := d.scopes.act(r.PathValue("id"), req.ID, req.Action, req.WithContext)
 		switch {
 		case err != nil:
 			writeSessionError(w, err)
@@ -431,7 +435,7 @@ func writeSessionError(w http.ResponseWriter, err error) {
 		errors.Is(err, session.ErrNotIdea), errors.Is(err, session.ErrIdeaLinked),
 		errors.Is(err, session.ErrHasFeature), errors.Is(err, session.ErrIsIdea),
 		errors.Is(err, session.ErrNotAttached), errors.Is(err, session.ErrStartedFrom), errors.Is(err, session.ErrNoRefused),
-		errors.Is(err, session.ErrNoAddition):
+		errors.Is(err, session.ErrNoAddition), errors.Is(err, session.ErrWritingNote):
 		server.WriteError(w, http.StatusConflict, err.Error())
 	default:
 		server.WriteError(w, http.StatusInternalServerError, err.Error())

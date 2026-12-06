@@ -150,14 +150,23 @@ var errRefusedAction = errors.New(`send {"id": "<the refused message's id>", "ac
 
 // act does what the user clicked on Session id's refused message refusedID
 // and records the click against the check. text is the message's text;
-// started is the new Session for Start as new Session. When sending or
-// starting fails, the refused message stays, so no text is lost.
-func (sc *scopes) act(id, refusedID string, action RefusedAction) (text string, started *session.Summary, err error) {
+// started is the new Session for Start as new Session. withContext asks the
+// old Session for a handoff note first (#577); act returns once the new
+// Session started. When sending or starting fails, the refused message
+// stays, so no text is lost.
+func (sc *scopes) act(id, refusedID string, action RefusedAction, withContext bool) (text string, started *session.Summary, err error) {
 	if action != RefusedDoItHere && action != RefusedDismiss && action != RefusedStartNewSession {
 		return "", nil, errRefusedAction
 	}
-	r, err := sc.sessions.TakeRefused(id, refusedID)
-	if err != nil {
+	var r session.Refused
+	var note handoff
+	if action == RefusedStartNewSession && withContext {
+		if r, err = sc.sessions.HoldRefused(id, refusedID); err != nil {
+			return "", nil, err
+		}
+		note = sc.handoffNote(id)
+		sc.sessions.TakeHeldRefused(id, refusedID)
+	} else if r, err = sc.sessions.TakeRefused(id, refusedID); err != nil {
 		return "", nil, err
 	}
 	button := scopecheck.Dismiss
@@ -171,7 +180,7 @@ func (sc *scopes) act(id, refusedID string, action RefusedAction) (text string, 
 		button = scopecheck.DoItHere
 		sc.widen(id, r.Text)
 	case RefusedStartNewSession:
-		sum, err := sc.startNew(id, r)
+		sum, err := sc.startNew(id, r, note)
 		if err != nil {
 			_ = sc.sessions.Refuse(id, r) // fails only for a Session closed meanwhile
 			return "", nil, err
@@ -187,13 +196,46 @@ func (sc *scopes) act(id, refusedID string, action RefusedAction) (text string, 
 }
 
 // startNew starts the Session for Start as new Session: in Session id's
-// Project, with its Agent, and refused message r as its first prompt.
-func (sc *scopes) startNew(id string, r session.Refused) (session.Summary, error) {
+// Project, with its Agent, and refused message r as its first prompt, after
+// note's text when there is one.
+func (sc *scopes) startNew(id string, r session.Refused, note handoff) (session.Summary, error) {
 	det, err := sc.sessions.Get(id)
 	if err != nil {
 		return session.Summary{}, err
 	}
-	return sc.start.StartLoose(det.Project, det.Agent, r.Text)
+	return sc.start.StartLoose(det.Project, det.Agent, starter.Loose{Message: r.Text, Note: note.text, Notice: note.missing})
+}
+
+// HandoffNotePrompt is the fixed prompt of the note turn (#577): fh sends
+// it to the old Session for Start as new Session with context. It names no
+// message, so it stays the same for every Session.
+const HandoffNotePrompt = "The user moves a piece of work out of this Session into a new Session, " +
+	"because it is outside this Session's Purpose. Write a short note for the Agent of the new Session: " +
+	"what it needs to know from this Session, such as decisions, file names, conventions and open questions. " +
+	"Answer with the note only, in a few lines, and change no files."
+
+// handoff is the old Session's handoff note: its text, or why it is
+// missing.
+type handoff struct {
+	text    string
+	missing string // the notice for the new Session; empty when there is a note
+}
+
+// handoffNote runs the note turn on Session id and waits for its end. The
+// turn goes through Ask, not the typed path, so the Scope check never sees
+// it.
+func (sc *scopes) handoffNote(id string) handoff {
+	text, err := sc.sessions.Ask(id, HandoffNotePrompt)
+	text = strings.TrimSpace(text)
+	switch {
+	case err != nil:
+		sc.log.Info("handoff note missing", "session", id, "err", err)
+		return handoff{missing: "No handoff note: the old Session's note turn did not finish (" + err.Error() +
+			"). This Session started with your message alone."}
+	case text == "":
+		return handoff{missing: "No handoff note: the old Session's Agent wrote none. This Session started with your message alone."}
+	}
+	return handoff{text: text}
 }
 
 // widen widens Session id's Purpose to cover text, which Do it here just

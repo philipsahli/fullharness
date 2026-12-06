@@ -13,7 +13,7 @@ Until now fh never stood between the user and the Agent: every message typed int
 - A message the check calls out is not sent and not queued. The Session keeps it as its Refused message, with the reason, until the user clicks **Do it here** (send it as typed, or queue it) or **Dismiss** (its text goes back to the composer).
 - Never checked:
   - a Session's first prompt, which includes a skill button's prompt;
-  - every prompt fh builds, such as Autopilot's and Ask the Agent to fix, which call the Session directly and never take the route above;
+  - every prompt fh builds, such as Autopilot's, Ask the Agent to fix, and the handoff note's prompt for Start as new Session with context (#577), which call the Session directly and never take the route above;
   - a slash command;
   - a message to a Session with no Purpose.
 - A broken check sends. A check that fails, runs out of time (30 s, `scopecheck.Timeout`) or answers unsure lets the message through with no notice. Only a definite out holds a message back.

@@ -2510,6 +2510,30 @@ button.rhead[aria-current="true"] {
   color: var(--muted);
   font-size: 13px;
 }
+/* "with context" (#577): ticked, the old Session writes a handoff note
+   before the new Session starts; .waitnote says fh waits for it. */
+.refused .withcontext {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.refused .waitnote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+/* A prompt fh sent on its own, such as the handoff note's (#577). */
+.msg.user.fromfh .from {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.7;
+  margin-bottom: 2px;
+}
 
 /* Roadmap (#214): every Project's open Features in Now, Next and Later, as
    the mockup's Roadmap screen draws them (.fhead, .pchip, .roadmap, .rcard). */

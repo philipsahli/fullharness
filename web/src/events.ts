@@ -96,8 +96,9 @@ export type SessionSummary = {
 };
 
 // Refused matches internal/session.Refused: id names the check that held
-// the message back, and goes with the button the user clicks.
-export type Refused = { id: string; text: string; reason: string };
+// the message back, and goes with the button the user clicks. writingNote is
+// set while fh waits for the old Session's handoff note (#577).
+export type Refused = { id: string; text: string; reason: string; writingNote?: boolean };
 
 // Command, Choice, ConfigOption and Usage match internal/session and
 // internal/acp.
@@ -171,7 +172,9 @@ export type PermissionRequest = {
 export type InboxItem = { type: "permission" } & PermissionRequest;
 
 export type Item =
-  | { type: "user" | "agent" | "notice"; text: string }
+  // from is "fh" on a prompt fh sent on its own, such as the handoff note's.
+  | { type: "user"; text: string; from?: "fh" }
+  | { type: "agent" | "notice"; text: string }
   | { type: "tool"; tool: Tool }
   | { type: "permission"; permission: PermissionRequest };
 

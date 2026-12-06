@@ -66,6 +66,10 @@ _Avoid_: topic filter, drift check, guard
 A message the user typed that the Scope check called out. fh did not send it to the Agent and did not queue it; the Session keeps it, with the check's reason, and every tab shows it under the conversation until the user picks Start as new Session, which starts a Loose Session in a new Worktree with it as the first prompt, Do it here, which sends it as typed (or queues it while a turn runs), or Dismiss, which puts its text back in the composer. A Session has at most one: a newer one puts the older one's text back in the composer. It is kept while fh runs, not across a restart. The button the user picks is recorded with the check.
 _Avoid_: rejected message, blocked message, unsent message
 
+**Handoff note**:
+A short note the old Session's Agent writes for the Agent of a new Session, when the user ticks "with context" before Start as new Session. fh asks for it in one extra turn of the old Session with a fixed prompt, after any running turn; the Scope check never sees that prompt. The new Session's first prompt is the note, then the Refused message. Without a note (the turn failed, was cancelled or gave no text) the new Session starts with the message alone and says so (#577).
+_Avoid_: summary, context dump
+
 **Permission request**:
 A call that an Agent asks the user about before it runs it. It waits in the Inbox, and the Session is Waiting until the user answers. A call that the Project's Allow list covers is not a Permission request: the Agent runs it without asking.
 _Avoid_: approval, permission prompt, confirmation
