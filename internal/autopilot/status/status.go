@@ -92,7 +92,8 @@ func Of(in Input) []Status {
 	last := map[string]autopilot.Event{}
 	var order []string
 	for _, e := range in.History {
-		if e.Project != in.Project {
+		// An Update branch leaves the Feature where it was.
+		if e.Project != in.Project || e.AsideFromSteps() {
 			continue
 		}
 		if _, ok := last[e.Feature]; !ok {

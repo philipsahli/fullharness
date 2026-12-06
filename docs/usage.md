@@ -387,6 +387,10 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
     - The item stays while the checks run again. **Merge** shows again once all of them passed.
     - When `gh` fails, fh shows its message unchanged.
     - The Worktree's branch is then behind its remote: the Agent pulls before its next push.
+    - Autopilot runs Update branch by itself on a PR from one of its own Sessions that is only behind `main`.
+    - Only behind means: its checks passed and it has no conflict.
+    - Autopilot waits with that while a turn runs in the PR's Session.
+    - Autopilot never updates a PR you opened by hand.
 - A PR that conflicts with `main`: the Inbox shows **Conflicts with main**, in place of Merge PR #N.
   - Every Open Ticket PR that conflicts gets the item, whatever its checks say. A Draft gets none.
   - **Ask the Agent to fix** is in the item, on the Ticket row and in the Session header.
@@ -412,7 +416,9 @@ A Stop point stays one across restarts. Closing the waiting Session hands the Pr
 
 Autopilot starts Claude Code; pick another Agent next to the Autopilot box. fh keeps what it started in `state.json`, so a restart doesn't start a step twice.
 
-fh also keeps a history per Feature in `state.json`: each skill Autopilot started, how each of its turns ended, each Stop point it reached, and each skill that failed to start. To read it, open `/api/autopilot?project=<path>` in the browser where fh runs (shortened here):
+fh also keeps a history per Feature in `state.json`: each skill Autopilot started, how each of its turns ended, each Stop point it reached, and each skill that failed to start. An Update branch that Autopilot ran is in it too, as `"kind": "update-branch"` with the PR's number.
+
+To read it, open `/api/autopilot?project=<path>` in the browser where fh runs (shortened here):
 
 ```json
 { "features": [ { "feature": "login", "events": [
