@@ -117,6 +117,23 @@ func TestTheClassifierAnswersInOutOrUnsureWithAReason(t *testing.T) {
 	}
 }
 
+func TestALongAgentMessageIsCutToItsEnd(t *testing.T) {
+	p := &fakeProvider{text: "in - answers the question"}
+	ch, _ := newChecker(t, p)
+	long := strings.Repeat("A long report line about the settings page. ", 500) + "Which colour for the toggle, blue or grey?"
+	in := message("grey")
+	in.LastAgentMessage = long
+	ch.Check(context.Background(), in)
+
+	if !strings.Contains(p.lastMessage, "Which colour for the toggle, blue or grey?") {
+		t.Errorf("the classifier read no question at the end of the Agent's message")
+	}
+	// The cap is 2 KiB; the scope, the message and the headings add little.
+	if len(p.lastMessage) > 3<<10 || len(p.lastMessage) >= len(long) {
+		t.Errorf("the classifier read %d bytes for a %d-byte Agent message, want it cut to about 2 KiB", len(p.lastMessage), len(long))
+	}
+}
+
 func TestAFailedCheckIsIn(t *testing.T) {
 	cases := map[string]*fakeProvider{
 		"the command fails":              {err: errors.New("claude: not logged in")},

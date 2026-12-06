@@ -116,10 +116,15 @@ func featureScope(sum session.Summary, board func(repo string) (tracker.Board, b
 	return s.String()
 }
 
-// lastAgentMessage is the context the Scope check gets: the text of the
-// conversation's last Agent message, so a reply to it reads as in.
+// lastAgentMessage is the context the Scope check gets, so a reply to the
+// Agent's question reads as in (#579): the last text the Agent wrote in its
+// last turn, that is after the last user message. Tool output sits in tool
+// items and is not part of it. A last turn without text gives none: an
+// earlier question was already answered by the message that started it.
+// scopecheck cuts the text to its size cap. After a restart the transcript
+// is what the Agent replayed on reopen, or empty.
 func lastAgentMessage(items []session.Item) string {
-	for i := len(items) - 1; i >= 0; i-- {
+	for i := len(items) - 1; i >= 0 && items[i].Type != "user"; i-- {
 		if items[i].Type == "agent" {
 			return items[i].Text
 		}

@@ -24,10 +24,11 @@ import (
 // "The user's new message:", so a marker in the Agent's last message
 // decides nothing. An "[out]" message is in once the scope names billing,
 // as a Purpose Do it here widened does (#575). Each call appends a line to
-// calls.
+// calls and its input to calls.in (see scopeInputs).
 func scopeArm(calls string) string {
 	return `  *"belongs to the work"*)
     echo x >>` + calls + `
+    printf '%s\n` + inputEnd + `\n' "$input" >>` + calls + `.in
     msg=$(printf '%s\n' "$input" | sed -n '/^The user.s new message:$/,$p')
     scope=$(printf '%s\n' "$input" | sed -n '/^Scope:$/,/^The agent.s last message:$/p')
     case "$msg" in
