@@ -137,6 +137,7 @@ When the Agent wants to edit a file or run a command, it asks first:
 - The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session:
   - Autopilot's Stop points.
   - A **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
+  - A **Conflicts with main** item for each Ticket PR that conflicts with `main`.
   - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
 - The Inbox count stays visible in the tab bar.
 - Answering in the Inbox or in the Session is the same answer; the request leaves both.
@@ -390,6 +391,18 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
     - Only behind means: its checks passed and it has no conflict.
     - Autopilot waits with that while a turn runs in the PR's Session.
     - Autopilot never updates a PR you opened by hand.
+- A PR that conflicts with `main`: the Inbox shows **Conflicts with main**, in place of Merge PR #N.
+  - Every Open Ticket PR that conflicts gets the item, whatever its checks say. A Draft gets none.
+  - **Ask the Agent to fix** is in the item, on the Ticket row and in the Session header.
+  - One click sends the turn. fh asks nothing first.
+  - It sends "Rebase onto main and resolve the conflicts" to the Session in the Worktree on the PR's branch, as a Queued message when the Agent works.
+  - When that Session has exited, fh starts a new Session in the same Worktree with the Project's Agent, then closes the old one.
+  - A Project that names no Agent gets Claude Code.
+  - When the PR's branch has no Worktree in fh, fh makes one first.
+  - fh runs no `git fetch`: a branch your repo doesn't have yet starts from the default base.
+  - While the Agent works, the item is gone and the Ticket row says **Agent fixing**.
+  - When the turn ends, fh reads the PR again. If it still conflicts, the item and the button are back.
+  - After a restart of fh, the item shows again, also for a PR you asked about before.
 - A Spec to close: the Inbox shows **Close Spec #N**. Autopilot never closes one.
   - Every open Spec whose Tickets are all closed gets the item, in every Project, also with Autopilot off.
   - A Spec with an open Ticket or with no Tickets gets none.

@@ -1,14 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import { AutopilotBadge } from "./Autopilot";
-import type { CloseSpecItem, MergeItem, PRItem, Project, SessionSummary } from "./events";
+import type {
+  CloseSpecItem,
+  ConflictItem,
+  MergeItem,
+  PRItem,
+  Project,
+  SessionSummary,
+} from "./events";
 import { LinkOrText } from "./LinkOrText";
-import { openMerge, UpdateBranch, useUpdateBranch } from "./Merge";
+import {
+  AskFix,
+  conflictPrompt,
+  openMerge,
+  UpdateBranch,
+  useAskFix,
+  useUpdateBranch,
+} from "./Merge";
 import { openCloseSpec, specName } from "./SpecDialog";
 
 // The Inbox items fh works out for Ticket PRs (#292) and for Specs (#298,
 // ADR-0016), as the mockup draws them. fh decides which PRs and Specs get
 // one (internal/app pr_items.go); this draws each, opens its dialog and
-// runs Update branch (#293).
+// runs Update branch (#293) and Ask the Agent to fix (#295).
 
 export function PRItems({
   items,
@@ -25,6 +39,9 @@ export function PRItems({
 }) {
   const projectName = (path: string) =>
     projects.find((p) => p.path === path)?.name ?? path.split("/").pop() ?? path;
+  // A Session the user closed can't be opened any more.
+  const opens = (id?: string) =>
+    id && sessions.some((s) => s.id === id) ? () => onOpen(id) : undefined;
   return (
     <>
       {items.map((it) =>
@@ -35,22 +52,116 @@ export function PRItems({
             project={projectName(it.project)}
             onOpenFeature={() => onOpenFeature(it.project, it.feature)}
           />
+        ) : it.kind === "conflict" ? (
+          <ConflictPR
+            key={`${it.project}\n${it.pr.number}`}
+            item={it}
+            project={projectName(it.project)}
+            onOpen={opens(it.session)}
+            onOpenFeature={() => onOpenFeature(it.project, it.feature)}
+          />
         ) : (
           <MergePR
             key={`${it.project}\n${it.pr.number}`}
             item={it}
             project={projectName(it.project)}
-            // A Session the user closed can't be opened any more.
-            onOpen={
-              it.session && sessions.some((s) => s.id === it.session)
-                ? () => onOpen(it.session ?? "")
-                : undefined
-            }
+            onOpen={opens(it.session)}
             onOpenFeature={() => onOpenFeature(it.project, it.feature)}
           />
         ),
       )}
     </>
+  );
+}
+
+// ConflictPR is one "Conflicts with main" item: the PR can't merge until
+// its branch is rebased. Ask the Agent to fix sends that turn to the PR's
+// Session, or starts one; fh takes the item out while the Agent works,
+// and for good once it reads the PR as no longer conflicting.
+function ConflictPR({
+  item,
+  project,
+  onOpen,
+  onOpenFeature,
+}: {
+  item: ConflictItem;
+  project: string;
+  onOpen?: () => void;
+  onOpenFeature: () => void;
+}) {
+  const n = item.pr.number;
+  const { asking, error, ask } = useAskFix(item.project, n);
+  return (
+    <div
+      className="ibox stop"
+      data-kind="conflict"
+      data-ap="waiting"
+      role="group"
+      aria-label={`Conflicts with main: PR #${n}, ${item.ticketTitle}`}
+    >
+      <div>
+        <div className="meta">
+          {item.autopilot ? (
+            <AutopilotBadge
+              status={{
+                project: item.project,
+                feature: item.feature,
+                kind: "waiting",
+                reason: "conflicts",
+              }}
+            />
+          ) : (
+            <span className="pill-hand" title="Not opened by Autopilot">
+              PR opened by hand
+            </span>
+          )}
+          <span>
+            {project} · {item.featureTitle} · #{item.ticket}
+          </span>
+          <button type="button" className="btn small" onClick={onOpenFeature}>
+            Open Feature
+          </button>
+          {onOpen && (
+            <button type="button" className="btn small" onClick={onOpen}>
+              Open Session
+            </button>
+          )}
+        </div>
+        <div className="kind">
+          <strong>Conflicts with main</strong>
+          <span className="mono">
+            <LinkOrText url={item.pr.url} title={`Pull request #${n} on GitHub`}>
+              PR #{n} ↗
+            </LinkOrText>
+          </span>
+          <span className="crumb">{item.ticketTitle}</span>
+        </div>
+        <div className="why">PR #{n} can&apos;t merge: it conflicts with main.</div>
+        <div className="prstrip">
+          <span className="goes2">
+            {item.starts ? (
+              <>
+                No Session runs in <span className="mono">{item.branch}</span>, so Ask the Agent to
+                fix starts a new one there with the Project&apos;s Agent, {item.starts}, and the
+                prompt
+              </>
+            ) : (
+              <>fh sends this to #{item.ticket}&apos;s Session as its next turn:</>
+            )}{" "}
+            <span className="mono">{conflictPrompt}</span>.
+          </span>
+          <BranchGraph branch={item.branch} state="dirty" />
+        </div>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <div className="acts">
+        <AskFix number={n} asking={asking} onClick={ask} />
+      </div>
+    </div>
   );
 }
 
@@ -361,12 +472,19 @@ function Ring({ done, of }: { done: number; of: number }) {
   );
 }
 
-const graphTone = { ready: "done", behind: "waiting", upd: "running", run: "running" } as const;
+const graphTone = {
+  ready: "done",
+  behind: "waiting",
+  upd: "running",
+  run: "running",
+  dirty: "failed",
+} as const;
 const graphLabel = {
   ready: "ready to merge into main",
   behind: "behind main",
   upd: "adding a merge commit",
   run: "merge commit · checks running",
+  dirty: "conflicts with main",
 } as const;
 
 // BranchGraph is the mockup's gitGraph: main below, the PR's branch above,
@@ -374,8 +492,9 @@ const graphLabel = {
 // into main, where the merge lands. behind: main's new commits pulse, and
 // a dotted line shows the merge commit Update branch adds. upd and run:
 // that merge commit, drawn in. GitHub doesn't say how many commits the
-// branch is behind, so the graph always draws three.
-function BranchGraph({ branch, state }: { branch: string; state: ItemState }) {
+// branch is behind, so the graph always draws three. dirty: the branch
+// runs into main and stops at a ✖.
+function BranchGraph({ branch, state }: { branch: string; state: ItemState | "dirty" }) {
   const label = graphLabel[state];
   const updated = state === "upd" || state === "run";
   return (
@@ -393,6 +512,13 @@ function BranchGraph({ branch, state }: { branch: string; state: ItemState }) {
           <path className="gg-go" d="M154 16 H170 C190 16 184 44 206 44" />
           <circle className="gg-halo" cx="206" cy="44" r="10" />
           <circle className="gg-tgt" cx="206" cy="44" r="4.5" />
+        </>
+      )}
+      {state === "dirty" && (
+        <>
+          <path className="gg-go" d="M154 16 H170 C190 16 184 44 206 44" />
+          <circle className="gg-halo" cx="206" cy="44" r="11" />
+          <path className="gg-x" d="M201 39 L211 49 M211 39 L201 49" />
         </>
       )}
       {state === "behind" && (
@@ -414,7 +540,7 @@ function BranchGraph({ branch, state }: { branch: string; state: ItemState }) {
       <circle className="gg-cm" cx="14" cy="44" r="4" />
       <circle className="gg-cm" cx="30" cy="44" r="4.5" />
       {state !== "ready" &&
-        [92, 120, 148].map((x) => (
+        (state === "dirty" ? [92, 120] : [92, 120, 148]).map((x) => (
           <circle
             key={x}
             className={state === "behind" ? "gg-new" : "gg-cm"}
