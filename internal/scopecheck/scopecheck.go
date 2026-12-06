@@ -16,10 +16,14 @@ import (
 	"github.com/philipsahli/fullharness/internal/classify"
 )
 
-// Timeout bounds one check. The user waits for it before the message goes
-// out, so it is far shorter than the turn-end classify.Timeout; a check
-// that runs out of time counts as in.
-const Timeout = 15 * time.Second
+// Timeout bounds one check; a check that runs out of time counts as in.
+// The user waits for it before the message goes out, so it is half the
+// turn-end classify.Timeout. Measured with make scope-replay on 2026-12-06
+// (default claude -p with Haiku, 2 runs of 50 messages, a busy machine):
+// median 5.5 and 6.5 s, 95th percentile 25.5 and 24.8 s, and 8 and 9 calls
+// over 15 s. 30 s is the 95th percentile rounded up, so about 1 check in 20
+// runs out of time and lets its message through (#572, comment on #510).
+const Timeout = 30 * time.Second
 
 // The verdicts of a check.
 const (
