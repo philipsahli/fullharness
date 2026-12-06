@@ -315,8 +315,8 @@ test("the Inbox has Merge PR #5 for a green PR; its Merge merges it and the item
 
     await expect(dialog.getByRole("heading", { name: "Merged PR #5" })).toBeVisible();
     expect(fakeGhMerges(PATH).trim()).toBe("pr merge 5 --squash --match-head-commit c0ffee5");
-    // The item goes while the dialog still says what happened.
-    await expect(item).toHaveCount(0);
+    // The item stays, marked, while the dialog still says what happened (#426).
+    await expect(item.locator(".resolved")).toHaveText("Merged");
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(page.getByRole("region", { name: "Inbox" })).toContainText(
       "Nothing is waiting for your answer.",

@@ -43,8 +43,13 @@ test("Approve spec in the Inbox starts /to-tickets at once", async ({ page }) =>
 
     await item.getByRole("button", { name: "Approve" }).click();
 
-    await expect(item).toHaveCount(0);
+    await expect(item.locator(".resolved")).toHaveText("Approved");
     await expect(inboxTab).toContainText("0");
+    // It stays, marked, until the user leaves the Inbox; then it is a line
+    // under Just now (#426).
+    await page.getByRole("tab", { name: "Sessions" }).click();
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+    await expect(item).toHaveCount(0);
     const row = inbox.locator(".jn");
     await expect(row).toContainText("Approved Search");
     await expect(row).toContainText("ready-for-agent set · Autopilot stepped shop now");
@@ -135,7 +140,11 @@ test("Reject a Spec with a note revises it and brings it back to Approve spec", 
     await item.getByLabel(/^Why reject\?/).fill("Split the index work into its own story.");
     await send.click();
 
-    await expect(item).toHaveCount(0);
+    await expect(item.locator(".resolved")).toHaveText("Rejected");
+    // It stays, marked, until the user leaves the Inbox; then it is a line
+    // under Just now (#426).
+    await page.getByRole("tab", { name: "Sessions" }).click();
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
     const row = inbox.locator(".jn");
     await expect(row).toContainText("Rejected Search");
     await expect(row.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(

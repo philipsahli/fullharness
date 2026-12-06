@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { command, get } from "./api";
 import { BusyButton, useBusy } from "./Busy";
-import { AutopilotBadge, AutopilotLive } from "./Autopilot";
+import { Acts, useAnswered, type Answering } from "./Answered";
+import { AutopilotBadge } from "./Autopilot";
 import type { AutopilotStatus, SessionSummary } from "./events";
 import { ScreenshotReview, awaitingScreens } from "./ScreenshotReview";
 
@@ -37,18 +38,9 @@ export function awaitingUser(statuses: AutopilotStatus[]): AutopilotStatus[] {
   ];
 }
 
-// What the user did just now, under the items: the row keeps the Feature's
-// live Autopilot status, so the user sees it move on.
-type Done = {
-  key: string;
-  project: string;
-  feature: string;
-  text: string;
-  what: string;
-  mark?: string;
-};
-
 const keyOf = (s: { project: string; feature: string }) => `${s.project}\n${s.feature}`;
+// itemKey tells the Stop point items apart, also two of one Feature.
+const itemKey = (s: AutopilotStatus) => `${s.reason}\n${keyOf(s)}\n${s.ticket ?? ""}`;
 
 export function StopPoints({
   statuses,
@@ -59,12 +51,11 @@ export function StopPoints({
   sessions: SessionSummary[];
   onOpen: (session: string) => void;
 }) {
-  const waiting = awaitingApproval(statuses);
-  const screens = awaitingScreens(statuses);
-  const stuck = stuckAfterRework(statuses);
   const [names, setNames] = useState<RoadmapData>();
-  const [done, setDone] = useState<Done[]>([]);
-  const want = awaitingUser(statuses).map(keyOf).join("|");
+  const waiting = awaitingUser(statuses);
+  // An answered item stays in place until the user leaves the Inbox (#426).
+  const { shown, answering } = useAnswered(waiting, itemKey);
+  const want = waiting.map(keyOf).join("|");
   // Read the names again whenever another Feature starts to wait.
   useEffect(() => {
     if (!want) return;
@@ -77,118 +68,53 @@ export function StopPoints({
     names?.features.find((f) => f.project === s.project && f.id === s.feature);
   const projectName = (path: string) =>
     names?.projects.find((p) => p.path === path)?.name ?? path.split("/").pop() ?? path;
-  const statusOf = (d: Done) => statuses.find((s) => keyOf(s) === d.key);
+  // An answered item shows its Feature's live Autopilot status, so the user
+  // sees it move on; a waiting one shows its own.
+  const live = (s: AutopilotStatus) => statuses.find((x) => keyOf(x) === keyOf(s)) ?? s;
 
-  if (awaitingUser(statuses).length === 0 && done.length === 0) return null;
   return (
     <>
-      {waiting.map((s) => {
+      {shown.map(({ key, item: s }) => {
         const f = feature(s);
+        if (s.reason === "spec-approval")
+          return (
+            <ApproveSpec
+              key={key}
+              status={s}
+              title={f?.title ?? s.feature}
+              specRef={f?.ref ?? s.feature}
+              url={f?.url}
+              project={projectName(s.project)}
+              live={live(s)}
+              answering={answering(key)}
+            />
+          );
+        if (s.reason === "screenshot-review")
+          return (
+            <ScreenshotReview
+              key={key}
+              status={s}
+              title={f?.title ?? s.feature}
+              project={projectName(s.project)}
+              live={live(s)}
+              answering={answering(key)}
+            />
+          );
         return (
-          <ApproveSpec
-            key={keyOf(s)}
+          <StuckAfterRework
+            key={key}
             status={s}
             title={f?.title ?? s.feature}
-            specRef={f?.ref ?? s.feature}
-            url={f?.url}
             project={projectName(s.project)}
-            onApproved={() =>
-              setDone((d) => [
-                {
-                  key: keyOf(s),
-                  project: s.project,
-                  feature: s.feature,
-                  text: `Approved ${f?.title ?? s.feature}`,
-                  what: `ready-for-agent set · Autopilot stepped ${projectName(s.project)} now`,
-                },
-                ...d.filter((x) => x.key !== keyOf(s)),
-              ])
-            }
-            onRejected={() =>
-              setDone((d) => [
-                {
-                  key: keyOf(s),
-                  project: s.project,
-                  feature: s.feature,
-                  mark: "↩",
-                  text: `Rejected ${f?.title ?? s.feature}`,
-                  what: `note added to ${f?.ref ?? s.feature} · Autopilot revises it with /to-spec`,
-                },
-                ...d.filter((x) => x.key !== keyOf(s)),
-              ])
+            // A Session the user closed can't be opened any more.
+            onOpen={
+              s.session && sessions.some((x) => x.id === s.session)
+                ? () => onOpen(s.session ?? "")
+                : undefined
             }
           />
         );
       })}
-      {screens.map((s) => {
-        const title = feature(s)?.title ?? s.feature;
-        return (
-          <ScreenshotReview
-            key={`${keyOf(s)}\n${s.ticket ?? ""}`}
-            status={s}
-            title={title}
-            project={projectName(s.project)}
-            onLooksGood={(pr) =>
-              setDone((d) => [
-                {
-                  key: keyOf(s),
-                  project: s.project,
-                  feature: s.feature,
-                  text: `Looks good: ${pr ? `PR #${pr}` : `#${s.ticket ?? ""}`}`,
-                  what: "Screen reviewed in fh, posted on the PR · now at merge",
-                },
-                ...d.filter((x) => x.key !== keyOf(s)),
-              ])
-            }
-            onRequestedChanges={(pr) =>
-              setDone((d) => [
-                {
-                  key: keyOf(s),
-                  project: s.project,
-                  feature: s.feature,
-                  mark: "↩",
-                  text: `Changes requested on ${pr ? `PR #${pr}` : `#${s.ticket ?? ""}`}`,
-                  what: `note posted on the PR · sent to #${s.ticket ?? ""}'s Session as its next turn`,
-                },
-                ...d.filter((x) => x.key !== keyOf(s)),
-              ])
-            }
-          />
-        );
-      })}
-      {stuck.map((s) => (
-        <StuckAfterRework
-          key={keyOf(s)}
-          status={s}
-          title={feature(s)?.title ?? s.feature}
-          project={projectName(s.project)}
-          // A Session the user closed can't be opened any more.
-          onOpen={
-            s.session && sessions.some((x) => x.id === s.session)
-              ? () => onOpen(s.session ?? "")
-              : undefined
-          }
-        />
-      ))}
-      {done.length > 0 && (
-        <div className="justnow">
-          <h3>Just now</h3>
-          {done.map((d) => {
-            const st = statusOf(d);
-            return (
-              <div key={d.key} className="jn">
-                <span className="ok" aria-hidden="true">
-                  {d.mark ?? "✓"}
-                </span>
-                <strong>{d.text}</strong>
-                <span className="what">{d.what}</span>
-                {st && <AutopilotBadge status={st} />}
-                {st && <AutopilotLive status={st} />}
-              </div>
-            );
-          })}
-        </div>
-      )}
     </>
   );
 }
@@ -201,50 +127,65 @@ function ApproveSpec(props: {
   specRef: string;
   url?: string;
   project: string;
-  onApproved: () => void;
-  onRejected: () => void;
+  live: AutopilotStatus; // the Feature's Autopilot status now
+  answering: Answering; // keeps the item in place once answered (#426)
 }) {
   const [busy, run] = useBusy();
   const [error, setError] = useState("");
   // note is the open Reject note box's text; undefined while it is closed.
   const [note, setNote] = useState<string>();
+  const feature = { project: props.status.project, feature: props.status.feature };
   const reject = async () => {
     const r = await run("reject", () =>
-      command("/api/autopilot/reject", {
-        project: props.status.project,
-        feature: props.status.feature,
-        note: note ?? "",
-      }),
+      props.answering.send(
+        "Rejected",
+        {
+          mark: "↩",
+          text: `Rejected ${props.title}`,
+          what: `note added to ${props.specRef} · Autopilot revises it with /to-spec`,
+          ...feature,
+        },
+        () =>
+          command("/api/autopilot/reject", {
+            project: props.status.project,
+            feature: props.status.feature,
+            note: note ?? "",
+          }),
+      ),
     );
-    if (!r) return;
-    setError(r.ok ? "" : r.error);
-    if (r.ok) {
-      setNote(undefined);
-      props.onRejected();
-    }
+    // The note stays, read-only, with the answered item: closing it would
+    // shrink the item and move the next one up under the pointer (#426).
+    if (r) setError(r.ok ? "" : r.error);
   };
   const approve = async () => {
     const r = await run("approve", () =>
-      command("/api/autopilot/approve", {
-        project: props.status.project,
-        feature: props.status.feature,
-      }),
+      props.answering.send(
+        "Approved",
+        {
+          mark: "✓",
+          text: `Approved ${props.title}`,
+          what: `ready-for-agent set · Autopilot stepped ${props.project} now`,
+          ...feature,
+        },
+        () =>
+          command("/api/autopilot/approve", {
+            project: props.status.project,
+            feature: props.status.feature,
+          }),
+      ),
     );
-    if (!r) return;
-    setError(r.ok ? "" : r.error);
-    // The item goes away by itself once fh's Autopilot status moves on.
-    if (r.ok) props.onApproved();
+    if (r) setError(r.ok ? "" : r.error);
   };
   return (
     <div
       className="ibox stop"
-      data-ap="waiting"
+      data-ap={props.live.kind}
       role="group"
       aria-label={`Approve spec: ${props.title}`}
     >
       <div>
         <div className="meta">
-          <AutopilotBadge status={props.status} />
+          <AutopilotBadge status={props.live} />
           <span>
             {props.project} · {props.title}
           </span>
@@ -277,6 +218,7 @@ function ApproveSpec(props: {
               value={note}
               placeholder="What the Spec gets wrong or leaves out"
               onChange={(e) => setNote(e.target.value)}
+              readOnly={!!props.answering.label}
               autoFocus
             />
             <span className="goes">
@@ -285,14 +227,19 @@ function ApproveSpec(props: {
               a new Approve spec item comes back here.
             </span>
             <div className="row">
-              <button type="button" className="btn" onClick={() => setNote(undefined)}>
+              <button
+                type="button"
+                className="btn"
+                disabled={!!props.answering.label}
+                onClick={() => setNote(undefined)}
+              >
                 Cancel
               </button>
               <BusyButton
                 className="btn primary"
                 busy={busy === "reject"}
                 during="Posting…"
-                disabled={busy !== "" || note.trim() === ""}
+                disabled={busy !== "" || note.trim() === "" || !!props.answering.label}
                 onClick={() => void reject()}
               >
                 Post and send
@@ -306,7 +253,7 @@ function ApproveSpec(props: {
           </p>
         )}
       </div>
-      <div className="acts">
+      <Acts label={props.answering.label}>
         <BusyButton
           className="btn primary"
           busy={busy === "approve"}
@@ -325,7 +272,7 @@ function ApproveSpec(props: {
         >
           Reject
         </button>
-      </div>
+      </Acts>
     </div>
   );
 }
