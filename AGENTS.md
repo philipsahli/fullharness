@@ -22,7 +22,10 @@ A PR that adds or changes a Go test also runs `make stress` before it is pushed,
 
 ## Allow list
 
-`.claude/settings.json` lists the calls that run without a Permission request: edits in the Worktree, reads, `make check|lint|test|stress|e2e|web-deps`, `go test|build|vet`, `npm run`, `scripts/wait-ci.sh`, `git add`, `git commit` (ADR 0025). Any other call waits until the user answers, which can be hours. Write a call plainly so that it matches: no variable in front (`FOO=1 make check`), no `git -C`. A chain passes only when every part is on the list.
+`.claude/settings.json` lists the calls that run without a Permission request (ADR 0025). Any other call waits until the user answers, which can be hours: the Session for #294 waited a night on one `cat > file <<EOF`.
+
+- **Change a file with the Edit or Write tool.** A shell call that writes a file (`cat >`, `sed -i`, a `python3` script) waits for the user.
+- **Run each command as its own call, written as on the list:** `make check`, `go test ./internal/app/`. A variable in front (`FOO=1 make check`), `git -C`, a pipe or a chain can make the call wait; a chain passes only when every part is on the list.
 
 ## UI changes
 
