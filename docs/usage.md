@@ -406,7 +406,8 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - For a PR from one of its own Sessions, Autopilot sends that turn by itself, in a Feature in Now.
     - It does so after the Ticket's review, when no turn of the Ticket runs.
     - A turn that ends with the PR still conflicting is a failed try.
-    - After 2 failed tries Autopilot stops: the Feature waits at **Conflicts with main**, and the item shows only then.
+    - After 2 failed tries Autopilot stops: the Feature waits at **Conflicts with main**, and the item shows.
+    - The item also shows when Autopilot can't send its next try: another Ticket holds the Project, the Session exited mid-turn, or the turn failed to start.
     - **Ask the Agent to fix** there is your turn. If the PR still conflicts after it, the item is back.
     - Once the PR no longer conflicts, it is back at Merge PR #N. A later conflict gets 2 new tries.
     - Autopilot sends no such turn for a PR you opened by hand.

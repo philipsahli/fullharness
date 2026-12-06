@@ -72,6 +72,14 @@ func (c *conflictFixes) drop(pr prFix) {
 	delete(c.all, pr)
 }
 
+// open reports whether an ask of pr is still open (conflictFix.open).
+func (c *conflictFixes) open(pr prFix, sessions []session.Summary) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fix, ok := c.all[pr]
+	return ok && fix.open(sessions)
+}
+
 // open: the turn is still being sent, or its Session still works on it.
 func (f *conflictFix) open(sessions []session.Summary) bool {
 	if f.session == "" {
@@ -242,43 +250,41 @@ func (m merger) askFix(p project.Project, pr tracker.PR, byAutopilot bool) (id s
 	return sum.ID, true, nil
 }
 
-// autopilotAsksFirst reports whether Autopilot sends the rebase turns for
-// pr, the PR of f's Ticket t, before the user gets the item: the PR is
-// Autopilot's own, in a Feature in Now of a Project with Autopilot on,
-// and doesn't wait at the Stop point after Autopilot's tries (#296).
+// autopilotAsksFirst reports whether Autopilot sends the next rebase turn
+// for pr, the PR of f's Ticket t, before the user gets the item: the PR
+// is Autopilot's own, in a Feature in Now of a Project with Autopilot on,
+// and Autopilot is about to send that turn (FixesConflictNext) (#296).
 func (m merger) autopilotAsksFirst(p project.Project, f tracker.Feature, t tracker.Ticket, pr tracker.PR, sessions []session.Summary) bool {
-	if !p.Autopilot || f.Roadmap != tracker.RoadmapNow || !m.ownPR(p.Path, f.ID, t.Number, pr, sessions) {
-		return false
-	}
-	_, waits := m.pilot.ConflictStop(p.Path, f.ID, t.Number)
-	return !waits
+	return p.Autopilot && f.Roadmap == tracker.RoadmapNow && m.ownPR(p.Path, f.ID, t.Number, pr, sessions) &&
+		m.pilot.FixesConflictNext(p.Path, f.ID, t.Number, pr.Number)
 }
 
 // conflictOwn is autopilot.Deps.Conflict: how PR n of feature's Ticket
 // ticket stands to main, read again from gh, if the PR is Autopilot's
-// (ownPR). The ownership check reads the PRs and the board fh has, so a
-// PR that is not Autopilot's costs no gh call.
+// (ownPR) and no turn of Ask the Agent to fix runs for it. The ownership
+// check reads the PRs and the board fh has, so a PR that is not
+// Autopilot's costs no gh call.
 func (m merger) conflictOwn(ctx context.Context, sessions []session.Summary, repo, feature, ticket string, n int) (autopilot.ConflictState, error) {
 	known, ok := m.boards.prs(ctx, repo)
 	if !ok {
-		return autopilot.ConflictLeave, nil // gh can't be read now: the next look tries again
+		return autopilot.ConflictSkip, nil // gh can't be read now: the next look tries again
 	}
 	pr, ok := find(known, n)
-	if !ok || !m.ownPR(repo, feature, ticket, pr, sessions) {
-		return autopilot.ConflictLeave, nil
+	if !ok || !m.ownPR(repo, feature, ticket, pr, sessions) || m.fixes.open(prFix{Project: repo, Number: n}, sessions) {
+		return autopilot.ConflictSkip, nil
 	}
 	prs, err := tracker.FetchPRs(ctx, repo)
 	if err != nil {
-		return autopilot.ConflictLeave, err
+		return autopilot.ConflictSkip, err
 	}
 	pr, ok = find(prs, n)
 	switch {
 	case !ok || pr.Record().State != tracker.PROpen:
 		return autopilot.ConflictGone, nil
-	case pr.MergeStateStatus == "DIRTY":
+	case pr.Record().Merge == tracker.MergeDirty:
 		return autopilot.ConflictStays, nil
-	case pr.MergeStateStatus == "UNKNOWN":
-		return autopilot.ConflictLeave, nil
+	case pr.MergeStateStatus == "UNKNOWN": // GitHub works it out after a push
+		return autopilot.ConflictSkip, nil
 	}
 	return autopilot.ConflictGone, nil
 }
@@ -290,7 +296,7 @@ func (m merger) fixOwn(ctx context.Context, repo string, n int) (string, error) 
 	if !ok {
 		return "", errors.New("no such Project")
 	}
-	prs, _ := m.boards.prs(ctx, repo)
+	prs, _ := m.boards.prs(ctx, repo) // conflictOwn read them just now; unread, find fails below
 	pr, ok := find(prs, n)
 	if !ok {
 		return "", errors.New("no PR #" + strconv.Itoa(n))

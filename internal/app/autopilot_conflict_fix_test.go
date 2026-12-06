@@ -31,14 +31,24 @@ type ownedConflict struct {
 // done. A rebase turn runs until openRebase.
 func ownConflict(t *testing.T) ownedConflict {
 	t.Helper()
+	return ownConflictWith(t, nil)
+}
+
+// ownConflictWith is ownConflict; a rebase turn runs rebase instead, if
+// given.
+func ownConflictWith(t *testing.T, rebase []any) ownedConflict {
+	t.Helper()
 	g := newFakeGh(t, nowIssues, nil, true)
 	g.setPRView(5, []string{"internal/app/app.go"}, "")
 	// The implement turn holds until the PR is set, as when the skill opens it.
 	gate, openGate := turnGate(t)
 	rebaseGate, openRebase := turnGate(t)
+	if rebase == nil {
+		rebase = []any{map[string]any{"waitFile": rebaseGate}, map[string]any{"say": "Rebased."}}
+	}
 	f := startAutopilotFh(t, script{
 		"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Opened PR #5."}},
-		"prompts": map[string]any{rebasePrompt: []any{map[string]any{"waitFile": rebaseGate}, map[string]any{"say": "Rebased."}}},
+		"prompts": map[string]any{rebasePrompt: rebase},
 	}, "done")
 	c := f.authorisedClient()
 	repo := githubRepo(t)
@@ -209,19 +219,46 @@ func TestAskTheAgentToFixAtAutopilotsStopPointIsTheUsersAnswer(t *testing.T) {
 		t.Fatalf("ask: status %d (%v), want 202 for Autopilot's Session", status, body)
 	}
 	// The click is recorded as the user's. Its turn ends with the PR still
-	// conflicting, so the PR is back at the Stop point once that turn's
-	// verdict is in, with no new try of Autopilot's.
+	// conflicting, so the PR is back at the Stop point once the turn is
+	// over, with no new try of Autopilot's. The turn's verdict and the Stop
+	// point come in either order: the classifier answers on its own time.
 	events := eventsOf(t, f.waitEvents(c, repo, "10", 13), "10", "kind", "answer", "reason", "verdict", "round")
-	want := []map[string]any{
-		{"kind": "user", "answer": "ask-fix"},
-		{"kind": "classified", "verdict": "done", "round": float64(2)},
-		{"kind": "stop", "reason": "conflicts"},
-	}
-	if got := tail(events, 3); !reflect.DeepEqual(got, want) {
-		t.Errorf("events end\n%v\nwant\n%v", got, want)
+	user := map[string]any{"kind": "user", "answer": "ask-fix"}
+	verdict := map[string]any{"kind": "classified", "verdict": "done", "round": float64(2)}
+	stop := map[string]any{"kind": "stop", "reason": "conflicts"}
+	got := tail(events, 3)
+	if !reflect.DeepEqual(got, []map[string]any{user, verdict, stop}) && !reflect.DeepEqual(got, []map[string]any{user, stop, verdict}) {
+		t.Errorf("events end\n%v\nwant\n%v\nthen, in either order,\n%v\n%v", got, user, verdict, stop)
 	}
 	if n := f.rebaseTurns(c, o.session); n != 3 {
 		t.Errorf("%d rebase turns, want 3: Autopilot's two and the user's", n)
 	}
 	f.waitStatus(c, "waiting", "conflicts")
+}
+
+func TestAConflictWhoseRebaseSessionExitedShowsTheItemAndTheClickComesBack(t *testing.T) {
+	t.Parallel()
+	// Every rebase turn's Agent exits before the turn ends.
+	o := ownConflictWith(t, []any{map[string]any{"exit": 3}})
+	f, c, repo := o.f, o.c, o.repo
+
+	// Autopilot's first try: the Session exits, the Project waits at
+	// "Session exited", and Autopilot can send no second try. The item
+	// shows so the user isn't left without a way forward.
+	f.waitStatus(c, "waiting", "exited")
+	it := f.waitConflictItems(c, 5)[5]
+	if it["starts"] != "Claude Code" {
+		t.Errorf("item %v, want Ask the Agent to fix to start a new Session", it)
+	}
+
+	// The click starts a new Session in the PR's Worktree. Its Agent exits
+	// too, the PR still conflicts, and the item is back for the next click.
+	status, body := f.askFix(c, repo, 5)
+	if status != http.StatusAccepted || body["started"] != true {
+		t.Fatalf("ask: status %d (%v), want 202 with a Session started", status, body)
+	}
+	if got := f.waitFirstTurn(c, body["session"].(string)); got != rebasePrompt {
+		t.Errorf("the new Session's first turn is %q, want the rebase", got)
+	}
+	f.waitConflictItems(c, 5)
 }
