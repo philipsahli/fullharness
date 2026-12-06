@@ -101,7 +101,9 @@ func Of(in Input) Graph {
 	f, st := in.Feature, in.Status
 	var mine []autopilot.Event
 	for _, e := range in.History {
-		if e.Project == in.Project && e.Feature == f.ID {
+		// An Update branch draws no node, and a Stop point before it
+		// still waits.
+		if e.Project == in.Project && e.Feature == f.ID && !e.AsideFromSteps() {
 			mine = append(mine, e)
 		}
 	}

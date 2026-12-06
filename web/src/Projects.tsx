@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { command, get } from "./api";
+import { BusyButton, useBusy } from "./Busy";
 import {
   DEFAULT_UI_PATHS,
   type Project,
@@ -26,14 +27,17 @@ export function Projects({
   projects: Project[];
   sessions: SessionSummary[];
 }) {
+  const [busy, run] = useBusy();
   return (
     <section aria-label="Projects">
       <h3>
         <span>Projects</span>
+        {/* Pulses like the board's Refresh; useBusy drops a second click. */}
         <button
           type="button"
           className="btn small"
-          onClick={() => void command("/api/projects/refresh")}
+          aria-busy={busy !== ""}
+          onClick={() => void run("refresh", () => command("/api/projects/refresh"))}
           title="Re-read every Worktree from git"
         >
           Refresh
@@ -52,9 +56,10 @@ export function Projects({
 
 function ProjectItem({ project, sessions }: { project: Project; sessions: SessionSummary[] }) {
   const [error, setError] = useState("");
+  const [busy, run] = useBusy();
   const remove = async () => {
-    const r = await command("/api/projects/remove", { path: project.path });
-    setError(r.ok ? "" : r.error);
+    const r = await run("remove", () => command("/api/projects/remove", { path: project.path }));
+    if (r) setError(r.ok ? "" : r.error);
   };
   const setAutopilot = async (on: boolean, agent = project.agent) => {
     const r = await command("/api/projects/autopilot", { path: project.path, on, agent });
@@ -66,15 +71,16 @@ function ProjectItem({ project, sessions }: { project: Project; sessions: Sessio
         <LinkOrText url={project.url} title={project.path}>
           {project.name}
         </LinkOrText>
-        <button
-          type="button"
+        <BusyButton
           className="btn small"
+          busy={busy === "remove"}
+          during="Removing…"
           onClick={() => void remove()}
           aria-label={`Remove ${project.name}`}
           title="Remove from fh; the folder on disk stays"
         >
           Remove
-        </button>
+        </BusyButton>
       </div>
       {!project.missing && (
         <div className="autopilot">
@@ -273,6 +279,9 @@ function RemoveWorktree({
   const name = wt.branch || wt.path;
   const state = mergeNote(wt);
   const [ask, confirmDialog] = useConfirm();
+  // Two waits, one each side of the question: fh reads git for the probe,
+  // and again around git worktree remove.
+  const [busy, run] = useBusy();
   const remove = async () => {
     // The button stays focusable when refused, so the reason is reachable
     // by keyboard and screen reader, not only as a hover tooltip.
@@ -282,7 +291,10 @@ function RemoveWorktree({
     }
     // Asking without confirm returns what removal would delete that git
     // doesn't track, for the question below.
-    const probe = await command("/api/worktrees/remove", { project, path: wt.path });
+    const probe = await run("check", () =>
+      command("/api/worktrees/remove", { project, path: wt.path }),
+    );
+    if (!probe) return;
     const body = (probe.ok ? undefined : probe.body) as
       { confirm?: boolean; ignored?: string[] } | undefined;
     if (!probe.ok && !body?.confirm) {
@@ -307,14 +319,17 @@ function RemoveWorktree({
       danger: true,
     });
     if (!ok) return;
-    const r = await command("/api/worktrees/remove", { project, path: wt.path, confirm: true });
-    onError(r.ok ? "" : r.error);
+    const r = await run("remove", () =>
+      command("/api/worktrees/remove", { project, path: wt.path, confirm: true }),
+    );
+    if (r) onError(r.ok ? "" : r.error);
   };
   return (
     <>
-      <button
-        type="button"
+      <BusyButton
         className="btn small"
+        busy={busy !== ""}
+        during={busy === "check" ? "Checking…" : "Removing…"}
         aria-disabled={wt.removal !== ""}
         onClick={() => void remove()}
         aria-label={`Remove Worktree ${name}`}
@@ -325,7 +340,7 @@ function RemoveWorktree({
         }
       >
         Remove
-      </button>
+      </BusyButton>
       {confirmDialog}
     </>
   );
@@ -360,8 +375,11 @@ function AddProject() {
     setSuggestions((await get<Suggestion[]>("/api/projects/suggestions")) ?? []);
   };
 
+  // busy is the path being added: the Add button's, or one suggestion's.
+  const [busy, run] = useBusy();
   const add = async (p: string) => {
-    const r = await command("/api/projects", { path: p });
+    const r = await run(p, () => command("/api/projects", { path: p }));
+    if (!r) return;
     if (!r.ok) {
       setError(r.error);
       return;
@@ -395,10 +413,21 @@ function AddProject() {
         />
       </label>
       <div className="row">
-        <button className="btn small primary" type="submit">
+        <BusyButton
+          className="btn small primary"
+          type="submit"
+          busy={busy !== "" && busy === path.trim()}
+          during="Adding…"
+          disabled={busy !== ""}
+        >
           Add
-        </button>
-        <button className="btn small" type="button" onClick={() => setOpen(false)}>
+        </BusyButton>
+        <button
+          className="btn small"
+          type="button"
+          disabled={busy !== ""}
+          onClick={() => setOpen(false)}
+        >
           Cancel
         </button>
       </div>
@@ -413,14 +442,16 @@ function AddProject() {
           <ul className="suggest">
             {suggestions.map((s) => (
               <li key={s.path}>
-                <button
+                <BusyButton
                   className="btn small"
-                  type="button"
+                  busy={busy === s.path}
+                  during={s.name}
+                  disabled={busy !== ""}
                   onClick={() => void add(s.path)}
                   title={s.path}
                 >
                   {s.name}
-                </button>
+                </BusyButton>
               </li>
             ))}
           </ul>

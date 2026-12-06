@@ -1,11 +1,46 @@
 <title>fullharness UI</title>
+<!-- Map: each screen's draw function in this file, and the web/src file that builds it.
+     Search for "function <name>(" here. Keep it current when you add a screen or move one.
+       renderRail, awtRow, permCard ... Sessions.tsx (Session rail, Agent worktrees, permission card)
+       renderRail (Projects part) ...... Projects.tsx
+       renderSession, renderMsgs ....... Sessions.tsx (Session view, transcript, composer)
+       openNew, openStart, openTriage .. Sessions.tsx (New Session panel), Board.tsx (fills it)
+       renderFactory ................... Board.tsx
+       renderFeature ................... Feature.tsx (FeaturePage: its own screen, #509)
+       mergeAct ........................ Board.tsx (Ticket row actions)
+       apBadge, apStatus, apLegend ..... Autopilot.tsx
+       flowGraph, flowNodes, apPanel ... Flow.tsx
+       renderRoadmap ................... Roadmap.tsx
+       renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
+       prItem, checkChips, gitGraph, ring PRItems.tsx (Merge PR #N, with Update branch while the PR is behind; Close Spec #N)
+       mergeAct, mState, updateBranch .. Merge.tsx (MergeButton, UpdateBranch), PR.tsx (the behind main chip)
+       openShot ........................ ScreenshotReview.tsx (lightbox)
+       openMerge ....................... Merge.tsx
+       actDialog, drawAct .............. ActDialog.tsx (the frame of Merge, Close Spec and Reopen Spec)
+       openCloseSpec, openReopenSpec ... SpecDialog.tsx; their callouts in renderFeature are in Board.tsx (#297)
+       openPalette ..................... Switcher.tsx
+       confirmModal .................... Confirm.tsx
+       quitWarning ..................... Quit.tsx, Running.tsx
+       updateBanner, updateDialog ...... Update.tsx
+       openUiPaths ..................... Projects.tsx
+       showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
+       renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
+       busyThen ........................ Busy.tsx (a button while its command runs: Start Session, Close Session)
+     Not built in web/src yet: openReview (#331),
+     openCloseParent (#346), the Review of the Merge PR #N item (#331),
+     in the Merge PR #N item of a behind PR the sentence "Autopilot updates only its own PRs" (#294),
+     updateBranch's two toasts and mState's "updating" chip (the button says Updating… instead),
+     the Conflicts with main item (#295),
+     the Worktree panel in renderSession (#45, #452).
+     Colours and @keyframes in <style> are checked against web/src/styles.css by
+     scripts/mockup-drift.sh (make lint). -->
 <!-- The app's favicon (#250), linked from its source so the two can't drift. -->
 <link rel="icon" type="image/svg+xml" href="../../web/public/favicon.svg">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
-/* Layout: three-pane app shell: rail (Features with their Sessions, Loose Sessions, Projects), main (Software factory board / Feature page / Session / Roadmap / Inbox), detail (Worktree, only beside a Session). Stacks to one column on phones. */
+/* Layout: three-pane app shell: rail (Sessions grouped by Feature and Loose, Projects), main (Software factory board / Feature page / Session / Roadmap / Inbox), detail (Worktree, only beside a Session). Stacks to one column on phones. */
 :root {
   --bg: #f3f5f4;
   --surface: #ffffff;
@@ -200,6 +235,11 @@ tr:last-child td { border-bottom: 0; }
 .stage.shipped { color: var(--good); } .stage.review { color: var(--accent); } .stage.implementing { color: var(--working); background: var(--working-soft); }
 .stage.startable { color: var(--on-accent); background: var(--accent); }
 .empty-note { padding: 14px 18px; color: var(--muted); }
+/* An Address whose target is gone (#497): Missing.tsx, .mhead-empty in styles.css. */
+.mhead-empty { padding: 18px; }
+.mhead-empty h2 { font-family: var(--f-display); font-size: 19px; letter-spacing: -0.01em; margin: 0 0 6px; }
+.mhead-empty p { color: var(--muted); margin: 0 0 6px; }
+.mhead-empty a { color: var(--accent); }
 /* Needs triage (#180): the Untriaged issues, at the top of the Idea column. */
 .triage { border: 1px dashed var(--line); background: var(--surface); border-radius: 8px; padding: 7px 9px; display: grid; gap: 6px; }
 .triage-head { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--fg); text-align: left; cursor: pointer; }
@@ -336,6 +376,11 @@ tr:last-child td { border-bottom: 0; }
 .rfeat:hover { background: var(--sunken); }
 .rfeat[aria-current="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
 .rfeat small { font-weight: 500; color: var(--muted); font-size: 11px; }
+.rfeat small { flex: none; }
+.rfeat span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rgroup + .rgroup { margin-top: 2px; }
+div.rfeat:hover { background: transparent; } /* Loose has no page to open */
+#rfeats { margin-top: 8px; }
 .slist .srow { padding-left: 18px; }
 .slist.loose .srow { padding-left: 8px; }
 .srow.child { padding-left: 34px; }
@@ -344,14 +389,25 @@ tr:last-child td { border-bottom: 0; }
 .banner { display: flex; gap: 10px; align-items: center; padding: 7px 14px; font-size: 13px; background: var(--waiting-soft); color: var(--waiting); border-bottom: 1px solid var(--line); }
 .banner .btn { margin-left: auto; }
 /* The Update notice (#390): one line in the accent tint, quieter than the connection banner, because nothing is wrong.
-   Skip this version is the one button; Dismiss is the mark at the end. */
+   Update is the one primary button (#391); Skip this version is plain and Dismiss is the mark at the end. */
 .banner.update { gap: 8px; padding: 6px 10px 6px 16px; background: var(--accent-soft); color: var(--fg); animation: update-in .24s ease-out; }
 .banner.update p { margin: 0 auto 0 0; }
 .banner.update .btn { margin-left: 0; }
 .update-x { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 17px; line-height: 1; cursor: pointer; }
 .update-x:hover { background: var(--surface); color: var(--fg); }
+/* The link to the DMG looks like the button it stands in for. */
+.banner.update a.btn { text-decoration: none; }
+/* While fh waits until nothing runs, or brew runs: a ring that turns, the one moving thing in the banner. */
+.update-busy { flex: none; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: update-spin .9s linear infinite; }
+.update-busy.waiting { animation-duration: 2.4s; }
+/* A failed upgrade: the banner grows by brew's output and one line that says what to do. */
+.banner.update.failed { flex-wrap: wrap; padding-bottom: 10px; }
+.update-output { flex-basis: 100%; margin: 2px 6px 0 0; padding: 8px 11px; max-height: 168px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-family: var(--f-mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.update-hint { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12.5px; }
+.update-hint code { font-family: var(--f-mono); font-size: 12px; color: var(--fg); }
 @keyframes update-in { from { opacity: 0; transform: translateY(-4px); } }
-@media (prefers-reduced-motion: reduce) { .banner.update { animation: none; } }
+@keyframes update-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .banner.update, .update-busy { animation: none; } }
 .demo { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--fg); font: inherit; font-size: 12px; padding: 2px 6px; }
 
 /* Feature page */
@@ -419,6 +475,11 @@ td a:focus-visible, .ext:focus-visible { outline: 2px solid var(--accent); outli
 .skel { background: linear-gradient(90deg, var(--sunken), var(--bg), var(--sunken)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 8px; height: 64px; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+/* ADR 0015: the Refresh button pulses while a read runs; a failed read keeps the last read on screen under a note with its age. */
+.btn[aria-busy="true"] { border-color: var(--working); color: var(--working); animation: pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .btn[aria-busy="true"] { animation: none; } }
+.notice.bad { border-left: 3px solid var(--bad); }
+.notice.stale-note { margin: 12px 18px 0; }
 .errbox { margin: 18px; border: 1px solid var(--bad); border-radius: 10px; padding: 14px 16px; display: grid; gap: 8px; max-width: 64ch; }
 .errbox strong { color: var(--bad); }
 .errbox pre { margin: 0; font-family: var(--f-mono); font-size: 12px; color: var(--muted); white-space: pre-wrap; }
@@ -700,7 +761,7 @@ svg.spawn { width: 250px; max-width: 100%; height: auto; flex: none; overflow: v
 .ap-head .ap-note { flex-basis: 100%; font-size: 12.5px; }
 .ap-head .ap-offcta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
-/* flow graph: Stages on a main line, each Ticket's Worktree branches off and merges back. One SVG, scaled by its viewBox, so the Loop view (#114) can draw it full-screen. */
+/* flow graph: Stages on a main line, each Ticket's Worktree branches off and merges back. One SVG, scaled by its viewBox; the Loop view (#114) draws the same one for every Feature in Now. */
 .flow-wrap { overflow-x: auto; padding: 4px 6px 2px; }
 svg.flow { display: block; width: 100%; min-width: 700px; height: auto; font-family: var(--f-body); }
 svg.flow .fl-bridge { fill: none; stroke: var(--surface); stroke-width: 8; }
@@ -733,6 +794,19 @@ svg.flow text.glyph { font-size: 12px; font-weight: 700; fill: var(--c); }
 .flow-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 14px 12px; font-size: 11.5px; color: var(--muted); }
 .flow-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .flow-legend svg { width: 14px; height: 14px; }
+/* Loop view (#114): the turn-end classifier's totals, then per Project its Autopilot switch and the flow graph of each Feature in Now. */
+.loop-view { display: grid; gap: 14px; padding: 16px 18px 24px; }
+.loop-classifier { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 12.5px; }
+.loop-classifier .bd { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.loop-classifier b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.loop-classifier .mono { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.loop-project { display: grid; gap: 8px; min-width: 0; }
+.loop-project > h3 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.loop-project .apsw { margin-right: 0; }
+.loop-feature { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; }
+.loop-feature header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px 2px; }
+.loop-feature .ref { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); }
+.loop-view > .flow-legend { padding: 0 2px; }
 
 @keyframes ap-spin { to { --ap-angle: 360deg; } }
 @keyframes ap-ring { from { transform: scale(1); opacity: .8; } to { transform: scale(3.2); opacity: 0; } }
@@ -1076,7 +1150,7 @@ button.rv-chip:hover { box-shadow: inset 0 0 0 1px var(--c), 0 0 12px -2px var(-
 
 <p class="mock-note"><strong>fullharness (fh) — design mockup, factory first.</strong> <span>All Projects, Sessions and issues are example data. Start on the Software factory board, open a Feature to follow each Ticket from Session to PR, checks and merge, then open a Session from the rail. Press ⌘K / Ctrl+K to jump.</span>
   <label>Show state <select class="demo" id="demo">
-    <option value="">Normal</option><option value="loading">Board loading</option><option value="error">Tracker read failed</option><option value="lost">Connection lost</option><option value="restarted">fh restarted</option><option value="apflow">Autopilot: play status changes</option><option value="rmfail">Roadmap: the next move fails</option><option value="nospecs">No Specs, 7 issues need triage</option><option value="sp-reject">Inbox: Reject a Spec, note open</option><option value="sp-changes">Inbox: Request changes, note open</option><option value="sp-shot">Inbox: a screenshot at full size</option><option value="sp-approved">Inbox: after Approve and Looks good</option><option value="sp-rejected">Inbox: after Reject and Request changes</option><option value="sp-back">Inbox: Screenshot review back with a new screenshot</option><option value="sp-paths">Projects: edit UI paths</option><option value="mg-update">Inbox: Update branch done, checks running</option><option value="mg-fixed">Inbox: after Ask the Agent to fix</option><option value="mg-row">Feature page: Update branch on a behind PR</option><option value="mg-closes">Merge dialog: Merging closes #10</option><option value="mg-also">Merge dialog: Also close #16</option><option value="mg-fail">Merge dialog: gh's error</option><option value="mg-ok">Merge dialog: merged, Close Session offered</option><option value="cs-dlg">Close Spec dialog</option><option value="cs-ok">Close Spec dialog: closed, retro started</option><option value="rs-dlg">Reopen Spec dialog</option><option value="rv-feature">Review: Feature page, Review in place of Implement spec</option><option value="rv-noskill">Review: no Agent has code-review, Review off</option><option value="rv-dlg">Review dialog: PR #21, queued to its Session</option><option value="rv-dlg-wt">Review dialog: PR #28, fh creates a Worktree</option><option value="rv-dlg-feat">Review dialog: the whole Feature, Spec #4</option><option value="rv-running">Findings card: Reviewing…</option><option value="rv-play">Findings card: play Reviewing… to findings</option><option value="rv-findings">Findings card: 3 findings, Post to PR</option><option value="rv-posted">Findings card: Posted</option><option value="rv-fixed">Findings card: after Ask the Agent to fix</option><option value="rv-stale">Findings card: Stale, Review again</option><option value="rv-nofile">Findings card: no findings file</option><option value="rv-spec">Findings card: Post to Spec on a Feature</option><option value="rv-session">Worktree panel: Review for the Session's PR</option><option value="rv-inbox">Inbox: Review on Merge PR #27 and #28</option><option value="rv-merge-none">Merge dialog: Review, No findings</option><option value="rv-merge-n">Merge dialog: Review, 3 findings</option><option value="rv-merge-not">Merge dialog: Review, Not reviewed</option><option value="rv-merge-stale">Merge dialog: Review, Stale</option><option value="ver-beta">Version: a beta release, at the foot of the rail</option><option value="ver-dev">Version: a source build</option>
+    <option value="">Normal</option><option value="loading">Board loading</option><option value="rm-loading">Roadmap loading</option><option value="reading">Board: Refresh pulses while a read runs</option><option value="stale">Board: read failed, last read 3 min ago</option><option value="rm-stale">Roadmap: read failed, last read 3 min ago</option><option value="error">Tracker read failed</option><option value="lost">Connection lost</option><option value="restarted">fh restarted</option><option value="apflow">Autopilot: play status changes</option><option value="rmfail">Roadmap: the next move fails</option><option value="nospecs">No Specs, 7 issues need triage</option><option value="sp-reject">Inbox: Reject a Spec, note open</option><option value="sp-changes">Inbox: Request changes, note open</option><option value="sp-shot">Inbox: a screenshot at full size</option><option value="sp-approved">Inbox: after Approve and Looks good</option><option value="sp-rejected">Inbox: after Reject and Request changes</option><option value="sp-back">Inbox: Screenshot review back with a new screenshot</option><option value="sp-paths">Projects: edit UI paths</option><option value="mg-update">Inbox: Update branch done, checks running</option><option value="mg-fixed">Inbox: after Ask the Agent to fix</option><option value="mg-row">Feature page: Update branch on a behind PR</option><option value="mg-closes">Merge dialog: Merging closes #10</option><option value="mg-also">Merge dialog: Also close #16</option><option value="mg-fail">Merge dialog: gh's error</option><option value="mg-ok">Merge dialog: merged, Close Session offered</option><option value="cs-dlg">Close Spec dialog</option><option value="cs-ok">Close Spec dialog: closed, retro started</option><option value="rs-dlg">Reopen Spec dialog</option><option value="rv-feature">Review: Feature page, Review in place of Implement spec</option><option value="rv-noskill">Review: no Agent has code-review, Review off</option><option value="rv-dlg">Review dialog: PR #21, queued to its Session</option><option value="rv-dlg-wt">Review dialog: PR #28, fh creates a Worktree</option><option value="rv-dlg-feat">Review dialog: the whole Feature, Spec #4</option><option value="rv-running">Findings card: Reviewing…</option><option value="rv-play">Findings card: play Reviewing… to findings</option><option value="rv-findings">Findings card: 3 findings, Post to PR</option><option value="rv-posted">Findings card: Posted</option><option value="rv-fixed">Findings card: after Ask the Agent to fix</option><option value="rv-stale">Findings card: Stale, Review again</option><option value="rv-nofile">Findings card: no findings file</option><option value="rv-spec">Findings card: Post to Spec on a Feature</option><option value="rv-session">Worktree panel: Review for the Session's PR</option><option value="rv-inbox">Inbox: Review on Merge PR #27 and #28</option><option value="rv-merge-none">Merge dialog: Review, No findings</option><option value="rv-merge-n">Merge dialog: Review, 3 findings</option><option value="rv-merge-not">Merge dialog: Review, Not reviewed</option><option value="rv-merge-stale">Merge dialog: Review, Stale</option><option value="ver-beta">Version: a beta release, at the foot of the rail</option><option value="ver-dev">Version: a source build</option>
   </select></label>
   <span class="browser-tab" id="browser-tab" title="The browser tab: the Waiting indicator and the Waiting count (#251). Answer a Waiting Session to see them change."><img id="browser-tab-icon" alt="" src="../../web/public/favicon.svg"><span id="browser-tab-title">fullharness</span></span></p>
 
@@ -1086,6 +1160,7 @@ button.rv-chip:hover { box-shadow: inset 0 0 0 1px var(--c), 0 0 12px -2px var(-
     <div class="tabs" role="tablist" aria-label="Views">
       <button class="tab" role="tab" id="tab-factory" data-view="factory" aria-selected="true">Software factory</button>
       <button class="tab" role="tab" id="tab-roadmap" data-view="roadmap" aria-selected="false">Roadmap</button>
+      <button class="tab" role="tab" id="tab-loop" data-view="loop" aria-selected="false">Loop</button>
       <button class="tab" role="tab" id="tab-inbox" data-view="inbox" aria-selected="false">Inbox <span class="count" id="inbox-count">2</span></button>
     </div>
     <button class="jump" id="jump-btn" type="button">Find a Session, Feature or number… <kbd>⌘K</kbd></button>
@@ -1095,13 +1170,9 @@ button.rv-chip:hover { box-shadow: inset 0 0 0 1px var(--c), 0 0 12px -2px var(-
   <div class="shell" id="shell" data-view="factory">
     <nav class="rail" aria-label="Features, Sessions and Projects">
       <section>
-        <h3><span>In progress</span><span id="sess-sum"></span></h3>
+        <h3><span>Sessions</span><span id="sess-sum"></span></h3>
+        <button class="addp" type="button" data-new="1" style="width:calc(100% - 16px)">+ New Session</button>
         <div id="rfeats"></div>
-      </section>
-      <section>
-        <h3><span>Loose Sessions</span></h3>
-        <ul class="slist loose" id="loose"></ul>
-        <button class="addp" type="button" data-new="1" style="width:calc(100% - 16px);margin-top:6px">+ New Session</button>
       </section>
       <section>
         <h3><span>Projects</span></h3>
@@ -1482,12 +1553,15 @@ function renderRail() {
   document.querySelector('link[rel="icon"]').setAttribute("href", icon);
   $("#browser-tab-title").textContent = title;
   $("#browser-tab-icon").setAttribute("src", icon);
-  const fids = [...new Set(sorted(sessions).filter(s => s.fid).map(s => s.fid))];
-  $("#rfeats").innerHTML = fids.map(fid => { const { pid, f } = feat(fid);
-    return `<div class="rgroup"><button class="rfeat" data-feat="${fid}" aria-current="${ui.view === "feature" && ui.feature === fid}">${esc(f.name)}<small>${proj(pid).name} · ${f.stage}</small></button>
-      <ul class="slist">${sTree(featSessions(fid))}</ul></div>`; }).join("");
-  const loose = sessions.filter(s => !s.fid);
-  $("#loose").innerHTML = loose.length ? sTree(loose) : `<li class="hint" style="padding:0 8px">None. Sessions started outside a Feature land here.</li>`;
+  // Rail groups (#509): one per Feature with a Session, and Loose for the Sessions without a Feature. A group ranks as its most urgent Session does, Loose like any other; a Feature with no Session has no group.
+  const count = list => `${list.length} ${list.length === 1 ? "Session" : "Sessions"} · ${list.filter(s => s.state === "waiting").length} waiting`;
+  const gkeys = [...new Set(sorted(sessions).map(s => s.fid || ""))];
+  $("#rfeats").innerHTML = gkeys.map(fid => {
+    const list = fid ? featSessions(fid) : sessions.filter(s => !s.fid);
+    if (!fid) return `<div class="rgroup"><div class="rfeat">Loose<small>${count(list)}</small></div><ul class="slist loose">${sTree(list)}</ul></div>`;
+    const { f } = feat(fid), num = /^Spec #\d+$/.test(f.ref) ? f.ref.slice(5) + " " : "";
+    return `<div class="rgroup"><button class="rfeat" data-feat="${fid}" aria-current="${ui.view === "feature" && ui.feature === fid}"><span>${num}${esc(f.name)}</span><small>${count(list)}</small></button>
+      <ul class="slist">${sTree(list)}</ul></div>`; }).join("");
   $("#ptree").innerHTML = projects.map(p => `
     <li class="proj"><div>${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.name}</a>` : p.name}${apSwitch(p)}<small>${p.tracker ?? "no tracker"}</small></div>${uiPathsLine(p)}
       <ul class="wts">${p.worktrees.filter(w => !w.in).map(w => {
@@ -1636,18 +1710,18 @@ function openTriage(pid, ref) {
       <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary">Start Session</button></div>
     </form></div></div>`;
   $("#triage-form").addEventListener("submit", e => {
-    e.preventDefault();
+    e.preventDefault(); busyThen(e.submitter ?? e.target.querySelector("[type=submit]"), "Starting…", () => {
     const agent = new FormData(e.target).get("agent"), id = "tr" + Date.now();
     sessions.push({ id, title: `Triage ${ref}`, project: pid, wt: main, agent, state: "starting", acp: "—", started: "just now",
       git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: $("#tr-prompt").value }] });
     closeOverlay(); toast(`Session started in ${main}`); go(id);
-  });
+  }); });
 }
 function renderFactory() {
   const p = proj(ui.factoryProject);
   const chips = projects.map(x => `<button class="pchip" data-fproj="${x.id}" aria-pressed="${x.id === p.id}">${x.name}<small>${x.tracker ?? "set up tracker"}</small></button>`).join("");
   const head = `<div class="fhead">${chips}<button class="btn" data-fileidea="1" style="margin-left:auto">File an Idea</button><button class="btn primary" data-grill="1" style="margin-left:0">Grill new idea</button></div>`;
-  if (ui.demo === "loading") return $("#main").innerHTML = head + `<div class="board-wrap"><div class="board">${STAGES.map(([st]) => `<div class="col"><h4><span>${st}</span></h4><div class="col-body"><div class="skel"></div></div></div>`).join("")}</div></div><p class="empty-note" role="status">Reading Issues from GitHub…</p>`;
+  if (ui.demo === "loading") return $("#main").innerHTML = head + `<div class="board-wrap"><div class="board">${STAGES.map(([st]) => `<div class="col"><h4><span>${st}</span></h4><div class="col-body"><div class="skel"></div></div></div>`).join("")}</div></div><p class="empty-note" role="status">Reading the Issue tracker…</p>`;
   if (ui.demo === "error") return $("#main").innerHTML = head + `<div class="errbox" role="alert"><strong>Couldn't read ${p.name}'s Issue tracker</strong>
     <pre>gh: HTTP 401: Bad credentials (https://api.github.com/graphql)</pre>
     <span>Log in again with <code>gh auth login</code> in a terminal, then retry. The board shows the last good read from 6 min ago until then.</span>
@@ -1668,7 +1742,10 @@ function renderFactory() {
     const empty = st === "Idea" ? `<p class="hint" style="margin:4px">No Ideas yet: start one with Grill new idea.</p>` : `<p class="hint" style="margin:4px">—</p>`;
     return `<div class="col"><h4><span>${st}</span><span class="skill">${skill}</span></h4><div class="col-body">${top + (fs.map(featCard).join("") || empty)}</div></div>`;
   }).join("");
-  $("#main").innerHTML = head + apLegend() + note + `<div class="board-wrap"><div class="board">${cols}</div></div><p class="empty-note">Open a Feature to follow each Ticket from Session to PR, checks and merge. Read 40 s ago · <button class="btn small" data-toast="Board read again">Refresh</button></p>`;
+  /* ADR 0015: the board from the last read stays on screen while a read runs (Refresh pulses) and after one fails (the note says how old it is). */
+  const reading = ui.demo === "reading", stale = ui.demo === "stale";
+  const staleNote = stale ? `<p class="notice bad stale-note">Couldn't read the board. Last read 3 min ago. fh tries again in a minute.</p>` : "";
+  $("#main").innerHTML = head + apLegend() + staleNote + note + `<div class="board-wrap"><div class="board">${cols}</div></div><p class="empty-note">Open a Feature to follow each Ticket from Session to PR, checks and merge. Read ${stale ? "3 min" : "40 s"} ago · <button class="btn small" aria-busy="${reading}" data-toast="Board read again">Refresh</button></p>`;
 }
 
 /* ---------- Feature page ---------- */
@@ -1683,7 +1760,7 @@ function prPart(pr) {
 function mState(pr) {
   if (pr.state !== "open") return "";
   if (pr.updating) return `<span class="mstate run">updating</span>`;
-  if (pr.merge === "behind") return `<span class="mstate behind">${pr.behind} behind main</span>`;
+  if (pr.merge === "behind") return `<span class="mstate behind">behind main</span>`; // gh says BEHIND, not by how many commits
   if (pr.merge === "dirty") return `<span class="mstate dirty">${pr.fixing ? "Agent fixing" : "conflicts with main"}</span>`;
   return "";
 }
@@ -1692,7 +1769,7 @@ function mergeAct(fid, t, pr, label = "Merge") {
   const key = `${fid}:${t.n}`;
   if (pr.merge === "dirty") return pr.fixing ? `<span class="chain">Agent fixing…</span>` : `<button class="btn small" data-askfix="${key}">Ask the Agent to fix</button>`;
   if (pr.updating) return `<button class="btn primary small busy" disabled><span class="bspin" aria-hidden="true"></span>Updating…</button>`;
-  if (pr.merge === "behind") return `<button class="btn primary small" data-update="${key}" title="${esc(pr.branch)} is ${pr.behind} commits behind main. Merge shows again once the new checks pass.">Update branch</button>`;
+  if (pr.merge === "behind") return `<button class="btn primary small" data-update="${key}" title="PR #${pr.n} is behind main. fh runs gh pr update-branch ${pr.n}, which adds a merge commit. Merge shows again once the new checks pass.">Update branch</button>`;
   if (pr.screens === "wait" || pr.screens === "changes") return `<span class="chain" title="Merge shows after Looks good">Screenshot review first</span>`;
   return `<button class="btn primary small${pr.fresh ? " spring" : ""}" data-merge="${key}">${label}</button>`;
 }
@@ -1705,7 +1782,7 @@ function ticketRow(fid, t) {
   const pid = feat(fid).pid, rk = pr && (pr.state === "open" || pr.state === "draft") ? rvKey(pid, pr.n) : null;
   if (t.startable) act = `<button class="btn primary small" data-start="${fid}:${t.n}">Start Session</button>`;
   else if (pr && pr.state === "open" && (pr.ci === "pass" || pr.updating)) act = mergeAct(fid, t, pr);
-  else if (pr && pr.state === "open" && pr.ci === "run" && pr.justUpdated) act = `<span class="chain">checks running · ${pr.runDone || 0} of 4</span>`;
+  else if (pr && pr.state === "open" && pr.ci === "run" && pr.justUpdated) act = `<span class="chain" title="fh updated PR #${pr.n}'s branch. Merge shows again once the new checks pass.">Branch updated · checks running</span>`;
   else if (pr && pr.state === "open" && pr.ci === "fail") act = `<button class="btn small" data-toast="Session started on ${pr.checks.split(" ")[0]} failure of PR #${pr.n}">Fix checks</button>`;
   else if (t.label === "needs-info" || t.label === "needs-triage") act = `<button class="btn small" data-ready="${fid}:${t.n}">Mark ready-for-agent</button>${t.readyErr ? `<div class="error" role="alert">${esc(t.readyErr)}</div>` : ""}`;
   if (rk) act = `${rvBtn(rk)} ${act}`;
@@ -1718,14 +1795,14 @@ function renderFeature() {
   const live = featSessions(f.id);
   let mainBtn;
   if (f.stage === "Idea") mainBtn = live.length ? `<button class="btn primary" data-open="${live[0].id}">Open grilling Session</button>` : `<button class="btn primary" data-grillidea="${f.id}">Grill</button>`;
-  else if (f.allClosed) mainBtn = `${rvBtn(rvFeatKey(pid, f), { label: "Review the Feature" })}<button class="btn primary" data-closespec="${f.id}">Close ${f.ref} → Shipped</button>`;
+  else if (f.allClosed) mainBtn = rvBtn(rvFeatKey(pid, f), { label: "Review the Feature" }); // Close Spec is the callout's button (#297)
   else if (f.stage === "Review" && f.tickets) mainBtn = rvBtn(rvFeatKey(pid, f), { primary: true }); // #326: Review in place of Implement spec
   else if (f.skill === "/implement-spec" && v === "Not ready") mainBtn = `<button class="btn primary" data-confirm="${f.id}">${f.next} · Not ready</button>`;
   else if (f.skill) mainBtn = `<button class="btn primary" data-toast="Session started: ${f.skill} for ${f.name}">${f.next}</button>`;
   else mainBtn = live[0] ? `<button class="btn primary" data-open="${live[0].id}">${f.next}</button>` : "";
   const callout = f.closedEarly ? `<div class="callout" style="border-color:var(--waiting);background:var(--waiting-soft)"><span><strong>${f.ref} is closed, but #${f.closedEarly} is still open.</strong> The Feature counts as Shipped. Reopen the Spec if #${f.closedEarly} is still wanted.</span><div class="acts"><button class="btn primary" data-reopenspec="${f.id}">Reopen ${f.ref}</button></div></div>`
-    : f.allClosed ? `<div class="callout"><span><strong>All Tickets are closed.</strong> Close ${f.ref} to mark this Feature Shipped. fh writes this to the tracker (ADR 0008).</span><div class="acts"><button class="btn primary" data-closespec="${f.id}">Close ${f.ref}</button></div></div>`
-    : f.stage === "Shipped" && !f.retroDone && AP[f.id] && AP[f.id].skill === "/retro" ? `<div class="callout" data-ap="running" style="border-color:var(--ap-running);background:var(--ap-running-tint)"><span><strong>Shipped.</strong> ${esc(f.name)} is in Now, so Autopilot started <b class="mono">/retro</b> as soon as you closed ${f.ref}. Its follow-ups come back here as Ideas.</span></div>`
+    : f.allClosed ? `<div class="callout"><span><strong>All Tickets are closed.</strong> Close ${f.ref} to mark this Feature Shipped. fh writes this to the tracker.</span><div class="acts"><button class="btn primary" data-closespec="${f.id}">Close ${f.ref}</button></div></div>`
+    : f.stage === "Shipped" && !f.retroDone && AP[f.id] && AP[f.id].skill === "/retro" ? `<div class="callout" data-ap="running" style="border-color:var(--ap-running);background:var(--ap-running-tint)"><span><strong>Shipped.</strong> Autopilot runs <b class="mono">/retro</b> for ${esc(f.name)}. Its follow-ups come back here as Ideas.</span></div>`
     : f.stage === "Shipped" && !f.retroDone ? `<div class="callout"><span><strong>Shipped.</strong> Run a Retro to capture what to change next. Its follow-ups come back here as Ideas.</span><div class="acts"><button class="btn primary" data-retro="${f.id}">Start Retro</button></div></div>`
     : f.suggest ? `<div class="callout"><span><strong>${f.suggest}.</strong> Link it to move this Idea on to Spec; fh closes ${f.ref} with “Continued in Spec #32”.</span><div class="acts"><button class="btn primary" data-toast="Spec #32 linked · ${f.ref} closed · ${esc(f.name)} moved to Spec">Link Spec #32</button></div></div>` : "";
   const tickets = f.tickets ? `<section class="card"><h3><span>Tickets · ${f.tickets.length}</span><span class="chain" style="text-transform:none;letter-spacing:0">Ticket → Session → PR → checks → review → merge</span></h3>
@@ -1739,7 +1816,7 @@ function renderFeature() {
   const doc = body ? `<section class="card"><h3><span>${f.spec ? "Spec" : "Idea"} · ${f.ref}</span><a class="ext" href="#">Open in ${p.tracker === "GitHub" ? "GitHub" : "editor"} ↗</a></h3><div style="padding:12px 14px">${md(body)}</div></section>` : "";
   const fups = f.followups ? `<section class="card"><h3><span>Retro follow-ups · ${f.followups.length}</span></h3><ul class="fups">${f.followups.map((x, i) => `<li><span>${esc(x.t)}</span>${x.filed ? `<span class="tag">Filed as ${x.filed}</span>` : `<button class="btn small" data-fileup="${f.id}:${i}">File as Idea</button>`}</li>`).join("")}</ul></section>` : "";
   $("#main").innerHTML = `<div class="fpage">
-    <span class="crumb"><button class="btn small" data-tabgo="factory">← Software factory</button> ${p.name}</span>
+    <span class="crumb"><button class="btn small" data-tabgo="factory">← Software factory</button> ${p.name} <button class="btn small" data-toast="Read the Issue tracker again">Refresh</button></span>
     <div class="fphead"><h2>${esc(f.name)}</h2>${f.file ? fileLink(pid, f.file, f.ref, "ext") : issueLink(pid, (f.ref.match(/#(\d+)/) || [])[1], f.ref, "ext")}<span class="stage ${f.stage.toLowerCase()}">${f.stage}</span>${rdBadge(f.id)}<div class="acts">${f.unapproved ? `<span class="lbl">${f.unapproved}</span><button class="btn small" data-readyspec="${f.id}">Mark ready-for-agent</button>` : ""}${mainBtn}</div>${f.stage === "Review" && f.tickets ? rvWhyLine(rvFeatKey(pid, f)) : ""}</div>
     ${stepper}${apPanel(pid, f)}${callout}${tickets}${rvSection(pid, f)}${fups}${checks}${doc}</div>`;
 }
@@ -1760,11 +1837,14 @@ function renderRoadmap() {
   const chips = `<button class="pchip" data-rmproj="" aria-pressed="${!filt}">All Projects</button>` +
     projects.filter(p => p.tracker).map(p => `<button class="pchip" data-rmproj="${p.id}" aria-pressed="${filt === p.id}">${p.name}<small>${p.tracker}</small></button>`).join("");
   $("#main").innerHTML = `<div class="mhead"><h2>Roadmap</h2><span class="crumb">Every Feature with a Spec, across all Projects. ← and → move a Feature to another Roadmap group and save it on the Spec at once: a roadmap:* label on GitHub, the Roadmap: line in spec.md on local markdown. Autopilot works only on Features in Now.</span></div>
-    <div class="fhead">${chips}</div>
+    ${ui.demo === "rm-stale" ? `<p class="notice bad stale-note">Couldn't read the Roadmap. Last read 3 min ago. fh tries again in a minute.</p>` : ""}
+    ${ui.demo === "rm-loading" ? "" : `<div class="fhead">${chips}</div>`}
     <div class="roadmap">${groups.map(([g, label, hint], gi) => {
+      /* ADR 0015: the first visit, before the first read arrives. */
+      if (ui.demo === "rm-loading") return `<section class="rcol" aria-label="${label}"><h4><span>${label}</span></h4><div class="rlist"><div class="skel"></div></div></section>`;
       const items = all[g].filter(([p]) => !filt || p === filt);
       return `<section class="rcol" data-group="${g}" aria-label="${label}"><h4><span>${label}${hint ? ` <small class="rhint">· ${hint}</small>` : ""}</span><span class="bd">${items.length}</span></h4><ol class="rlist">${items.map(([p, f, ng]) => rCard(p, f, g, gi, ng)).join("") || `<li class="rempty">No Features in ${label}</li>`}</ol></section>`;
-    }).join("")}</div>`;
+    }).join("")}</div>${ui.demo === "rm-loading" ? `<p class="empty-note" role="status">Reading every Project's Issue tracker…</p>` : ""}`;
   rmFlip();
 }
 function rCard(pid, fid, g, gi, nogroup) {
@@ -1807,6 +1887,25 @@ function moveFeature(key, toGroup) {
   toast(`${f.name} moved to ${GROUP_LABEL[toGroup]} · ${local ? `Roadmap: ${toGroup} written to spec.md` : `roadmap:${toGroup} set on ${f.ref}`}${toGroup === "now" && !AP_ON[pid] ? ` · Autopilot is off for ${proj(pid).name}` : ""}`);
 }
 
+/* ---------- Loop (#114) ----------
+   What Autopilot does, on one screen: the turn-end classifier's totals (ADR 0010, GET /api/classifier), then per Project
+   its Autopilot switch and, for each Feature in Now, the flow graph of its Feature page. A Feature that left Now stays
+   while its turn runs (ADR 0013). In the app, a dot that ran in a Session opens that Session. */
+const CLASSIFIER = { provider: "claude -p claude-haiku-5-5", calls: 12, overrides: 1, meanLatencyMs: 2100, costUsd: 0.0014 };
+function renderLoop() {
+  const c = CLASSIFIER;
+  const stats = c.calls ? `<span><b>${c.calls}</b> calls</span><span title="Turn ends where you decided differently from the classifier's verdict"><b>${c.overrides}</b> overridden</span><span><b>${(c.meanLatencyMs / 1000).toFixed(1)} s</b> mean latency</span><span><b>$${c.costUsd.toFixed(4)}</b> cost</span>` : `<span>no calls yet</span>`;
+  const body = projects.filter(p => p.tracker && factory[p.id]).map(p => {
+    const fs = factory[p.id].map(f => [f, apStatus(p.id, f)]).filter(([f, ap]) => inNow(f.id) || ap.st === "running");
+    return `<section class="loop-project" aria-label="Project ${p.name}"><h3><span>${p.name}</span>${apSwitch(p)}</h3>
+      ${fs.map(([f, ap]) => `<section class="loop-feature" aria-label="Feature ${esc(f.name)}">
+        <header><b>${esc(f.name)}</b><span class="ref">${f.ref}</span><span class="stage ${f.stage.toLowerCase()}">${f.stage}</span>${apBadge(ap, { key: f.id + ":loop", fid: f.id })}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}</header>
+        <div class="flow-wrap">${flowGraph(p.id, f, ap)}</div></section>`).join("") || `<p class="rempty">No Features in Now</p>`}</section>`;
+  }).join("");
+  $("#main").innerHTML = `<div class="mhead"><h2>Loop</h2><span class="crumb">What Autopilot does with every Feature in Roadmap Now. The Stages are the main line, each Ticket's Worktree is a branch that merges back, and each dot is a skill run. A dot that ran in a Session opens it.</span></div>
+    <div class="loop-view"><div class="loop-classifier" role="group" aria-label="Turn-end classifier"><span class="bd">Turn-end classifier</span><span class="mono">${esc(c.provider)}</span>${stats}</div>${body}${FLOW_LEGEND}</div>`;
+}
+
 /* ---------- Inbox ---------- */
 function renderInbox() {
   const pend = sessions.filter(s => s.perm);
@@ -1824,10 +1923,10 @@ function renderInbox() {
 /* ---------- shell ---------- */
 function render() {
   const banner = { lost: ["Connection to fh lost. Reconnecting…", ""], restarted: ["fh restarted. This tab shows old data.", `<button class="btn small" data-demo-clear="1">Reload</button>`] }[ui.demo];
-  $("#banner").innerHTML = banner ? `<div class="banner" role="status">${banner[0]}${banner[1]}</div>` : ui.demo === "app-update" ? updateBanner() : "";
-  ({ factory: renderFactory, feature: renderFeature, sessions: renderSession, roadmap: renderRoadmap, inbox: renderInbox })[ui.view]();
+  $("#banner").innerHTML = banner ? `<div class="banner" role="status">${banner[0]}${banner[1]}</div>` : ui.demo.startsWith("app-update") ? updateBanner() : "";
+  ({ factory: renderFactory, feature: renderFeature, sessions: renderSession, roadmap: renderRoadmap, loop: renderLoop, inbox: renderInbox, missing: renderMissing })[ui.view]();
   $("#shell").dataset.view = ui.view;
-  const tab = ui.view === "feature" ? "factory" : ui.view;
+  const tab = ui.view === "feature" ? "factory" : ui.view === "missing" ? ui.missing.tab : ui.view;
   document.querySelectorAll(".tab").forEach(t => { t.setAttribute("aria-selected", t.dataset.view === tab); t.tabIndex = t.dataset.view === tab ? 0 : -1; });
   renderRail();
 }
@@ -1895,7 +1994,7 @@ function apLegend() {
 }
 
 /* The flow graph: the Stages on a main line, each Ticket's Worktree as a branch that merges back.
-   flowGraph() returns one SVG scaled by its viewBox; the Loop view (#114) draws the same SVG full-screen. */
+   flowGraph() returns one SVG scaled by its viewBox; the Loop view (renderLoop) draws the same SVG for every Feature in Now. */
 function flowNodes(t, ap) {
   const n = [];
   if (t.stage === "Shipped") n.push({ k: "run", s: "/implement" }, { k: "run", s: "/code-review" }, { k: "stop", s: "Merge", done: true });
@@ -2476,9 +2575,9 @@ function checkChips(pr, review = true) {
    dirty: the branch runs into main and stops at a ✖. */
 function gitGraph(state, pr) {
   const tone = { ready: "done", behind: "waiting", upd: "running", run: "running", dirty: "failed" }[state];
-  const news = state === "ready" ? [] : [92, 120, 148].slice(0, state === "dirty" ? 2 : Math.min(pr.behind || 3, 3));
+  const news = state === "ready" ? [] : [92, 120, 148].slice(0, state === "dirty" ? 2 : 3); // always three: gh doesn't say how many commits the branch is behind
   const cm = (x, y, cls, r = 4.5) => `<circle class="${cls}" cx="${x}" cy="${y}" r="${r}"/>`;
-  const label = { ready: "ready to merge into main", behind: "", upd: "adding a merge commit", run: "merge commit · checks running", dirty: "conflicts with main" }[state];
+  const label = { ready: "ready to merge into main", behind: "behind main", upd: "adding a merge commit", run: "merge commit · checks running", dirty: "conflicts with main" }[state];
   const p = [`<path class="gg-main" d="M6 44 H250"/>`, `<path class="gg-br" d="M30 44 C46 44 40 16 58 16 H154"/>`];
   if (state === "ready") p.push(`<path class="gg-go" d="M154 16 H170 C190 16 184 44 206 44"/><circle class="gg-halo" cx="206" cy="44" r="10"/>${cm(206, 44, "gg-tgt")}`);
   if (state === "behind") p.push(`<path class="gg-ghost" d="M148 44 C166 44 160 16 182 16"/><path class="gg-ghost" d="M154 16 H176"/>${cm(182, 16, "gg-ghostc")}`);
@@ -2488,8 +2587,8 @@ function gitGraph(state, pr) {
     ...[76, 104, 132].map(x => cm(x, 16, "gg-bc", 4)), cm(154, 16, state === "upd" || state === "run" ? "gg-bc" : "gg-head", 5.5));
   if (state === "upd" || state === "run") p.push(`<circle class="gg-ring" cx="182" cy="16" r="5.5"/>${cm(182, 16, "gg-head", 5.5)}`);
   p.push(`<text x="58" y="7">${esc(pr.branch)}</text><text x="6" y="61">main</text>`);
-  p.push(state === "behind" ? `<text class="c" x="120" y="61" text-anchor="middle">${pr.behind} behind main</text>` : `<text class="c" x="250" y="61" text-anchor="end">${label}</text>`);
-  return `<svg class="gg" viewBox="0 0 256 64" data-ap="${tone}" role="img" aria-label="${esc(pr.branch)}: ${label || `${pr.behind} commits behind main`}">${p.join("")}</svg>`;
+  p.push(state === "behind" ? `<text class="c" x="120" y="61" text-anchor="middle">${label}</text>` : `<text class="c" x="250" y="61" text-anchor="end">${label}</text>`);
+  return `<svg class="gg" viewBox="0 0 256 64" data-ap="${tone}" role="img" aria-label="${esc(pr.branch)}: ${label}">${p.join("")}</svg>`;
 }
 const ring = (d, n) => `<svg class="ring" viewBox="0 0 46 46" aria-hidden="true"><circle class="ring-bg" cx="23" cy="23" r="18"/><circle class="ring-fg" cx="23" cy="23" r="18" pathLength="100" stroke-dasharray="${n ? d / n * 100 : 0} 100" transform="rotate(-90 23 23)"/><text x="23" y="27" text-anchor="middle">${d}/${n}</text></svg>`;
 
@@ -2521,7 +2620,7 @@ function prItem(x) {
   const state = pr.updating ? "upd" : pr.merge === "behind" ? "behind" : pr.ci === "run" ? "run" : "ready";
   const why = {
     ready: `Checks passed, and the review says ${esc(pr.review)}.${pr.screens === "ok" ? " You said Looks good at Screenshot review." : ""} ${pr.closes ? `Merging closes #${t.n}.` : `The PR doesn't close #${t.n}; the Merge dialog offers to close it.`}`,
-    behind: `<span class="mono">${esc(pr.branch)}</span> is ${pr.behind} commits behind main, and ${p.name} merges only up-to-date branches. Update branch adds a merge commit, GitHub's default; Merge shows again once the new checks pass.${pr.by === "hand" ? " Autopilot updates only its own PRs, so this one is yours." : ""}`,
+    behind: `<span class="mono">${esc(pr.branch)}</span> is behind main, and ${p.name} merges only up-to-date branches. Update branch adds a merge commit, GitHub's default; Merge shows again once the new checks pass.${pr.by === "hand" ? " Autopilot updates only its own PRs, so this one is yours." : ""}`,
     upd: `Running <span class="mono">gh pr update-branch ${pr.n}</span>…`,
     run: `Branch updated with a merge commit. The checks run again: ${pr.runDone || 0} of 4 passed. Merge shows once all of them pass.`,
   }[state];
@@ -2624,6 +2723,12 @@ function actFinish(c) {
 
 const METHOD_WORD = { squash: "Squash", merge: "Merge commit", rebase: "Rebase" };
 const REPO_METHODS = { fh: ["squash", "merge"], io: ["squash", "merge", "rebase"] }; // from gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed
+/* #291 builds the Also close box below. Two cases this example data doesn't draw, with the words the app uses:
+   - local markdown Ticket: the warning says "A PR can't close a local markdown Ticket, so #01 would stay open.", the box says
+     "After the merge, fh sets the Status line of #01's file to closed.", no gh issue close line shows, and the success step is
+     "Closed #01: its file's Status line says closed".
+   - the merge worked but gh issue close failed: the PR stays merged, and the success list shows a "!" step
+     "#16 stays open: closing it failed. fh shows the message as it came." with gh's message below it. */
 function openMerge(fid, n, o = {}) {
   const { pid, f } = feat(fid), p = proj(pid), t = f.tickets.find(x => x.n === n), pr = t.pr;
   const allowed = REPO_METHODS[pid] || ["squash"], method = ["squash", "merge", "rebase"].find(m => allowed.includes(m));
@@ -2666,6 +2771,15 @@ function openMerge(fid, n, o = {}) {
     },
   });
 }
+/* #297 builds Close Spec and Reopen Spec. Cases this example data doesn't draw, with the words the app uses:
+   - no Ticket has a merged PR: fh closes the Spec without --comment, and the dialog shows no quote and no "Commented" step.
+   - local markdown Spec: the title names the Feature's folder ("Close Spec login"), the dialog says "fh sets the Status line of
+     .scratch/login/spec.md to closed", no gh line shows, and the first success step is "Closed Spec login: the Status line of spec.md says closed".
+     Reopen Spec is GitHub's only: the callout of a local Spec says "To reopen it, change the Status line of .scratch/login/spec.md." and has no button.
+   - a Feature in Now that Autopilot didn't work on, or whose retro ran before: the note says "Autopilot runs the retro only of a Feature
+     it worked on, and only once, so it starts nothing. Start Retro shows on the Feature page."
+   - between Close Spec and the retro Session's start, the Feature page's callout says "Shipped. Autopilot starts /retro for … next."
+   - Reopen Spec's list says "open, at Tickets" for an open Ticket, with its Stage. */
 function openCloseSpec(fid, o = {}) {
   const { pid, f } = feat(fid), p = proj(pid), n = (f.ref.match(/#(\d+)/) || [])[1], tk = f.tickets || [];
   const prs = tk.filter(t => t.pr && t.pr.state === "merged").map(t => `PR #${t.pr.n}`), now = inNow(fid) && AP_ON[pid];
@@ -2677,8 +2791,8 @@ function openCloseSpec(fid, o = {}) {
     body: () => `<ul class="actd-list" aria-label="Tickets">${tk.map(t => `<li><i aria-hidden="true">✓</i><span class="mono">#${t.n}</span>${esc(t.t)}${t.pr ? ` <span class="crumb">· merged in PR #${t.pr.n}</span>` : ""}</li>`).join("")}</ul>
       <p class="hint2">Every Ticket is closed. fh closes ${f.ref} as completed with this comment, and ${esc(f.name)} moves to Shipped.</p>
       <blockquote class="actd-quote">${comment}</blockquote>
-      ${now ? `<div class="actd-note live">${apBadge({ st: "running", skill: "/retro", on: f.ref })}<span>${esc(f.name)} is in Now, so Autopilot starts the retro at once, without waiting for its next one-minute tick.</span></div>`
-        : `<div class="actd-note caution"><span>${esc(f.name)} isn't in Now, so Autopilot starts nothing. Start Retro shows on the Feature page.</span></div>`}`,
+      ${now ? `<div class="actd-note live">${apBadge({ st: "running", skill: "/retro", on: f.ref })}<span>${esc(f.name)} is in Now, so Autopilot takes it up at once, without waiting for its next one-minute tick. It starts the retro, unless it waits at a Stop point or runs another turn first.</span></div>`
+        : `<div class="actd-note caution"><span>${inNow(fid) ? `Autopilot is off for ${esc(p.name)}, so it starts nothing.` : `${esc(f.name)} isn't in Now, so Autopilot starts nothing.`} Start Retro shows on the Feature page.</span></div>`}`,
     apply() {
       f.allClosed = false; f.stage = "Shipped"; f.retroDone = false;
       if (now) AP[fid] = { st: "running", skill: "/retro", on: f.ref, tools: [`Read ${f.ref} and ${prs.join(", ")}`, `Read the Autopilot history of ${f.name}`, "Write the retro notes", "Run gh issue create --label idea"] };
@@ -2686,7 +2800,7 @@ function openCloseSpec(fid, o = {}) {
       toast(`${f.ref} closed · ${f.name} Shipped${now ? " · /retro started" : ""}`);
     },
     ok: () => ({ head: `Closed ${f.ref}`, steps: [{ t: `Closed ${f.ref} as completed` }, { t: `Commented “${comment}”` }, { t: `${esc(f.name)} is Shipped` },
-      now ? { t: "Autopilot started the retro", extra: apBadge(apStatus(pid, f)) } : { t: "Start Retro is on the Feature page", keep: true }],
+      now ? { t: `Autopilot looks at ${esc(f.name)} now: the retro is its next step` } : { t: "Start Retro is on the Feature page", keep: true }],
       acts: `<button type="button" class="btn" data-feat="${fid}">Open Feature</button>` }),
   });
 }
@@ -3082,13 +3196,15 @@ function toast(t) {
   el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.hidden = true, 2800);
 }
 /* In-app confirmation; replaces window.confirm so focus, wording and the action's consequences are under fh's control. */
-function confirmModal(title, bodyHtml, actionLabel, onOk, danger, enterCancels) {
+function confirmModal(title, bodyHtml, actionLabel, onOk, danger, enterCancels, other) {
   $("#overlay").innerHTML = `<div class="scrim" data-close="1"><div class="modal confirm" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <form id="cf-form"><h3>${title}</h3>${bodyHtml}
-      <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary${danger ? " danger" : ""}">${actionLabel}</button></div>
+      <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button>${other ? `<button type="button" class="btn" id="cf-other">${other.label}</button>` : ""}<button type="submit" class="btn primary${danger ? " danger" : ""}">${actionLabel}</button></div>
     </form></div></div>`;
-  /* Focus starts on the action, so Enter goes ahead. enterCancels starts it on Cancel instead, for a question a key press can raise by accident (the Quit warning). */
-  $(enterCancels ? "#cf-form button[data-close]" : "#cf-form button[type=submit]").focus();
+  /* Focus starts on the action, so Enter goes ahead. enterCancels starts it on Cancel instead, for a question a key press can raise by accident (the Quit warning).
+     other is a second way to go ahead that costs less (Update when nothing runs): a plain button between the two, and focus starts on it. */
+  $(other ? "#cf-other" : enterCancels ? "#cf-form button[data-close]" : "#cf-form button[type=submit]").focus();
+  if (other) $("#cf-other").addEventListener("click", () => { closeOverlay(); other.run(); });
   $("#cf-form").addEventListener("submit", e => { e.preventDefault(); closeOverlay(); onOk(); });
 }
 function answer(id, ok, always) {
@@ -3130,15 +3246,71 @@ $("#demo").addEventListener("change", e => { if (e.target.value === "app-quit") 
    menu gets "Update to vX" for as long as the banner shows. Dismiss (the mark at the end) hides both until fh starts again.
    Skip this version hides both for good: fh saves the version in its state, and a release newer than it shows a new notice.
    A stable fh sees normal releases only; a beta fh sees prereleases too. A source build never asks, and a check that fails
-   shows nothing. The update button comes with #391. The menu is native and has no screen here: Show state → Update notice. */
-const UPDATE_TO = "v0.4.0";
+   shows nothing. The menu is native and has no screen here: Show state → Update notice.
+
+   The update button (#391). Update has fh run `brew upgrade --cask fh` (fh@beta on the beta channel) and start again, which
+   stops every Session. With nothing running, one click updates. While a Session is Starting, Working or Waiting, or an
+   Autopilot turn runs, the Update dialog lists them first, the same list as the Quit warning, and offers Cancel, Update when
+   nothing runs and Update now. Focus starts on Update when nothing runs, so Enter stops nothing; Update now stays the one
+   primary button. The button does not say "idle": Idle is a Session state and idle is an Autopilot status.
+   Update when nothing runs: the banner says that fh waits, with Cancel as its one button. fh updates once no Session is
+   Starting or Working, no permission request is open and no Autopilot turn runs; a Session that is Waiting only because
+   nobody has read its finished turn does not hold the update back.
+   While brew runs the banner has no button, fh refuses a new Session and a new message with "fh is updating and restarts in a
+   moment", and Autopilot starts no turn: an idle Feature's badge reads "Idle · fh is updating".
+   A failed upgrade leaves fh running: the banner grows by brew's output and one line that says what to do. A brew that ran
+   and installed nothing: "Homebrew does not have vX yet", with Try again. An fh that Homebrew did not install gets Download,
+   a link to the release's DMG, where Update is.
+   Show state → Update dialog, Update notice: waits until nothing runs, Update notice: the upgrade failed, Update notice:
+   Homebrew does not have the release yet, Update notice: no Homebrew. */
+const UPDATE_TO = "v0.4.0", UPDATE_CMD = "brew upgrade --cask fh";
+const UPDATE_DMG = `https://github.com/philipsahli/fullharness/releases/download/${UPDATE_TO}/fh_${UPDATE_TO.slice(1)}.dmg`;
+const UPDATE_OUTPUT = `==> Upgrading 1 outdated package:
+fh 0.3.0 -> 0.4.0
+==> Downloading ${UPDATE_DMG}
+curl: (6) Could not resolve host: github.com
+Error: Download failed on Cask 'fh' with message: Download failed: ${UPDATE_DMG}`;
+let updateSt = ""; // "", waiting, upgrading, failed or not-yet: where the update is
 function updateBanner() {
-  return `<div class="banner update" role="status" aria-label="Update notice"><p><b>Update to ${UPDATE_TO}</b> is available</p><button class="btn small" data-notice="skip">Skip this version</button><button class="update-x" data-notice="dismiss" aria-label="Dismiss" title="Hide until fh starts again">×</button></div>`;
+  const x = `<button class="update-x" data-notice="dismiss" aria-label="Dismiss" title="Hide until fh starts again">×</button>`;
+  const wrap = (cls, html) => `<div class="banner update${cls}" role="status" aria-label="Update notice">${html}</div>`;
+  if (updateSt === "waiting") return wrap("", `<span class="update-busy waiting" aria-hidden="true"></span><p><b>Update to ${UPDATE_TO}</b> starts when nothing runs</p><button class="btn small" data-fhupdate="cancel">Cancel</button>`);
+  if (updateSt === "upgrading") return wrap("", `<span class="update-busy" aria-hidden="true"></span><p><b>Updating to ${UPDATE_TO}</b> · Homebrew is installing it</p>`);
+  if (updateSt === "failed") return wrap(" failed", `<p><b>Update to ${UPDATE_TO} failed</b> · fh still runs</p><button class="btn small primary" data-fhupdate="start">Try again</button>${x}
+    <pre class="update-output" role="group" aria-label="Homebrew's output">${esc(UPDATE_OUTPUT)}</pre>
+    <p class="update-hint">Try again, or run <code>${UPDATE_CMD}</code> in a terminal to see why. The release is also on GitHub as a <a href="${UPDATE_DMG}" target="_blank" rel="noopener">DMG</a>.</p>`);
+  if (updateSt === "not-yet") return wrap("", `<p><b>Homebrew does not have ${UPDATE_TO} yet</b> · fh still runs</p><button class="btn small primary" data-fhupdate="start">Try again</button>${x}`);
+  const button = ui.demo === "app-update-dmg"
+    ? `<a class="btn small primary" href="${UPDATE_DMG}" target="_blank" rel="noopener" title="Download the DMG of ${UPDATE_TO} from GitHub">Download</a>`
+    : `<button class="btn small primary" data-fhupdate="start">Update</button>`;
+  return wrap("", `<p><b>Update to ${UPDATE_TO}</b> is available</p>${button}<button class="btn small" data-notice="skip">Skip this version</button>${x}`);
 }
-$("#demo").querySelector('optgroup[label^="macOS app"]').insertAdjacentHTML("beforeend", `<option value="app-update">Update notice: a newer release, banner under the header</option>`);
+function updateNow() {
+  updateSt = "upgrading"; render();
+  setTimeout(() => { if (updateSt !== "upgrading") return; updateSt = ""; ui.demo = ""; $("#demo").value = ""; render(); toast(`brew upgraded fh: the app quits and opens again as ${UPDATE_TO}`); }, 1800);
+}
+function updateDialog() {
+  const r = runningNow(), n = (k, one) => k ? `${k} ${one}${k === 1 ? "" : "s"}` : "";
+  if (!r.sessions.length && !r.turns.length) return updateNow(); // nothing runs: one click updates
+  confirmModal(`Update to ${UPDATE_TO}?`, `<p style="margin:0">Updating restarts fh and stops ${[n(r.sessions.length, "Session"), n(r.turns.length, "Autopilot turn")].filter(Boolean).join(" and ")}.</p>${runningList(r)}`,
+    "Update now", updateNow, false, false, { label: "Update when nothing runs", run: () => { updateSt = "waiting"; render(); } });
+}
+$("#demo").querySelector('optgroup[label^="macOS app"]').insertAdjacentHTML("beforeend", `<option value="app-update">Update notice: a newer release, banner with the Update button</option>
+  <option value="app-update-dialog">Update dialog: Update while Sessions run</option>
+  <option value="app-update-waiting">Update notice: waits until nothing runs</option>
+  <option value="app-update-failed">Update notice: the upgrade failed, with brew's output</option>
+  <option value="app-update-notyet">Update notice: Homebrew does not have the release yet</option>
+  <option value="app-update-dmg">Update notice: no Homebrew, link to the DMG</option>`);
+$("#demo").addEventListener("change", e => {
+  const v = e.target.value; if (!v.startsWith("app-update")) return;
+  updateSt = { "app-update-waiting": "waiting", "app-update-failed": "failed", "app-update-notyet": "not-yet" }[v] || ""; render();
+  if (v === "app-update-dialog") updateDialog();
+});
 document.addEventListener("click", e => {
+  const u = e.target.closest("[data-fhupdate]");
+  if (u) { if (u.dataset.fhupdate === "cancel") { updateSt = ""; return render(); } return updateDialog(); }
   const b = e.target.closest("[data-notice]"); if (!b) return;
-  ui.demo = ""; $("#demo").value = ""; render();
+  updateSt = ""; ui.demo = ""; $("#demo").value = ""; render();
   toast(b.dataset.notice === "skip" ? `Skipped ${UPDATE_TO}: no notice for it again; a newer release shows one` : "Hidden until fh starts again; the menu-bar item goes with it");
 });
 /* ---------- Switcher (⌘K, #195, #201) ----------
@@ -3305,7 +3477,7 @@ function openNew(pid = ui.view === "sessions" ? sess(ui.current).project : ui.fa
     </form></div></div>`;
   $("#nw-proj").addEventListener("change", e => openNew(e.target.value));
   $("#new-form").addEventListener("submit", e => {
-    e.preventDefault();
+    e.preventDefault(); busyThen(e.submitter ?? e.target.querySelector("[type=submit]"), "Starting…", () => {
     const fd = new FormData(e.target), agent = fd.get("agent"), choice = fd.get("wt");
     const branch = choice === "__new" ? ($("#nw-branch").value.trim() || `quick-${sessions.length + 1}`) : choice;
     if (choice === "__new") p.worktrees.push({ path: branch, branch });
@@ -3313,7 +3485,7 @@ function openNew(pid = ui.view === "sessions" ? sess(ui.current).project : ui.fa
     sessions.push({ id, title: prompt ? (prompt.length > 44 ? prompt.slice(0, 44) + "…" : prompt) : "New Session", project: p.id, wt: branch, agent,
       state: "starting", acp: "—", started: "just now", git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: prompt ? [{ r: "user", t: prompt }] : [] });
     closeOverlay(); toast(`Starting ${AGENTS[agent].name} in ${p.name} / ${branch}`); go(id);
-  });
+  }); });
 }
 function openStart(fid, n) {
   const { pid, f } = feat(fid), t = f.tickets.find(x => x.n === n), p = proj(pid);
@@ -3327,16 +3499,25 @@ function openStart(fid, n) {
       <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" data-close="1">Cancel</button><button type="submit" class="btn primary">Start Session</button></div>
     </form></div></div>`;
   $("#start-form").addEventListener("submit", e => {
-    e.preventDefault();
+    e.preventDefault(); busyThen(e.submitter ?? e.target.querySelector("[type=submit]"), "Starting…", () => {
     const agent = new FormData(e.target).get("agent"), id = "t" + Date.now();
     p.worktrees.push({ path: branch, branch });
     sessions.push({ id, title: `#${n} ${t.t}`, project: pid, wt: branch, agent, state: "starting", fid, ticket: n, acp: "—", started: "just now",
       git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: $("#st-prompt").value }] });
     t.stage = "Implementing"; t.startable = false; t.sid = id;
     closeOverlay(); toast(`Session started in ${branch}`); go(id);
-  });
+  }); });
 }
 function closeOverlay() { $("#overlay").innerHTML = ""; }
+/* A command that takes seconds (Busy.tsx): fh makes a Worktree for Start Session, and waits for the Agent to stop for Close.
+   Until fh answers, the button spins, says what runs, and it and the buttons beside it are disabled. The mockup waits 1.4 s in fh's place. */
+function busyThen(btn, during, done) {
+  if (!btn) return done();
+  btn.closest(".acts, .composer")?.querySelectorAll("button").forEach(b => { b.disabled = true; });
+  btn.disabled = true; btn.classList.add("busy");
+  btn.innerHTML = `<span class="bspin" aria-hidden="true"></span>${during}`;
+  setTimeout(done, 1400);
+}
 function go(id) { ui.view = "sessions"; ui.current = id; closeOverlay(); render(); }
 function openFeature(id) { ui.view = "feature"; ui.feature = id; ui.factoryProject = feat(id).pid; closeOverlay(); render(); }
 function ticketOf(key) { const [fid, n] = key.split(":"); return { f: feat(fid).f, t: feat(fid).f.tickets.find(x => x.n === +n) }; }
@@ -3359,7 +3540,7 @@ document.addEventListener("click", e => {
   if (d.diff) { ui.open[d.diff] = !ui.open[d.diff]; return render(); }
   if (d.reopen) { const s = sess(d.reopen); s.state = "idle"; s.exit = null; s.msgs.push({ r: "agent", t: "Session reopened via `session/load`. History restored." }); toast("Session reopened"); return render(); }
   if (d.closesess) { const s = sess(d.closesess); if (kidsOf(s.id).length || reqsOf(s.id).length) return openCloseParent(s); return confirmModal(`Close “${esc(s.title)}”?`, `<p style="margin:0">${s.state === "exited" ? "" : `${AGENTS[s.agent].name} is stopped first. `}${s.folderGone ? `The Worktree's folder <span class="mono">${s.wt}</span> is already gone` : `The Worktree <span class="mono">${s.wt}</span> and its commits stay`}; ${AGENTS[s.agent].name} keeps its own history.</p>`, "Close Session",
-      () => { sessions = sessions.filter(x => x.id !== s.id); toast(`Closed ${s.title}`); ui.view = s.fid ? "feature" : "factory"; if (s.fid) ui.feature = s.fid; render(); }, true); }
+      () => busyThen(document.querySelector(`[data-closesess="${s.id}"]`), "Closing…", () => { sessions = sessions.filter(x => x.id !== s.id); toast(`Closed ${s.title}`); ui.view = s.fid ? "feature" : "factory"; if (s.fid) ui.feature = s.fid; render(); }), true); }
   if (d.rmwt) { const s = sess(d.rmwt); return confirmModal("Remove Worktree?", `<p style="margin:0">Closes the Session and deletes <span class="mono">${s.wt}</span>. The branch is merged, so nothing is lost. Ignored files deleted with it: <span class="mono">.env.local</span></p>`, "Remove Worktree", () => toast(`Removed ${s.wt}`), true); }
   if (d.fproj) { ui.factoryProject = d.fproj; ui.view = "factory"; return render(); }
   if (d.start) { const [fid, n] = d.start.split(":"); return openStart(fid, +n); }
@@ -3406,15 +3587,27 @@ document.addEventListener("keydown", e => {
     ui.view = n.dataset.view; render(); n.focus(); e.preventDefault();
   }
 });
-$("#demo").addEventListener("change", e => { ui.demo = e.target.value; if (ui.demo === "loading" || ui.demo === "error" || ui.demo === "nospecs") ui.view = "factory"; if (ui.demo === "rmfail") ui.view = "roadmap"; render(); });
+$("#demo").addEventListener("change", e => { ui.demo = e.target.value; if (["loading", "error", "nospecs", "reading", "stale"].includes(ui.demo)) ui.view = "factory"; if (["rmfail", "rm-loading", "rm-stale"].includes(ui.demo)) ui.view = "roadmap"; render(); });
 // Deep links, so the landing page's buttons can open a screen in its demo frame:
-// #factory, #roadmap, #inbox, #feature/<Feature id>, #session/<Session id>.
+// #factory, #roadmap, #loop, #inbox, #feature/<Feature id>, #session/<Session id>.
 // An unknown hash or id changes nothing.
+// renderMissing: the app's Missing.tsx. An Address names a Session or a
+// Feature that is gone; try #session/gone or #feature/gone.
+function renderMissing() {
+  const m = ui.missing;
+  $("#main").innerHTML = `<div class="mhead-empty" role="status"><h2>${esc(m.title)}</h2><p>${esc(m.text)}</p><p><a href="${m.href}">${esc(m.back)}</a></p></div>`;
+}
 function openFromHash() {
   const [kind, id] = location.hash.slice(1).split("/");
-  if (kind === "factory" || kind === "roadmap" || kind === "inbox") { ui.view = kind; closeOverlay(); render(); return true; }
+  if (kind === "factory" || kind === "roadmap" || kind === "loop" || kind === "inbox") { ui.view = kind; closeOverlay(); render(); return true; }
   if (kind === "feature" && feat(id)) { openFeature(id); return true; }
   if (kind === "session" && sess(id)) { go(id); return true; }
+  const p = proj(ui.factoryProject);
+  const gone = {
+    session: { tab: "sessions", title: "Session not found", text: `fh has no Session ${id}.`, back: "Back to the Session list", href: "#session/" + ui.current },
+    feature: { tab: "factory", title: "Feature not found", text: `${p ? p.name : "This Project"} has no Feature ${id}.`, back: `Back to the board of ${p ? p.name : "this Project"}`, href: "#factory" },
+  }[kind];
+  if (gone && id) { ui.view = "missing"; ui.missing = gone; closeOverlay(); render(); return true; }
   return false;
 }
 if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");

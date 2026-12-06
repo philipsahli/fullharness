@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 )
 
@@ -14,7 +15,9 @@ import (
 const logCap = 10 << 20
 
 // newLogger logs as text to stderr and to <dir>/fh.log (mode 0600). It
-// never receives the token or message text: callers log events and IDs.
+// never receives a token, a request's query or body, the text of a prompt
+// or of an Agent's message, or a tool call's title: callers log events, IDs
+// and error messages, which may quote git and gh (ADR 0022).
 func newLogger(dir string, stderr io.Writer, verbose bool) (*slog.Logger, io.Closer, error) {
 	f, err := openCapped(filepath.Join(dir, "fh.log"), logCap)
 	if err != nil {
@@ -62,3 +65,19 @@ func (c *cappedFile) Write(p []byte) (int, error) {
 }
 
 func (c *cappedFile) Close() error { return c.f.Close() }
+
+// commit is the git commit this fh was built from, as the Go toolchain
+// stamped it, or "unknown" for a build outside a git checkout (go test,
+// go run of a single file).
+func commit() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	for _, s := range info.Settings {
+		if s.Key == "vcs.revision" && s.Value != "" {
+			return s.Value[:min(12, len(s.Value))]
+		}
+	}
+	return "unknown"
+}

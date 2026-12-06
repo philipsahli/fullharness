@@ -19,13 +19,20 @@ type script map[string]any
 // s, the way a user overrides an Agent in config.toml.
 func startFhWithAgent(t *testing.T, s script) *fh {
 	t.Helper()
+	return startFhWith(t, appOptions(agentDir(t, s)))
+}
+
+// agentDir returns a new config folder whose "claude" Agent is the fake
+// agent running s.
+func agentDir(t *testing.T, s script) string {
+	t.Helper()
 	dir := t.TempDir()
 	raw, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeConfig(t, dir, fmt.Sprintf("[agents.claude]\ncommand = [%q]\nenv = { FH_FAKE_SCRIPT = %q }\n", fakeAgentBin, raw))
-	return startFhWith(t, appOptions(dir))
+	return dir
 }
 
 // appOptions starts fh on a free port with periodic refresh effectively off,

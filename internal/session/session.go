@@ -385,6 +385,10 @@ type session struct {
 	// turns counts turns started, so "Send now" cancels only the turn it
 	// was asked for, never the Queued turn that follows it.
 	turns int
+	// turnStart and turnTools are when the running turn's prompt went out
+	// and how many tool calls it has made, for its "turn ended" log line.
+	turnStart time.Time
+	turnTools int
 	// settings are the mode and options to set again on Reopen; the live
 	// ones are in sum while the Agent has reported them (settingsLocked).
 	settings Settings
@@ -671,7 +675,8 @@ func (s *session) settingsLocked() Settings {
 
 // Close removes a Session from fh and frees its Worktree. A live Session's
 // Agent is stopped first, which the caller must confirm. The Agent keeps
-// its own history; fh deletes the Session's log.
+// its own history; the Session's log stays for SweepLogs to delete once
+// it is older than logKeep (#480).
 func (m *Manager) Close(id string, confirm bool) error {
 	s, err := m.find(id)
 	if err != nil {
@@ -693,9 +698,6 @@ func (m *Manager) Close(id string, confirm bool) error {
 		proc.Stop()
 	}
 	s.settleAll(StatusExited)
-	if err := os.Remove(s.logPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		m.cfg.Log.Info("delete session log failed", "session", id, "err", err)
-	}
 	m.cfg.Log.Info("session closed", "session", id)
 	m.cfg.Broadcast(map[string]any{"type": "closed", "session": id})
 	m.publishInbox()
@@ -704,8 +706,14 @@ func (m *Manager) Close(id string, confirm bool) error {
 	return nil
 }
 
-// SweepLogs deletes Session logs in dir that belong to no Session fh
-// knows, e.g. from Sessions that were never saved before a crash.
+// logKeep is how long the log of a Session that is gone stays readable
+// (#480).
+const logKeep = 7 * 24 * time.Hour
+
+// SweepLogs deletes the Session logs that belong to no Session fh knows
+// (closed, or never saved before a crash) and were last written more than
+// logKeep ago. It runs at start, when no Agent of this fh holds a log
+// open, which Windows needs to delete a file.
 func (m *Manager) SweepLogs() {
 	known := map[string]bool{}
 	for _, s := range m.all() {
@@ -717,10 +725,15 @@ func (m *Manager) SweepLogs() {
 		return
 	}
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".log") && !known[e.Name()] {
-			if err := os.Remove(filepath.Join(m.cfg.LogDir, e.Name())); err != nil {
-				m.cfg.Log.Info("delete stale session log failed", "file", e.Name(), "err", err)
-			}
+		if !strings.HasSuffix(e.Name(), ".log") || known[e.Name()] {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || time.Since(info.ModTime()) <= logKeep {
+			continue // gone since ReadDir, or still within logKeep
+		}
+		if err := os.Remove(filepath.Join(m.cfg.LogDir, e.Name())); err != nil {
+			m.cfg.Log.Warn("delete stale session log failed", "file", e.Name(), "err", err)
 		}
 	}
 }
@@ -1109,7 +1122,7 @@ func (s *session) run(load bool, prompt string) {
 	// stop the Agent so watch reports it.
 	fail := func(step string, err error) {
 		_, _ = fmt.Fprintf(logFile, "fh: %s failed: %v\n", step, err) // best effort; the log is the only place to say it
-		s.m.cfg.Log.Info("agent start failed", "session", s.sum.ID, "step", step, "err", err)
+		s.m.cfg.Log.Error("agent start failed", "session", s.sum.ID, "step", step, "err", err)
 		if authRequired(err) {
 			s.markLoginNeeded()
 		}
@@ -1193,7 +1206,7 @@ func (s *session) setAsking(ctx context.Context, proc *acp.Process, acpSess acp.
 	if err == nil {
 		return acpSess
 	}
-	s.m.cfg.Log.Info("agent asking setup failed", "session", s.sum.ID, "err", err)
+	s.m.cfg.Log.Warn("agent asking setup failed", "session", s.sum.ID, "err", err)
 	text := "fh couldn't switch the Agent to asking before it acts, so it may edit files and run commands without asking."
 	if auto {
 		text = "fh couldn't switch the Agent to auto-approve, so it keeps its own setting."
@@ -1211,7 +1224,7 @@ func (s *session) restoreSettings(ctx context.Context, proc *acp.Process, acpSes
 	s.mu.Unlock()
 	acpSess, err := apply(ctx, proc, acpSess, want)
 	if err != nil {
-		s.m.cfg.Log.Info("restore mode and options failed", "session", s.sum.ID, "err", err)
+		s.m.cfg.Log.Warn("restore mode and options failed", "session", s.sum.ID, "err", err)
 		s.addItem(Item{Type: "notice", Text: "fh couldn't set the mode or options this Session had before: " + err.Error()})
 	}
 	return acpSess
@@ -1367,7 +1380,7 @@ func (s *session) watch(proc *acp.Process) {
 		s.exit(ReasonLogin, nil)
 		return
 	}
-	s.m.cfg.Log.Info("agent exited", "session", s.sum.ID, "err", proc.ExitErr())
+	s.m.cfg.Log.Error("agent exited", "session", s.sum.ID, "err", proc.ExitErr())
 	s.exit(ReasonCrashed, lastLines(s.logPath, stderrTail))
 }
 
@@ -1379,7 +1392,12 @@ var beforePromptWrite func(id string)
 func (s *session) prompt(text string) {
 	s.mu.Lock()
 	proc, sid := s.proc, s.acpID
+	turn := s.turns
+	s.turnStart, s.turnTools = time.Now(), 0
 	s.mu.Unlock()
+	// The log names what happened in a turn, never what was said in it
+	// (ADR 0022): no prompt text, no Agent text, no tool call title.
+	s.m.cfg.Log.Info("turn started", "session", s.sum.ID, "turn", turn)
 	s.addItem(Item{Type: "user", Text: text})
 	s.mu.Lock()
 	cancelled := s.cancelRequested
@@ -1400,17 +1418,21 @@ func (s *session) prompt(text string) {
 	}
 	reason, err := proc.Prompt(context.Background(), sid, text)
 	if err != nil {
-		s.m.cfg.Log.Info("prompt failed", "session", s.sum.ID, "err", err)
 		select {
 		case <-proc.Done():
-			return // watch reports the exit
+			// watch reports the exit, and whether it was a failure: a
+			// Session the user closed mid-turn ends here too.
+			s.m.cfg.Log.Info("prompt failed", "session", s.sum.ID, "err", err)
+			return
 		case <-proc.Disconnected():
 			// The Agent is exiting and Done hasn't closed yet. Without
 			// this case the exit raced in as a refused turn, and Autopilot
 			// classified it stuck after recording the exit (#112).
+			s.m.cfg.Log.Info("prompt failed", "session", s.sum.ID, "err", err)
 			return
 		default:
 		}
+		s.m.cfg.Log.Error("prompt failed", "session", s.sum.ID, "err", err)
 		if authRequired(err) {
 			s.markLoginNeeded()
 			proc.Stop() // watch reports "login needed"
@@ -1439,6 +1461,16 @@ func (s *session) prompt(text string) {
 // Queued message when endTurn says it goes out next. A failed turn never
 // sends it: endTurn gives it back as unsent text.
 func (s *session) finishTurn(end turnEnd, e TurnEnd) {
+	s.mu.Lock()
+	attrs := []any{"session", s.sum.ID, "turn", s.turns}
+	ms, tools := time.Since(s.turnStart).Milliseconds(), s.turnTools
+	s.mu.Unlock()
+	if e.Err != nil {
+		attrs = append(attrs, "error", e.Err.Error()) // the Agent refused the turn; it has no stop reason
+	} else {
+		attrs = append(attrs, "stop", e.StopReason)
+	}
+	s.m.cfg.Log.Info("turn ended", append(attrs, "ms", ms, "tools", tools)...)
 	next := s.endTurn(end)
 	s.turnEnded(e)
 	if next != "" {
@@ -1615,6 +1647,7 @@ func (s *session) Permission(ctx context.Context, r sdk.RequestPermissionRequest
 	s.emit("item", seq, p.index, "item", Item{Type: "permission", Permission: &req})
 	s.publish()
 	s.m.publishInbox()
+	s.m.cfg.Log.Info("permission asked", "session", s.sum.ID, "kind", req.Kind)
 
 	select {
 	case opt := <-p.answer:
@@ -1736,9 +1769,26 @@ func (s *session) afterSettle() {
 	s.mu.Unlock()
 	for i, idx := range settled {
 		s.emit("item", seqs[i], idx, "item", items[i])
+		req := items[i].Permission
+		s.m.cfg.Log.Info("permission answered", "session", s.sum.ID, "kind", req.Kind, "outcome", outcomeOf(req.Status))
 	}
 	s.publish()
 	s.m.publishInbox()
+}
+
+// outcomeOf is the log's name for how a permission request was settled:
+// the ACP kind of the option the user chose, or "cancelled" when nobody
+// chose (the turn was cancelled, or the Agent withdrew it or exited).
+func outcomeOf(status string) string {
+	switch status {
+	case StatusAllowed:
+		return string(sdk.PermissionOptionKindAllowOnce)
+	case StatusDenied:
+		return string(sdk.PermissionOptionKindRejectOnce)
+	case StatusAlways:
+		return string(sdk.PermissionOptionKindAllowAlways)
+	}
+	return "cancelled"
 }
 
 // appendText adds text to the last item if it's a message of the same kind,
@@ -1766,8 +1816,15 @@ func (s *session) upsertTool(id string, apply func(*Tool)) {
 		s.tools[id] = i
 	}
 	t := *s.transcript[i].Tool
+	before := t.Status
 	apply(&t)
 	s.transcript[i].Tool = &t
+	// Only inside a turn: a reopened Session's replay sends its old tool
+	// calls again, and those are no news for the log.
+	ended := s.inTurn && toolEnded(t.Status) && !toolEnded(before)
+	if s.inTurn && !ok {
+		s.turnTools++
+	}
 	item := s.transcript[i]
 	seq := s.nextSeqLocked()
 	// The newest tool call of the running turn is the one the Agent is on;
@@ -1782,6 +1839,19 @@ func (s *session) upsertTool(id string, apply func(*Tool)) {
 	if retitled {
 		s.publish()
 	}
+	if ended {
+		// Debug, because an Agent makes many of them; a failed one is Info.
+		level := slog.LevelDebug
+		if t.Status == string(sdk.ToolCallStatusFailed) {
+			level = slog.LevelInfo
+		}
+		s.m.cfg.Log.Log(context.Background(), level, "tool call", "session", s.sum.ID, "kind", t.Kind, "status", t.Status)
+	}
+}
+
+// toolEnded reports whether status is one a tool call stays in.
+func toolEnded(status string) bool {
+	return status == string(sdk.ToolCallStatusCompleted) || status == string(sdk.ToolCallStatusFailed)
 }
 
 func (s *session) addItem(it Item) {

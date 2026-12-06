@@ -20,7 +20,7 @@ const (
 )
 
 // releaseTag matches a release's version: the tag without its v, as
-// GoReleaser stamps a release (README, Releasing), or with it, as make build
+// GoReleaser stamps a release (docs/releasing.md), or with it, as make build
 // stamps a build on a tagged commit. The prerelease part allows no hyphen and must start with a letter, which keeps out what
 // git describe appends between tags ("-69-gbe55a39") and GoReleaser's
 // snapshot builds ("-SNAPSHOT-be55a39"): both are source builds, and semver

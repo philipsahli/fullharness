@@ -19,7 +19,8 @@ import (
 // and every 24 hours whether its Release channel has a newer release. When
 // it has, every tab shows a banner and the macOS app's menu-bar menu an item,
 // both until the user dismisses the banner (hidden until the next launch) or
-// skips that version (saved in state.json). fh installs nothing itself.
+// skips that version (saved in state.json). fh installs nothing itself: the
+// banner's update button runs Homebrew (upgrade.go).
 
 // DefaultReleasesURL lists fh's releases. cmd/fh passes it; Start itself
 // asks nobody unless Options.Update names a URL, so a test that sets none
@@ -53,33 +54,67 @@ type UpdateOptions struct {
 	// hides its menu-bar item with it. It must return at once. nil means
 	// nobody is told.
 	Notice func(version string)
+	// Restart has fh started again after Homebrew installed the new release
+	// (upgrade.go): the macOS app quits and opens itself. It must return at
+	// once. nil means nobody starts fh again: fh from a terminal then says
+	// that the release is installed and keeps running.
+	Restart func()
 }
 
 // updateNotice is the "update" field of the snapshot and of the "update"
 // event; a nil pointer encodes as null, which is no notice.
 type updateNotice struct {
 	Version string `json:"version"` // the release's tag, such as v0.4.0
+	// Brew says that Homebrew installed this fh, so the update button runs
+	// Command. Without it the button is a link to DMG.
+	Brew    bool   `json:"brew"`
+	Command string `json:"command"` // brew upgrade --cask fh, as the user would type it
+	DMG     string `json:"dmg"`     // the release's DMG on GitHub
+	// Status is where the update is (upgrade.go): "" offers it, then
+	// waiting, upgrading, failed, not-yet or updated.
+	Status string `json:"status,omitempty"`
+	Output string `json:"output,omitempty"` // what brew printed, once it failed
 }
 
 // updates holds what the last check found and what the user did with it.
 type updates struct {
 	opts      UpdateOptions
 	current   string // this fh's version
+	dir       string // fh's folder, where brew runs
 	state     *state.Store
 	log       *slog.Logger
 	broadcast func(ev any)
+	// holds says whether "Update when nothing runs" still waits
+	// (holdsUpdate in running.go). background runs brew in a goroutine
+	// that fh's stop waits for. changed runs after the update's status
+	// changed, under u.mu, so it must not block.
+	holds      func() bool
+	background func(func(ctx context.Context))
+	changed    func()
+	kicks      chan struct{} // see kick
 
 	// mu also orders what tabs and the menu-bar menu are told: telling them
 	// happens under it, so two changes can't arrive the wrong way round.
 	mu        sync.Mutex
-	latest    string // the newest release the last good check found, "" when none is newer
-	dismissed string // the release whose notice the user dismissed in this launch
-	told      string // the notice as tabs and the menu-bar menu last heard it
+	latest    string       // the newest release the last good check found, "" when none is newer
+	dismissed string       // the release whose notice the user dismissed in this launch
+	brew      bool         // Homebrew installed this fh, as of the last good check
+	status    string       // where the update is, "" when the notice only offers it
+	output    string       // what brew printed when status is failed
+	told      updateNotice // the notice as tabs last heard it; no version means none
+}
+
+// upgrader is what the update button needs from the rest of fh.
+type upgrader struct {
+	dir        string
+	holds      func() bool
+	background func(func(ctx context.Context))
+	changed    func()
 }
 
 // newUpdates returns the Update notice of an fh that reports version
 // current. check is false when config.toml turns the check off.
-func newUpdates(opts UpdateOptions, check bool, current string, st *state.Store, log *slog.Logger, broadcast func(ev any)) *updates {
+func newUpdates(opts UpdateOptions, check bool, current string, st *state.Store, log *slog.Logger, broadcast func(ev any), up upgrader) *updates {
 	if !check {
 		opts.ReleasesURL = ""
 	}
@@ -89,17 +124,28 @@ func newUpdates(opts UpdateOptions, check bool, current string, st *state.Store,
 	if opts.Timeout == 0 {
 		opts.Timeout = DefaultUpdateTimeout
 	}
-	return &updates{opts: opts, current: current, state: st, log: log, broadcast: broadcast}
+	return &updates{opts: opts, current: current, state: st, log: log, broadcast: broadcast,
+		dir: up.dir, holds: up.holds, background: up.background, changed: up.changed, kicks: make(chan struct{}, 1)}
 }
 
 // notice is the Update notice to show now, nil when there is none.
 func (u *updates) notice() *updateNotice {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if v := u.visible(); v != "" {
-		return &updateNotice{Version: v}
+	if n := u.shown(); n.Version != "" {
+		return &n
 	}
 	return nil
+}
+
+// shown is the notice as it is now; no version means none. The caller holds
+// u.mu.
+func (u *updates) shown() updateNotice {
+	v := u.visible()
+	if v == "" {
+		return updateNotice{}
+	}
+	return updateNotice{Version: v, Brew: u.brew, Command: u.upgradeCommand(), DMG: dmgURL(v), Status: u.status, Output: u.output}
 }
 
 // visible is the release to show a notice for, "" for none. The caller
@@ -111,21 +157,24 @@ func (u *updates) visible() string {
 	return u.latest
 }
 
-// tell sends the notice to every tab and to Notice when it differs from
-// what they last heard. The caller holds u.mu.
+// tell sends the notice to every tab when it differs from what they last
+// heard, and its release to Notice when that changed. The caller holds u.mu.
 func (u *updates) tell() {
-	v := u.visible()
-	if v == u.told {
+	now, before := u.shown(), u.told
+	if now == before {
 		return
 	}
-	u.told = v
+	u.told = now
 	var n *updateNotice
-	if v != "" {
-		n = &updateNotice{Version: v}
+	if now.Version != "" {
+		n = &now
 	}
 	u.broadcast(map[string]any{"type": "update", "update": n})
-	if u.opts.Notice != nil {
-		u.opts.Notice(v)
+	if now.Status != before.Status {
+		u.changed() // Autopilot's statuses say "fh is updating" while brew runs
+	}
+	if u.opts.Notice != nil && now.Version != before.Version {
+		u.opts.Notice(now.Version)
 	}
 }
 
@@ -143,10 +192,14 @@ func (u *updates) run(ctx context.Context) {
 		if err != nil {
 			// Quiet on purpose: no network is a normal state, and the next
 			// check asks again. What the last good check found stays.
-			u.log.Info("update check failed", "url", u.opts.ReleasesURL, "err", err)
+			u.log.Warn("update check failed", "url", u.opts.ReleasesURL, "err", err)
 		} else {
+			// Asked before the notice shows, so the banner never changes
+			// its button under the user's hand; and outside u.mu, because
+			// brew takes a moment.
+			brew := tag != "" && u.installedByBrew(ctx)
 			u.mu.Lock()
-			u.latest = tag
+			u.latest, u.brew = tag, brew
 			u.tell()
 			u.mu.Unlock()
 		}
@@ -202,29 +255,38 @@ func errNotTheNotice(tag string) error {
 	return fmt.Errorf("fh shows no Update notice for %q", tag)
 }
 
-// dismiss hides the notice for tag until the next launch.
+// dismiss hides the notice for tag until the next launch. It is refused
+// while brew runs.
 func (u *updates) dismiss(tag string) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if tag == "" || tag != u.visible() {
 		return errNotTheNotice(tag)
 	}
-	u.dismissed = tag
+	if u.status == updateUpgrading {
+		return errUpgrading
+	}
+	// A wait and a failed upgrade go with the notice.
+	u.dismissed, u.status, u.output = tag, "", ""
 	u.tell()
 	return nil
 }
 
-// skip hides the notice for tag for good. saved is false when tag is not
-// the notice; err is a failed save.
-func (u *updates) skip(tag string) (saved bool, err error) {
+// skip hides the notice for tag for good. taken is false when fh refuses:
+// tag is not the notice, or brew runs. With taken, err is a failed save.
+func (u *updates) skip(tag string) (taken bool, err error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if tag == "" || tag != u.visible() {
 		return false, errNotTheNotice(tag)
 	}
+	if u.status == updateUpgrading {
+		return false, errUpgrading
+	}
 	if err := u.state.SetSkippedVersion(tag); err != nil {
 		return true, fmt.Errorf("save the skipped version: %w", err)
 	}
+	u.status, u.output = "", ""
 	u.tell()
 	return true, nil
 }
@@ -259,8 +321,8 @@ func registerUpdateRoutes(srv *server.Server, u *updates) {
 		if !ok {
 			return
 		}
-		switch isNotice, err := u.skip(tag); {
-		case !isNotice:
+		switch taken, err := u.skip(tag); {
+		case !taken:
 			server.WriteError(w, http.StatusConflict, err.Error())
 		case err != nil:
 			server.WriteError(w, http.StatusInternalServerError, err.Error())
