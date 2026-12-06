@@ -23,9 +23,12 @@ const defaultAutopilotAgent = "claude"
 
 // newAutopilot builds Autopilot on fh's own parts: the board as tabs see
 // it, and Sessions started the way the board's buttons start them.
-// changed runs after Autopilot's history changed.
-func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifier, changed func()) (*autopilot.Runner, error) {
+// changed runs after Autopilot's history changed. updateBranch is
+// autopilot.Deps.UpdateBranch.
+func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifier, changed func(),
+	updateBranch func(project, feature, ticket string, pr int) (bool, error)) (*autopilot.Runner, error) {
 	return autopilot.New(autopilot.Deps{
+		UpdateBranch: updateBranch,
 		ScreenReview: func(path string, t tracker.Ticket) (stops, ok bool) {
 			p, found := d.projects.Get(path)
 			if !found {
