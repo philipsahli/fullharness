@@ -199,6 +199,20 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 		noContent(w, d.sessions.SetPurpose(r.PathValue("id"), req.Text))
 	})
 
+	// The user's edit of what Do it here added to a Feature's scope (#575),
+	// beside the Ticket's Purpose in the Session header. An empty text
+	// removes the addition.
+	srv.Handle("POST /api/sessions/{id}/purpose-addition", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Text string `json:"text"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			server.WriteError(w, http.StatusBadRequest, `send {"text": "…"}`)
+			return
+		}
+		noContent(w, d.sessions.SetPurposeAddition(r.PathValue("id"), req.Text))
+	})
+
 	// Link an Idea to the Spec its grilling produced, as the board suggests.
 	srv.Handle("POST /api/sessions/{id}/link-spec", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -411,7 +425,8 @@ func writeSessionError(w http.ResponseWriter, err error) {
 		errors.Is(err, session.ErrNotExited), errors.Is(err, session.ErrRemoving), errors.Is(err, session.ErrFolderGone),
 		errors.Is(err, session.ErrNotIdea), errors.Is(err, session.ErrIdeaLinked),
 		errors.Is(err, session.ErrHasFeature), errors.Is(err, session.ErrIsIdea),
-		errors.Is(err, session.ErrNotAttached), errors.Is(err, session.ErrStartedFrom), errors.Is(err, session.ErrNoRefused):
+		errors.Is(err, session.ErrNotAttached), errors.Is(err, session.ErrStartedFrom), errors.Is(err, session.ErrNoRefused),
+		errors.Is(err, session.ErrNoAddition):
 		server.WriteError(w, http.StatusConflict, err.Error())
 	default:
 		server.WriteError(w, http.StatusInternalServerError, err.Error())

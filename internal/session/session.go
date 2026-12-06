@@ -117,6 +117,10 @@ type Summary struct {
 	// Both are empty for a Session that has no Purpose yet.
 	Purpose       string `json:"purpose,omitempty"`
 	PurposeSource string `json:"purposeSource,omitempty"`
+	// PurposeAddition is what Do it here added to the scope of a Session
+	// with a Feature (#575): one line beside the Ticket's or Feature's
+	// Purpose, which stays. Empty for every other Session.
+	PurposeAddition string `json:"purposeAddition,omitempty"`
 	// Tool is the title of the tool call the Agent is on in the running
 	// turn, such as "Read internal/acp/client.go"; empty between turns.
 	// Autopilot's live pulse shows it (#205).
@@ -262,8 +266,9 @@ type Saved struct {
 	CanLoad     bool   `json:"canLoad"` // the Agent offered session/load
 	// Purpose and PurposeSource are Summary's; the source is kept so a
 	// Purpose the user typed is still theirs after a restart.
-	Purpose       string `json:"purpose,omitempty"`
-	PurposeSource string `json:"purposeSource,omitempty"`
+	Purpose         string `json:"purpose,omitempty"`
+	PurposeSource   string `json:"purposeSource,omitempty"`
+	PurposeAddition string `json:"purposeAddition,omitempty"`
 	// Link is kept so a Ticket stays Implementing after a restart, and an
 	// Idea keeps its Spec.
 	Link *tracker.Link `json:"link,omitempty"`
@@ -565,7 +570,7 @@ func (m *Manager) Restore(saved []Saved, agentFor func(id string) (agent.Definit
 func (s *session) savedLocked() Saved {
 	return Saved{ID: s.sum.ID, ACPID: string(s.acpID), Agent: s.sum.Agent, Project: s.sum.Project,
 		Worktree: s.sum.Worktree, Title: s.sum.Title, AutoApprove: s.sum.AutoApprove, Autopilot: s.sum.Autopilot,
-		CanLoad: s.canLoad, Purpose: s.sum.Purpose, PurposeSource: s.sum.PurposeSource,
+		CanLoad: s.canLoad, Purpose: s.sum.Purpose, PurposeSource: s.sum.PurposeSource, PurposeAddition: s.sum.PurposeAddition,
 		Link: s.sum.Link, Idea: s.idea, Settings: s.settingsLocked()}
 }
 
@@ -574,7 +579,7 @@ func (s *session) savedLocked() Saved {
 func (sv Saved) summary() Summary {
 	return Summary{ID: sv.ID, Project: sv.Project, Worktree: sv.Worktree, Agent: sv.Agent,
 		State: Exited, Reason: ReasonFhQuit, Title: sv.Title, AutoApprove: sv.AutoApprove, Autopilot: sv.Autopilot, Link: sv.Link,
-		Purpose: sv.Purpose, PurposeSource: sv.PurposeSource}
+		Purpose: sv.Purpose, PurposeSource: sv.PurposeSource, PurposeAddition: sv.PurposeAddition}
 }
 
 // restoreLocked sets what sv keeps outside the summary. canLoad is kept

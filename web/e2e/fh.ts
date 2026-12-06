@@ -278,18 +278,29 @@ function installAgentGuard(bin: string, searchPath: string): void {
 // message that holds "[out]" is out, with the reason "asks about billing,
 // not the README"; any other is in. It reads only the part of its input
 // after "The user's new message:", so a marker in the Agent's last message
-// decides nothing. Every other call, such as the one that derives a
-// Purpose (#573), fails, so no Purpose or rail title becomes an answer.
-// Each Scope check appends a line to the file scopeCalls.
+// decides nothing. An "[out]" message is in once the scope names billing,
+// as a Purpose that Do it here widened does (#575). With scope, the call
+// that widens a Purpose answers the old Purpose with " and fix the billing
+// page" added, or "Fix the billing page" when there was none. Every other
+// call, such as the one that derives a Purpose (#573), fails, so no
+// Purpose or rail title becomes an answer. Each Scope check appends a line
+// to the file scopeCalls.
 function fakeClassifier(verdict: string, scopeCalls?: string): string {
   const scopeArm = scopeCalls
     ? `  *"belongs to the work"*)
     echo x >>${JSON.stringify(scopeCalls)}
     msg=$(printf '%s\\n' "$input" | sed -n '/^The user.s new message:$/,$p')
+    scope=$(printf '%s\\n' "$input" | sed -n '/^Scope:$/,/^The agent.s last message:$/p')
     case "$msg" in
-      *"[out]"*) answer 'out - asks about billing, not the README' ;;
+      *"[out]"*) case "$scope" in
+          *billing*) answer 'in - the scope covers billing' ;;
+          *) answer 'out - asks about billing, not the README' ;;
+        esac ;;
       *) answer 'in - about the Purpose' ;;
     esac ;;
+  *"covers both"*)
+    old=$(printf '%s\\n' "$input" | sed -n '2p')
+    if [ "$old" = "(none)" ]; then answer 'Fix the billing page'; else answer "$old and fix the billing page"; fi ;;
 `
     : "";
   return `#!/bin/sh

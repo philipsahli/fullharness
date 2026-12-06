@@ -137,7 +137,7 @@ The header also shows the Session's **Purpose**, one line that says what the Ses
 - fh derives the line with the [classifier](#turn-end-classifier) command. The first turn does not wait for it: the line shows a few seconds after the Session starts.
 - A derived line is at most 80 characters. fh cuts a longer answer.
 - When the classifier command fails or takes more than 30 seconds, the Session has no Purpose.
-- The order of sources is: your edit, the Ticket's or the Feature's title, the Idea's name, the derived line. A Session with a Ticket, a Spec or an Idea gets no derived line.
+- The order of sources is: your edit, the Ticket's or the Feature's title, the Idea's name, the derived line. **Do it here** on a refused message widens the Purpose (see [Scope check](#scope-check)). A Session with a Ticket, a Spec or an Idea gets no derived line.
 - Click the Purpose to edit it, then **Save** or press Enter. Escape or **Cancel** leaves it as it was.
 - A Session without a Purpose shows "None yet. Add one…". Click it to type one.
 - Your text shows at once in every open tab, and fh keeps it across restarts.
@@ -577,9 +577,9 @@ name = "claude sonnet"                         # how the measurements record it
 command = ["claude", "-p", "--model", "claude-sonnet-5-5", "--output-format", "json", "--tools", ""]
 ```
 
-The same command derives a new Session's [Purpose](#sessions) from its first message, and runs the [Scope check](#scope-check), each with its own question.
+The same command derives a new Session's [Purpose](#sessions) from its first message, runs the [Scope check](#scope-check), and widens a Purpose after **Do it here**, each with its own question.
 
-fh records each call in `classifier.jsonl` next to `state.json`: its kind (`turn-end`, `purpose` for a derived Purpose, or `scope` for a Scope check), the message, the verdict, the latency and the cost. A Scope check that held a message back also gets the button you clicked, as a `button` line after it. A record without a kind, written by an older fh, is a `turn-end` record. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals of the `turn-end` calls. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
+fh records each call in `classifier.jsonl` next to `state.json`: its kind (`turn-end`, `purpose` for a derived Purpose, `scope` for a Scope check, or `widen` for a widened Purpose), the message, the verdict, the latency and the cost. A Scope check that held a message back also gets the button you clicked, as a `button` line after it. A record without a kind, written by an older fh, is a `turn-end` record. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals of the `turn-end` calls. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
 
 ```json
 { "provider": "claude -p claude-haiku-5-5", "calls": 12, "overrides": 1, "meanLatencyMs": 2100, "costUsd": 0.0014 }
@@ -602,6 +602,11 @@ scope_check = true   # a top-level key: put it above the first [table]
 A message the check calls out is not sent and not queued. It shows under the conversation, in every open tab, as "Not sent: outside this Session's Purpose" with the check's reason:
 
 - **Do it here** sends it exactly as you typed it, or queues it while a turn runs.
+- **Do it here** also widens the Purpose to cover the message. The classifier command writes one line from the old Purpose and the message, and the header shows it a few seconds later. The message does not wait for it.
+- The next message on the same topic is then in scope and goes out without a check refusing it.
+- A Session with a Ticket or a Spec keeps its Purpose. The widening shows beside it as "+ <one line>", and the Scope check reads both. Click the addition to edit it; save it empty to remove it.
+- You can edit a widened Purpose like any other. fh keeps the widened Purpose, the addition and your edits across restarts.
+- When the classifier command fails or takes more than 30 seconds, the message is still sent and the Purpose stays as it was.
 - **Dismiss** removes it and puts its text back in the composer, after anything you have typed there since.
 - It stays until you pick one, also when you reload the tab. A restart of fh drops it.
 - A Session holds one. If a second message is held back, the first one's text goes back to the composer.

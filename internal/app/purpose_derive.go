@@ -41,6 +41,39 @@ func derivePurpose(ctx context.Context, c *classify.Classifier, id, message stri
 	return purposeLine(r.Text), nil
 }
 
+// widenKind is the classifier call that widens a Purpose after Do it here
+// (#575). It is a kind of its own, not purposeKind with another input:
+// its instruction reads two parts, and its records, with latency and
+// cost, sit under "widen", apart from the first-message calls.
+var widenKind = classify.Kind{
+	Name: "widen",
+	Instruction: `You read what a coding agent's session is for, its Purpose, and a message the user sent to it that the Purpose did not cover. ` +
+		`Answer with one line of at most 80 characters that covers both the Purpose and the message, in the imperative, such as "Tidy the README and fix the billing page". ` +
+		`When the Purpose is "(none)", the line covers the message alone. Write only that line: no quotes, no full stop, no explanation.`,
+	Timeout: purposeKind.Timeout,
+}
+
+// maxWidenMessage caps the message a widening reads, in bytes. The
+// classifier keeps the tail of a long input, which would cut the Purpose
+// off its front.
+const maxWidenMessage = 4 << 10
+
+// widenPurpose asks c for one line that covers Purpose old (empty for
+// none) and message, for Session id. The error is the classifier's.
+func widenPurpose(ctx context.Context, c *classify.Classifier, id, old, message string) (string, error) {
+	if old = strings.TrimSpace(old); old == "" {
+		old = "(none)"
+	}
+	if message = strings.TrimSpace(message); len(message) > maxWidenMessage {
+		message = strings.ToValidUTF8(message[:maxWidenMessage], "")
+	}
+	r, err := c.Ask(ctx, widenKind, id, "Purpose:\n"+old+"\n\nThe message:\n"+message+"\n")
+	if err != nil {
+		return "", err
+	}
+	return purposeLine(r.Text), nil
+}
+
 // purposeLine is the first line of text that isn't blank, with its runs of
 // space made one, cut to maxDerivedPurpose characters with an ellipsis.
 func purposeLine(text string) string {

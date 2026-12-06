@@ -171,6 +171,10 @@ button.purpose { cursor: pointer; }
 .purpose.none .v { color: var(--muted); }
 button.purpose:hover .v { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 .purpose input { flex: 1; min-width: 0; max-width: 72ch; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font: inherit; background: var(--surface); color: var(--fg); }
+/* What Do it here added beside a Ticket's Purpose (#575): a quiet pill that opens its own field. .purpose-add in styles.css. */
+.purpose-line { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.purpose-add { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+button.purpose-add:hover { color: var(--fg); }
 /* span only: .msg.agent is an Agent message, not a chip */
 span.agent { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
 span.agent i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
@@ -1317,6 +1321,8 @@ let sessions = [
     ] },
   /* #289: a PR opened by hand from a Session (not Autopilot's), and an Autopilot Session whose PR still conflicts with main. */
   { id: "s13", title: "#16 Show each Worktree's base branch", project: "fh", wt: "16-base-branch", agent: "opencode", state: "idle", fid: "f-wt", ticket: 16,
+    // What Do it here added to the Ticket's scope (#575).
+    addition: "Add a CSV export of the Worktree list",
     acp: "ses_5e21…a90", started: "1 h ago", mode: "build", model: "GPT-6", usage: "27% context",
     git: { ahead: 2, behind: 0, files: [], pr: { n: 27, ci: "pass", checks: "4 of 4 passed", review: "Approved" } },
     msgs: [{ r: "user", t: "Show the base branch next to each Worktree, then open a PR." }, { r: "agent", t: "Opened PR #27. Its description says what changed; it doesn't close #16, because you asked for the PR only." }] },
@@ -1334,7 +1340,9 @@ let sessions = [
       { r: "agent", t: L("## Finding", "", "The test reads the requeue delay before the controller has written it. 9 of 200 runs fail.", "", "| Runs | Fails | With `-race` |", "|---:|---:|---|", "| 200 | 9 | data race in `backoff.Next` |", "", "### Fix options", "- Wait on the `Requeued` event instead of sleeping", "- Guard `backoff.next` with the reconciler's mutex", "", "Which one should I do? This is not part of a Feature yet.") },
     ],
     // A message the Scope check held back (#574).
-    refused: { text: "Also add a CSV export to the billing page", reason: "asks for a billing export, not the flaky reconcile test" } },
+    // widened is the line Do it here makes the Purpose (#575).
+    refused: { text: "Also add a CSV export to the billing page", reason: "asks for a billing export, not the flaky reconcile test",
+      widened: "Fix the flaky reconcile test and add a billing CSV export" } },
   { id: "s5", title: "Grill: Onboarding flow", project: "hf", wt: "idea/onboarding", agent: "opencode", state: "exited", exit: "fh quit", canReopen: true, fid: "f-hf1",
     acp: "ses_9d41…07b", started: "yesterday", git: { ahead: 1, behind: 5, files: [["M","GLOSSARY.md"]], pr: null },
     msgs: [
@@ -1564,10 +1572,13 @@ function purposeOf(s) {
   const fx = s.fid && feat(s.fid), tk = fx && s.ticket ? (fx.f.tickets || []).find(t => t.n === s.ticket) : null;
   return tk ? `Ticket #${tk.n}: ${tk.t}` : fx ? fx.f.name : "";
 }
-/* The Session header's Purpose line: a button that opens a field; Save keeps the text as the user's edit, and an empty field takes the edit back. */
+/* The Session header's Purpose line: a button that opens a field; Save keeps the text as the user's edit, and an empty field takes the edit back.
+   Beside a Ticket's or Feature's Purpose, "+ <addition>": what Do it here added to its scope (#575); a click edits it, an empty field removes it. */
 function purposeLine(s) {
   const now = purposeOf(s);
-  if (ui.purposeEdit !== s.id) return `<button class="purpose${now ? "" : " none"}" data-purpose="${s.id}" title="${now ? "Edit the Purpose" : "Say what this Session is for"}"><span class="k">Purpose</span><span class="v">${now ? esc(now) : "None yet. Add one…"}</span></button>`;
+  if (ui.additionEdit === s.id) return `<form class="purpose" data-additionform="${s.id}"><span class="k">Purpose +</span><input id="addition-input" type="text" maxlength="200" aria-label="Addition to the Purpose" placeholder="What else is this Session for?" value="${esc(s.addition || "")}"><button class="btn small" type="submit">Save</button><button class="btn small" type="button" data-purposecancel="1">Cancel</button></form>`;
+  const add = s.fid && s.addition ? `<button class="purpose-add" data-addition="${s.id}" title="Added by Do it here. Edit the addition">+ ${esc(s.addition)}</button>` : "";
+  if (ui.purposeEdit !== s.id) return `<div class="purpose-line"><button class="purpose${now ? "" : " none"}" data-purpose="${s.id}" title="${now ? "Edit the Purpose" : "Say what this Session is for"}"><span class="k">Purpose</span><span class="v">${now ? esc(now) : "None yet. Add one…"}</span></button>${add}</div>`;
   return `<form class="purpose" data-purposeform="${s.id}"><span class="k">Purpose</span><input id="purpose-input" type="text" maxlength="200" aria-label="Purpose" placeholder="What is this Session for?" value="${esc(now)}"><button class="btn small" type="submit">Save</button><button class="btn small" type="button" data-purposecancel="1">Cancel</button></form>`;
 }
 
@@ -1697,7 +1708,7 @@ function renderSession() {
   const controls = s.mode ? `<select aria-label="Mode"><option>${s.mode}</option><option>plan</option><option>auto-accept edits</option></select><select aria-label="Model"><option>${s.model}</option></select><span class="usage">${s.usage}</span>` : "";
   $("#main").innerHTML = `
     <div class="mhead">
-      <div style="display:grid;gap:2px;min-width:0${ui.purposeEdit === s.id ? ";flex:1 1 100%" : ""}"><span class="crumb">${crumb}</span><h2>${esc(s.title)}</h2>${purposeLine(s)}<span class="crumb">${branchLine(s)}</span></div>
+      <div style="display:grid;gap:2px;min-width:0${ui.purposeEdit === s.id || ui.additionEdit === s.id ? ";flex:1 1 100%" : ""}"><span class="crumb">${crumb}</span><h2>${esc(s.title)}</h2>${purposeLine(s)}<span class="crumb">${branchLine(s)}</span></div>
       ${agentTag(s.agent)} <span class="state ${s.state}">${STATE_LABEL[s.state]}${s.exit ? ` · ${s.exit}` : ""}</span>
       ${attachCtl(s)}
       ${s.state !== "exited" ? `<button class="btn small" style="margin-left:auto" data-closesess="${s.id}">Close Session</button>` : ""}
@@ -3693,7 +3704,7 @@ document.addEventListener("click", e => {
   if (d.close) return closeOverlay();
   if (d.sid) return go(d.sid);
   if (d.purpose) { ui.purposeEdit = d.purpose; render(); const inp = $("#purpose-input"); inp.focus(); return inp.select(); }
-  if (d.purposecancel) { ui.purposeEdit = ""; return render(); }
+  if (d.purposecancel) { ui.purposeEdit = ""; ui.additionEdit = ""; return render(); }
   if (d.open) return go(d.open);
   if (d.feat) return openFeature(d.feat);
   if (d.tabgo) { ui.view = d.tabgo; return render(); }
@@ -3702,7 +3713,15 @@ document.addEventListener("click", e => {
   if (d.allowAlways) return answer(d.allowAlways, true, true);
   if (d.deny) return answer(d.deny, false);
   if (d.diff) { ui.open[d.diff] = !ui.open[d.diff]; return render(); }
-  if (d.refusedhere) { const s = sess(d.refusedhere); s.msgs.push({ r: "user", t: s.refused.text }); s.refused = null; s.state = "working"; s.turnDone = false; return render(); }
+  if (d.refusedhere) {
+    const s = sess(d.refusedhere), r = s.refused;
+    s.msgs.push({ r: "user", t: r.text }); s.refused = null; s.state = "working"; s.turnDone = false;
+    // #575: the widened line arrives a moment later; the message did not wait for it. A Ticket's Session gets it as an addition.
+    const line = r.widened || `${purposeOf(s)} and ${r.text.charAt(0).toLowerCase()}${r.text.slice(1)}`;
+    setTimeout(() => { if (s.fid) s.addition = r.widened || r.text; else s.purpose = line; render(); }, 1200);
+    return render();
+  }
+  if (d.addition) { ui.additionEdit = d.addition; render(); const inp = $("#addition-input"); inp.focus(); return inp.select(); }
   if (d.refuseddismiss) { const s = sess(d.refuseddismiss), back = s.refused.text; s.refused = null; render(); const inp = $("#composer-input"); inp.value = inp.value.trim() ? `${inp.value} ${back}` : back; return inp.focus(); }
   if (d.attach) { ui.attach = d.attach; return render(); }
   if (d.attachcancel) { ui.attach = ""; return render(); }
@@ -3752,18 +3771,21 @@ document.addEventListener("submit", e => {
   // The Purpose field (#510): Save keeps the text as the user's edit; empty takes the edit back.
   const pf = e.target.closest("[data-purposeform]");
   if (pf) { e.preventDefault(); sess(pf.dataset.purposeform).purpose = $("#purpose-input").value.trim().replace(/\s+/g, " "); ui.purposeEdit = ""; return render(); }
+  // The addition beside a Ticket's Purpose (#575): Save keeps the edit; empty removes it.
+  const af = e.target.closest("[data-additionform]");
+  if (af) { e.preventDefault(); sess(af.dataset.additionform).addition = $("#addition-input").value.trim().replace(/\s+/g, " "); ui.additionEdit = ""; return render(); }
   const f = e.target.closest("[data-send]"); if (!f) return;
   e.preventDefault();
   const inp = $("#composer-input"), v = inp.value.trim(); if (!v) return;
   const s = sess(f.dataset.send);
-  // The Scope check (#574), faked: in a Session with a Purpose, a message about billing is out. A slash command is never checked.
-  if (purposeOf(s) && !v.startsWith("/") && /billing/i.test(v)) { s.refused = { text: v, reason: "asks about the billing page, not this Session's work" }; return render(); }
+  // The Scope check (#574), faked: in a Session with a Purpose, a message about billing is out, until Do it here widened the scope to billing (#575). A slash command is never checked.
+  if (purposeOf(s) && !v.startsWith("/") && /billing/i.test(v) && !/billing/i.test(`${purposeOf(s)} ${s.addition || ""}`)) { s.refused = { text: v, reason: "asks about the billing page, not this Session's work" }; return render(); }
   s.msgs.push({ r: "user", t: v }); s.state = "working"; s.turnDone = false; render();
 });
 document.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
   if (e.key === "Escape") closeOverlay();
-  if (e.key === "Escape" && e.target.id === "purpose-input") { ui.purposeEdit = ""; return render(); }
+  if (e.key === "Escape" && (e.target.id === "purpose-input" || e.target.id === "addition-input")) { ui.purposeEdit = ""; ui.additionEdit = ""; return render(); }
   const tab = e.target.closest?.(".tab");
   if (tab && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
     const tabs = [...document.querySelectorAll(".tab")], i = tabs.indexOf(tab), n = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];

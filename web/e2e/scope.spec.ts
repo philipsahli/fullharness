@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { Fh } from "./fh";
 import { open } from "./reads";
-import { tempRepo } from "./repo";
+import { shopRepo, tempRepo } from "./repo";
 
 // The Scope check (#574): with scope_check on, a typed message outside the
 // Session's Purpose is held back as a refused message, with Do it here and
@@ -71,6 +71,85 @@ test("a message outside the Purpose is held back; Dismiss gives it back, Do it h
     await expect(conversation.locator(".msg.user")).toHaveText(["[out] fix the billing page"]);
     await expect(conversation.locator(".msg.agent")).toHaveText(["ok"]);
     expect(fh.scopeCalls()).toBe(2);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("Do it here widens the Purpose in the header, and the next message on that topic is sent", async ({
+  page,
+}) => {
+  const fh = await Fh.start({ agentScript: { default: [{ say: "ok" }] }, scopeCheck: true });
+  try {
+    const conversation = await sessionWithPurpose(page, fh);
+    const message = conversation.getByRole("textbox", { name: "Message" });
+    const refused = conversation.getByRole("status", { name: "Refused message" });
+
+    await message.fill("[out] fix the billing page");
+    await conversation.getByRole("button", { name: "Send" }).click();
+    await refused.getByRole("button", { name: "Do it here" }).click();
+    await expect(conversation.locator(".mhead .purpose")).toHaveText(
+      "PurposeTidy the README and fix the billing page",
+    );
+    await expect(conversation.locator(".msg.agent")).toHaveText(["ok"]);
+
+    await message.fill("[out] and the footer of the billing page");
+    await conversation.getByRole("button", { name: "Send" }).click();
+    await expect(conversation.locator(".msg.user")).toHaveText([
+      "[out] fix the billing page",
+      "[out] and the footer of the billing page",
+    ]);
+    await expect(refused).toHaveCount(0);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("in a Ticket's Session Do it here adds to the Purpose; the Ticket stays and the addition can be edited", async ({
+  page,
+}) => {
+  const fh = await Fh.start({ agentScript: { default: [{ say: "ok" }] }, scopeCheck: true });
+  try {
+    const shop = shopRepo();
+    await open(page, fh, shop);
+    const status = await page.evaluate(
+      (project) =>
+        fetch("/api/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            project,
+            agent: "claude",
+            branch: "01-form",
+            link: { feature: "login", ticket: "01" },
+          }),
+        }).then((r) => r.status),
+      shop,
+    );
+    expect(status).toBe(201);
+    await page.getByRole("region", { name: "Sessions" }).locator(".srow").click();
+    const conversation = page.getByRole("region", { name: "Session 01-form" });
+    const purpose = conversation.locator(".mhead .purpose");
+    await expect(purpose).toHaveText(/^PurposeTicket #01: /, { timeout: started });
+    const ticket = await purpose.textContent();
+
+    const message = conversation.getByRole("textbox", { name: "Message" });
+    await message.fill("[out] fix the billing page");
+    await conversation.getByRole("button", { name: "Send" }).click();
+    await conversation
+      .getByRole("status", { name: "Refused message" })
+      .getByRole("button", { name: "Do it here" })
+      .click();
+
+    const addition = conversation.locator(".mhead .purpose-add");
+    await expect(addition).toHaveText("+ Fix the billing page");
+    await expect(purpose).toHaveText(ticket ?? "");
+
+    await addition.click();
+    const field = conversation.getByRole("textbox", { name: "Addition to the Purpose" });
+    await field.fill("Fix the billing page and its footer");
+    await field.press("Enter");
+    await expect(addition).toHaveText("+ Fix the billing page and its footer");
   } finally {
     await fh.dispose();
   }

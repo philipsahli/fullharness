@@ -22,13 +22,19 @@ import (
 // verdict per message: "[out]" is out, "[unsure]" unsure, "[fail]" a
 // failed call, anything else in. It reads only the part of its input after
 // "The user's new message:", so a marker in the Agent's last message
-// decides nothing. Each call appends a line to calls.
+// decides nothing. An "[out]" message is in once the scope names billing,
+// as a Purpose Do it here widened does (#575). Each call appends a line to
+// calls.
 func scopeArm(calls string) string {
 	return `  *"belongs to the work"*)
     echo x >>` + calls + `
     msg=$(printf '%s\n' "$input" | sed -n '/^The user.s new message:$/,$p')
+    scope=$(printf '%s\n' "$input" | sed -n '/^Scope:$/,/^The agent.s last message:$/p')
     case "$msg" in
-      *"[out]"*) answer 'out - asks about billing, not the README' ;;
+      *"[out]"*) case "$scope" in
+          *billing*) answer 'in - the scope covers billing' ;;
+          *) answer 'out - asks about billing, not the README' ;;
+        esac ;;
       *"[unsure]"*) answer 'unsure - cannot tell' ;;
       *"[fail]"*) echo 'not logged in' >&2; exit 1 ;;
       *) answer 'in - about the README' ;;
@@ -51,9 +57,26 @@ func checkScope(t *testing.T, dir string) {
 	writeConfig(t, dir, "scope_check = true\n"+string(b))
 }
 
+// widenArm is the fake classifier's case arm for the call that widens a
+// Purpose after Do it here (#575). It answers the old Purpose with " and
+// fix the billing page" added, or "Fix the billing page" when there was
+// none. A message with "[widen-fail]" fails the call; one with
+// "[widen-slow]" holds the answer until file gate exists.
+func widenArm(gate string) string {
+	return `  *"covers both"*)
+    msg=$(printf '%s\n' "$input" | sed -n '/^The message:$/,$p')
+    case "$msg" in *"[widen-fail]"*) echo 'not logged in' >&2; exit 1 ;; esac
+    case "$msg" in *"[widen-slow]"*) while [ ! -e ` + gate + ` ]; do sleep 0.05; done ;; esac
+    old=$(printf '%s\n' "$input" | sed -n '2p')
+    if [ "$old" = "(none)" ]; then answer 'Fix the billing page'; else answer "$old and fix the billing page"; fi
+    exit 0 ;;
+`
+}
+
 // fakeClassifier writes a fake classifier command to dir that answers a
-// turn-end call done, a Scope check as scopeArm says, and fails every
-// other call. It returns the command and the file that counts Scope checks.
+// turn-end call done, a Scope check as scopeArm says, a widening as
+// widenArm says with gate dir/widen-gate, and fails every other call. It
+// returns the command and the file that counts Scope checks.
 func fakeClassifier(t *testing.T, dir string) (command, calls string) {
 	t.Helper()
 	calls = filepath.Join(dir, "scope-calls")
@@ -63,6 +86,7 @@ func fakeClassifier(t *testing.T, dir string) (command, calls string) {
 		"case \"$instruction\" in\n"+
 		"  *\"end of its turn\"*) answer done ;;\n"+
 		scopeArm(calls)+
+		widenArm(filepath.Join(dir, "widen-gate"))+
 		"  *) exit 1 ;;\n"+
 		"esac\n")
 	if err := os.Chmod(command, 0o755); err != nil {

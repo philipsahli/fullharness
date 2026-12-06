@@ -21,6 +21,10 @@ const (
 	// PurposeDerived: one line the classifier command derived from the
 	// first message the user sent (#573). Every other source replaces it.
 	PurposeDerived = "derived"
+	// PurposeWidened: the line the classifier command derived from the old
+	// Purpose and a refused message the user sent with Do it here (#575).
+	// The user's next edit replaces it.
+	PurposeWidened = "widened"
 )
 
 // MaxPurpose is how many characters a Purpose the user types may have: it
@@ -72,6 +76,63 @@ func (m *Manager) DerivedPurpose(id, text string) error {
 		return nil
 	}
 	s.sum.Purpose, s.sum.PurposeSource = text, PurposeDerived
+	s.mu.Unlock()
+	s.publish()
+	m.persist()
+	return nil
+}
+
+// WidenPurpose saves line, which the classifier command derived from
+// from and a message the user sent with Do it here (#575). A Session with
+// a Feature keeps the Feature as its scope: line becomes its
+// PurposeAddition. Any other Session gets line as its Purpose. from is the
+// Purpose, or the addition, the line was derived from; when it changed
+// while the classifier ran, the user edited it, and the edit stays.
+func (m *Manager) WidenPurpose(id, from, line string) error {
+	s, err := m.find(id)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	field := &s.sum.Purpose
+	if s.sum.Link != nil {
+		field = &s.sum.PurposeAddition
+	}
+	if *field != from || line == "" {
+		s.mu.Unlock()
+		return nil
+	}
+	*field = line
+	if s.sum.Link == nil {
+		s.sum.PurposeSource = PurposeWidened
+	}
+	s.mu.Unlock()
+	s.publish()
+	m.persist()
+	return nil
+}
+
+// ErrNoAddition: only a Session with a Feature has a PurposeAddition; any
+// other Session's Purpose is edited whole.
+var ErrNoAddition = errors.New("only a Session with a Feature has an addition to its Purpose; edit the Purpose")
+
+// SetPurposeAddition saves the user's edit of Session id's
+// PurposeAddition, as one line like SetPurpose. An empty text removes it.
+func (m *Manager) SetPurposeAddition(id, text string) error {
+	s, err := m.find(id)
+	if err != nil {
+		return err
+	}
+	text = strings.Join(strings.Fields(text), " ")
+	if utf8.RuneCountInString(text) > MaxPurpose {
+		return ErrPurposeLong
+	}
+	s.mu.Lock()
+	if s.sum.Link == nil {
+		s.mu.Unlock()
+		return ErrNoAddition
+	}
+	s.sum.PurposeAddition = text
 	s.mu.Unlock()
 	s.publish()
 	m.persist()

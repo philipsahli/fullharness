@@ -22,7 +22,10 @@ type scopes struct {
 	// no classifier call is made.
 	checker  *scopecheck.Checker
 	sessions *session.Manager
-	log      *slog.Logger
+	// classifier widens the Purpose after Do it here, in background.
+	classifier *classify.Classifier
+	background func(func(context.Context))
+	log        *slog.Logger
 }
 
 // scopeChecker is the Scope check config.toml asks for: nil with
@@ -62,8 +65,13 @@ func (sc *scopes) send(ctx context.Context, id, text string) (refused *session.R
 
 // scopeText is what the Scope check reads as Session sum's scope: its
 // Purpose line. An empty one means no check (a Session with no Purpose).
+// What Do it here added to a Feature's scope follows it (#575).
 func scopeText(sum session.Summary) string {
-	return sum.Purpose
+	scope := sum.Purpose
+	if sum.PurposeAddition != "" {
+		scope += "\nAlso: " + sum.PurposeAddition
+	}
+	return scope
 }
 
 // lastAgentMessage is the context the Scope check gets: the text of the
@@ -109,6 +117,7 @@ func (sc *scopes) act(id, refusedID string, action RefusedAction) (text string, 
 			return "", err
 		}
 		button = scopecheck.DoItHere
+		sc.widen(id, r.Text)
 	}
 	if sc.checker != nil {
 		if err := sc.checker.Clicked(r.ID, button); err != nil {
@@ -116,4 +125,27 @@ func (sc *scopes) act(id, refusedID string, action RefusedAction) (text string, 
 		}
 	}
 	return r.Text, nil
+}
+
+// widen widens Session id's Purpose to cover text, which Do it here just
+// sent (#575). It runs in the background, so the message never waits for
+// it; a failed call leaves the Purpose as it was. A Session with a
+// Feature widens its PurposeAddition instead (session.WidenPurpose).
+func (sc *scopes) widen(id, text string) {
+	det, err := sc.sessions.Get(id)
+	if err != nil {
+		return
+	}
+	from := det.Purpose
+	if det.Link != nil {
+		from = det.PurposeAddition
+	}
+	sc.background(func(ctx context.Context) {
+		line, err := widenPurpose(ctx, sc.classifier, id, from, text)
+		if err != nil {
+			sc.log.Info("Purpose not widened", "session", id, "err", err)
+			return
+		}
+		_ = sc.sessions.WidenPurpose(id, from, line) // fails only for a Session closed meanwhile
+	})
 }
