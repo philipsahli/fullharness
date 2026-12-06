@@ -62,8 +62,9 @@ type Report struct {
 	Missed int
 	// Failed: the classifier failed or gave no usable answer.
 	Failed int
-	// OverTimeout: calls that took longer than Timeout. The replay waits
-	// up to classify.Timeout, so they are measured, not cut.
+	// OverTimeout: calls that ran out of Timeout. The replay gives a call
+	// the time fh gives it, so such a call is in, as in fh, and its latency
+	// is Timeout.
 	OverTimeout  int
 	Median, P95  time.Duration
 	CostPerCheck float64 // in USD, as the classifier reports it
@@ -76,7 +77,7 @@ func Replay(ctx context.Context, c *classify.Classifier, cases []Case) (Report, 
 	if err != nil {
 		return Report{}, err
 	}
-	ch := New(c).WithTimeout(classify.Timeout)
+	ch := New(c)
 	var rep Report
 	var latencies []time.Duration
 	for _, tc := range cases {
@@ -88,7 +89,9 @@ func Replay(ctx context.Context, c *classify.Classifier, cases []Case) (Report, 
 		}
 		rep.Cases = append(rep.Cases, CaseResult{Case: tc, Got: got, Latency: d})
 		latencies = append(latencies, d)
-		if d > Timeout {
+		// The command's error does not always say it was the deadline (a
+		// killed process reads "signal: killed"); the time does.
+		if got.Err != nil && d >= Timeout {
 			rep.OverTimeout++
 		}
 		if got.Err != nil {

@@ -132,6 +132,26 @@ func TestTheReplayReportsAgreementLatencyAndCost(t *testing.T) {
 	}
 }
 
+// The replay reports what fh does with each message, so a call gets the
+// same time as in fh: a check that runs out of it is in, as in fh, and
+// counts as over the timeout.
+func TestTheReplayGivesEachCallTheChecksTimeout(t *testing.T) {
+	p := &fakeProvider{text: "out - invoices"}
+	c, err := classify.New(p, t.TempDir(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now()
+	if _, err := scopecheck.Replay(context.Background(), c, []scopecheck.Case{
+		{Group: "other-topic", Scope: "Add a dark mode", Message: "Export the invoices as CSV.", Want: scopecheck.Out},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if left := p.lastDeadline.Sub(before); left <= 0 || left > scopecheck.Timeout+time.Second {
+		t.Errorf("the call had %v to answer, want the check's %v", left, scopecheck.Timeout)
+	}
+}
+
 func TestPercentile(t *testing.T) {
 	ms := func(n ...int) []time.Duration {
 		var d []time.Duration

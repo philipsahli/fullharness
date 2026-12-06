@@ -82,7 +82,7 @@ func printReport(rep scopecheck.Report) {
 	fmt.Printf("missed:      %d (off-topic, check let it through)\n", rep.Missed)
 	fmt.Printf("failed:      %d (classifier failed or gave no usable answer; counted as in)\n", rep.Failed)
 	fmt.Printf("latency:     median %d ms, p95 %d ms\n", rep.Median.Milliseconds(), rep.P95.Milliseconds())
-	fmt.Printf("over %v:     %d\n", scopecheck.Timeout, rep.OverTimeout)
+	fmt.Printf("timed out:   %d (ran out of %v, as in fh; counted as in)\n", rep.OverTimeout, scopecheck.Timeout)
 	fmt.Printf("cost/check:  $%.5f\n", rep.CostPerCheck)
 
 	groups := map[string][2]int{} // agree, total
