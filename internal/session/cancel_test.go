@@ -18,10 +18,12 @@ import (
 
 // waitBudget only guards against a hang. A wait in this file is for an event
 // (a Broadcast, a turn end) and goes on the moment it comes, so a passing
-// test never waits the budget out; a loaded machine can't fail one by being
-// slow (#258). It is also the StartTimeout, so the product's own start
-// deadline can't fail a slow start first. Same value as the app tests'
-// waitBudget. The one fixed sleep left, in the overtaking test, is #533's.
+// test never waits the budget out, and a slow machine fails one only past
+// 60 s (#258). It is also the StartTimeout, so the product's own start
+// deadline can't fail a slow start first. Same value as waitBudget in
+// internal/app/fh_test.go and internal/server/requestlog_test.go. Two timings
+// are left: the fixed sleep in the overtaking test (#533) and the 2 s hold in
+// the #239 test (#602).
 const waitBudget = 60 * time.Second
 
 // startHooked starts a Session of the fake Agent running script and waits
