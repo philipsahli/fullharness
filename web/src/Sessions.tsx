@@ -6,7 +6,7 @@ import { ChangeCounts, Diffs } from "./Diff";
 import { LinkOrText } from "./LinkOrText";
 import { AgentMarkdown } from "./Markdown";
 import { optionIds } from "./optionIds";
-import { PRPart } from "./PR";
+import { PRPart, useFixing } from "./PR";
 import { MergeButton } from "./Merge";
 import {
   loadedConversation,
@@ -900,6 +900,7 @@ export function Conversation(props: {
 // links to GitHub once origin has it, then the branch's Pull request, or
 // No PR yet. When fh can't know the PR, the PR part is left out.
 function BranchLine({ worktree: w, project }: { worktree?: Worktree; project: string }) {
+  const fixing = useFixing();
   if (!w?.branch) return null;
   return (
     <span className="crumb branchline">
@@ -910,7 +911,7 @@ function BranchLine({ worktree: w, project }: { worktree?: Worktree; project: st
       {w.pr && (
         <>
           {" · "}
-          <PRPart pr={w.pr} labelled />{" "}
+          <PRPart pr={w.pr} labelled fixing={fixing(project, w.pr.number)} />{" "}
           {/* The Worktree panel's Merge (#290); the panel itself is #127. */}
           <MergeButton project={project} pr={w.pr} label={`Merge #${w.pr.number}`} />
         </>
