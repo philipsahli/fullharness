@@ -227,6 +227,82 @@ test("with context, the new Session's first prompt begins with the old Session's
   }
 });
 
+// The whole story of Spec #510 in a Ticket's Session: a sibling Ticket is
+// in, another Feature is out and goes to a new Loose Session, and Do it
+// here keeps a second off-topic message in the Session and adds to its
+// Purpose. The fake classifier calls "[out]" messages out until the scope
+// names billing.
+test("a Ticket's Session sends a sibling Ticket, moves another Feature's work out, and takes one off-topic message with Do it here", async ({
+  page,
+}) => {
+  const fh = await Fh.start({ agentScript: { default: [{ say: "ok" }] }, scopeCheck: true });
+  try {
+    const shop = shopRepo();
+    await open(page, fh, shop);
+    const status = await page.evaluate(
+      (project) =>
+        fetch("/api/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            project,
+            agent: "claude",
+            branch: "01-form",
+            link: { feature: "login", ticket: "01" },
+          }),
+        }).then((r) => r.status),
+      shop,
+    );
+    expect(status).toBe(201);
+    const rail = page.getByRole("region", { name: "Sessions" });
+    const login = rail.getByRole("group", { name: /^Login/ });
+    await login.locator(".srow").click();
+    const conversation = page.getByRole("region", { name: "Session 01-form" });
+    const purpose = conversation.locator(".mhead .purpose");
+    await expect(purpose).toHaveText("PurposeTicket #01: Login form", { timeout: started });
+    const message = conversation.getByRole("textbox", { name: "Message" });
+    const refused = conversation.getByRole("status", { name: "Refused message" });
+
+    // The sibling Ticket 02 is part of the Feature: checked and sent.
+    await message.fill("now do Ticket 02, the session cookie");
+    await conversation.getByRole("button", { name: "Send" }).click();
+    await expect(conversation.locator(".msg.agent")).toHaveText(["ok"]);
+    expect(fh.scopeCalls()).toBe(1);
+
+    // Work on another Feature is held back and goes to a new Loose Session.
+    const other = "[out] add a search box to the shop page";
+    await message.fill(other);
+    await conversation.getByRole("button", { name: "Send" }).click();
+    await refused.getByRole("button", { name: "Start as new Session" }).click();
+    const fresh = page.getByRole("region", { name: /^Session loose\// });
+    await expect(fresh.locator(".msg.user")).toHaveText([other], { timeout: started });
+    await expect(rail.getByRole("group", { name: /^Loose/ }).locator(".srow")).toHaveCount(1);
+
+    // Back in the Ticket's Session: it never got that message.
+    await login.locator(".srow").click();
+    await expect(conversation.locator(".msg.user")).toHaveText([
+      "now do Ticket 02, the session cookie",
+    ]);
+
+    // A second off-topic message, kept here with Do it here.
+    const here = "[out] fix the billing page";
+    await message.fill(here);
+    await conversation.getByRole("button", { name: "Send" }).click();
+    await refused.getByRole("button", { name: "Do it here" }).click();
+    await expect(conversation.locator(".msg.user")).toHaveText([
+      "now do Ticket 02, the session cookie",
+      here,
+    ]);
+    await expect(conversation.locator(".mhead .purpose-add")).toHaveText(
+      "+ Fix the billing page",
+    );
+    await expect(purpose).toHaveText("PurposeTicket #01: Login form");
+    expect(fh.scopeCalls()).toBe(3);
+  } finally {
+    await fh.dispose();
+  }
+});
+
 test("text typed while the check runs stays in the composer once the message is sent", async ({
   page,
 }) => {
