@@ -20,7 +20,7 @@ func TestASavedSessionSurvivesASaveAndRestore(t *testing.T) {
 		ID: "s-kept", ACPID: "acp-1", Agent: "fake", Project: "/repo", Worktree: "/repo.worktrees/feature",
 		Title: "Add login", AutoApprove: true, Autopilot: true, CanLoad: true,
 		Purpose: "Let users log in", PurposeSource: session.PurposeUser,
-		Link:     &tracker.Link{Feature: "#7", Ticket: "#8", AllTickets: true},
+		Link:     &tracker.Link{Feature: "#7", Ticket: "#8", AllTickets: true, Attached: true},
 		Idea:     session.Idea{Name: "Login", KnownSpecs: []string{"#3"}, SpecsRead: true},
 		Settings: session.Settings{Mode: "plan", Options: []session.OptionValue{{ID: "model", Value: "opus"}}},
 	}
