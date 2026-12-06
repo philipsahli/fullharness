@@ -35,13 +35,14 @@ const (
 // Instruction is what the classifier is asked. Replies and short follow-ups
 // are named because they have no topic of their own: read without the
 // Agent's last message they would look off-topic. fh does not record that
-// the Agent asked a question (#579), so an answer to the last message is in
-// whatever its topic; a message that ignores the question is judged on its
-// own.
+// the Agent asked a question (#579), so an answer to a question in the last
+// message is in whatever words it uses. New work on another topic is out
+// even after "anything else?": a first wording of #579 let "Yes: make the
+// dashboard load faster" through after that question.
 const Instruction = `You check whether a user's new message to a coding agent belongs to the work of the agent's session. You get the session's scope, the agent's last message if there is one, and the user's new message.
 Answer on one line: one word, then " - " and a reason of at most 12 words.
-in - the message is about the work the scope names: that work, its tests, docs, fixes, review findings, rework, or another part of the same feature; or it answers the agent's last message, whatever its topic, even in one word ("yes", "the second one", "use Postgres"); or it is a short follow-up to it ("do that", "go on").
-out - the message asks for work on a topic the scope does not cover and does not answer the agent's last message.
+in - the message is about the work the scope names: that work, its tests, docs, fixes, review findings, rework, or another part of the same feature; or it answers a question in the agent's last message, whatever words it uses, even one word ("yes", "the second one", "use Postgres"); or it is a short follow-up to it ("do that", "go on").
+out - the message asks for new work on a topic the scope does not cover, also when it starts with "yes" or follows "anything else?".
 unsure - you can't tell.`
 
 // Kind is the Scope check's kind of classifier call. Its records sit in
