@@ -60,7 +60,7 @@ func (f *fh) waitConflictItems(c *http.Client, want ...int) map[int]map[string]a
 func (f *fh) waitFixing(c *http.Client, want ...int) {
 	f.t.Helper()
 	var got []int
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		got = []int{}
 		for _, x := range objects(f.t, f.state(c), "prFixing") {
 			got = append(got, int(x["number"].(float64)))
@@ -86,7 +86,7 @@ func (f *fh) sessionByID(c *http.Client, id string) (map[string]any, bool) {
 // waitFirstTurn waits for Session id's first user turn and returns it.
 func (f *fh) waitFirstTurn(c *http.Client, id string) string {
 	f.t.Helper()
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		if got := userTexts(f.transcript(c, id)); len(got) > 0 {
 			return got[0]
 		}
