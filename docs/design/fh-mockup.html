@@ -4,8 +4,9 @@
        renderRail, awtRow, permCard ... Sessions.tsx (Session rail, Agent worktrees, permission card)
        renderRail (Projects part) ...... Projects.tsx
        renderSession, renderMsgs ....... Sessions.tsx (Session view, transcript, composer)
-       purposeLine, purposeOf .......... Purpose.tsx (the header's Purpose line, #510); events.ts railTitle (a Loose row's title)
+       refusedMsg ...................... Sessions.tsx RefusedMessage (a message the Scope check held back, #574)
        attachCtl ....................... Attach.tsx (Attach to a Feature… and Detach in the Session header, #571)
+       purposeLine, purposeOf .......... Purpose.tsx (the header's Purpose line, #510); events.ts railTitle (a Loose row's title)
        openNew, openStart, openTriage .. Sessions.tsx (New Session panel), Board.tsx (fills it)
        renderFactory ................... Board.tsx
        renderFeature ................... Feature.tsx (FeaturePage: its own screen, #509)
@@ -189,6 +190,11 @@ span.agent i { width: 8px; height: 8px; border-radius: 2px; display: inline-bloc
 .tool pre { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); font-family: var(--f-mono); font-size: 12px; overflow-x: auto; color: var(--muted); }
 .perm { border: 1px solid var(--waiting); background: var(--waiting-soft); border-radius: 10px; padding: 12px 14px; max-width: 72ch; display: grid; gap: 8px; }
 .perm .q { font-weight: 600; color: var(--waiting); }
+/* The refused message (#574): a typed message the Scope check held back, under the conversation. Sessions.tsx RefusedMessage, .refused in styles.css. */
+.refused { border: 1px solid var(--waiting); background: var(--waiting-soft); border-radius: 8px; padding: 8px 12px; max-width: 72ch; display: grid; gap: 6px; }
+.refused .why { color: var(--waiting); font-weight: 600; font-size: 12px; }
+.refused p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.refused .reason { color: var(--muted); font-size: 13px; }
 .perm code { display: block; background: var(--surface); padding: 6px 10px; border-radius: 6px; color: var(--fg); overflow-x: auto; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 7px; padding: 5px 12px; font-weight: 500; }
@@ -1326,7 +1332,9 @@ let sessions = [
       { r: "user", t: "/diagnosing-bugs TestReconcileMissingCRD fails about 1 in 20 runs" },
       { r: "tool", k: "Run", d: "go test ./controllers/ -run TestReconcileMissingCRD -count=200", s: "ok", out: "--- FAIL: TestReconcileMissingCRD (0.02s) ×9\nok  \tinventory-operator/controllers\t4.12s" },
       { r: "agent", t: L("## Finding", "", "The test reads the requeue delay before the controller has written it. 9 of 200 runs fail.", "", "| Runs | Fails | With `-race` |", "|---:|---:|---|", "| 200 | 9 | data race in `backoff.Next` |", "", "### Fix options", "- Wait on the `Requeued` event instead of sleeping", "- Guard `backoff.next` with the reconciler's mutex", "", "Which one should I do? This is not part of a Feature yet.") },
-    ] },
+    ],
+    // A message the Scope check held back (#574).
+    refused: { text: "Also add a CSV export to the billing page", reason: "asks for a billing export, not the flaky reconcile test" } },
   { id: "s5", title: "Grill: Onboarding flow", project: "hf", wt: "idea/onboarding", agent: "opencode", state: "exited", exit: "fh quit", canReopen: true, fid: "f-hf1",
     acp: "ses_9d41…07b", started: "yesterday", git: { ahead: 1, behind: 5, files: [["M","GLOSSARY.md"]], pr: null },
     msgs: [
@@ -1621,9 +1629,19 @@ function permCard(s) {
     <div class="acts"><button class="btn primary" data-allow="${s.id}">Allow</button><button class="btn" data-allow-always="${s.id}">Always allow</button><button class="btn" data-deny="${s.id}">Deny</button></div>
   </div>`;
 }
+/* The refused message (#574): with scope_check on, a typed message the Scope check calls outside the Purpose is not sent. Do it here sends it as typed; Dismiss puts it back in the composer. */
+function refusedMsg(s) {
+  const r = s.refused;
+  if (!r) return "";
+  return `<div class="refused" role="status" aria-label="Refused message"><span class="why">Not sent: outside this Session's Purpose</span><p class="reason">${esc(r.reason)}</p><p>${esc(r.text)}</p>
+    <div class="acts"><button class="btn small primary" data-refusedhere="${s.id}">Do it here</button><button class="btn small" data-refuseddismiss="${s.id}">Dismiss</button></div></div>`;
+}
 function renderMsgs(s) {
   if (s.state === "starting") return `<div class="skel" style="max-width:60ch"></div><p class="hint">Starting ${AGENTS[s.agent].name}… The first message is sent once it is ready.</p>`;
-  if (!s.msgs.length) return `<p class="empty-note">No messages yet.</p>`;
+  if (!s.msgs.length) return `<p class="empty-note">No messages yet.</p>${refusedMsg(s)}`;
+  return renderItems(s) + refusedMsg(s);
+}
+function renderItems(s) {
   return s.msgs.map(m => {
     if (m.r === "user") return `<div class="msg user">${inline(m.t)}</div>`;
     if (m.r === "agent") return `<div class="msg agent"><div class="who">${AGENTS[s.agent].name}</div>${md(m.t)}</div>`;
@@ -3684,6 +3702,8 @@ document.addEventListener("click", e => {
   if (d.allowAlways) return answer(d.allowAlways, true, true);
   if (d.deny) return answer(d.deny, false);
   if (d.diff) { ui.open[d.diff] = !ui.open[d.diff]; return render(); }
+  if (d.refusedhere) { const s = sess(d.refusedhere); s.msgs.push({ r: "user", t: s.refused.text }); s.refused = null; s.state = "working"; s.turnDone = false; return render(); }
+  if (d.refuseddismiss) { const s = sess(d.refuseddismiss), back = s.refused.text; s.refused = null; render(); const inp = $("#composer-input"); inp.value = inp.value.trim() ? `${inp.value} ${back}` : back; return inp.focus(); }
   if (d.attach) { ui.attach = d.attach; return render(); }
   if (d.attachcancel) { ui.attach = ""; return render(); }
   if (d.detach) { const s = sess(d.detach), name = feat(s.fid).f.name; delete s.fid; delete s.attached; toast(`Detached from ${name} · Loose again, Worktree and branch stay`); return render(); }
@@ -3735,7 +3755,10 @@ document.addEventListener("submit", e => {
   const f = e.target.closest("[data-send]"); if (!f) return;
   e.preventDefault();
   const inp = $("#composer-input"), v = inp.value.trim(); if (!v) return;
-  const s = sess(f.dataset.send); s.msgs.push({ r: "user", t: v }); s.state = "working"; s.turnDone = false; render();
+  const s = sess(f.dataset.send);
+  // The Scope check (#574), faked: in a Session with a Purpose, a message about billing is out. A slash command is never checked.
+  if (purposeOf(s) && !v.startsWith("/") && /billing/i.test(v)) { s.refused = { text: v, reason: "asks about the billing page, not this Session's work" }; return render(); }
+  s.msgs.push({ r: "user", t: v }); s.state = "working"; s.turnDone = false; render();
 });
 document.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
