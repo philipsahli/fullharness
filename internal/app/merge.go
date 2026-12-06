@@ -11,6 +11,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/autopilot"
 	"github.com/philipsahli/fullharness/internal/project"
 	"github.com/philipsahli/fullharness/internal/server"
+	"github.com/philipsahli/fullharness/internal/session"
 	"github.com/philipsahli/fullharness/internal/tracker"
 )
 
@@ -379,7 +380,7 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			writeHold(w, reason, msg)
 			return
 		}
-		switch err := tracker.UpdateBranch(ctx, p.Path, pr); {
+		switch err := m.updateBranch(ctx, p, pr); {
 		case errors.Is(err, tracker.ErrNoWrites):
 			server.WriteError(w, http.StatusBadRequest, err.Error())
 			return
@@ -387,16 +388,65 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			server.WriteError(w, http.StatusBadGateway, ghMessage(err))
 			return
 		}
-		m.boards.expire(p.Path)
-		// The Worktrees show the updated PR before the answer.
-		if prs, ok := m.boards.prs(ctx, p.Path); ok {
-			m.reg.SetPRs(p.Path, prs)
-		} else {
-			m.reg.FetchPRs(p.Path)
-		}
 		server.WriteJSON(w, http.StatusOK, map[string]any{"branch": pr.HeadRefName})
-		// The PR's Inbox item shows the running checks at once. Autopilot
-		// has nothing to do until they pass, so fh doesn't step it.
-		m.changed()
 	})
+}
+
+// updateBranch runs Update branch on pr, which the caller read just
+// before and found only behind (holdUpdate). Then the Worktrees show the
+// updated PR, and its Inbox item shows the running checks at once.
+// Autopilot has nothing to do until they pass, so fh doesn't step it.
+func (m merger) updateBranch(ctx context.Context, p project.Project, pr tracker.PR) error {
+	if err := tracker.UpdateBranch(ctx, p.Path, pr); err != nil {
+		return err
+	}
+	m.boards.expire(p.Path)
+	if prs, ok := m.boards.prs(ctx, p.Path); ok {
+		m.reg.SetPRs(p.Path, prs)
+	} else {
+		m.reg.FetchPRs(p.Path)
+	}
+	m.changed()
+	return nil
+}
+
+// updateOwn is Autopilot's Update branch (autopilot.Deps.UpdateBranch) on
+// PR n of feature's Ticket ticket in repo. It updates only a PR that is
+// Autopilot's and that, read again from gh, is still only behind main:
+// the button's own rule. Autopilot's is a PR on the Ticket's own branch,
+// where Autopilot starts the Ticket's Sessions, unless the Session there
+// now is one the user started (sessionOf, as the PR's Inbox item says
+// it). A PR someone opened for the Ticket from another branch is theirs.
+// These checks read the PRs and the board fh has, so a PR that is not
+// Autopilot's costs no gh call at every look.
+func (m merger) updateOwn(ctx context.Context, sessions []session.Summary, repo, feature, ticket string, n int) (updated bool, err error) {
+	p, ok := m.reg.Get(repo)
+	if !ok {
+		return false, nil
+	}
+	known, ok := m.boards.prs(ctx, p.Path)
+	if !ok {
+		return false, nil // gh can't be read now: the next look tries again
+	}
+	pr, ok := find(known, n)
+	if !ok {
+		return false, nil
+	}
+	if _, t, ok, _ := m.ticketOf(p.Path, n); !ok || t.Number != ticket || t.Branch != pr.HeadRefName {
+		return false, nil
+	}
+	if _, auto := m.sessionOf(p.Path, feature, ticket, pr.HeadRefName, sessions); !auto {
+		return false, nil
+	}
+	prs, err := tracker.FetchPRs(ctx, p.Path)
+	if err != nil {
+		return false, err
+	}
+	if pr, ok = find(prs, n); !ok {
+		return false, nil
+	}
+	if reason, _ := holdUpdate(pr); reason != "" {
+		return false, nil
+	}
+	return true, m.updateBranch(ctx, p, pr)
 }
