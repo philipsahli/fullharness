@@ -175,7 +175,7 @@ func (c *Classifier) Classify(ctx context.Context, in Input) Result {
 // ended. session is
 // the Session the message is from, for the record; it may be empty.
 func (c *Classifier) Ask(ctx context.Context, k Kind, session, message string) (Result, error) {
-	message = tail(message, MaxMessage)
+	message = Tail(message, MaxMessage)
 	timeout := k.Timeout
 	if timeout <= 0 {
 		timeout = Timeout
@@ -244,8 +244,9 @@ func decideByRule(in Input) (Verdict, string) {
 	return "", ""
 }
 
-// tail returns the last max bytes of s, from a rune boundary.
-func tail(s string, max int) string {
+// Tail returns the last max bytes of s, from a rune boundary. The Scope
+// check cuts the Agent's last message with it too.
+func Tail(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}

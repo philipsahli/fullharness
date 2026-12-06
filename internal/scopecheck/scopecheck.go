@@ -187,15 +187,12 @@ func head(s string, n int) string {
 	return s[:n] + " …"
 }
 
+// tail is classify.Tail, marked as cut.
 func tail(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	s = s[len(s)-n:]
-	for len(s) > 0 && !utf8.RuneStart(s[0]) {
-		s = s[1:]
-	}
-	return "… " + s
+	return "… " + classify.Tail(s, n)
 }
 
 func firstLine(s string) string {
