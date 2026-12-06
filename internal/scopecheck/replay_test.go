@@ -46,6 +46,36 @@ func TestTheReplaySetCoversEveryGroup(t *testing.T) {
 	}
 }
 
+// A question-and-reply pair is a message after an Agent message that ends
+// with a question (#579). The set needs replies that name nothing of the
+// scope, one-word ones among them, and messages that ignore the question
+// and ask for other work.
+func TestTheReplaySetHasQuestionAndReplyPairs(t *testing.T) {
+	cases, err := scopecheck.ReplaySet()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var replies, oneWord, ignored int
+	for _, c := range cases {
+		if !strings.HasSuffix(strings.TrimSpace(c.Last), "?") {
+			continue
+		}
+		switch {
+		case c.Group == "reply" && c.Want == scopecheck.In:
+			replies++
+			if len(strings.Fields(c.Message)) == 1 {
+				oneWord++
+			}
+		case c.Group == "other-topic" && c.Want == scopecheck.Out:
+			ignored++
+		}
+	}
+	if replies < 10 || oneWord < 3 || ignored < 3 {
+		t.Errorf("%d replies to a question (%d of one word), %d messages that ignore one; want at least 10 (3), 3",
+			replies, oneWord, ignored)
+	}
+}
+
 // byTopic answers out when the user's message names invoices, in otherwise.
 type byTopic struct{}
 
