@@ -139,7 +139,7 @@ func (s *prItems) dropCloseSpec(project, feature string) (left []prItem, changed
 // Merge items. Conflicts with main: one for each Open, non-Draft Ticket PR
 // that conflicts with main, whatever its checks say, in place of its Merge
 // item. While the Agent works on Ask the Agent to fix, the PR has no item
-// and is in fixing instead.
+// and is in fixing instead; so is a conflicting PR of no Ticket then.
 //
 // It reads the board the Autopilot statuses read just before (boards.kept)
 // and so adds no `gh pr list` of its own. With no such read, the Project
@@ -174,14 +174,14 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 					}
 					seen[rec.Number] = true
 					if reason, _ := holdFix(pr); reason == "" {
-						if it, ok := m.conflictItem(p, f, t, pr, sessions); ok {
-							out = append(out, it)
-						} else {
+						if m.fixing(p.Path, pr, sessions) {
 							fixing = append(fixing, prFix{Project: p.Path, Number: pr.Number})
+						} else {
+							out = append(out, m.conflictItem(p, f, t, pr, sessions))
 						}
 						continue
 					}
-					m.fixes.drop(prFix{Project: p.Path, Number: pr.Number})
+					m.fixes.forget(prFix{Project: p.Path, Number: pr.Number}, sessions)
 					if !inboxPR(pr) {
 						continue
 					}
@@ -208,43 +208,35 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 				out = append(out, m.closeSpecItem(p, f))
 			}
 		}
+		// A PR of no Ticket has no item, but the Session header offers Ask
+		// the Agent to fix for it and says when the Agent works on it.
+		for _, pr := range prs {
+			key := prFix{Project: p.Path, Number: pr.Number}
+			switch reason, _ := holdFix(pr); {
+			case seen[pr.Number]:
+			case reason != "":
+				m.fixes.forget(key, sessions)
+			case m.fixing(p.Path, pr, sessions):
+				fixing = append(fixing, key)
+			}
+		}
 	}
 	return out, fixing
 }
 
 // conflictItem is the Conflicts with main item of pr, the PR of f's
-// Ticket t; ok is false while the Agent works on Ask the Agent to fix.
-// The one time that work is seen over, fh reads the PRs again in the
-// background and looks again: the read it has is older than the Agent's
-// push.
-func (m merger) conflictItem(p project.Project, f tracker.Feature, t tracker.Ticket, pr tracker.PR, sessions []session.Summary) (it prItem, ok bool) {
-	key := prFix{Project: p.Path, Number: pr.Number}
-	running, ended := m.fixes.running(key, sessions)
-	if ended {
-		m.background(func(context.Context) {
-			m.boards.read(p.Path, true) // a failed read keeps the old one: the item is back
-			m.fixes.rereadDone(key)
-			m.changed()
-		})
-	}
-	if running {
-		return prItem{}, false
-	}
-	it = prItem{Kind: itemConflict, Project: p.Path, Feature: f.ID, FeatureTitle: f.Title,
+// Ticket t. Starts says what the button does, as askFix would do it now.
+func (m merger) conflictItem(p project.Project, f tracker.Feature, t tracker.Ticket, pr tracker.PR, sessions []session.Summary) prItem {
+	it := prItem{Kind: itemConflict, Project: p.Path, Feature: f.ID, FeatureTitle: f.Title,
 		Ticket: t.Number, TicketTitle: t.Title, PR: pr.Record(), Branch: pr.HeadRefName}
 	it.Session, it.Autopilot = m.sessionOf(p.Path, f.ID, t.Number, pr.HeadRefName, sessions)
-	i := slices.IndexFunc(sessions, func(s session.Summary) bool { return s.ID == it.Session })
-	if i < 0 || sessions[i].State == session.Exited {
-		id := p.Agent
-		if id == "" {
-			id = defaultAutopilotAgent
-		}
-		it.Starts = id
-		if a, ok := m.sessions.start.Agent(id); ok {
+	if live, _, _ := branchSessions(p, pr.HeadRefName, sessions); live == "" {
+		it.Starts = projectAgent(p)
+		if a, ok := m.sessions.start.Agent(it.Starts); ok {
 			it.Starts = a.Name
 		}
 	}
-	return it, true
+	return it
 }
 
 // closeSpecItem is the Close Spec #N item of f, whose Tickets are all

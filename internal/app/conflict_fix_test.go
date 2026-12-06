@@ -25,12 +25,20 @@ func conflictPR() map[string]any {
 // agent running s as the Project's Agent, and adds the repo.
 func conflictFh(t *testing.T, s script, pr map[string]any) (*fh, *http.Client, string) {
 	t.Helper()
+	f, c, repo, _ := conflictFhWithGh(t, s, pr)
+	return f, c, repo
+}
+
+// conflictFhWithGh is conflictFh; it also returns the fake gh, for a test
+// that changes the PR later.
+func conflictFhWithGh(t *testing.T, s script, pr map[string]any) (*fh, *http.Client, string, ghFake) {
+	t.Helper()
 	repo := githubRepo(t)
-	newFakeGh(t, mergeIssues, []map[string]any{pr}, true)
+	g := newFakeGh(t, mergeIssues, []map[string]any{pr}, true)
 	f := startFhWithAgent(t, s)
 	c := f.authorisedClient()
 	f.addProject(c, repo)
-	return f, c, repo
+	return f, c, repo, g
 }
 
 func (f *fh) askFix(c *http.Client, project string, n int) (int, map[string]any) {
@@ -239,4 +247,37 @@ func TestAskTheAgentToFixMakesAWorktreeOnThePRsBranch(t *testing.T) {
 	if branch != "11-form" {
 		t.Errorf("the new Session's Worktree %v is on %v, want the PR's branch 11-form", s["worktree"], branch)
 	}
+}
+
+func TestTheButtonStaysAwayWhileGitHubDoesNotKnowThePRsMergeStateMidFix(t *testing.T) {
+	t.Parallel()
+	gate, openGate := turnGate(t)
+	f, c, repo, g := conflictFhWithGh(t, script{
+		"prompts": map[string]any{rebasePrompt: []any{map[string]any{"waitFile": gate}}},
+	}, conflictPR())
+	f.waitConflictItems(c, 5)
+	if status, body := f.askFix(c, repo, 5); status != http.StatusAccepted {
+		t.Fatalf("ask: status %d (%v)", status, body)
+	}
+	f.waitFixing(c, 5)
+
+	// The Agent pushed: GitHub says UNKNOWN for a moment. The PR is then
+	// neither in conflict nor being fixed, as far as fh can tell.
+	unknown := conflictPR()
+	unknown["mergeStateStatus"] = "UNKNOWN"
+	g.setPRs([]map[string]any{unknown})
+	boardRefresh(t, f, c, repo)
+	f.waitFixing(c)
+
+	// It conflicts again while the same turn still runs: fh still knows
+	// the Agent works on it, so no item and no second turn.
+	g.setPRs([]map[string]any{conflictPR()})
+	boardRefresh(t, f, c, repo)
+	f.waitFixing(c, 5)
+	f.waitConflictItems(c)
+	if status, body := f.askFix(c, repo, 5); status != http.StatusConflict || body["reason"] != "fixing" {
+		t.Errorf("a second ask: status %d (%v), want 409 fixing", status, body)
+	}
+	openGate()
+	f.waitConflictItems(c, 5)
 }

@@ -389,10 +389,13 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
     - The Worktree's branch is then behind its remote: the Agent pulls before its next push.
 - A PR that conflicts with `main`: the Inbox shows **Conflicts with main**, in place of Merge PR #N.
   - Every Open Ticket PR that conflicts gets the item, whatever its checks say. A Draft gets none.
-  - **Ask the Agent to fix** is in the item, on the Ticket row and in the Session header. fh asks nothing first.
+  - **Ask the Agent to fix** is in the item, on the Ticket row and in the Session header.
+  - One click sends the turn. fh asks nothing first.
   - It sends "Rebase onto main and resolve the conflicts" to the Session in the Worktree on the PR's branch, as a Queued message when the Agent works.
-  - When that Session has exited, fh closes it and starts a new Session in the same Worktree with the Project's Agent, Claude Code when the Project names none.
-  - When the PR's branch has no Worktree in fh, fh makes one first. fh runs no `git fetch`: a branch your repo doesn't have yet starts from the default base.
+  - When that Session has exited, fh starts a new Session in the same Worktree with the Project's Agent, then closes the old one.
+  - A Project that names no Agent gets Claude Code.
+  - When the PR's branch has no Worktree in fh, fh makes one first.
+  - fh runs no `git fetch`: a branch your repo doesn't have yet starts from the default base.
   - While the Agent works, the item is gone and the Ticket row says **Agent fixing**.
   - When the turn ends, fh reads the PR again. If it still conflicts, the item and the button are back.
   - After a restart of fh, the item shows again, also for a PR you asked about before.
