@@ -65,7 +65,7 @@ func waitGuardCall(t *testing.T, dir, cli string) {
 			}
 			return
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 	log, _ := os.ReadFile(guardLog)
 	t.Fatalf("no Session ran %s in %s; the guard logged:\n%s", cli, dir, log)

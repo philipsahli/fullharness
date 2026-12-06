@@ -91,7 +91,7 @@ func (f *fh) waitAutopilotSessions(c *http.Client, n int) []map[string]any {
 		if got := f.autopilotSessions(c); len(got) >= n {
 			return got
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 	f.t.Fatalf("Autopilot never started %d Sessions; it has %v", n, f.autopilotSessions(c))
 	return nil
@@ -114,7 +114,7 @@ func (f *fh) waitAutopilotState(c *http.Client, id string, states ...string) {
 				return
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 	f.t.Fatalf("Session %s never reached %v", id, states)
 }
@@ -123,7 +123,7 @@ func (f *fh) waitAutopilotState(c *http.Client, id string, states ...string) {
 // at the Projects a few times over.
 func (f *fh) noAutopilotSessionFor(c *http.Client, d time.Duration) {
 	f.t.Helper()
-	time.Sleep(d)
+	time.Sleep(d) //nolint:forbidigo // #533
 	if got := f.autopilotSessions(c); len(got) > 0 {
 		f.t.Fatalf("Autopilot started %v, want nothing", got)
 	}
@@ -203,7 +203,7 @@ func TestAutopilotRunsOneSessionPerProjectAndGoesOnOnceItIsDone(t *testing.T) {
 			if verdict == "asking" {
 				// The Agent asks the user something: a Stop point. The
 				// Project waits for the user, so the second Ticket waits too.
-				time.Sleep(500 * time.Millisecond)
+				time.Sleep(500 * time.Millisecond) //nolint:forbidigo // #533
 				if n := len(f.autopilotSessions(c)); n != 1 {
 					t.Fatalf("%d Autopilot Sessions, want only the first", n)
 				}
@@ -345,7 +345,7 @@ func TestAutopilotReviewsATicketInItsOwnSessionOnceItsPRIsOpen(t *testing.T) {
 		if got = userTexts(f.transcript(c, id)); len(got) == 2 {
 			break
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 	if len(got) != 2 || firstLine(got[0]) != "/implement #11" || got[1] != "/code-review #11" {
 		t.Fatalf("turns %v, want implement, then code-review in the same Session", got)
@@ -378,13 +378,13 @@ func TestAStopPointStillHoldsTheProjectAfterARestart(t *testing.T) {
 	f.setAutopilot(c, repo, true)
 	first := f.waitAutopilotSessions(c, 1)[0]
 	f.waitTurnEnded(c, first["id"].(string))
-	time.Sleep(200 * time.Millisecond) // the verdict lands after the turn ends
+	time.Sleep(200 * time.Millisecond) //nolint:forbidigo // #533: the verdict lands after the turn ends
 
 	f.stop()
 	f = startFhWith(t, f.opts)
 	c = f.authorisedClient()
 	// The Session comes back Exited, but its question is still open.
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(500 * time.Millisecond) //nolint:forbidigo // #533
 	if n := len(f.autopilotSessions(c)); n != 1 {
 		t.Fatalf("%d Autopilot Sessions after the restart, want the first one still waiting", n)
 	}
@@ -400,7 +400,7 @@ func TestAnAgentThatExitsMidTurnIsAStopPoint(t *testing.T) {
 	first := f.waitAutopilotSessions(c, 1)[0]
 	f.waitAutopilotState(c, first["id"].(string), "exited")
 
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(500 * time.Millisecond) //nolint:forbidigo // #533
 	if n := len(f.autopilotSessions(c)); n != 1 {
 		t.Fatalf("%d Autopilot Sessions, want none after the crash until the user looks", n)
 	}
@@ -478,7 +478,7 @@ func TestClosingFhStopsAutopilotsTurnEndWorkBeforeItReturns(t *testing.T) {
 	f.setAutopilot(c, repo, true)
 	f.waitAutopilotSessions(c, 1)
 	var pid int
-	for deadline := time.Now().Add(waitBudget); ; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); ; time.Sleep(10 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		if b, err := os.ReadFile(started); err == nil {
 			if pid, err = strconv.Atoi(strings.TrimSpace(string(b))); err != nil {
 				t.Fatalf("classifier pid %q: %v", b, err)
@@ -504,7 +504,7 @@ func TestClosingFhStopsAutopilotsTurnEndWorkBeforeItReturns(t *testing.T) {
 		t.Errorf("the classifier (pid %d) still runs after Close (kill -0: %v)", pid, err)
 	}
 	before := folderState(t, f.opts.Dir)
-	time.Sleep(time.Second) // for any turn-end work Close didn't wait for
+	time.Sleep(time.Second) //nolint:forbidigo // #533: for any turn-end work Close didn't wait for
 	if after := folderState(t, f.opts.Dir); !maps.Equal(before, after) {
 		t.Errorf("fh's folder changed after Close:\nbefore %v\nafter  %v", before, after)
 	}

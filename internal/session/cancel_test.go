@@ -54,7 +54,7 @@ func startHooked(t *testing.T, script map[string]any, onUser func(m *session.Man
 		if time.Now().After(deadline) {
 			t.Fatalf("Session never became Idle: %v", detail(t, m, id).State)
 		}
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 	return m, id, ends
 }
@@ -176,7 +176,7 @@ func TestACancelThatOvertakesThePromptStillEndsTheTurn(t *testing.T) {
 	session.SetBeforePromptWrite(t, func(string) {
 		cancelled <- m.Cancel(id)
 		// Give the cancel time to reach the Agent before the prompt does.
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond) //nolint:forbidigo // #533
 	})
 	if err := m.Prompt(id, "go"); err != nil {
 		t.Fatal(err)
@@ -217,7 +217,7 @@ func TestACancelDuringAStepTheAgentCantInterruptEndsTheTurnCancelled(t *testing.
 		return false
 	}
 	// A generous bound: it only limits a wait, so a loaded machine can't fail it.
-	for deadline := time.Now().Add(30 * time.Second); !said(); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); !said(); time.Sleep(10 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		if time.Now().After(deadline) {
 			t.Fatal("the Agent never said started")
 		}
