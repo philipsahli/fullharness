@@ -59,7 +59,7 @@ func TestTheFlowGraphShowsWhereAutopilotIs(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("flow graph never showed 01 waiting at asking: %v", g)
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 
 	lanes := g["lanes"].([]any)
