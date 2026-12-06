@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
+	"strings"
 
 	"github.com/philipsahli/fullharness/internal/classify"
 	"github.com/philipsahli/fullharness/internal/scopecheck"
 	"github.com/philipsahli/fullharness/internal/session"
 	"github.com/philipsahli/fullharness/internal/starter"
+	"github.com/philipsahli/fullharness/internal/tracker"
 )
 
 // scopes runs the Scope check on the typed-message path (#574, ADR 0028):
@@ -26,6 +29,10 @@ type scopes struct {
 	// classifier widens the Purpose after Do it here, in background.
 	classifier *classify.Classifier
 	background func(func(context.Context))
+	// board reads a Project's board for a Session with a Feature. On GitHub
+	// it is the cached gh read of up to ghCacheFor, so a message costs no
+	// gh call of its own; local markdown is read fresh.
+	board func(repo string) (tracker.Board, bool)
 	// start starts the Session for Start as new Session.
 	start *starter.Starter
 	log   *slog.Logger
@@ -52,7 +59,7 @@ func (sc *scopes) send(ctx context.Context, id, text string) (refused *session.R
 		}
 		// An Exited Session takes no message; Prompt says so without a call.
 		if det.State != session.Exited {
-			r := sc.checker.Check(ctx, scopecheck.Input{Session: id, Scope: scopeText(det.Summary),
+			r := sc.checker.Check(ctx, scopecheck.Input{Session: id, Scope: scopeText(det.Summary, sc.board),
 				Message: text, LastAgentMessage: lastAgentMessage(det.Transcript)})
 			if r.Err != nil {
 				sc.log.Info("scope check did not decide, message sent", "session", id, "err", r.Err)
@@ -67,14 +74,46 @@ func (sc *scopes) send(ctx context.Context, id, text string) (refused *session.R
 }
 
 // scopeText is what the Scope check reads as Session sum's scope: its
-// Purpose line. An empty one means no check (a Session with no Purpose).
-// What Do it here added to a Feature's scope follows it (#575).
-func scopeText(sum session.Summary) string {
-	scope := sum.Purpose
+// Feature's scope or its Purpose line (featureScope), then what Do it here
+// added to a Feature's scope, after "Also: " (#575). An empty scope means
+// no check (a Session with no Purpose).
+func scopeText(sum session.Summary, board func(repo string) (tracker.Board, bool)) string {
+	scope := featureScope(sum, board)
 	if sum.PurposeAddition != "" {
 		scope += "\nAlso: " + sum.PurposeAddition
 	}
 	return scope
+}
+
+// featureScope is, for a Session with a Feature (started from a Ticket or
+// a Spec, or attached by the user), the Feature's Spec title and the
+// titles of all its Tickets, open and closed, so rework, a review fix or
+// another Ticket of the same Feature reads as in (#578). board reads the
+// Feature at each check, so a Ticket added later counts. When the board
+// can't be read or lacks the Feature, and for every other Session, it is
+// the Purpose line.
+func featureScope(sum session.Summary, board func(repo string) (tracker.Board, bool)) string {
+	if sum.Link == nil {
+		return sum.Purpose
+	}
+	b, ok := board(sum.Project)
+	if !ok {
+		return sum.Purpose
+	}
+	i := slices.IndexFunc(b.Features, func(f tracker.Feature) bool { return f.ID == sum.Link.Feature })
+	if i < 0 {
+		return sum.Purpose
+	}
+	f := b.Features[i]
+	var s strings.Builder
+	s.WriteString("Spec: " + f.Title)
+	for _, t := range f.Tickets {
+		s.WriteString("\nTicket #" + t.Number + ": " + t.Title)
+		if t.Closed {
+			s.WriteString(" (closed)")
+		}
+	}
+	return s.String()
 }
 
 // lastAgentMessage is the context the Scope check gets: the text of the

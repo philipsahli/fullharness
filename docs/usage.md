@@ -596,7 +596,10 @@ scope_check = true   # a top-level key: put it above the first [table]
 command = ["claude", "-p", "--model", "claude-haiku-5-5", "--output-format", "json", "--tools", ""]
 ```
 
-- The [classifier command](#turn-end-classifier) reads the Session's Purpose, the Agent's last message and your message, and answers in, out or unsure.
+- The [classifier command](#turn-end-classifier) reads the Session's scope, the Agent's last message and your message, and answers in, out or unsure.
+- The scope of a Session with a Feature is the whole Feature: the Spec's title and the titles of all its Tickets, open and closed. This holds for a Session started from a Ticket or a Spec, and for one you attached to a Feature. In a Ticket's Session you can ask for rework, for a fix of a review finding or for another Ticket of the same Feature, and the message is sent. A message about another Feature is held back.
+- fh reads the Feature from the Issue tracker at each check, so a Ticket added later counts. On GitHub it uses the last read of the Issues if that is younger than 50 seconds.
+- The scope of any other Session is its Purpose line. That is also the scope of a Session with a Feature when fh cannot read the Feature from the Issue tracker, and of a Session after you detach it.
 - While it runs, **Send** shows **Sending…**. A check takes a few seconds, at most 30.
 - A message typed while a turn runs is checked when you click **Queue**, not when the turn ends.
 - Not checked: a slash command, a Session's first prompt, a skill button's prompt, Autopilot's prompts, and any message to a Session with no Purpose.

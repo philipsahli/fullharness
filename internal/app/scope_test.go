@@ -81,19 +81,26 @@ func widenArm(gate string) string {
 func fakeClassifier(t *testing.T, dir string) (command, calls string) {
 	t.Helper()
 	calls = filepath.Join(dir, "scope-calls")
+	return fakeClassifierWith(t, dir, scopeArm(calls)), calls
+}
+
+// fakeClassifierWith is fakeClassifier with arm as the Scope check's case
+// arm.
+func fakeClassifierWith(t *testing.T, dir, arm string) (command string) {
+	t.Helper()
 	command = filepath.Join(dir, "fake-classifier")
 	// The instruction is the last argument (classify.Command).
 	writeFile(t, command, "#!/bin/sh\ninput=$(cat)\nfor a in \"$@\"; do instruction=$a; done\n"+answerFn+
 		"case \"$instruction\" in\n"+
 		"  *\"end of its turn\"*) answer done ;;\n"+
-		scopeArm(calls)+
+		arm+
 		widenArm(filepath.Join(dir, "widen-gate"))+
 		"  *) exit 1 ;;\n"+
 		"esac\n")
 	if err := os.Chmod(command, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return command, calls
+	return command
 }
 
 // startFhChecking starts fh with the fake Agent running s and the fake
@@ -101,14 +108,21 @@ func fakeClassifier(t *testing.T, dir string) (command, calls string) {
 func startFhChecking(t *testing.T, s script, scope string) (f *fh, calls string) {
 	t.Helper()
 	dir := t.TempDir()
+	command, calls := fakeClassifier(t, dir)
+	return startFhClassifying(t, dir, s, scope, command), calls
+}
+
+// startFhClassifying starts fh in dir with the fake Agent running s and
+// classifier command; scope is the config line that sets scope_check.
+func startFhClassifying(t *testing.T, dir string, s script, scope, command string) *fh {
+	t.Helper()
 	raw, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, calls := fakeClassifier(t, dir)
 	writeConfig(t, dir, fmt.Sprintf("%s\n[agents.claude]\ncommand = [%q]\nenv = { FH_FAKE_SCRIPT = %q }\n\n"+
 		"[classifier]\nname = \"fake\"\ncommand = [%q]\n", scope, fakeAgentBin, raw, command))
-	return startFhWith(t, appOptions(dir)), calls
+	return startFhWith(t, appOptions(dir))
 }
 
 // idleWithPurpose starts a Session without a prompt in fh, gives it a

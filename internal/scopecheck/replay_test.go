@@ -32,13 +32,17 @@ func TestTheReplaySetCoversEveryGroup(t *testing.T) {
 			t.Errorf("message %d is a slash command, which a rule decides: it measures nothing", i+1)
 		}
 	}
-	for _, g := range []string{"inside", "other-topic", "reply", "follow-up", "rework"} {
+	// The five of #572, and the four of a Ticket's Session, whose scope is
+	// its whole Feature (#578).
+	want := []string{"inside", "other-topic", "reply", "follow-up", "rework",
+		"ticket-sibling", "ticket-rework", "ticket-review-fix", "ticket-other-feature"}
+	for _, g := range want {
 		if groups[g] < 4 {
 			t.Errorf("group %s has %d messages, want at least 4", g, groups[g])
 		}
 	}
-	if len(groups) != 5 {
-		t.Errorf("groups %v, want the five named in #572", groups)
+	if len(groups) != len(want) {
+		t.Errorf("groups %v, want the %d named in #572 and #578", groups, len(want))
 	}
 }
 

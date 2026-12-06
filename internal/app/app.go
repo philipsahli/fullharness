@@ -31,6 +31,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/session"
 	"github.com/philipsahli/fullharness/internal/starter"
 	"github.com/philipsahli/fullharness/internal/state"
+	"github.com/philipsahli/fullharness/internal/tracker"
 	"github.com/philipsahli/fullharness/internal/version"
 	"github.com/philipsahli/fullharness/web"
 )
@@ -352,7 +353,8 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		updating: upd.upgrading,
 		purposes: &purposes{classifier: classifier, sessions: sessions, background: inst.goBackground, log: log},
 		scopes: &scopes{checker: scopeChecker(cfg, classifier), sessions: sessions,
-			classifier: classifier, background: inst.goBackground, start: start, log: log},
+			classifier: classifier, background: inst.goBackground, start: start, log: log,
+			board: func(repo string) (tracker.Board, bool) { return boards.read(repo, false) }},
 		boards: boards,
 		log:    log,
 	}

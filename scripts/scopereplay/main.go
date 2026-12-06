@@ -101,7 +101,7 @@ func printReport(rep scopecheck.Report) {
 	slices.Sort(names)
 	fmt.Println("\nby group:")
 	for _, name := range names {
-		fmt.Printf("  %-12s %d of %d\n", name, groups[name][0], groups[name][1])
+		fmt.Printf("  %-21s %d of %d\n", name, groups[name][0], groups[name][1])
 	}
 
 	fmt.Println("\nwrong:")
