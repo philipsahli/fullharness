@@ -51,3 +51,4 @@ fh is macOS only: ADR-0001 says "macOS only for v1. Linux needs a build target; 
 - The installer format of the Windows app, and how the app gets WebView2 on a machine that lacks it. To settle when #152 is merged.
 - How fh shows a toast before the app exists. A toast needs an app identity, which `fh.exe` alone may not have. Until then: Notifications in an fh tab only.
 - Whether winget accepts an unsigned zip as a portable package. The release Ticket checks it.
+- `internal/proc` gives `gh` and the classifier files in place of pipes (#266). On Windows a file that a child of the command still holds can't be deleted, so its `fh-proc-*` folder stays in `%TEMP%`. Whether fh removes leftover folders at start: to settle with the Windows port.

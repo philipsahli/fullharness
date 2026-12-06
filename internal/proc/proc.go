@@ -33,22 +33,23 @@ func Run(cmd *exec.Cmd, stdin string) (stdout, stderr []byte, err error) {
 	if err := os.WriteFile(in, []byte(stdin), 0o600); err != nil {
 		return nil, nil, err
 	}
-	inFile, err := os.Open(in)
-	if err != nil {
-		return nil, nil, err
+	var files []*os.File
+	defer func() {
+		for _, f := range files {
+			_ = f.Close() // fh writes nothing through them; the output is read back by name
+		}
+	}()
+	for _, open := range []struct {
+		path string
+		flag int
+	}{{in, os.O_RDONLY}, {out, os.O_WRONLY | os.O_CREATE}, {errOut, os.O_WRONLY | os.O_CREATE}} {
+		f, err := os.OpenFile(open.path, open.flag, 0o600)
+		if err != nil {
+			return nil, nil, err
+		}
+		files = append(files, f)
 	}
-	defer func() { _ = inFile.Close() }() // only read from
-	outFile, err := os.Create(out)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = outFile.Close() }() // read back by name below
-	errFile, err := os.Create(errOut)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = errFile.Close() }() // read back by name below
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = inFile, outFile, errFile
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = files[0], files[1], files[2]
 
 	runErr := cmd.Run()
 	// stderr only explains a failure: a clean exit whose stderr can't be

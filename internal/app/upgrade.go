@@ -232,7 +232,7 @@ func (u *updates) upgrade(ctx context.Context, tag string) {
 	// When fh stops while brew runs, brew gets Ctrl+C, which it answers by
 	// cleaning up, and only then a kill.
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	cmd.WaitDelay = brewStopDelay
+	cmd.WaitDelay = brewStopDelay //nolint:forbidigo // #613: also the time from Ctrl+C to the kill
 	u.log.Info("update: running brew", "command", u.upgradeCommand())
 	err := cmd.Run()
 	// brew exits 0 too when it had nothing to upgrade to, so fh reads
