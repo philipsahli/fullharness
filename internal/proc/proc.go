@@ -3,7 +3,6 @@
 package proc
 
 import (
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,41 +29,36 @@ func Run(cmd *exec.Cmd, stdin string) (stdout, stderr []byte, err error) {
 	// systems fh runs on the folder is removed all the same.
 	defer func() { _ = os.RemoveAll(dir) }()
 
-	open := func(name string) (*os.File, error) {
-		return os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
-	}
-	var files [3]*os.File
-	defer func() {
-		for _, f := range files {
-			if f != nil {
-				_ = f.Close() // read already, or never used
-			}
-		}
-	}()
-	for i, name := range []string{"stdin", "stdout", "stderr"} {
-		if files[i], err = open(name); err != nil {
-			return nil, nil, err
-		}
-	}
-	in, out, errOut := files[0], files[1], files[2]
-	if _, err := in.WriteString(stdin); err != nil {
+	in, out, errOut := filepath.Join(dir, "stdin"), filepath.Join(dir, "stdout"), filepath.Join(dir, "stderr")
+	if err := os.WriteFile(in, []byte(stdin), 0o600); err != nil {
 		return nil, nil, err
 	}
-	// The command reads from the file's offset, which it shares with fh.
-	if _, err := in.Seek(0, io.SeekStart); err != nil {
+	inFile, err := os.Open(in)
+	if err != nil {
 		return nil, nil, err
 	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errOut
+	defer func() { _ = inFile.Close() }() // only read from
+	outFile, err := os.Create(out)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = outFile.Close() }() // read back by name below
+	errFile, err := os.Create(errOut)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = errFile.Close() }() // read back by name below
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = inFile, outFile, errFile
 
 	runErr := cmd.Run()
-	// Read both even after a failure: stderr says why the command failed.
-	stdout, outErr := os.ReadFile(out.Name())
-	stderr, errErr := os.ReadFile(errOut.Name())
+	// stderr only explains a failure: a clean exit whose stderr can't be
+	// read is still a clean exit.
+	stderr, _ = os.ReadFile(errOut)
+	// stdout is read after a failure too: claude prints why it failed
+	// there, as JSON.
+	stdout, readErr := os.ReadFile(out)
 	if runErr != nil {
 		return stdout, stderr, runErr
 	}
-	if outErr != nil {
-		return nil, stderr, outErr
-	}
-	return stdout, stderr, errErr
+	return stdout, stderr, readErr
 }

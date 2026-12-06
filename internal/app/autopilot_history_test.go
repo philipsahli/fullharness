@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -80,8 +81,25 @@ func (f *fh) waitEvents(c *http.Client, project, id string, n int) []map[string]
 	// has the error behind an unsure verdict, and the board's Note has
 	// gh's error when Autopilot couldn't read the tracker.
 	f.t.Fatalf("Feature %s never had %d events: %v\nclassifier calls:\n%s\nboard note: %v",
-		id, n, features, f.classifierCalls(), f.board(c, project)["note"])
+		id, n, features, f.classifierCalls(), f.boardNote(c, project))
 	return nil
+}
+
+// boardNote is the Note of project's board, or why it couldn't be read. It
+// never stops the test, so a failure message that shows it still prints.
+func (f *fh) boardNote(c *http.Client, project string) string {
+	resp, err := c.Get(f.origin() + "/api/board?project=" + url.QueryEscape(project))
+	if err != nil {
+		return err.Error()
+	}
+	defer func() { _ = resp.Body.Close() }() // only the decoded Note matters
+	var b struct {
+		Note string `json:"note"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&b); err != nil {
+		return fmt.Sprintf("status %d: %v", resp.StatusCode, err)
+	}
+	return b.Note
 }
 
 // classifierCalls is the record of this fh's classifier calls, one JSON
