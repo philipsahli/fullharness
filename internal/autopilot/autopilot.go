@@ -681,7 +681,7 @@ func (r *Runner) FixesConflictNext(project, feature, ticket string, pr int) bool
 	}
 	for i := len(r.rec.History) - 1; i >= 0; i-- {
 		if e := r.rec.History[i]; !e.AsideFromSteps() && e.Project == project && e.Feature == feature && e.Ticket == ticket {
-			return !(e.Kind == KindFailed && e.Skill == SkillConflictFix) && !(e.Kind == KindStop && e.Reason == ReasonExited)
+			return (e.Kind != KindFailed || e.Skill != SkillConflictFix) && (e.Kind != KindStop || e.Reason != ReasonExited)
 		}
 	}
 	return true
