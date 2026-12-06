@@ -14,7 +14,7 @@ import {
   startWithAgentWorktrees,
 } from "./screens";
 
-// Local pixel tests (ADR 0012): twenty-seven screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): twenty-nine screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -39,9 +39,10 @@ const dynamic = (page: Page) => [
 
 // greenPRPath is a PATH whose fake gh has Spec #10 with Ticket #11 and its
 // PR #5: Open, opened by hand, with both checks passed (#290, #292). With
-// behind, the PR's branch is behind main, and after `pr update-branch` it
-// has a merge commit whose macos check runs again (#293).
-function greenPRPath(behind = false): string {
+// "BEHIND", the PR's branch is behind main, and after `pr update-branch` it
+// has a merge commit whose macos check runs again (#293). With "DIRTY", it
+// conflicts with main (#295).
+function greenPRPath(merge?: "BEHIND" | "DIRTY"): string {
   const check = (name: string) => ({
     name,
     status: "COMPLETED" as const,
@@ -69,9 +70,7 @@ function greenPRPath(behind = false): string {
       { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
       { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
     ],
-    behind
-      ? { prs: [{ ...pr, mergeStateStatus: "BEHIND" }], afterUpdate: [updated] }
-      : { prs: [pr] },
+    merge ? { prs: [{ ...pr, mergeStateStatus: merge }], afterUpdate: [updated] } : { prs: [pr] },
   );
 }
 
@@ -697,10 +696,61 @@ for (const scheme of ["light", "dark"] as const) {
       }
     });
 
+    // Conflicts with main in the Inbox (#295): Ticket #11's PR #5, opened
+    // by hand, conflicts with main, and no Session runs on its branch.
+    test("Inbox with Conflicts with main", async ({ page }) => {
+      const PATH = greenPRPath("DIRTY");
+      const fh = await Fh.start({ env: { PATH }, agentScript: {} });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        await expect(
+          page
+            .getByRole("group", { name: "Conflicts with main: PR #5, Login form" })
+            .getByRole("button", { name: "Ask the Agent to fix" }),
+        ).toBeVisible();
+        await expect(page).toHaveScreenshot(`inbox-conflicts-with-main-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // The same PR on its Ticket row: the conflicts with main chip and Ask
+    // the Agent to fix in place of Merge.
+    test("Ticket row with Ask the Agent to fix", async ({ page }) => {
+      const PATH = greenPRPath("DIRTY");
+      const fh = await Fh.start({ env: { PATH }, agentScript: {} });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        await page.locator(".column").getByRole("button", { name: /Login/ }).click();
+        await expect(page.getByRole("button", { name: "Ask the Agent to fix" })).toBeVisible();
+        await expect(page).toHaveScreenshot(`ticket-row-ask-the-agent-to-fix-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
     // Update branch for a PR that is behind main (#293): the Ticket row
     // with Update branch in place of Merge.
     test("Ticket row with Update branch", async ({ page }) => {
-      const PATH = greenPRPath(true);
+      const PATH = greenPRPath("BEHIND");
       const fh = await Fh.start({ env: { PATH } });
       try {
         const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
@@ -723,7 +773,7 @@ for (const scheme of ["light", "dark"] as const) {
 
     // The same PR in the Inbox: the Merge PR #N item offers Update branch.
     test("Inbox with Update branch", async ({ page }) => {
-      const PATH = greenPRPath(true);
+      const PATH = greenPRPath("BEHIND");
       const fh = await Fh.start({ env: { PATH } });
       try {
         const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
@@ -750,7 +800,7 @@ for (const scheme of ["light", "dark"] as const) {
     // After Update branch: the item stays, in the running colours, while
     // the checks run again on the merge commit.
     test("Inbox after Update branch", async ({ page }) => {
-      const PATH = greenPRPath(true);
+      const PATH = greenPRPath("BEHIND");
       const fh = await Fh.start({ env: { PATH } });
       try {
         const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");

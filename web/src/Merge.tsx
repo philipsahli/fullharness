@@ -3,7 +3,7 @@ import { ActDialog, AskActions, Burst, showAct, stepTone } from "./ActDialog";
 import { command, get } from "./api";
 import { BusyButton } from "./Busy";
 import type { Project, SessionSummary } from "./events";
-import type { PR } from "./PR";
+import { useFixing, type PR } from "./PR";
 
 // MergeView matches GET /api/prs/merge (internal/app/merge.go): what the
 // Merge dialog shows, read when the PR's checks passed.
@@ -128,11 +128,108 @@ export function UpdateBranch({
   );
 }
 
+// How long Ask the Agent to fix stays on "Asking…" after fh answered, for
+// fh's word that the Agent is fixing to arrive.
+const askBridgeMs = 15_000;
+
+// useAskFix runs Ask the Agent to fix for a PR that conflicts with main
+// (#295, ADR-0016): one click, no dialog. fh sends the rebase turn to the
+// PR's Session, or starts one. asking stays true after fh answered until
+// fh says the Agent is fixing (at most askBridgeMs), so the button can't
+// send the turn twice. A failure is fh's message as it came. fixing is
+// fh's word on the PR (useFixing).
+export function useAskFix(project: string, number: number, onAsked?: () => void) {
+  const fixing = useFixing()(project, number);
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState("");
+  const bridge = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(bridge.current), []);
+  // fh's word is there: the button is live again the moment the fix ends.
+  // The bridge timer may still fire later; it sets the same value.
+  if (fixing && asking) setAsking(false);
+  const ask = async () => {
+    clearTimeout(bridge.current);
+    setAsking(true);
+    setError("");
+    const r = await command("/api/prs/fix-conflicts", { project, number });
+    if (!r.ok) {
+      setAsking(false);
+      return setError(r.error);
+    }
+    bridge.current = setTimeout(() => setAsking(false), askBridgeMs);
+    onAsked?.();
+  };
+  return { asking, fixing, error, ask: () => void ask() };
+}
+
+// AskFix is the button itself, as the mockup draws it: small and plain on
+// the Ticket row, primary in the Inbox item.
+export function AskFix({
+  number,
+  asking,
+  small,
+  onClick,
+}: {
+  number: number;
+  asking: boolean;
+  small?: boolean;
+  onClick: () => void;
+}) {
+  const cls = small ? "btn small" : "btn primary";
+  if (asking)
+    return (
+      <button type="button" className={`${cls} busy`} disabled>
+        <span className="bspin" aria-hidden="true" />
+        Asking…
+      </button>
+    );
+  return (
+    <button
+      type="button"
+      className={cls}
+      title={`PR #${number} conflicts with main. fh sends "${conflictPrompt}" to the PR's Session as its next turn, or starts a Session for it.`}
+      onClick={onClick}
+    >
+      Ask the Agent to fix
+    </button>
+  );
+}
+
+// conflictPrompt is the turn Ask the Agent to fix sends (internal/app
+// conflict_fix.go).
+export const conflictPrompt = "Rebase onto main and resolve the conflicts";
+
+// AskFixButton is Ask the Agent to fix, in place of Merge, for a PR that
+// conflicts with main; while the Agent works on it, a note.
+function AskFixButton({ project, pr, onAsked }: { project: string; pr: PR; onAsked?: () => void }) {
+  const { asking, fixing, error, ask } = useAskFix(project, pr.number, onAsked);
+  if (fixing)
+    return (
+      <span
+        className="chain"
+        title={`The Agent works on "${conflictPrompt}" for PR #${pr.number}.`}
+      >
+        Agent fixing…
+      </span>
+    );
+  return (
+    <>
+      <AskFix small number={pr.number} asking={asking} onClick={ask} />
+      {error && (
+        <span className="error" role="alert">
+          {error}
+        </span>
+      )}
+    </>
+  );
+}
+
 // MergeButton is Merge on the Ticket row and in the Session header for an
 // Open, non-Draft PR whose checks passed (#290). fh asks the server first,
 // because a PR that changes a screen waits for Looks good. A PR that is
 // behind main gets Update branch in its place, and after that update a
-// note until the new checks passed (#293).
+// note until the new checks passed (#293). A PR that conflicts with main
+// gets Ask the Agent to fix, whatever its checks say (#295).
 export function MergeButton({
   project,
   pr,
@@ -142,7 +239,7 @@ export function MergeButton({
   project: string;
   pr: PR;
   label?: string;
-  // After a merge or an Update branch: e.g. the board reads again, so the
+  // After a merge, an Update branch or an ask: e.g. the board reads again, so the
   // row shows the PR as it is now.
   onWritten?: () => void;
 }) {
@@ -170,6 +267,8 @@ export function MergeButton({
         Branch updated · checks running
       </span>
     );
+  if (pr.state === "open" && pr.merge === "dirty")
+    return <AskFixButton project={project} pr={pr} onAsked={onWritten} />;
   if (passed && pr.merge === "behind")
     return <UpdateBranchButton project={project} pr={pr} onUpdated={onWritten} />;
   const view = green && read?.key === key ? read.view : undefined;

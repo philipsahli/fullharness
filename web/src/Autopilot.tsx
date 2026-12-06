@@ -21,6 +21,7 @@ export const reasonName: Record<AutopilotReason, string> = {
   "not-in-now": "Not in Now",
   updating: "fh is updating",
   "close-spec": "Close Spec",
+  conflicts: "Conflicts with main",
 };
 
 type Words = {

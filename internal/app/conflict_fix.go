@@ -1,0 +1,300 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"sync"
+
+	"github.com/philipsahli/fullharness/internal/project"
+	"github.com/philipsahli/fullharness/internal/server"
+	"github.com/philipsahli/fullharness/internal/session"
+	"github.com/philipsahli/fullharness/internal/starter"
+	"github.com/philipsahli/fullharness/internal/tracker"
+)
+
+// conflictPrompt is the turn Ask the Agent to fix sends (ADR-0016).
+const conflictPrompt = "Rebase onto main and resolve the conflicts"
+
+// prFix names a PR whose conflicts the Agent is fixing, as the UI gets it:
+// the PR's Ticket row says so, and its Inbox item is gone.
+type prFix struct {
+	Project string `json:"project"`
+	Number  int    `json:"number"`
+}
+
+// conflictFixes remembers, for each PR the user asked the Agent to fix,
+// the Session that got the turn. fh keeps it in memory only: after a
+// restart no Session runs, so no fix runs either.
+type conflictFixes struct {
+	mu  sync.Mutex
+	all map[prFix]*conflictFix
+}
+
+// conflictFix is one ask. session is empty while fh still sends the turn.
+// ended: fh has seen the Session's work on it end. reread: fh has read
+// the PR again since.
+type conflictFix struct {
+	session string
+	ended   bool
+	reread  bool
+}
+
+func newConflictFixes() *conflictFixes { return &conflictFixes{all: map[prFix]*conflictFix{}} }
+
+// claim takes pr for a new ask and reports true, unless an earlier ask is
+// still open. Checked and set under one lock, so two clicks at once send
+// one turn.
+func (c *conflictFixes) claim(pr prFix, sessions []session.Summary) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if fix, ok := c.all[pr]; ok && fix.open(sessions) {
+		return false
+	}
+	c.all[pr] = &conflictFix{}
+	return true
+}
+
+// sent names the Session that got the turn of a claimed ask.
+func (c *conflictFixes) sent(pr prFix, sessionID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.all[pr] = &conflictFix{session: sessionID}
+}
+
+func (c *conflictFixes) drop(pr prFix) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.all, pr)
+}
+
+// open: the turn is still being sent, or its Session still works on it.
+func (f *conflictFix) open(sessions []session.Summary) bool {
+	if f.session == "" {
+		return true
+	}
+	i := slices.IndexFunc(sessions, func(s session.Summary) bool { return s.ID == f.session })
+	return i >= 0 && turnOpen(sessions[i])
+}
+
+// advance reports whether pr still counts as being fixed, and moves its
+// ask on. ended is true the one time fh sees the Session's work over. The
+// PR read fh has then is older than the Agent's push and may still say
+// the PR conflicts, so the caller reads the PR again and says so with
+// rereadDone; fixing stays true until then, and the ask is gone after.
+func (c *conflictFixes) advance(pr prFix, sessions []session.Summary) (fixing, ended bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fix, ok := c.all[pr]
+	switch {
+	case !ok:
+		return false, false
+	case fix.open(sessions):
+		return true, false
+	case fix.reread:
+		delete(c.all, pr)
+		return false, false
+	case fix.ended:
+		return true, false
+	}
+	fix.ended = true
+	return true, true
+}
+
+// rereadDone: fh read pr again after its fix ended.
+func (c *conflictFixes) rereadDone(pr prFix) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if fix, ok := c.all[pr]; ok && fix.ended {
+		fix.reread = true
+	}
+}
+
+// forget drops the ask of a PR that doesn't conflict now, once its
+// Session's work is over. While the Agent works the ask stays: GitHub
+// says UNKNOWN for a moment after each push, and the PR may read as
+// conflicting again right after.
+func (c *conflictFixes) forget(pr prFix, sessions []session.Summary) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if fix, ok := c.all[pr]; ok && !fix.open(sessions) {
+		delete(c.all, pr)
+	}
+}
+
+// turnOpen: s runs a turn, or will run one without the user: it starts,
+// works, waits on a permission request, or holds a Queued message.
+func turnOpen(s session.Summary) bool {
+	switch s.State {
+	case session.Exited:
+		return false
+	case session.Starting, session.Working:
+		return true
+	case session.Waiting:
+		return s.Waiting != session.WaitingTurn || s.Queued != ""
+	}
+	return s.Queued != ""
+}
+
+// fixing reports whether the Agent works on Ask the Agent to fix for pr,
+// which conflicts with main. The one time that work is seen over, fh
+// reads the PRs again in the background and looks again.
+func (m merger) fixing(repo string, pr tracker.PR, sessions []session.Summary) bool {
+	key := prFix{Project: repo, Number: pr.Number}
+	fixing, ended := m.fixes.advance(key, sessions)
+	if ended {
+		m.background(func(context.Context) {
+			m.boards.read(repo, true) // a failed read keeps the old one: the item is back
+			m.fixes.rereadDone(key)
+			m.changed()
+		})
+	}
+	return fixing
+}
+
+// holdFix says why fh won't ask the Agent to fix pr; reason is "" when it
+// would: the PR is Open, not a Draft, and conflicts with main.
+func holdFix(pr tracker.PR) (reason, msg string) {
+	switch reason, msg = holdPR(pr); reason {
+	case holdDirty:
+		return "", ""
+	case holdState:
+		return reason, msg
+	}
+	return holdNoConflict, "PR #" + strconv.Itoa(pr.Number) + " doesn't conflict with main"
+}
+
+// projectAgent is the Agent fh starts in p by itself: the Project's, or
+// Claude Code when it names none.
+func projectAgent(p project.Project) string {
+	if p.Agent == "" {
+		return defaultAutopilotAgent
+	}
+	return p.Agent
+}
+
+// branchSessions are the Sessions in p's tree on branch: live is the one
+// that takes a turn, "" when none does; exited are the Exited ones. auto
+// is true when Autopilot started any of them.
+func branchSessions(p project.Project, branch string, sessions []session.Summary) (live string, exited []string, auto bool) {
+	for _, w := range p.Worktrees {
+		if w.Branch != branch {
+			continue
+		}
+		for _, s := range sessions {
+			switch {
+			case s.Worktree != w.Path:
+				continue
+			case s.State == session.Exited:
+				exited = append(exited, s.ID)
+			case live == "":
+				live = s.ID
+			}
+			auto = auto || s.Autopilot
+		}
+	}
+	return live, exited, auto
+}
+
+// askFix sends conflictPrompt to the Session in the Worktree on pr's
+// branch as a Queued message (#93). With only an Exited Session there, a
+// new one starts in the same Worktree with the Project's Agent and that
+// prompt, and fh then closes the Exited one, so the Worktree keeps one
+// Session. With no Worktree on the branch, the new Session gets a new
+// Worktree on it (ADR-0016). started is true when a new Session started.
+func (m merger) askFix(p project.Project, pr tracker.PR) (id string, started bool, err error) {
+	d := m.sessions
+	live, exited, auto := branchSessions(p, pr.HeadRefName, d.sessions.List())
+	if live != "" {
+		switch err := d.sessions.Prompt(live, conflictPrompt); {
+		case err == nil:
+			return live, false, nil
+		case !errors.Is(err, session.ErrNotRunning):
+			return "", false, err
+		}
+		exited = append(exited, live) // it exited between the list and the prompt
+	}
+	if d.updating() {
+		return "", false, errUpdating
+	}
+	// A new Session for Autopilot's PR is Autopilot's too, so the PR stays
+	// Autopilot's and its next steps find the Session.
+	req := starter.Request{Project: p.Path, Agent: projectAgent(p), Prompt: conflictPrompt, Autopilot: auto}
+	if feature, t, ok, _ := m.ticketOf(p.Path, pr.Number); ok {
+		req.Link = &tracker.Link{Feature: feature, Ticket: t.Number}
+	}
+	req.Worktree, req.Branch = d.worktreeFor(p.Path, pr.HeadRefName)
+	sum, err := d.start.Start(req)
+	if err != nil {
+		return "", false, err // the Exited Session stays, with its conversation
+	}
+	for _, old := range exited {
+		if err := d.sessions.Close(old, false); err != nil {
+			d.log.Warn("close the Exited Session of a conflict fix failed", "session", old, "err", err)
+		}
+	}
+	return sum.ID, true, nil
+}
+
+// registerFixRoute adds Ask the Agent to fix for PR number, which
+// conflicts with main (#295, ADR-0016): one click, no dialog. fh reads the
+// PR again first and refuses unless it is still Open, not a Draft and in
+// conflict, and while the Agent works on an earlier ask. The answer names
+// the Session that got the turn and says whether fh started it. fh then
+// steps the Project's Autopilot at once.
+func registerFixRoute(srv *server.Server, m merger) {
+	srv.Handle("POST /api/prs/fix-conflicts", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Project string `json:"project"`
+			Number  int    `json:"number"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Number == 0 {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>}`)
+			return
+		}
+		p, ok := m.reg.Get(req.Project)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		// The read runs to the end even if the tab goes away (#215).
+		prs, err := tracker.FetchPRs(context.WithoutCancel(r.Context()), p.Path)
+		if err != nil {
+			server.WriteError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		pr, ok := find(prs, req.Number)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no PR #"+strconv.Itoa(req.Number))
+			return
+		}
+		if reason, msg := holdFix(pr); reason != "" {
+			writeHold(w, reason, msg)
+			return
+		}
+		key := prFix{Project: p.Path, Number: pr.Number}
+		if !m.fixes.claim(key, m.sessions.sessions.List()) {
+			writeHold(w, holdFixing, "the Agent is already fixing PR #"+strconv.Itoa(pr.Number))
+			return
+		}
+		id, started, err := m.askFix(p, pr)
+		if err != nil {
+			m.fixes.drop(key)
+		}
+		switch {
+		case errors.Is(err, errUpdating):
+			server.WriteError(w, http.StatusConflict, err.Error())
+			return
+		case err != nil:
+			writeSessionError(w, err)
+			return
+		}
+		m.fixes.sent(key, id)
+		server.WriteJSON(w, http.StatusAccepted, map[string]any{"session": id, "started": started, "branch": pr.HeadRefName})
+		m.changed()
+		stepAtOnce(m.reg, m.pilot, m.background, p.Path)
+	})
+}
