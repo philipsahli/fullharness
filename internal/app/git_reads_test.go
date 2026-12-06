@@ -2,6 +2,8 @@ package app_test
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -92,6 +94,33 @@ func TestTheProjectLinkFollowsOrigin(t *testing.T) {
 	git(t, repo, "remote", "remove", "origin")
 	if got := f.refreshed(c, repo)["url"]; got != nil {
 		t.Errorf("after remote remove: url = %v, want none", got)
+	}
+}
+
+// A git call that fails is not kept as an empty answer: the next refresh
+// asks git again (#404).
+func TestTheProjectLinkShowsAfterAFailedGitCall(t *testing.T) {
+	t.Parallel()
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	f.addProject(c, repo)
+
+	git(t, repo, "remote", "add", "origin", "git@github.com:someone/shop.git")
+	// git refuses a repo whose HEAD isn't a ref, so every git call in it
+	// fails until HEAD is put back. HEAD is not one of the files that
+	// tell fh to ask again, so only a kept failure would hide the URL.
+	head := filepath.Join(repo, ".git", "HEAD")
+	good, err := os.ReadFile(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, head, "not a ref\n")
+	f.post(c, "/api/projects/refresh", nil) // fails or not; only the next refresh counts
+	writeFile(t, head, string(good))
+
+	if got := f.refreshed(c, repo)["url"]; got != "https://github.com/someone/shop" {
+		t.Errorf("after a failed git call: url = %v, want https://github.com/someone/shop", got)
 	}
 }
 

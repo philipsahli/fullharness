@@ -77,7 +77,11 @@ func CommonDir(repo string) (string, error) {
 // covers the ref file it points to. Without a shared git folder it calls
 // read every time. The answer is shared between callers; they must not
 // change it.
-func Get[T any](repo, key string, files []string, read func() T) T {
+//
+// When read fails, Get returns its error and keeps nothing, so the next
+// Get asks git again: a git call that failed once (git busy, the call
+// killed) must not stand in for git's answer until MaxAge (#404).
+func Get[T any](repo, key string, files []string, read func() (T, error)) (T, error) {
 	dir, err := CommonDir(repo)
 	if err != nil {
 		return read()
@@ -86,26 +90,33 @@ func Get[T any](repo, key string, files []string, read func() T) T {
 	// the next stamp differ and the next Get read again.
 	stamp := stampOf(dir, files)
 	k := repo + "\x00" + key
-	now := time.Now()
+	at := now()
 	cache.mu.Lock()
 	e, ok := cache.entries[k]
 	cache.mu.Unlock()
-	if ok && e.stamp == stamp && now.Sub(e.at) < MaxAge {
-		return e.v.(T)
+	if ok && e.stamp == stamp && at.Sub(e.at) < MaxAge {
+		return e.v.(T), nil
 	}
-	v := read()
+	v, err := read()
+	if err != nil {
+		return v, err
+	}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	// Drop old answers, such as those of a Project that was removed, so
 	// the cache stays as small as the repos in use.
 	for k2, e2 := range cache.entries {
-		if now.Sub(e2.at) >= MaxAge {
+		if at.Sub(e2.at) >= MaxAge {
 			delete(cache.entries, k2)
 		}
 	}
-	cache.entries[k] = entry{stamp: stamp, at: now, v: v}
-	return v
+	cache.entries[k] = entry{stamp: stamp, at: at, v: v}
+	return v, nil
 }
+
+// now is the clock Get reads; a test moves it to pass MaxAge without
+// waiting (export_test.go).
+var now = time.Now
 
 type entry struct {
 	stamp string
