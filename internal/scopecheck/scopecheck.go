@@ -95,8 +95,8 @@ type Checker struct {
 	kind       classify.Kind
 }
 
-// New returns a Checker that asks c. A nil c is no [classifier] in the
-// config: every message is in and no call is made.
+// New returns a Checker that asks c. With a nil c every message is in and
+// no call is made.
 func New(c *classify.Classifier) *Checker {
 	return &Checker{classifier: c, kind: Kind}
 }

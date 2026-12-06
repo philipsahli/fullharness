@@ -155,6 +155,8 @@ While the Agent is starting, working, or waiting on a permission request, you ca
 - **Cancel** sits next to **Queue** once the Agent is ready.
 - If you cancel, the turn fails, or the Agent exits, the Queued message comes back into the composer, so it is never lost.
 
+With the [Scope check](#scope-check) on, a message outside the Session's Purpose is held back before it is sent or queued.
+
 When the Agent wants to edit a file or run a command, it asks first:
 
 - The request shows as a card in its Session, with **Allow**, **Deny** and, when the Agent offers it, **Always allow**.
@@ -575,13 +577,34 @@ name = "claude sonnet"                         # how the measurements record it
 command = ["claude", "-p", "--model", "claude-sonnet-5-5", "--output-format", "json", "--tools", ""]
 ```
 
-The same command derives a new Session's [Purpose](#sessions) from its first message, with its own question.
+The same command derives a new Session's [Purpose](#sessions) from its first message, and runs the [Scope check](#scope-check), each with its own question.
 
-fh records each call in `classifier.jsonl` next to `state.json`: its kind (`turn-end`, or `purpose` for a derived Purpose), the message, the verdict, the latency and the cost. A record without a kind, written by an older fh, is a `turn-end` record. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals of the `turn-end` calls. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
+fh records each call in `classifier.jsonl` next to `state.json`: its kind (`turn-end`, `purpose` for a derived Purpose, or `scope` for a Scope check), the message, the verdict, the latency and the cost. A Scope check that held a message back also gets the button you clicked, as a `button` line after it. A record without a kind, written by an older fh, is a `turn-end` record. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals of the `turn-end` calls. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
 
 ```json
 { "provider": "claude -p claude-haiku-5-5", "calls": 12, "overrides": 1, "meanLatencyMs": 2100, "costUsd": 0.0014 }
 ```
+
+## Scope check
+
+With `scope_check = true` in `config.toml`, fh checks each message you type into a Session with a Purpose before it sends it ([ADR 0027](adr/0027-fh-holds-back-a-typed-message-outside-the-purpose.md)). The check is off by default.
+
+```toml
+scope_check = true   # a top-level key: put it above the first [table]
+```
+
+- The [classifier command](#turn-end-classifier) reads the Session's Purpose, the Agent's last message and your message, and answers in, out or unsure.
+- While it runs, **Send** shows **Sending…**. A check takes a few seconds, at most 30.
+- A message typed while a turn runs is checked when you click **Queue**, not when the turn ends.
+- Not checked: a slash command, a Session's first prompt, a skill button's prompt, Autopilot's prompts, and any message to a Session with no Purpose.
+- If the check is unsure, fails or takes more than 30 seconds, your message goes out as usual, with no notice.
+
+A message the check calls out is not sent and not queued. It shows under the conversation, in every open tab, as "Not sent: outside this Session's Purpose" with the check's reason:
+
+- **Do it here** sends it exactly as you typed it, or queues it while a turn runs.
+- **Dismiss** removes it and puts its text back in the composer, after anything you have typed there since.
+- It stays until you pick one, also when you reload the tab. A restart of fh drops it.
+- A Session holds one. If a second message is held back, the first one's text goes back to the composer.
 
 ## Logs
 

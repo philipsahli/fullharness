@@ -43,8 +43,9 @@ type config struct {
 type classifierConfig struct {
 	Name    string   `toml:"name"`
 	Command []string `toml:"command"`
-	// set: config.toml has a [classifier] table. The Scope check runs only
-	// then (#572); the turn-end classifier falls back to the default.
+	// set: config.toml has a [classifier] table. The Scope check's replay
+	// (#572) reports it; in fh, scope_check alone turns the check on (#574)
+	// and every kind of call falls back to the default command.
 	set bool
 }
 

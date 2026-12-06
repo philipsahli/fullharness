@@ -144,6 +144,7 @@ fh reads `~/.config/fullharness/config.toml`. fh never writes this file, so your
 port = 4815               # the port fh listens on
 scan_folder = "~/work"    # where Add Project looks for git repositories to suggest
 update_check = false      # never ask GitHub for newer releases (default: true)
+scope_check = true        # hold back a typed message outside the Session's Purpose (default: false)
 ```
 
 Flags override the config file:
@@ -163,7 +164,7 @@ The usage guide, [`docs/usage.md`](docs/usage.md), covers the rest:
 - [Configuration](docs/usage.md#configuration): Project suggestions, the update check and `state.json`.
 - [Projects](docs/usage.md#projects) and [Sessions](docs/usage.md#sessions).
 - [Starting Sessions from the board](docs/usage.md#starting-sessions-from-the-board), the [Roadmap](docs/usage.md#roadmap) and [Autopilot](docs/usage.md#autopilot).
-- [Agents](docs/usage.md#agents), the [turn-end classifier](docs/usage.md#turn-end-classifier) and [Logs](docs/usage.md#logs).
+- [Agents](docs/usage.md#agents), the [turn-end classifier](docs/usage.md#turn-end-classifier), the [Scope check](docs/usage.md#scope-check) and [Logs](docs/usage.md#logs).
 
 The terms are defined in [`GLOSSARY.md`](GLOSSARY.md), and the reasons for each decision are in [`docs/adr/`](docs/adr/).
 

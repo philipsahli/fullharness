@@ -59,8 +59,12 @@ One line that says what a Session is for. It comes from the first of these that 
 _Avoid_: goal, topic, scope, description, title
 
 **Scope check**:
-fh's question, before it sends a message the user typed, whether the message belongs to the Session's scope: the Purpose, or for a Session started from a Ticket its Feature's Spec and Tickets. The answer is in, out or unsure, with a one-line reason. A slash command is in without a check. The [classifier] command of ADR 0010 answers, as its own kind of call; the Agent's last message goes with it, so a reply or "yes, do that" reads as in. Only out holds a message back: a check that fails, runs out of time or is unsure lets it through, and without a [classifier] in the config no message is checked.
+fh's question, before it sends a message the user typed, whether the message belongs to the Session's scope: the Purpose, or for a Session started from a Ticket its Feature's Spec and Tickets. The answer is in, out or unsure, with a one-line reason. A slash command is in without a check, and a Session with no Purpose is not checked. The classifier command of ADR 0010 answers, as its own kind of call; the Agent's last message goes with it, so a reply or "yes, do that" reads as in. Only out holds a message back, as a Refused message: a check that fails, runs out of time or is unsure lets it through. It runs only with `scope_check = true` in `config.toml`, and only on a message typed into the composer: a Session's first prompt, a skill button's prompt and the prompts fh builds, such as Autopilot's, are never checked (ADR 0027).
 _Avoid_: topic filter, drift check, guard
+
+**Refused message**:
+A message the user typed that the Scope check called out. fh did not send it to the Agent and did not queue it; the Session keeps it, with the check's reason, and every tab shows it under the conversation until the user picks Do it here, which sends it as typed (or queues it while a turn runs), or Dismiss, which puts its text back in the composer. A Session has at most one: a newer one puts the older one's text back in the composer. It is kept while fh runs, not across a restart. The button the user picks is recorded with the check.
+_Avoid_: rejected message, blocked message, unsent message
 
 **Permission request**:
 A call that an Agent asks the user about before it runs it. It waits in the Inbox, and the Session is Waiting until the user answers. A call that the Project's Allow list covers is not a Permission request: the Agent runs it without asking.
