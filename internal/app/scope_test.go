@@ -32,8 +32,23 @@ func scopeArm(calls string) string {
       *"[unsure]"*) answer 'unsure - cannot tell' ;;
       *"[fail]"*) echo 'not logged in' >&2; exit 1 ;;
       *) answer 'in - about the README' ;;
-    esac ;;
+    esac
+    exit 0 ;;
 `
+}
+
+// answerFn is the shell function scopeArm answers with.
+const answerFn = "answer() { printf '{\"is_error\":false,\"result\":\"%s\",\"total_cost_usd\":0.0003,\"usage\":{\"input_tokens\":80,\"output_tokens\":9}}\\n' \"$1\"; }\n"
+
+// checkScope turns scope_check on in the config.toml of dir. The key goes
+// first: after a [table] it would belong to that table.
+func checkScope(t *testing.T, dir string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, dir, "scope_check = true\n"+string(b))
 }
 
 // fakeClassifier writes a fake classifier command to dir that answers a
@@ -44,8 +59,7 @@ func fakeClassifier(t *testing.T, dir string) (command, calls string) {
 	calls = filepath.Join(dir, "scope-calls")
 	command = filepath.Join(dir, "fake-classifier")
 	// The instruction is the last argument (classify.Command).
-	writeFile(t, command, "#!/bin/sh\ninput=$(cat)\nfor a in \"$@\"; do instruction=$a; done\n"+
-		"answer() { printf '{\"is_error\":false,\"result\":\"%s\",\"total_cost_usd\":0.0003,\"usage\":{\"input_tokens\":80,\"output_tokens\":9}}\\n' \"$1\"; }\n"+
+	writeFile(t, command, "#!/bin/sh\ninput=$(cat)\nfor a in \"$@\"; do instruction=$a; done\n"+answerFn+
 		"case \"$instruction\" in\n"+
 		"  *\"end of its turn\"*) answer done ;;\n"+
 		scopeArm(calls)+
@@ -358,33 +372,40 @@ func TestASessionWithoutAPurposeAndASlashCommandAreNotChecked(t *testing.T) {
 
 func TestAnAutopilotPromptIsSentWithoutACheck(t *testing.T) {
 	t.Parallel()
+	_, _, setPRs := fakeGhLogged(t, []ghIssue{
+		{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"roadmap:now", "ready-for-agent"}, SubIssues: []int{11}},
+		{Number: 11, Title: "Form", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
+	}, nil, true)
+	gate, openGate := turnGate(t)
+	// implement ends done, the review finds problems, and the Rework round's
+	// prompt, which is no slash command, goes to the Ticket's Session, which
+	// has the Ticket as its Purpose. Checked, it would be a call.
 	dir := t.TempDir()
-	s := script{"default": []any{map[string]any{"say": "Opened a PR."}}}
-	opts := autopilotOptions(t, dir, s, "")
-	// Over autopilotOptions' classifier and config: this classifier also
-	// answers the Scope check, and the config turns the check on.
-	command, calls := fakeClassifier(t, dir)
-	raw, err := json.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeConfig(t, dir, fmt.Sprintf("scope_check = true\n[agents.claude]\ncommand = [%q]\nenv = { FH_FAKE_SCRIPT = %q }\n\n"+
-		"[classifier]\nname = \"fake\"\ncommand = [%q]\n", fakeAgentBin, raw, command))
+	calls := filepath.Join(t.TempDir(), "turn-end-calls")
+	opts := autopilotOptions(t, dir, script{"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Opened PR #5."}}},
+		"n=$(cat "+calls+" 2>/dev/null || echo 0); n=$((n+1)); echo $n >"+calls+"\n"+
+			"set -- done changes done; while [ $n -gt 1 ] && [ $# -gt 1 ]; do shift; n=$((n-1)); done\n"+
+			`echo '{"is_error":false,"result":"'$1'","total_cost_usd":0,"usage":{}}'`)
+	checkScope(t, dir)
 	f := startFhWith(t, opts)
 	c := f.authorisedClient()
-	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
-	scratch(t, repo, "login/spec.md", nowSpec("Login"))
-	scratch(t, repo, "login/issues/01-form.md", ticket("01", "Login form", "ready-for-agent", "None"))
+	repo := githubRepo(t)
 	f.addProject(c, repo)
-
 	f.setAutopilot(c, repo, true)
-	id, _ := f.waitAutopilotSessions(c, 1)[0]["id"].(string)
-	f.waitTurnEnded(c, id)
-
-	if got := userTexts(f.transcript(c, id)); len(got) != 1 {
-		t.Errorf("prompts %v, want Autopilot's prompt delivered", got)
+	s := f.waitAutopilotSessions(c, 1)[0]
+	id := s["id"].(string)
+	if s["purpose"] == nil {
+		t.Fatalf("the Ticket's Session has no Purpose: %v", s)
 	}
-	if n := countLines(t, calls); n != 0 {
+	setPRs([]map[string]any{{"number": 5, "headRefName": s["title"], "state": "OPEN"}})
+	openGate()
+
+	// implement, its verdict, code-review, its verdict, rework, its verdict.
+	f.waitEvents(c, repo, "10", 6)
+	if turns := userTexts(f.transcript(c, id)); !slices.Contains(turns, reworkPrompt) {
+		t.Fatalf("turns %q, want the Rework round's prompt delivered", turns)
+	}
+	if n := countLines(t, filepath.Join(dir, "scope-calls")); n != 0 {
 		t.Errorf("%d Scope check calls, want none", n)
 	}
 }
