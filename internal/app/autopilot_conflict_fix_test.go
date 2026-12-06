@@ -80,7 +80,7 @@ func (f *fh) rebaseTurns(c *http.Client, id string) int {
 func (f *fh) waitStatus(c *http.Client, kind, reason string) {
 	f.t.Helper()
 	var st map[string]any
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		if st = statusIn(f.t, f.state(c), "autopilot", "10"); st["kind"] == kind && st["reason"] == reason {
 			return
 		}
@@ -165,7 +165,7 @@ func TestARebaseTurnThatFixesTheConflictPutsThePRBackAtMerge(t *testing.T) {
 	// The PR conflicts again later: that conflict gets its own two tries.
 	g.setPRs([]map[string]any{o.onBranch(conflictPR())})
 	f.afterALook(c, repo, g, 2, ticket12)
-	for deadline := time.Now().Add(waitBudget); f.rebaseTurns(c, o.session) < 3; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); f.rebaseTurns(c, o.session) < 3; time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		if time.Now().After(deadline) {
 			t.Fatalf("%d rebase turns, want 3: two more for the new conflict", f.rebaseTurns(c, o.session))
 		}
