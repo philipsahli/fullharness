@@ -7,13 +7,13 @@
        openNew, openStart, openTriage .. Sessions.tsx (New Session panel), Board.tsx (fills it)
        renderFactory ................... Board.tsx
        renderFeature ................... Feature.tsx (FeaturePage: its own screen, #509)
-       mergeAct ........................ Board.tsx (Ticket row actions)
+       mergeAct ........................ Feature.tsx (Ticket row actions)
        apBadge, apStatus, apLegend ..... Autopilot.tsx
        flowGraph, flowNodes, apPanel ... Flow.tsx
        renderRoadmap ................... Roadmap.tsx
        renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
-       prItem, checkChips, gitGraph, ring PRItems.tsx (Merge PR #N, with Update branch while the PR is behind; Close Spec #N)
-       mergeAct, mState, updateBranch .. Merge.tsx (MergeButton, UpdateBranch), PR.tsx (the behind main chip)
+       prItem, checkChips, gitGraph, ring PRItems.tsx (Merge PR #N, with Update branch while the PR is behind; Conflicts with main; Close Spec #N)
+       mergeAct, mState, updateBranch .. Merge.tsx (MergeButton, UpdateBranch, AskFix), PR.tsx (the behind main and conflicts with main chips)
        openShot ........................ ScreenshotReview.tsx (lightbox)
        openMerge ....................... Merge.tsx
        actDialog, drawAct .............. ActDialog.tsx (the frame of Merge, Close Spec and Reopen Spec)
@@ -30,7 +30,8 @@
      openCloseParent (#346), the Review of the Merge PR #N item (#331),
      in the Merge PR #N item of a behind PR the sentence "Autopilot updates only its own PRs" (#294),
      updateBranch's two toasts and mState's "updating" chip (the button says Updating… instead),
-     the Conflicts with main item (#295),
+     in the Conflicts with main item the conflicting files and "in N files" (gh doesn't name them)
+     and Autopilot's fix turns (#296), askFix's toasts and its "Just now" entry,
      the Worktree panel in renderSession (#45, #452).
      Colours and @keyframes in <style> are checked against web/src/styles.css by
      scripts/mockup-drift.sh (make lint). -->
@@ -2614,7 +2615,7 @@ function prItem(x) {
       <div class="why">PR #${pr.n} can't merge: it conflicts with main in ${pr.conflicts.length} files.${pr.attempts ? " Autopilot asked its Agent twice to rebase. Both turns ended with the PR still conflicting, so it stops here." : ""}</div>
       <div class="prstrip"><span style="display:grid;gap:6px;min-width:0"><span class="cfiles">${pr.conflicts.map(c => `<span class="mono">${esc(c)}</span>`).join("")}</span>
         ${pr.attempts ? `<ol class="tries" aria-label="Autopilot's fix turns">${["52 min ago", "38 min ago"].slice(0, pr.attempts).map((w, i) => `<li><i aria-hidden="true">✖</i>Fix turn ${i + 1} · ${w} · ended, still conflicts</li>`).join("")}</ol>` : ""}</span>${gitGraph("dirty", pr)}</div>
-      <div class="goes2">${exited ? `#${t.n}'s Session has exited, so Ask the Agent to fix starts a new Session in <span class="mono">${esc(pr.branch)}</span> with the Project's Agent, Claude Code, and the prompt` : `fh sends this to #${t.n}'s Session as its next turn:`} <span class="mono">Rebase onto main and resolve the conflicts</span>.</div></div>
+      <div class="goes2">${exited ? `No Session runs in <span class="mono">${esc(pr.branch)}</span>, so Ask the Agent to fix starts a new one there with the Project's Agent, Claude Code, and the prompt` : `fh sends this to #${t.n}'s Session as its next turn:`} <span class="mono">Rebase onto main and resolve the conflicts</span>.</div></div>
       <div class="acts"><button class="btn primary" data-askfix="${key}">Ask the Agent to fix</button></div></div>`;
   }
   const state = pr.updating ? "upd" : pr.merge === "behind" ? "behind" : pr.ci === "run" ? "run" : "ready";

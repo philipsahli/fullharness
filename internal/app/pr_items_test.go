@@ -44,7 +44,7 @@ func waitItems[K cmp.Ordered](f *fh, c *http.Client, kind string, key func(map[s
 	f.t.Helper()
 	slices.Sort(want)
 	var got []K
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		items := map[K]map[string]any{}
 		got = []K{}
 		for _, it := range objects(f.t, f.state(c), "prItems") {

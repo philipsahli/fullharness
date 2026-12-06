@@ -89,7 +89,7 @@ func TestApproveSpecMarksTheSpecReadyAndStartsTheNextSkillAtOnce(t *testing.T) {
 	var got []string
 	for deadline := time.Now().Add(waitBudget); len(got) == 0 && time.Now().Before(deadline); {
 		if got = userTexts(f.transcript(c, id)); len(got) == 0 {
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(50 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 		}
 	}
 	if len(got) != 1 || got[0] != "/to-tickets .scratch/search/spec.md" {

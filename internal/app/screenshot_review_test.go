@@ -65,7 +65,7 @@ func TestAPRThatChangesAScreenStopsAtScreenshotReview(t *testing.T) {
 	if got := f.lastStop(c, repo); got != "screenshot-review" {
 		t.Errorf("Stop point %q, want screenshot-review before the merge", got)
 	}
-	time.Sleep(300 * time.Millisecond) // more looks add no second Stop point
+	time.Sleep(300 * time.Millisecond) //nolint:forbidigo // #533: more looks add no second Stop point
 	events := eventsOf(t, f.autopilotFeatures(c, repo), "10", "kind", "reason")
 	if n := strings.Count(asJSON(events), `"stop"`); n != 1 {
 		t.Errorf("events %v, want one Stop point", events)

@@ -60,7 +60,7 @@ func fakeOsascript(t *testing.T) func() string {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return func() string {
 		// A loaded machine (or CI) can take seconds to end the turn (#220).
-		for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 			if b, err := os.ReadFile(calls); err == nil && len(b) > 0 {
 				return string(b)
 			}

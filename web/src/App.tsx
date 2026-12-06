@@ -37,6 +37,11 @@ import {
   type View,
 } from "./navigation";
 import { Missing } from "./Missing";
+import { FixingPRs, type PRFix } from "./PR";
+
+// One list for every render without a snapshot, so the context's readers
+// don't render again for nothing.
+const noFixing: PRFix[] = [];
 
 // The header tabs in screen order: the header renders them from this list,
 // and ArrowLeft/ArrowRight step through it. A new view is a line here and a
@@ -201,7 +206,8 @@ export function App() {
   useWaitingIndicator(waitingCount);
   useExternalLinks();
 
-  return (
+  // Kept as a value so the provider below adds no indent to the page.
+  const page = (
     <div className="app" data-connection={conn.status}>
       <header className="top">
         <div className="brand">
@@ -322,6 +328,7 @@ export function App() {
       </div>
     </div>
   );
+  return <FixingPRs.Provider value={snapshot?.prFixing ?? noFixing}>{page}</FixingPRs.Provider>;
 
   // sessionsView is a plain function, not a component, so the New Session
   // form keeps its input when an event re-renders App.

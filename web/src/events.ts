@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PR } from "./PR";
+import type { PR, PRFix } from "./PR";
 import { quitWarningAsked } from "./Quit";
 
 // Worktree and Project match the JSON from internal/worktree and
@@ -182,7 +182,9 @@ export type AutopilotReason =
   | "updating" // idle: fh is updating, so Autopilot starts no turn
   // Close Spec #N is a Stop point (GLOSSARY.md), but one only the Inbox
   // item names (PRItems.tsx): fh's status.Reason has no value for it.
-  | "close-spec";
+  | "close-spec"
+  // Conflicts with main: the same, for the item of a PR that conflicts.
+  | "conflicts";
 export type AutopilotStatus = {
   project: string;
   feature: string;
@@ -199,7 +201,7 @@ export type AutopilotStatus = {
 
 // PRItem matches internal/app prItem: an Inbox item fh works out for a
 // Ticket's PR or for a Spec (ADR-0016).
-export type PRItem = MergeItem | CloseSpecItem;
+export type PRItem = MergeItem | ConflictItem | CloseSpecItem;
 
 // Merge PR #N is there for every Open, non-Draft Ticket PR whose checks
 // passed, after Looks good when it changes a screen.
@@ -218,6 +220,25 @@ export type MergeItem = {
   looksGood?: boolean; // the user said Looks good at Screenshot review
   session?: string; // the Session in the Worktree on the PR's branch
   autopilot?: boolean; // Autopilot's PR, not one opened by hand
+};
+
+// Conflicts with main is there for every Open, non-Draft Ticket PR that
+// conflicts with main, in place of Merge PR #N (#295). It goes while the
+// Agent works on Ask the Agent to fix (Snapshot.prFixing).
+export type ConflictItem = {
+  kind: "conflict";
+  project: string;
+  feature: string;
+  featureTitle: string;
+  ticket: string;
+  ticketTitle: string;
+  pr: PR;
+  branch: string;
+  session?: string; // the Session in the Worktree on the PR's branch
+  autopilot?: boolean; // Autopilot's PR, not one opened by hand
+  // No Session runs there: Ask the Agent to fix starts one with the Agent
+  // of this name. Unset: the turn goes to session.
+  starts?: string;
 };
 
 // Close Spec #N is there for every open Spec whose Tickets are all closed
@@ -268,6 +289,7 @@ export type Snapshot = {
   projects: Project[];
   autopilot: AutopilotStatus[]; // the Autopilot status of every Feature fh could read
   prItems: PRItem[]; // the Inbox items fh works out from the tracker's PRs and Specs
+  prFixing: PRFix[]; // the PRs whose conflicts the Agent is fixing: no item, and their row says so
   transcripts: Record<string, Item[]>;
   seqs: Record<string, number>; // the last event in each open conversation
   held: Record<string, ConversationEvent[]>; // events not applied yet: the fetch or an earlier event is still to come
@@ -447,7 +469,12 @@ function apply(snap: Snapshot, ev: Record<string, unknown>): Snapshot {
     case "autopilot":
       return { ...snap, autopilot: ev.statuses as AutopilotStatus[] };
     case "prItems":
-      return { ...snap, prItems: ev.items as PRItem[] };
+      // Only the item round sends fixing; fh's own drop of an item doesn't.
+      return {
+        ...snap,
+        prItems: ev.items as PRItem[],
+        prFixing: (ev.fixing as PRFix[] | undefined) ?? snap.prFixing,
+      };
     case "update":
       return { ...snap, update: ev.update as UpdateNotice | null };
     case "reset":

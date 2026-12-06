@@ -308,7 +308,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
 		// channel is the Release channel, "" for a source build.
-		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "prItems": prInbox.List(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
+		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "prItems": prInbox.List(), "prFixing": prInbox.Fixing(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
 	}, log)
 	reg.Relabel() // broadcasts, so only once srv exists
 	notes = newNotifier(srv, log, opts.Notify)
@@ -362,8 +362,10 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerScreenshotReviewRoutes(srv, reg, boards, changes, sessions, pilot, inst.goBackground)
 	registerRequestChangesRoute(srv, reg, boards, sessions, pilot, inst.goBackground)
 	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
-	merges = merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick}
+	merges = merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
+		sessions: deps, fixes: newConflictFixes()}
 	registerMergeRoutes(srv, merges)
+	registerFixRoute(srv, merges)
 	registerSpecRoutes(srv, specWriter{reg: reg, boards: boards, sessions: sessions, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
 		closed: func(project, feature string) {
 			if left, changed := prInbox.dropCloseSpec(project, feature); changed {
@@ -401,8 +403,8 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 			srv.Broadcast(ev)
 			upd.kick() // "Update when nothing runs" may have waited for this Autopilot turn
 		}, func(ctx context.Context) {
-			if next := merges.items(ctx, sessions.List(), prInbox.List()); prInbox.set(next) {
-				srv.Broadcast(map[string]any{"type": "prItems", "items": next})
+			if next, fixing := merges.items(ctx, sessions.List(), prInbox.List(), prInbox.Fixing()); prInbox.set(next, fixing) {
+				srv.Broadcast(map[string]any{"type": "prItems", "items": next, "fixing": fixing})
 			}
 		})
 	})

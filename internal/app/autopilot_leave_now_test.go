@@ -39,7 +39,7 @@ func TestAFeatureThatLeftNowNoLongerHoldsTheProjectOnceItsTurnEnds(t *testing.T)
 
 			// While Login's turn runs, the Project stays held: no second
 			// Autopilot Session, though Search is in Now.
-			time.Sleep(400 * time.Millisecond)
+			time.Sleep(400 * time.Millisecond) //nolint:forbidigo // #533
 			running := f.autopilotSessions(c)
 			if len(running) != 1 {
 				t.Fatalf("%d Autopilot Sessions while Login's turn runs, want 1", len(running))
@@ -59,7 +59,7 @@ func TestAFeatureThatLeftNowNoLongerHoldsTheProjectOnceItsTurnEnds(t *testing.T)
 					t.Fatalf("Autopilot never started Search; Sessions %v\nhistory %v",
 						f.autopilotSessions(c), f.autopilotFeatures(c, repo))
 				}
-				time.Sleep(20 * time.Millisecond)
+				time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 			}
 			for _, s := range f.autopilotSessions(c) {
 				link, _ := s["link"].(map[string]any)

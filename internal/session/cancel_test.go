@@ -16,29 +16,54 @@ import (
 // Working and before session/prompt is written. Over HTTP and WebSocket that
 // moment can't be hit on purpose, only by chance (#56).
 
-// startHooked starts a Session of the fake Agent running script, calls
-// onUser (from the Broadcast hook) when the user item "go" is emitted, and
-// waits until the Session is Idle. It returns the Manager, the Session ID,
-// and the channel of turn ends.
-func startHooked(t *testing.T, script map[string]any, onUser func(m *session.Manager, id string)) (*session.Manager, string, chan session.TurnEnd) {
+// waitBudget only guards against a hang. A wait in this file is for an event
+// (a Broadcast, a turn end) and goes on the moment it comes, so a passing
+// test never waits the budget out, and a slow machine fails one only past
+// 60 s (#258). It is also the StartTimeout, so the product's own start
+// deadline can't fail a slow start first. Same value as waitBudget in
+// internal/app/fh_test.go and internal/server/requestlog_test.go. Two timings
+// are left: the fixed sleep in the overtaking test (#533) and the 2 s hold in
+// the #239 test (#602).
+const waitBudget = 60 * time.Second
+
+// startHooked starts a Session of the fake Agent running script and waits
+// until it is Idle. It calls onItem from the Broadcast hook for each item
+// the Session emits. It returns the Manager, the Session ID, and the channel
+// of turn ends.
+func startHooked(t *testing.T, script map[string]any, onItem func(m *session.Manager, id string, it session.Item)) (*session.Manager, string, chan session.TurnEnd) {
 	t.Helper()
 	js, err := json.Marshal(script)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var m *session.Manager
-	var id string
 	ends := make(chan session.TurnEnd, 4)
+	// The hook runs on the Session's goroutines, also after the wait below
+	// is over: it must never block, so it drops an Idle nobody waits for.
+	idle := make(chan struct{}, 1)
 	m = session.New(session.Config{
 		LogDir: t.TempDir(),
 		Broadcast: func(ev any) {
 			e, _ := ev.(map[string]any)
-			if it, ok := e["item"].(session.Item); ok && e["type"] == "item" && it.Type == "user" && it.Text == "go" {
-				onUser(m, id)
+			switch e["type"] {
+			case "session":
+				if sum, ok := e["session"].(session.Summary); ok && sum.State == session.Idle {
+					select {
+					case idle <- struct{}{}:
+					default:
+					}
+				}
+			case "item":
+				// The ID comes from the event: Start hasn't returned it yet
+				// when the start-up items are emitted.
+				if it, ok := e["item"].(session.Item); ok {
+					id, _ := e["session"].(string)
+					onItem(m, id, it)
+				}
 			}
 		},
 		Log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
-		StartTimeout: 10 * time.Second,
+		StartTimeout: waitBudget,
 		TurnEnded:    func(e session.TurnEnd) { ends <- e },
 	})
 	t.Cleanup(m.StopAll)
@@ -48,15 +73,24 @@ func startHooked(t *testing.T, script map[string]any, onUser func(m *session.Man
 	if err != nil {
 		t.Fatal(err)
 	}
-	id = sum.ID
 	// Prompt queues while Starting; wait for Idle so "go" starts a turn.
-	for deadline := time.Now().Add(10 * time.Second); detail(t, m, id).State != session.Idle; {
-		if time.Now().After(deadline) {
-			t.Fatalf("Session never became Idle: %v", detail(t, m, id).State)
-		}
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case <-idle:
+	case <-time.After(waitBudget):
+		t.Fatalf("Session never became Idle: %v", detail(t, m, sum.ID).State)
 	}
-	return m, id, ends
+	return m, sum.ID, ends
+}
+
+// onUserGo returns an onItem hook that calls f when the user item "go" is
+// emitted: prompt() does that after the turn is Working and before it
+// writes session/prompt.
+func onUserGo(f func(m *session.Manager, id string)) func(*session.Manager, string, session.Item) {
+	return func(m *session.Manager, id string, it session.Item) {
+		if it.Type == "user" && it.Text == "go" {
+			f(m, id)
+		}
+	}
 }
 
 func detail(t *testing.T, m *session.Manager, id string) session.Detail {
@@ -73,7 +107,7 @@ func nextEnd(t *testing.T, ends chan session.TurnEnd, what string) session.TurnE
 	select {
 	case e := <-ends:
 		return e
-	case <-time.After(10 * time.Second):
+	case <-time.After(waitBudget):
 		t.Fatalf("%s never ended: the cancel was lost", what)
 		return session.TurnEnd{}
 	}
@@ -88,7 +122,7 @@ func TestACancelBeforeThePromptIsSentEndsTheTurn(t *testing.T) {
 	// leaves the turn running.
 	cancelled := make(chan error, 1)
 	m, id, ends := startHooked(t, map[string]any{"default": []any{map[string]any{"waitCancel": true}}},
-		func(m *session.Manager, id string) { cancelled <- m.Cancel(id) })
+		onUserGo(func(m *session.Manager, id string) { cancelled <- m.Cancel(id) }))
 	if err := m.Prompt(id, "go"); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +132,7 @@ func TestACancelBeforeThePromptIsSentEndsTheTurn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("cancel: %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(waitBudget):
 		t.Fatal("the user's message was never emitted")
 	}
 	if e := nextEnd(t, ends, "the turn"); e.StopReason != "cancelled" || e.Err != nil {
@@ -118,14 +152,14 @@ func TestSendNowBeforeThePromptIsSentSendsTheQueuedMessage(t *testing.T) {
 	m, id, ends := startHooked(t, map[string]any{"prompts": map[string]any{
 		"go":   []any{map[string]any{"waitCancel": true}},
 		"next": []any{map[string]any{"say": "got next"}},
-	}}, func(m *session.Manager, id string) {
+	}}, onUserGo(func(m *session.Manager, id string) {
 		if err := m.Prompt(id, "next"); err != nil {
 			sent <- err
 			return
 		}
 		_, err := m.Queued(id, session.QueuedSendNow)
 		sent <- err
-	})
+	}))
 	if err := m.Prompt(id, "go"); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +169,7 @@ func TestSendNowBeforeThePromptIsSentSendsTheQueuedMessage(t *testing.T) {
 		if err != nil {
 			t.Fatalf("queue and send now: %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(waitBudget):
 		t.Fatal("the user's message was never emitted")
 	}
 	if e := nextEnd(t, ends, "the first turn"); e.StopReason != "cancelled" || e.Err != nil {
@@ -172,18 +206,23 @@ func TestSendNowBeforeThePromptIsSentSendsTheQueuedMessage(t *testing.T) {
 func TestACancelThatOvertakesThePromptStillEndsTheTurn(t *testing.T) {
 	cancelled := make(chan error, 1)
 	m, id, ends := startHooked(t, map[string]any{"default": []any{map[string]any{"waitCancel": true}}},
-		func(*session.Manager, string) {})
+		func(*session.Manager, string, session.Item) {})
 	session.SetBeforePromptWrite(t, func(string) {
 		cancelled <- m.Cancel(id)
 		// Give the cancel time to reach the Agent before the prompt does.
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond) //nolint:forbidigo // #533
 	})
 	if err := m.Prompt(id, "go"); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := <-cancelled; err != nil {
-		t.Fatalf("cancel: %v", err)
+	select {
+	case err := <-cancelled:
+		if err != nil {
+			t.Fatalf("cancel: %v", err)
+		}
+	case <-time.After(waitBudget):
+		t.Fatal("the prompt was never written")
 	}
 	if e := nextEnd(t, ends, "the turn"); e.StopReason != "cancelled" || e.Err != nil {
 		t.Errorf("turn end = %+v, want cancelled", e)
@@ -199,28 +238,27 @@ func TestACancelThatOvertakesThePromptStillEndsTheTurn(t *testing.T) {
 // context; it used to answer the prompt with that RPC error, "context
 // canceled", which fh shows as a failed turn (#239).
 func TestACancelDuringAStepTheAgentCantInterruptEndsTheTurnCancelled(t *testing.T) {
+	// Cancel once the Agent is in the hold: "started" comes just before it.
+	started := make(chan struct{}, 1)
 	m, id, ends := startHooked(t, map[string]any{"default": []any{
 		map[string]any{"say": "started"},
 		map[string]any{"holdMs": 2000},
 		map[string]any{"say": "late"},
-	}}, func(*session.Manager, string) {})
+	}}, func(_ *session.Manager, _ string, it session.Item) {
+		if it.Type == "agent" && it.Text == "started" {
+			select {
+			case started <- struct{}{}:
+			default:
+			}
+		}
+	})
 	if err := m.Prompt(id, "go"); err != nil {
 		t.Fatal(err)
 	}
-	// Cancel once the Agent is in the hold: "started" comes just before it.
-	said := func() bool {
-		for _, it := range detail(t, m, id).Transcript {
-			if it.Type == "agent" && it.Text == "started" {
-				return true
-			}
-		}
-		return false
-	}
-	// A generous bound: it only limits a wait, so a loaded machine can't fail it.
-	for deadline := time.Now().Add(30 * time.Second); !said(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the Agent never said started")
-		}
+	select {
+	case <-started:
+	case <-time.After(waitBudget):
+		t.Fatal("the Agent never said started")
 	}
 	if err := m.Cancel(id); err != nil {
 		t.Fatalf("cancel: %v", err)
