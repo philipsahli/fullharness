@@ -65,6 +65,9 @@ export type SessionSummary = {
   agentName: string; // e.g. "Claude Code"
   state: SessionState;
   title: string;
+  purpose?: string; // one line that says what the Session is for (#510); none yet when missing
+  // Where the Purpose comes from; "user" is the user's edit in the header.
+  purposeSource?: "user" | "ticket" | "feature" | "idea";
   autoApprove: boolean; // started in the Agent's auto mode
   waiting?: "permission" | "turn"; // why a Waiting Session waits
   since: string; // when the state last changed; orders the list
@@ -663,6 +666,13 @@ export function railGroups(sessions: SessionSummary[]): RailGroup[] {
   // urgent, and a Map keeps the order its groups were first seen in: the
   // order of their most urgent Sessions.
   return [...groups.values()];
+}
+
+// railTitle is the title of a Session's row in the rail. A Loose Session
+// shows its Purpose when it has one (#510): no group header says what it is
+// for. A Feature's Session keeps its title, under the Feature's header.
+export function railTitle(s: SessionSummary): string {
+  return s.link === undefined && s.purpose ? s.purpose : s.title;
 }
 
 // projectName is the Project's name for path, or the folder name.

@@ -4,6 +4,7 @@
        renderRail, awtRow, permCard ... Sessions.tsx (Session rail, Agent worktrees, permission card)
        renderRail (Projects part) ...... Projects.tsx
        renderSession, renderMsgs ....... Sessions.tsx (Session view, transcript, composer)
+       purposeLine, purposeOf .......... Purpose.tsx (the header's Purpose line, #510); events.ts railTitle (a Loose row's title)
        openNew, openStart, openTriage .. Sessions.tsx (New Session panel), Board.tsx (fills it)
        renderFactory ................... Board.tsx
        renderFeature ................... Feature.tsx (FeaturePage: its own screen, #509)
@@ -157,6 +158,14 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .mhead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 18px; border-bottom: 1px solid var(--line); }
 .mhead h2 { font-family: var(--f-display); font-size: 19px; letter-spacing: -.01em; }
 .crumb { color: var(--muted); font-size: 12.5px; }
+/* The Session's Purpose (#510): one line under the title; a click opens the field. Purpose.tsx, .purpose in styles.css. */
+.purpose { display: flex; gap: 8px; align-items: baseline; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; font: inherit; font-size: 13.5px; color: var(--fg); }
+button.purpose { cursor: pointer; }
+.purpose .k { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.purpose .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.purpose.none .v { color: var(--muted); }
+button.purpose:hover .v { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.purpose input { flex: 1; min-width: 0; max-width: 72ch; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font: inherit; background: var(--surface); color: var(--fg); }
 /* span only: .msg.agent is an Agent message, not a chip */
 span.agent { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
 span.agent i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
@@ -1306,7 +1315,7 @@ let sessions = [
     msgs: [{ r: "user", t: "/implement #25" }, { r: "user", t: "Rebase onto main and resolve the conflicts" }, { r: "agent", t: "Rebased, but `internal/worktree/remove.go` conflicts again after main's #22 change. Stopping here." }] },
   { id: "s7", title: "/to-tickets Spec #15", project: "fh", wt: "fullharness", agent: "claude", state: "starting", fid: "f-board",
     acp: "—", started: "just now", git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: "/to-tickets #15" }] },
-  { id: "s4", title: "Why does TestReconcile flake?", project: "io", wt: "flaky-reconcile", agent: "claude", state: "waiting", turnDone: true,
+  { id: "s4", title: "Why does TestReconcile flake?", purpose: "Find why TestReconcileMissingCRD fails 1 run in 20", project: "io", wt: "flaky-reconcile", agent: "claude", state: "waiting", turnDone: true,
     acp: "sess_c019…e4a", started: "2 h ago", mode: "plan", model: "Opus 5.5", usage: "22% context · $0.61",
     git: { ahead: 0, behind: 0, files: [], pr: null },
     msgs: [
@@ -1537,6 +1546,19 @@ function md(src) {
 }
 const diffView = d => `<div class="diff">${d.split("\n").map(l => `<div class="${l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : ""}">${esc(l) || " "}</div>`).join("")}</div>`;
 
+/* The Purpose of a Session (#510): what the user typed in the header (s.purpose), else "Ticket #N: <title>" for a Ticket's Session, else the title of its Feature or Idea. A Loose Session the user gave none has none yet. */
+function purposeOf(s) {
+  if (s.purpose) return s.purpose;
+  const fx = s.fid && feat(s.fid), tk = fx && s.ticket ? (fx.f.tickets || []).find(t => t.n === s.ticket) : null;
+  return tk ? `Ticket #${tk.n}: ${tk.t}` : fx ? fx.f.name : "";
+}
+/* The Session header's Purpose line: a button that opens a field; Save keeps the text as the user's edit, and an empty field takes the edit back. */
+function purposeLine(s) {
+  const now = purposeOf(s);
+  if (ui.purposeEdit !== s.id) return `<button class="purpose${now ? "" : " none"}" data-purpose="${s.id}" title="${now ? "Edit the Purpose" : "Say what this Session is for"}"><span class="k">Purpose</span><span class="v">${now ? esc(now) : "None yet. Add one…"}</span></button>`;
+  return `<form class="purpose" data-purposeform="${s.id}"><span class="k">Purpose</span><input id="purpose-input" type="text" maxlength="200" aria-label="Purpose" placeholder="What is this Session for?" value="${esc(now)}"><button class="btn small" type="submit">Save</button><button class="btn small" type="button" data-purposecancel="1">Cancel</button></form>`;
+}
+
 /* ---------- rail ---------- */
 function sRow(s, child) {
   const cur = ui.view === "sessions" && ui.current === s.id;
@@ -1544,7 +1566,7 @@ function sRow(s, child) {
   const sub = child ? "Child Session · " : s.parent ? `<span class="pc">Parent closed</span> · ` : s.ticket ? `#${s.ticket} · ` : "";
   const fam = !child && (kidsOf(s.id).length || reqsOf(s.id).length) ? ` · ${pips(s.id)}` : "";
   return `<button class="srow${child ? " child" : ""}${s.landed ? " landed" : ""}" data-sid="${s.id}" aria-current="${cur}">
-    <span class="dot ${s.state}"></span><span class="t">${esc(s.title)}</span><span class="state ${s.state}">${STATE_LABEL[s.state]}</span>
+    <span class="dot ${s.state}"></span><span class="t">${esc(!s.fid && purposeOf(s) || s.title)}</span><span class="state ${s.state}">${STATE_LABEL[s.state]}</span>
     <span class="s">${sub}${agentTag(s.agent)}${fam}</span></button>`;
 }
 /* A Child hangs under its Parent; the Agent worktrees inside a Session's Worktree fold into one row under it (ADR 0019). */
@@ -1645,7 +1667,7 @@ function renderSession() {
   const controls = s.mode ? `<select aria-label="Mode"><option>${s.mode}</option><option>plan</option><option>auto-accept edits</option></select><select aria-label="Model"><option>${s.model}</option></select><span class="usage">${s.usage}</span>` : "";
   $("#main").innerHTML = `
     <div class="mhead">
-      <div style="display:grid;gap:2px;min-width:0"><span class="crumb">${crumb}</span><h2>${esc(s.title)}</h2><span class="crumb">${branchLine(s)}</span></div>
+      <div style="display:grid;gap:2px;min-width:0${ui.purposeEdit === s.id ? ";flex:1 1 100%" : ""}"><span class="crumb">${crumb}</span><h2>${esc(s.title)}</h2>${purposeLine(s)}<span class="crumb">${branchLine(s)}</span></div>
       ${agentTag(s.agent)} <span class="state ${s.state}">${STATE_LABEL[s.state]}${s.exit ? ` · ${s.exit}` : ""}</span>
       ${s.state !== "exited" ? `<button class="btn small" style="margin-left:auto" data-closesess="${s.id}">Close Session</button>` : ""}
     </div>
@@ -3639,6 +3661,8 @@ document.addEventListener("click", e => {
   const d = b.dataset;
   if (d.close) return closeOverlay();
   if (d.sid) return go(d.sid);
+  if (d.purpose) { ui.purposeEdit = d.purpose; render(); const inp = $("#purpose-input"); inp.focus(); return inp.select(); }
+  if (d.purposecancel) { ui.purposeEdit = ""; return render(); }
   if (d.open) return go(d.open);
   if (d.feat) return openFeature(d.feat);
   if (d.tabgo) { ui.view = d.tabgo; return render(); }
@@ -3683,6 +3707,9 @@ document.addEventListener("click", e => {
   if (b.id === "jump-btn") return openPalette();
 });
 document.addEventListener("submit", e => {
+  // The Purpose field (#510): Save keeps the text as the user's edit; empty takes the edit back.
+  const pf = e.target.closest("[data-purposeform]");
+  if (pf) { e.preventDefault(); sess(pf.dataset.purposeform).purpose = $("#purpose-input").value.trim().replace(/\s+/g, " "); ui.purposeEdit = ""; return render(); }
   const f = e.target.closest("[data-send]"); if (!f) return;
   e.preventDefault();
   const inp = $("#composer-input"), v = inp.value.trim(); if (!v) return;
@@ -3691,6 +3718,7 @@ document.addEventListener("submit", e => {
 document.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
   if (e.key === "Escape") closeOverlay();
+  if (e.key === "Escape" && e.target.id === "purpose-input") { ui.purposeEdit = ""; return render(); }
   const tab = e.target.closest?.(".tab");
   if (tab && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
     const tabs = [...document.querySelectorAll(".tab")], i = tabs.indexOf(tab), n = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];

@@ -7,12 +7,14 @@ import { LinkOrText } from "./LinkOrText";
 import { AgentMarkdown } from "./Markdown";
 import { optionIds } from "./optionIds";
 import { PRPart, useFixing } from "./PR";
+import { PurposeLine } from "./Purpose";
 import { MergeButton } from "./Merge";
 import {
   loadedConversation,
   loadingConversation,
   projectName,
   railGroups,
+  railTitle,
   stopLoadingConversation,
   tabID,
 } from "./events";
@@ -87,7 +89,7 @@ export function SessionList(props: {
                 onClick={() => props.onOpen(s.id)}
               >
                 <span className={`dot ${s.state}`} aria-hidden="true" />
-                <span className="t">{s.title}</span>
+                <span className="t">{railTitle(s)}</span>
                 <StateBadge state={s.state} />
                 <span className="s">
                   {projectName(props.projects, s.project)} ·{" "}
@@ -741,6 +743,7 @@ export function Conversation(props: {
         >
           Close
         </BusyButton>
+        <PurposeLine key={session.id} session={session} />
         <span className="crumb" title={session.worktree}>
           {session.worktree}
           {session.idea && ` · Idea "${session.idea}"`}

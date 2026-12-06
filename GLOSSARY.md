@@ -54,6 +54,10 @@ _Avoid_: spawn request, Child approval
 A Session that belongs to no Feature, because it was started outside the Software factory. The user can attach it to a Feature or turn it into a new Idea; until then it stays Loose.
 _Avoid_: orphan, ad-hoc session, scratch session
 
+**Purpose**:
+One line that says what a Session is for. It comes from the first of these that the Session has: the text the user typed in the Session header; "Ticket #N: <title>" of the Ticket it was started from, or the title of its Feature; the name of its Idea. A Session started with only a prompt has no Purpose until the user types one. A Purpose from a Ticket or Feature follows the title in the Issue tracker; the user's text is never replaced. It is kept across restarts, and it is not the Session's title, which is the branch until the Agent names the Session.
+_Avoid_: goal, topic, scope, description, title
+
 **Permission request**:
 A call that an Agent asks the user about before it runs it. It waits in the Inbox, and the Session is Waiting until the user answers. A call that the Project's Allow list covers is not a Permission request: the Agent runs it without asking.
 _Avoid_: approval, permission prompt, confirmation

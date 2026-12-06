@@ -826,6 +826,52 @@ span.agent i {
   font-size: 19px;
   letter-spacing: -0.01em;
 }
+/* The Session's Purpose (#510), as the mockup's .purpose: its own line
+   under the title. The line is a button that opens the field. */
+.purpose {
+  flex: 1 1 100%;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-size: 13.5px;
+}
+.purpose .k {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.purpose .v {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.purpose.none .v {
+  color: var(--muted);
+}
+button.purpose:hover .v {
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+.purpose input {
+  flex: 1;
+  min-width: 0;
+  max-width: 72ch;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font: inherit;
+  background: var(--surface);
+  color: var(--fg);
+}
 .crumb {
   color: var(--muted);
   font-size: 12.5px;

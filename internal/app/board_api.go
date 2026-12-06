@@ -94,6 +94,9 @@ func registerBoardRoutes(srv *server.Server, projects *project.Registry, b *boar
 			refreshed()
 		}
 		tracker.Derive(board.Features, sessions.Links(p.Path))
+		if read {
+			followTracker(p.Path, board, sessions)
+		}
 		// p.URL is set only for a github.com origin, so a GitHub tracker
 		// on another host gets no links (#101).
 		if g, ok := gitremote.ParseGitHub(p.URL); ok && board.Tracker == tracker.KindGitHub {

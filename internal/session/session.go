@@ -112,6 +112,11 @@ type Summary struct {
 	FolderGone bool `json:"folderGone,omitempty"`
 	// Title is the Worktree's branch until the Agent names the Session.
 	Title string `json:"title"`
+	// Purpose is one line that says what the Session is for (Spec #510),
+	// and PurposeSource where it comes from: one of the Purpose* constants.
+	// Both are empty for a Session that has no Purpose yet.
+	Purpose       string `json:"purpose,omitempty"`
+	PurposeSource string `json:"purposeSource,omitempty"`
 	// Tool is the title of the tool call the Agent is on in the running
 	// turn, such as "Read internal/acp/client.go"; empty between turns.
 	// Autopilot's live pulse shows it (#205).
@@ -250,6 +255,10 @@ type Saved struct {
 	AutoApprove bool   `json:"autoApprove"`
 	Autopilot   bool   `json:"autopilot,omitempty"`
 	CanLoad     bool   `json:"canLoad"` // the Agent offered session/load
+	// Purpose and PurposeSource are Summary's; the source is kept so a
+	// Purpose the user typed is still theirs after a restart.
+	Purpose       string `json:"purpose,omitempty"`
+	PurposeSource string `json:"purposeSource,omitempty"`
 	// Link is kept so a Ticket stays Implementing after a restart, and an
 	// Idea keeps its Spec.
 	Link *tracker.Link `json:"link,omitempty"`
@@ -415,6 +424,12 @@ type Launch struct {
 	Link        *tracker.Link
 	// Idea is set for a Grill new idea Session.
 	Idea Idea
+	// Purpose is the Session's Purpose as the Issue tracker gives it for
+	// Link, with PurposeSource PurposeTicket or PurposeFeature; both empty
+	// when there is no Link or the tracker couldn't be read. An Idea
+	// Session without them gets its Idea's name.
+	Purpose       string
+	PurposeSource string
 }
 
 // Start creates a Session as l says and launches its Agent.
@@ -443,7 +458,11 @@ func (m *Manager) Start(def agent.Definition, l Launch) (Summary, error) {
 		return Summary{}, ErrFolderGone
 	}
 	s := m.newSession(def, Summary{ID: newID(), Project: l.Project, Worktree: l.Worktree, Agent: def.ID,
-		State: Starting, Title: l.Branch, AutoApprove: l.AutoApprove, Autopilot: l.Autopilot, Link: l.Link})
+		State: Starting, Title: l.Branch, AutoApprove: l.AutoApprove, Autopilot: l.Autopilot, Link: l.Link,
+		Purpose: l.Purpose, PurposeSource: l.PurposeSource})
+	if s.sum.Purpose == "" && l.Idea.Name != "" {
+		s.sum.Purpose, s.sum.PurposeSource = l.Idea.Name, PurposeIdea
+	}
 	s.idea = l.Idea
 	m.sessions = append(m.sessions, s)
 	m.work.Add(1) // under the lock that checked closed; done when run returns
@@ -541,14 +560,16 @@ func (m *Manager) Restore(saved []Saved, agentFor func(id string) (agent.Definit
 func (s *session) savedLocked() Saved {
 	return Saved{ID: s.sum.ID, ACPID: string(s.acpID), Agent: s.sum.Agent, Project: s.sum.Project,
 		Worktree: s.sum.Worktree, Title: s.sum.Title, AutoApprove: s.sum.AutoApprove, Autopilot: s.sum.Autopilot,
-		CanLoad: s.canLoad, Link: s.sum.Link, Idea: s.idea, Settings: s.settingsLocked()}
+		CanLoad: s.canLoad, Purpose: s.sum.Purpose, PurposeSource: s.sum.PurposeSource,
+		Link: s.sum.Link, Idea: s.idea, Settings: s.settingsLocked()}
 }
 
 // summary is a restored Session's summary: Exited, because its Agent ended
 // with fh (ADR 0002).
 func (sv Saved) summary() Summary {
 	return Summary{ID: sv.ID, Project: sv.Project, Worktree: sv.Worktree, Agent: sv.Agent,
-		State: Exited, Reason: ReasonFhQuit, Title: sv.Title, AutoApprove: sv.AutoApprove, Autopilot: sv.Autopilot, Link: sv.Link}
+		State: Exited, Reason: ReasonFhQuit, Title: sv.Title, AutoApprove: sv.AutoApprove, Autopilot: sv.Autopilot, Link: sv.Link,
+		Purpose: sv.Purpose, PurposeSource: sv.PurposeSource}
 }
 
 // restoreLocked sets what sv keeps outside the summary. canLoad is kept

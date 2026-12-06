@@ -124,6 +124,22 @@ The Session header shows its Worktree's branch, linked to GitHub once pushed, an
 - **No PR yet** when the branch has none.
 - Nothing about PRs when the remote isn't GitHub or `gh` can't read them.
 
+The header also shows the Session's **Purpose**, one line that says what the Session is for:
+
+| The Session was started | Its Purpose |
+| --- | --- |
+| from a Ticket | "Ticket #N: " and the Ticket's title |
+| from a Spec, without a Ticket | the Feature's title |
+| with **Grill new idea** | the Idea's name |
+| with **+ New Session** | none yet |
+
+- Click the Purpose to edit it, then **Save** or press Enter. Escape or **Cancel** leaves it as it was.
+- A Session without a Purpose shows "None yet. Add one…". Click it to type one.
+- Your text shows at once in every open tab, and fh keeps it across restarts.
+- A Purpose from a Ticket or a Spec follows its title each time the Software factory board is read. A Purpose you typed stays as you typed it.
+- Save an empty Purpose to take your edit back.
+- A Purpose is at most 200 characters.
+
 The conversation shows your messages, the Agent's reply as it streams in, and each tool call as a card you can expand.
 
 While the Agent is starting, working, or waiting on a permission request, you can still write. The button reads **Queue**:
@@ -169,6 +185,7 @@ The Sessions list in the left rail covers all Projects. It groups the Sessions b
 - A Session started from a Ticket or a Spec is in its Feature's group. The header shows the Spec's number and title, such as **#12 Login**. The title shows once fh has read the Project's Issue tracker; until then the header shows the number alone (on a local markdown tracker, the Spec's folder name).
 - Click a Feature's header to open the Feature's page.
 - Every other Session is in the **Loose** group, a Grill new idea Session included until its Idea has a Spec.
+- A Loose Session's row shows its Purpose as its title. Without a Purpose it shows the Session's title: the branch, until the Agent names the Session.
 - Each header counts its group, such as "2 Sessions · 1 waiting".
 - A Feature without a Session has no group. Find it on the Software factory tab.
 

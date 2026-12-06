@@ -25,7 +25,12 @@ type Starter struct {
 	// Specs lists a Project's Specs for a new Idea's record; ok is false
 	// when its tracker can't be read.
 	Specs func(project string) (ids []string, ok bool)
-	Log   *slog.Logger
+	// Purpose is the Purpose a new Session linked to a Feature or Ticket
+	// starts with, and its source (session.PurposeTicket or
+	// session.PurposeFeature); both empty when the tracker can't be read or
+	// doesn't have the link. Nil gives no linked Session a Purpose.
+	Purpose func(project string, link tracker.Link) (text, source string)
+	Log     *slog.Logger
 }
 
 // Request is a Session to start: in an existing Worktree, or in a new one
@@ -145,6 +150,9 @@ func (s *Starter) Start(req Request) (session.Summary, error) {
 		return session.Summary{}, refused(BadLink, "a link names the Feature, and the Ticket if any")
 	}
 	launch.Worktree, launch.Branch = wtPath, branch
+	if req.Link != nil && s.Purpose != nil {
+		launch.Purpose, launch.PurposeSource = s.Purpose(p.Path, *req.Link)
+	}
 	return s.Sessions.Start(def, launch)
 }
 

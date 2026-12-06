@@ -137,6 +137,19 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 		accepted(w, d.sessions.Prompt(r.PathValue("id"), req.Text))
 	})
 
+	// The user's edit of the Purpose in the Session header (Spec #510). An
+	// empty text takes the edit back.
+	srv.Handle("POST /api/sessions/{id}/purpose", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Text string `json:"text"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			server.WriteError(w, http.StatusBadRequest, `send {"text": "…"}`)
+			return
+		}
+		noContent(w, d.sessions.SetPurpose(r.PathValue("id"), req.Text))
+	})
+
 	// Link an Idea to the Spec its grilling produced, as the board suggests.
 	srv.Handle("POST /api/sessions/{id}/link-spec", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -280,7 +293,7 @@ func writeSessionError(w http.ResponseWriter, err error) {
 	var refused *worktree.RefusedError
 	switch {
 	case errors.As(err, &startRefused), errors.As(err, &refused), errors.Is(err, session.ErrChoice),
-		errors.Is(err, session.ErrNotOffered), errors.Is(err, session.ErrQueuedVerb):
+		errors.Is(err, session.ErrNotOffered), errors.Is(err, session.ErrQueuedVerb), errors.Is(err, session.ErrPurposeLong):
 		server.WriteError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, session.ErrNotFound), errors.Is(err, session.ErrNoRequest), errors.Is(err, session.ErrNoItem):
 		server.WriteError(w, http.StatusNotFound, err.Error())

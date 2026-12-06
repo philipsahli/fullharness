@@ -347,7 +347,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		projects: reg,
 		sessions: sessions,
 		state:    st,
-		start:    &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Log: log},
+		start:    &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Purpose: boards.startPurpose, Log: log},
 		updating: upd.upgrading,
 		log:      log,
 	}
