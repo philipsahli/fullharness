@@ -95,7 +95,7 @@ func TestALastTurnWithoutTextGivesNoContext(t *testing.T) {
 	t.Parallel()
 	f, calls := startFhChecking(t, script{"prompts": map[string]any{
 		"tidy the intro": []any{map[string]any{"say": "Build or coverage badge?"}},
-		"build": []any{map[string]any{"tool": map[string]any{"id": "t1", "title": "Edit README.md", "kind": "edit", "status": "completed", "text": "TOOL OUTPUT"}}},
+		"build":          []any{map[string]any{"tool": map[string]any{"id": "t1", "title": "Edit README.md", "kind": "edit", "status": "completed", "text": "TOOL OUTPUT"}}},
 	}, "default": []any{map[string]any{"say": "ok"}}}, "scope_check = true")
 	c, tab, id := idleWithPurpose(t, f)
 	for _, text := range []string{"tidy the intro", "build", "now the footer"} {
