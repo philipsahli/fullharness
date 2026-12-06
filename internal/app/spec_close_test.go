@@ -339,6 +339,10 @@ func TestCloseSpecStartsTheRetroOfAFeatureInNowAtOnce(t *testing.T) {
 	if status, view := f.closeSpecView(c, repo, "10"); status != http.StatusOK || view["retro"] != true {
 		t.Fatalf("dialog: status %d (%v), want it to say Autopilot starts the retro", status, view)
 	}
+	// The Inbox item says the same (#298).
+	if item := f.waitCloseSpecItems(c, "10")["10"]; item["retro"] != true {
+		t.Fatalf("Inbox item %v, want it to say Autopilot starts the retro", item)
+	}
 
 	status, body := f.closeSpec(c, repo, "10")
 

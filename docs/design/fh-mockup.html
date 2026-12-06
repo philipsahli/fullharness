@@ -12,7 +12,7 @@
        flowGraph, flowNodes, apPanel ... Flow.tsx
        renderRoadmap ................... Roadmap.tsx
        renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
-       prItem, checkChips, gitGraph .... PRItems.tsx (Merge PR #N, with Update branch while the PR is behind)
+       prItem, checkChips, gitGraph, ring PRItems.tsx (Merge PR #N, with Update branch while the PR is behind; Close Spec #N)
        mergeAct, mState, updateBranch .. Merge.tsx (MergeButton, UpdateBranch), PR.tsx (the behind main chip)
        openShot ........................ ScreenshotReview.tsx (lightbox)
        openMerge ....................... Merge.tsx
@@ -26,11 +26,11 @@
        showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
        renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
        busyThen ........................ Busy.tsx (a button while its command runs: Start Session, Close Session)
-     Not built in web/src yet: openReview (#331), the Open Feature button of openCloseSpec and openReopenSpec (#298),
+     Not built in web/src yet: openReview (#331),
      openCloseParent (#346), the Review of the Merge PR #N item (#331),
      in the Merge PR #N item of a behind PR the sentence "Autopilot updates only its own PRs" (#294),
      updateBranch's two toasts and mState's "updating" chip (the button says Updating… instead),
-     the Conflicts with main item (#295), the Close Spec #N item (#298),
+     the Conflicts with main item (#295),
      the Worktree panel in renderSession (#45, #452).
      Colours and @keyframes in <style> are checked against web/src/styles.css by
      scripts/mockup-drift.sh (make lint). -->
