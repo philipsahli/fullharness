@@ -350,10 +350,10 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	// Autopilot's Update branch is the merger's, which needs pilot: merges
 	// is set below, before Autopilot's first look.
 	var merges merger
-	ownUpdate := func(project, feature, ticket string, pr int) (bool, error) {
+	autopilotUpdate := func(project, feature, ticket string, pr int) (bool, error) {
 		return merges.updateOwn(context.Background(), sessions.List(), project, feature, ticket, pr)
 	}
-	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick, ownUpdate); err != nil {
+	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick, autopilotUpdate); err != nil {
 		return fail(fmt.Errorf("read autopilot from state.json: %w", err))
 	}
 	registerAutopilotRoutes(srv, reg, agents, pilot, inst.goBackground)

@@ -516,7 +516,7 @@ func (r *Runner) review(p Project, step Step, t tracker.Ticket, sessions []sessi
 // behind main: the first write Autopilot starts without a click
 // (ADR-0016). A PR is Autopilot's when it belongs to a Ticket Autopilot
 // ran a skill on, in a Feature in Now; Deps.UpdateBranch checks the PR's
-// Session. It runs also while another Ticket holds the Project, since a
+// branch and Session. It runs also while another Ticket holds the Project, since a
 // Ticket that waits for its merge would otherwise fall behind unseen. It
 // leaves a Ticket alone while a turn of it runs or a fix waits to start:
 // that turn pushes to the branch, and an update under it makes the push
@@ -538,7 +538,7 @@ func (r *Runner) updateBranches(p Project, board func() ([]tracker.Feature, bool
 			continue
 		}
 		for _, t := range f.Tickets {
-			if t.Closed || !r.restsOn(p.Path, f.ID, t.Number) {
+			if t.Closed || !r.ticketAtRest(p.Path, f.ID, t.Number) {
 				continue
 			}
 			for _, pr := range t.PRs {
@@ -566,10 +566,13 @@ func (r *Runner) workedOnTickets(project string) bool {
 	return slices.ContainsFunc(r.rec.Actions, func(a Action) bool { return a.Project == project && a.Ticket != "" })
 }
 
-// restsOn reports whether Autopilot ran a skill on the Ticket and has no
-// turn of it running or waiting to start: its latest turn ended, or that
-// turn's Session exited or is closed, and no fix the user asked for waits.
-func (r *Runner) restsOn(project, feature, ticket string) bool {
+// ticketAtRest reports whether Autopilot ran a skill on the Ticket and no
+// turn of it runs or waits to start. The Session of its latest turn says
+// whether one runs, so a turn the user started there counts too: it is
+// Starting, Working, or Waiting on a permission request. A Session that
+// exited or is closed runs none. Else the latest turn must have its
+// verdict, and no fix the user asked for may wait.
+func (r *Runner) ticketAtRest(project, feature, ticket string) bool {
 	r.mu.Lock()
 	var last *Action
 	for i := len(r.rec.Actions) - 1; i >= 0; i-- {
@@ -582,11 +585,14 @@ func (r *Runner) restsOn(project, feature, ticket string) bool {
 	if last == nil || r.revising(project, feature, ticket) {
 		return false
 	}
-	if last.Verdict != "" {
-		return true
-	}
 	d, err := r.d.Sessions.Get(last.Session)
-	return err != nil || d.State == session.Exited
+	switch {
+	case err != nil || d.State == session.Exited:
+		return true
+	case d.State == session.Starting || d.State == session.Working || d.Waiting == session.WaitingPermission:
+		return false
+	}
+	return last.Verdict != ""
 }
 
 func (r *Runner) recordBranchUpdate(step Step, pr int) {

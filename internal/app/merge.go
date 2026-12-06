@@ -412,10 +412,13 @@ func (m merger) updateBranch(ctx context.Context, p project.Project, pr tracker.
 
 // updateOwn is Autopilot's Update branch (autopilot.Deps.UpdateBranch) on
 // PR n of feature's Ticket ticket in repo. It updates only a PR that is
-// Autopilot's (sessionOf, as the PR's Inbox item says it) and that, read
-// again from gh, is still only behind main: the button's own rule. The
-// first check reads the PRs fh has, so a PR someone took over costs no gh
-// call at every look.
+// Autopilot's and that, read again from gh, is still only behind main:
+// the button's own rule. Autopilot's is a PR on the Ticket's own branch,
+// where Autopilot starts the Ticket's Sessions, unless the Session there
+// now is one the user started (sessionOf, as the PR's Inbox item says
+// it). A PR someone opened for the Ticket from another branch is theirs.
+// These checks read the PRs and the board fh has, so a PR that is not
+// Autopilot's costs no gh call at every look.
 func (m merger) updateOwn(ctx context.Context, sessions []session.Summary, repo, feature, ticket string, n int) (updated bool, err error) {
 	p, ok := m.reg.Get(repo)
 	if !ok {
@@ -427,6 +430,9 @@ func (m merger) updateOwn(ctx context.Context, sessions []session.Summary, repo,
 	}
 	pr, ok := find(known, n)
 	if !ok {
+		return false, nil
+	}
+	if _, t, ok, _ := m.ticketOf(p.Path, n); !ok || t.Number != ticket || t.Branch != pr.HeadRefName {
 		return false, nil
 	}
 	if _, auto := m.sessionOf(p.Path, feature, ticket, pr.HeadRefName, sessions); !auto {

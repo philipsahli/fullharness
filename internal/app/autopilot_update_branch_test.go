@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,19 +33,33 @@ type ownedPR struct {
 	// writes it. ownPR has opened it.
 	gate     string
 	openGate func()
+	// openUserGate ends the turn of userPrompt, which waits for it.
+	openUserGate func()
 }
+
+// userPrompt is a message the user sends to Autopilot's Session in these
+// tests. Its turn runs until openUserGate.
+const userPrompt = "Rename the field."
 
 // ownPR runs Autopilot on nowIssues until the implement turn of Ticket
 // #11 has opened PR #5, which is pr (nil: behindPR) on the Session's
-// branch. After an Update branch gh answers with that PR at a new head,
-// its check running. The PR changes no screen, and every turn ends done.
-func ownPR(t *testing.T, pr map[string]any) ownedPR {
+// branch. others are more PRs gh lists from then on. After an Update
+// branch gh answers with PR #5 at a new head, its check running. No PR
+// changes a screen, and every turn ends done.
+func ownPR(t *testing.T, pr map[string]any, others ...map[string]any) ownedPR {
 	t.Helper()
 	g := newFakeGh(t, nowIssues, nil, true)
 	g.setPRView(5, []string{"internal/app/app.go"}, "")
+	for _, o := range others {
+		g.setPRView(o["number"].(int), []string{"internal/app/app.go"}, "")
+	}
 	// The implement turn holds until the PR is set, as when the skill opens it.
 	gate, openGate := turnGate(t)
-	f := startAutopilotFh(t, script{"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Opened PR #5."}}}, "done")
+	userGate, openUserGate := turnGate(t)
+	f := startAutopilotFh(t, script{
+		"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Opened PR #5."}},
+		"prompts": map[string]any{userPrompt: []any{map[string]any{"waitFile": userGate}, map[string]any{"say": "Renamed."}}},
+	}, "done")
 	c := f.authorisedClient()
 	repo := githubRepo(t)
 	f.addProject(c, repo)
@@ -58,9 +73,9 @@ func ownPR(t *testing.T, pr map[string]any) ownedPR {
 		pr = behindPR()
 	}
 	g.afterBranchUpdate([]map[string]any{onBranch(updatedPR(""))})
-	g.setPRs([]map[string]any{onBranch(pr)})
+	g.setPRs(append([]map[string]any{onBranch(pr)}, others...))
 	openGate()
-	return ownedPR{f: f, c: c, repo: repo, g: g, onBranch: onBranch, gate: gate, openGate: openGate}
+	return ownedPR{f: f, c: c, repo: repo, g: g, onBranch: onBranch, gate: gate, openGate: openGate, openUserGate: openUserGate}
 }
 
 // waitBranchUpdate waits until Feature 10's history has an update-branch
@@ -80,13 +95,48 @@ func (f *fh) waitBranchUpdate(c *http.Client, project string, keys ...string) []
 	return nil
 }
 
-// noBranchUpdate checks, after Autopilot looked at the Project a few
-// times more, that it updated no branch. The caller has waited for the
-// event that makes the PR Autopilot's to look at; the sleep can only let
-// a wrong update through, never fail a right fh.
+// ticket12 and ticket13 are Tickets a test adds to Spec #10 to see
+// Autopilot take a step.
+var (
+	ticket12 = ghIssue{Number: 12, Title: "Errors", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10}
+	ticket13 = ghIssue{Number: 13, Title: "Help", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10}
+)
+
+// spec10 is Spec #10 in Now with Ticket #11 and more.
+func spec10(more ...ghIssue) []ghIssue {
+	spec := ghIssue{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"roadmap:now", "ready-for-agent"}, SubIssues: []int{11}}
+	for _, m := range more {
+		spec.SubIssues = append(spec.SubIssues, m.Number)
+	}
+	return append([]ghIssue{spec, nowIssues[1]}, more...)
+}
+
+// afterALook returns once Autopilot has finished a look at the Project
+// that began after this call's caller saw what it waited for. It adds
+// Tickets more to Spec #10 and waits for the Session Autopilot starts on
+// the newest, the n-th Autopilot Session: Autopilot's looks at a Project
+// run one after the other, and each ends with the pass that updates
+// branches, so every look before the one that started that Session is
+// over. It returns that Session's ID.
+func (f *fh) afterALook(c *http.Client, project string, g ghFake, n int, more ...ghIssue) string {
+	f.t.Helper()
+	g.setIssues(spec10(more...))
+	boardRefresh(f.t, f, c, project)
+	want := more[len(more)-1].Number
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		for _, s := range f.waitAutopilotSessions(c, n) {
+			if link, _ := s["link"].(map[string]any); link["ticket"] == strconv.Itoa(want) {
+				return s["id"].(string)
+			}
+		}
+	}
+	f.t.Fatalf("Autopilot never started #%d", want)
+	return ""
+}
+
+// noBranchUpdate checks that Autopilot updated no branch.
 func (f *fh) noBranchUpdate(c *http.Client, project string, g ghFake) {
 	f.t.Helper()
-	time.Sleep(300 * time.Millisecond) // Autopilot looks every 50 ms
 	if got := g.branchUpdates(); got != "" {
 		f.t.Errorf("gh ran %q, want no update", got)
 	}
@@ -126,9 +176,7 @@ func TestAutopilotUpdatesTheBranchOfItsOwnBehindPR(t *testing.T) {
 	}
 	check("after the review", eventsOf(t, f.waitEvents(c, repo, "10", 6), "10", keys...))
 
-	// A merge commit, as the button adds: no --rebase. The PR's new checks
-	// run, so more looks update nothing and add no event.
-	time.Sleep(300 * time.Millisecond)
+	// A merge commit, as the button adds: no --rebase.
 	if got := strings.TrimSpace(g.branchUpdates()); got != "pr update-branch 5" {
 		t.Errorf("gh ran %q, want %q once", got, "pr update-branch 5")
 	}
@@ -145,6 +193,12 @@ func TestAutopilotUpdatesTheBranchOfItsOwnBehindPR(t *testing.T) {
 	f = startFhWith(t, f.opts)
 	c = f.authorisedClient()
 	check("after a restart", eventsOf(t, f.autopilotFeatures(c, repo), "10", keys...))
+
+	// The PR's new checks run, so another look updates nothing.
+	f.waitTurnEnded(c, f.afterALook(c, repo, g, 2, ticket12))
+	if got := strings.TrimSpace(g.branchUpdates()); got != "pr update-branch 5" {
+		t.Errorf("gh ran %q, want %q once", got, "pr update-branch 5")
+	}
 }
 
 func TestAutopilotUpdatesNoPRThatIsNotOnlyBehind(t *testing.T) {
@@ -174,6 +228,7 @@ func TestAutopilotUpdatesNoPRThatIsNotOnlyBehind(t *testing.T) {
 			if got := f.lastStop(c, repo); got != "merge" {
 				t.Fatalf("Stop point %q, want merge", got)
 			}
+			f.waitTurnEnded(c, f.afterALook(c, repo, g, 2, ticket12))
 
 			f.noBranchUpdate(c, repo, g)
 		})
@@ -182,25 +237,39 @@ func TestAutopilotUpdatesNoPRThatIsNotOnlyBehind(t *testing.T) {
 
 func TestAutopilotNeverUpdatesAPROpenedByHand(t *testing.T) {
 	t.Parallel()
-	// PR #5 of #11 was opened by hand and is behind. #12 is Startable:
-	// its Session shows that Autopilot looked at the Feature.
-	byHand := behindPR()
-	g := newFakeGh(t, []ghIssue{
-		{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"roadmap:now", "ready-for-agent"}, SubIssues: []int{11, 12}},
-		{Number: 11, Title: "Form", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
-		{Number: 12, Title: "Errors", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
-	}, []map[string]any{byHand}, true)
-	f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "asking")
+	// PR #5 of #11 was opened by hand and is behind: Autopilot ran
+	// nothing on #11.
+	g := newFakeGh(t, nowIssues, []map[string]any{behindPR()}, true)
+	f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "done")
 	c := f.authorisedClient()
 	repo := githubRepo(t)
 	f.addProject(c, repo)
 	f.setAutopilot(c, repo, true)
 
-	s := f.waitAutopilotSessions(c, 1)[0]
-	if link, _ := s["link"].(map[string]any); link["ticket"] != "12" {
-		t.Fatalf("Autopilot started %v, want #12", s)
+	// Two looks: the one that starts #13 comes after the one that
+	// started #12 is over.
+	f.waitTurnEnded(c, f.afterALook(c, repo, g, 1, ticket12))
+	f.waitTurnEnded(c, f.afterALook(c, repo, g, 2, ticket12, ticket13))
+
+	f.noBranchUpdate(c, repo, g)
+}
+
+func TestAutopilotLeavesAPRSomeoneOpenedForItsTicketFromAnotherBranch(t *testing.T) {
+	t.Parallel()
+	// Autopilot's own PR #5 of #11 is up to date. PR #7 closes #11 too,
+	// from a branch Autopilot never worked on, and is behind.
+	theirs := ghPR(7, "hotfix", "OPEN", namedCheck("ubuntu", "COMPLETED", "SUCCESS"))
+	theirs["body"] = "Closes #11"
+	theirs["mergeStateStatus"] = "BEHIND"
+	o := ownPR(t, mergeablePR(), theirs)
+	f, c, repo, g := o.f, o.c, o.repo, o.g
+	if pr := f.ticketPR(c, repo, "11"); pr["number"] != float64(7) || pr["merge"] != "behind" {
+		t.Fatalf("Ticket row's newest PR %v, want #7, behind: the check below would pass for nothing", pr)
 	}
-	f.waitTurnEnded(c, s["id"].(string))
+	if got := f.lastStop(c, repo); got != "merge" {
+		t.Fatalf("Stop point %q, want merge", got)
+	}
+	f.waitTurnEnded(c, f.afterALook(c, repo, g, 2, ticket12))
 
 	f.noBranchUpdate(c, repo, g)
 }
@@ -218,16 +287,8 @@ func TestAutopilotUpdatesItsPRWhileAnotherTicketHoldsTheProject(t *testing.T) {
 	if err := os.Remove(o.gate); err != nil {
 		t.Fatal(err)
 	}
-	g.setIssues([]ghIssue{
-		{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"roadmap:now", "ready-for-agent"}, SubIssues: []int{11, 12}},
-		nowIssues[1],
-		{Number: 12, Title: "Errors", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
-	})
-	boardRefresh(t, f, c, repo)
-	second := f.waitAutopilotSessions(c, 2)
-	if got := g.branchUpdates(); got != "" {
-		t.Fatalf("gh ran %q for a PR that is up to date", got)
-	}
+	second := f.afterALook(c, repo, g, 2, ticket12)
+	f.noBranchUpdate(c, repo, g) // the PR is up to date
 
 	// main moves on: the PR is behind now.
 	g.setPRs([]map[string]any{o.onBranch(behindPR())})
@@ -245,9 +306,36 @@ func TestAutopilotUpdatesItsPRWhileAnotherTicketHoldsTheProject(t *testing.T) {
 	// Let #12's turn end, so its Session no longer writes to fh's folder
 	// when the test removes it.
 	o.openGate()
-	for _, s := range second {
-		if link, _ := s["link"].(map[string]any); link["ticket"] == "12" {
-			f.waitTurnEnded(c, s["id"].(string))
-		}
+	f.waitTurnEnded(c, second)
+}
+
+func TestAutopilotWaitsWithTheUpdateWhileTheUsersTurnRunsInThePRsSession(t *testing.T) {
+	t.Parallel()
+	// #11 is reviewed and waits for the merge, its PR up to date.
+	o := ownPR(t, mergeablePR())
+	f, c, repo, g := o.f, o.c, o.repo, o.g
+	if got := f.lastStop(c, repo); got != "merge" {
+		t.Fatalf("Stop point %q, want merge", got)
+	}
+	// The user asks for one more change in the Ticket's Session, and that
+	// turn runs on.
+	id := f.autopilotSessions(c)[0]["id"].(string)
+	if status, body := f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": userPrompt}); status != http.StatusAccepted {
+		t.Fatalf("prompt: status %d (%v), want 202", status, body)
+	}
+	f.waitAutopilotState(c, id, "working")
+	// main moves on: the PR is behind now. The look that starts #12 reads
+	// it so, and the look that starts #13 comes after that one is over.
+	g.setPRs([]map[string]any{o.onBranch(behindPR())})
+	f.waitTurnEnded(c, f.afterALook(c, repo, g, 2, ticket12))
+	f.waitTurnEnded(c, f.afterALook(c, repo, g, 3, ticket12, ticket13))
+	f.noBranchUpdate(c, repo, g)
+
+	// The turn ends: the Session pushes nothing more, so Autopilot updates.
+	o.openUserGate()
+
+	f.waitBranchUpdate(c, repo, "kind")
+	if got := strings.TrimSpace(g.branchUpdates()); got != "pr update-branch 5" {
+		t.Errorf("gh ran %q, want %q", got, "pr update-branch 5")
 	}
 }
