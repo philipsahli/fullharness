@@ -242,6 +242,27 @@ func TestScreenshotReviewWaitsPastOtherTickets(t *testing.T) {
 	}
 }
 
+// Autopilot's own Update branch (#294) draws no node, and the Stop point
+// before it still waits: here one that waits only as the latest event.
+func TestAnUpdateBranchDrawsNoNodeAndKeepsTheStopPointWaiting(t *testing.T) {
+	h := []autopilot.Event{
+		ran("10", "implement", "s1"), ended("10", "implement", "s1", classify.Asking),
+		stopped("10", "implement", "s1", "asking"),
+		{Step: step("11", ""), Kind: autopilot.KindUpdateBranch, PR: 5},
+	}
+	st := status.Status{Kind: status.Waiting, Skill: "implement", Ticket: "10", Session: "s1", Reason: "asking"}
+	f := feature(tracker.StageImplementing, true, ticket("10"), ticket("11", atReview))
+
+	g := flow.Of(flow.Input{Project: proj, Feature: f, History: h, Status: st})
+
+	if got, want := lane(g.Lanes[0]), []string{"implement:passed", "asking:waiting*"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("lane of #10 = %v\nwant %v", got, want)
+	}
+	if got := lane(g.Lanes[1]); len(got) != 0 {
+		t.Errorf("lane of #11 = %v, want no node for the update", got)
+	}
+}
+
 func TestAStopPointPassesOnceAutopilotMovesOn(t *testing.T) {
 	h := []autopilot.Event{
 		ran("10", "implement", "s1"), ended("10", "implement", "s1", classify.Asking),

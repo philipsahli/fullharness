@@ -13,8 +13,8 @@ import type { Project } from "./events";
 //   /board                    the Board of the last picked Project
 //   /board/<project>          the Board of one Project
 //   /board/<project>?triage=R the Board with Untriaged issue R marked
-//   /board/<project>/<id>     one Feature on that Board
-//   /board/<project>/<id>?ticket=N  the Feature with Ticket N highlighted
+//   /board/<project>/<id>     one Feature's page (Feature.tsx)
+//   /board/<project>/<id>?ticket=N  that page with Ticket N highlighted
 //   /roadmap, /loop, /inbox   those tabs
 //
 // None starts with /api/, /auth or /ws, the server's own paths; the

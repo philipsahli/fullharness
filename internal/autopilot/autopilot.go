@@ -64,6 +64,12 @@ type Deps struct {
 	// can't tell yet. Nil means no PR ever does.
 	ScreenReview func(project string, t tracker.Ticket) (stops, ok bool)
 	Classify     func(context.Context, classify.Input) classify.Result
+	// UpdateBranch runs Update branch on PR pr of feature's Ticket ticket
+	// if the PR is Autopilot's own and, read again now, still only behind
+	// main: Open, not a Draft, its checks passed, no conflict (ADR-0016).
+	// updated is false when it left the PR alone. Nil means Autopilot
+	// updates no branch.
+	UpdateBranch func(project, feature, ticket string, pr int) (updated bool, err error)
 	// Paused, if set, reports whether Autopilot must start no turn right
 	// now: fh is updating and restarts in a moment, which would cut the
 	// turn. Turn ends are still classified and recorded; the next look
@@ -142,6 +148,11 @@ const (
 	KindStop       EventKind = "stop"       // Autopilot reached a Stop point and waits for the user
 	KindFailed     EventKind = "failed"     // a skill didn't start: the Session or follow-up turn failed; Autopilot retries
 	KindUser       EventKind = "user"       // the user acted at a Stop point; Answer says how (ADR-0014)
+	// KindUpdateBranch: Autopilot ran Update branch on its own PR, which
+	// was only behind main (ADR-0016). It is no step: its Skill is empty,
+	// and the Stop point its Ticket waits at still waits. Whoever reads a
+	// Feature's or Ticket's latest event skips it (Event.AsideFromSteps).
+	KindUpdateBranch EventKind = "update-branch"
 )
 
 // What the user did at a Stop point (KindUser).
@@ -202,7 +213,14 @@ type Event struct {
 	// Answer is what the user did at a Stop point (KindUser): one of the
 	// Answer constants. By stays the classifier's: it never names the user.
 	Answer string `json:"answer,omitempty"`
+	// PR is the PR whose branch Autopilot updated (KindUpdateBranch).
+	PR int `json:"pr,omitempty"`
 }
+
+// AsideFromSteps reports whether e happened next to the Feature's steps
+// without moving them: a Stop point recorded before e still waits after
+// it, and a turn started before e still runs.
+func (e Event) AsideFromSteps() bool { return e.Kind == KindUpdateBranch }
 
 // FeatureHistory is one Feature's Events, oldest first.
 type FeatureHistory struct {
@@ -340,6 +358,8 @@ func (r *Runner) Step(p Project, refresh bool) {
 		}
 		return features, ok
 	}
+	// Last, so a Ticket whose next turn this look starts keeps its branch.
+	defer r.updateBranches(p, board)
 	if r.holding(p.Path, board) {
 		return
 	}
@@ -492,6 +512,96 @@ func (r *Runner) review(p Project, step Step, t tracker.Ticket, sessions []sessi
 	return r.start(p, step, t.Ref, t.Branch)
 }
 
+// updateBranches runs Update branch on Autopilot's own PRs that are only
+// behind main: the first write Autopilot starts without a click
+// (ADR-0016). A PR is Autopilot's when it belongs to a Ticket Autopilot
+// ran a skill on, in a Feature in Now; Deps.UpdateBranch checks the PR's
+// branch and Session. It runs also while another Ticket holds the Project, since a
+// Ticket that waits for its merge would otherwise fall behind unseen. It
+// leaves a Ticket alone while a turn of it runs or a fix waits to start:
+// that turn pushes to the branch, and an update under it makes the push
+// fail.
+//
+// A failed update is logged and tried again at the next look, as a failed
+// start is. It gets no event: the PR still shows Update branch, which
+// answers the user's click with gh's message.
+func (r *Runner) updateBranches(p Project, board func() ([]tracker.Feature, bool)) {
+	if r.d.UpdateBranch == nil || !r.workedOnTickets(p.Path) {
+		return // nothing of Autopilot's: a held Project reads no board for it
+	}
+	features, ok := board()
+	if !ok {
+		return
+	}
+	for _, f := range features {
+		if f.Roadmap != tracker.RoadmapNow {
+			continue
+		}
+		for _, t := range f.Tickets {
+			if t.Closed || !r.ticketAtRest(p.Path, f.ID, t.Number) {
+				continue
+			}
+			for _, pr := range t.PRs {
+				if pr.State != tracker.PROpen || pr.Checks != tracker.ChecksPassed || pr.Merge != tracker.MergeBehind {
+					continue
+				}
+				updated, err := r.d.UpdateBranch(p.Path, f.ID, t.Number, pr.Number)
+				if err != nil {
+					r.d.Log.Error("autopilot update branch failed", "project", p.Path, "feature", f.ID, "ticket", t.Number, "pr", pr.Number, "err", err)
+					continue
+				}
+				if updated {
+					r.recordBranchUpdate(Step{Project: p.Path, Feature: f.ID, Ticket: t.Number}, pr.Number)
+				}
+			}
+		}
+	}
+}
+
+// workedOnTickets reports whether Autopilot ran a skill on any Ticket of
+// project.
+func (r *Runner) workedOnTickets(project string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.ContainsFunc(r.rec.Actions, func(a Action) bool { return a.Project == project && a.Ticket != "" })
+}
+
+// ticketAtRest reports whether Autopilot ran a skill on the Ticket and no
+// turn of it runs or waits to start. The Session of its latest turn says
+// whether one runs, so a turn the user started there counts too: it is
+// Starting, Working, or Waiting on a permission request. A Session that
+// exited or is closed runs none. Else the latest turn must have its
+// verdict, and no fix the user asked for may wait.
+func (r *Runner) ticketAtRest(project, feature, ticket string) bool {
+	r.mu.Lock()
+	var last *Action
+	for i := len(r.rec.Actions) - 1; i >= 0; i-- {
+		if a := r.rec.Actions[i]; a.Project == project && a.Feature == feature && a.Ticket == ticket {
+			last = &a
+			break
+		}
+	}
+	r.mu.Unlock()
+	if last == nil || r.revising(project, feature, ticket) {
+		return false
+	}
+	d, err := r.d.Sessions.Get(last.Session)
+	switch {
+	case err != nil || d.State == session.Exited:
+		return true
+	case d.State == session.Starting || d.State == session.Working || d.Waiting == session.WaitingPermission:
+		return false
+	}
+	return last.Verdict != ""
+}
+
+func (r *Runner) recordBranchUpdate(step Step, pr int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rec.History = append(r.rec.History, Event{Step: step, Kind: KindUpdateBranch, Time: time.Now().UTC(), PR: pr})
+	r.save()
+}
+
 // lastReview is Autopilot's latest review or Rework round of step's
 // Ticket.
 func (r *Runner) lastReview(step Step) (Action, bool) {
@@ -582,7 +692,7 @@ func (r *Runner) recordUnlessRepeated(e Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := len(r.rec.History) - 1; i >= 0; i-- {
-		if h := r.rec.History[i]; h.Project == e.Project && h.Feature == e.Feature && h.Ticket == e.Ticket {
+		if h := r.rec.History[i]; !h.AsideFromSteps() && h.Project == e.Project && h.Feature == e.Feature && h.Ticket == e.Ticket {
 			if h.Kind == e.Kind && h.Skill == e.Skill && h.Reason == e.Reason {
 				return
 			}
@@ -640,7 +750,7 @@ func (r *Runner) Waiting(project, feature, ticket string) (Event, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := len(r.rec.History) - 1; i >= 0; i-- {
-		if e := r.rec.History[i]; e.Project == project && e.Feature == feature && e.Ticket == ticket {
+		if e := r.rec.History[i]; !e.AsideFromSteps() && e.Project == project && e.Feature == feature && e.Ticket == ticket {
 			return e, e.Kind == KindStop
 		}
 	}
@@ -651,6 +761,14 @@ func (r *Runner) took(step Step) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.ContainsFunc(r.rec.Actions, func(a Action) bool { return a.Step == step })
+}
+
+// StartsRetro: Autopilot starts the retro of feature once its Spec is
+// closed, if the Feature is in Now. It does so only for a Feature it worked
+// on, and once (stepFeature).
+func (r *Runner) StartsRetro(project, feature string) bool {
+	s := tracker.FeatureStep(tracker.StageShipped)
+	return s != nil && r.worked(project, feature) && !r.took(Step{Project: project, Feature: feature, Skill: s.Skill})
 }
 
 func (r *Runner) worked(project, feature string) bool {

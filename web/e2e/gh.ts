@@ -27,6 +27,7 @@ export type GhPR = {
   url?: string;
   isDraft?: boolean;
   headRefOid?: string; // the head commit fh merges (#290)
+  mergeStateStatus?: "BEHIND" | "BLOCKED" | "CLEAN"; // BEHIND shows Update branch (#293)
   statusCheckRollup?: GhCheck[];
 };
 
@@ -51,11 +52,31 @@ export function fakeGhMerges(PATH: string): string {
   }
 }
 
+// fakeGhUpdates are the `gh pr update-branch` commands the fake got, one
+// per line (#293).
+export function fakeGhUpdates(PATH: string): string {
+  try {
+    return readFileSync(path.join(fakeGhDir(PATH), "updates"), "utf8");
+  } catch {
+    return ""; // no file yet means none
+  }
+}
+
 // fakeGhCloses are the `gh issue close` commands the fake got, one per
 // line (#291). The shell drops the quotes around the comment.
 export function fakeGhCloses(PATH: string): string {
   try {
     return readFileSync(path.join(fakeGhDir(PATH), "closes"), "utf8");
+  } catch {
+    return ""; // no file yet means none
+  }
+}
+
+// fakeGhReopens are the `gh issue reopen` commands the fake got, one per
+// line (#297).
+export function fakeGhReopens(PATH: string): string {
+  try {
+    return readFileSync(path.join(fakeGhDir(PATH), "reopens"), "utf8");
   } catch {
     return ""; // no file yet means none
   }
@@ -126,7 +147,12 @@ function issuesPage(issues: GhIssue[], repo: string) {
 // any other number is GitHub's 404. A `pr merge` succeeds and makes the
 // PRs read afterMerge from then on; with mergeFails it fails with that
 // message on stderr instead. `repo view` allows squash and merge commits.
-// An `issue close` succeeds (fakeGhCloses lists them).
+// An `issue close` succeeds (fakeGhCloses lists them) and makes the issues
+// read afterClose from then on; with closeFails it fails with that message
+// on stderr instead. An `issue reopen` succeeds (fakeGhReopens) and makes
+// the issues read afterReopen. A `pr update-branch` succeeds
+// (fakeGhUpdates) and makes the PRs read afterUpdate; with updateFails it
+// fails with that message on stderr instead.
 export function fakeGhPath(
   issues: GhIssue[],
   {
@@ -138,6 +164,11 @@ export function fakeGhPath(
     numbered = {} as Record<number, GhNumbered>,
     afterMerge = undefined as GhPR[] | undefined,
     mergeFails = undefined as string | undefined,
+    afterClose = undefined as GhIssue[] | undefined,
+    closeFails = undefined as string | undefined,
+    afterReopen = undefined as GhIssue[] | undefined,
+    afterUpdate = undefined as GhPR[] | undefined,
+    updateFails = undefined as string | undefined,
   } = {},
 ): string {
   const dir = mkdtempSync(path.join(tmpdir(), "fh-e2e-gh-"));
@@ -162,6 +193,14 @@ export function fakeGhPath(
   writeFileSync(path.join(dir, "issues.json"), JSON.stringify(issuesPage(issues, repo)));
   if (afterEdit)
     writeFileSync(path.join(dir, "after.json"), JSON.stringify(issuesPage(afterEdit, repo)));
+  if (afterClose)
+    writeFileSync(path.join(dir, "after-close.json"), JSON.stringify(issuesPage(afterClose, repo)));
+  if (afterReopen)
+    writeFileSync(
+      path.join(dir, "after-reopen.json"),
+      JSON.stringify(issuesPage(afterReopen, repo)),
+    );
+  if (closeFails !== undefined) writeFileSync(path.join(dir, "close-fails"), closeFails + "\n");
   if (editFails !== undefined) writeFileSync(path.join(dir, "edit-fails"), editFails + "\n");
   if (afterMerge)
     writeFileSync(
@@ -169,6 +208,12 @@ export function fakeGhPath(
       JSON.stringify(afterMerge.map((p) => ({ ...p, body: p.body ?? "" }))),
     );
   if (mergeFails !== undefined) writeFileSync(path.join(dir, "merge-fails"), mergeFails + "\n");
+  if (afterUpdate)
+    writeFileSync(
+      path.join(dir, "prs-after-update.json"),
+      JSON.stringify(afterUpdate.map((p) => ({ ...p, body: p.body ?? "" }))),
+    );
+  if (updateFails !== undefined) writeFileSync(path.join(dir, "update-fails"), updateFails + "\n");
   writeFileSync(
     path.join(dir, "repo.json"),
     JSON.stringify({
@@ -196,7 +241,14 @@ export function fakeGhPath(
       `  "pr merge "*) echo "$*" >> "${dir}/merges"`,
       `    if [ -f "${dir}/merge-fails" ]; then cat "${dir}/merge-fails" >&2; exit 1; fi`,
       `    if [ -f "${dir}/prs-after-merge.json" ]; then mv "${dir}/prs-after-merge.json" "${dir}/prs.json"; fi ;;`,
-      `  "issue close "*) echo "$*" >> "${dir}/closes" ;;`,
+      `  "pr update-branch "*) echo "$*" >> "${dir}/updates"`,
+      `    if [ -f "${dir}/update-fails" ]; then cat "${dir}/update-fails" >&2; exit 1; fi`,
+      `    if [ -f "${dir}/prs-after-update.json" ]; then mv "${dir}/prs-after-update.json" "${dir}/prs.json"; fi ;;`,
+      `  "issue close "*) echo "$*" >> "${dir}/closes"`,
+      `    if [ -f "${dir}/close-fails" ]; then cat "${dir}/close-fails" >&2; exit 1; fi`,
+      `    if [ -f "${dir}/after-close.json" ]; then mv "${dir}/after-close.json" "${dir}/issues.json"; fi ;;`,
+      `  "issue reopen "*) echo "$*" >> "${dir}/reopens"`,
+      `    if [ -f "${dir}/after-reopen.json" ]; then mv "${dir}/after-reopen.json" "${dir}/issues.json"; fi ;;`,
       `  "api repos/"*) n="\${2##*/}"; if [ -f "${dir}/issue-$n.json" ]; then cat "${dir}/issue-$n.json"; else echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi ;;`,
       `  "issue edit "*) if [ -f "${dir}/edit-fails" ]; then cat "${dir}/edit-fails" >&2; exit 1; fi`,
       `    if [ -f "${dir}/after.json" ]; then mv "${dir}/after.json" "${dir}/issues.json"; fi ;;`,

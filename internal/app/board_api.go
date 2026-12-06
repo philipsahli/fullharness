@@ -43,7 +43,14 @@ const (
 	ghLastRead
 	// ghNew is always a new read: Refresh.
 	ghNew
+	// ghKept is the last read, however old, and never a new one: for a
+	// reader that runs right after another one read (the Inbox's PR items
+	// after the Autopilot statuses), so it adds no gh call of its own.
+	ghKept
 )
+
+// errNoGhRead: ghKept found no read that has what was asked for.
+var errNoGhRead = errors.New("no gh read yet")
 
 // boardView is a board with its Ideas, which only fh knows (ADR 0004).
 type boardView struct {
@@ -69,8 +76,9 @@ type specRef struct {
 // registerBoardRoutes adds GET /api/board?project=<path>[&refresh=1].
 // Local markdown is read fresh on every call; gh results are cached.
 // sessions gives the Session links, which make Tickets Implementing, and
-// the Ideas.
-func registerBoardRoutes(srv *server.Server, projects *project.Registry, b *boards, sessions *session.Manager) {
+// the Ideas. refreshed is called after a Refresh: what fh works out from
+// the board (the Inbox's PR items) follows the new read at once.
+func registerBoardRoutes(srv *server.Server, projects *project.Registry, b *boards, sessions *session.Manager, refreshed func()) {
 	srv.Handle("GET /api/board", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := projects.Get(r.URL.Query().Get("project"))
 		if !ok {
@@ -83,6 +91,7 @@ func registerBoardRoutes(srv *server.Server, projects *project.Registry, b *boar
 			// The Session header shows the new PRs through a projects
 			// event, without waiting for the next Refresh.
 			projects.FetchPRs(p.Path)
+			refreshed()
 		}
 		tracker.Derive(board.Features, sessions.Links(p.Path))
 		// p.URL is set only for a github.com origin, so a GitHub tracker
@@ -283,15 +292,15 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 	refresh := want == ghNew
 	kind, name := tracker.Detect(repo)
 	board = tracker.Board{Tracker: kind, Features: []tracker.Feature{}, Untriaged: []tracker.Untriaged{}}
-	readsGh := kind == tracker.KindGitHub || kind == tracker.KindLocal && tracker.HasGitHubRemote(repo)
-	if refresh && !readsGh {
+	gh := readsGh(kind, repo)
+	if refresh && !gh {
 		b.expire(repo)
 	}
 	switch kind {
 	case tracker.KindLocal:
 		ok = true
 		var prs []tracker.PR
-		if readsGh {
+		if gh {
 			// Without gh the board skips Review; the Tickets still show.
 			if gr := b.gh(context.Background(), repo, false, want); gr.err == nil {
 				prs = gr.prs
@@ -326,6 +335,30 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 		}
 	}
 	return board, ok
+}
+
+// readsGh: a board of this kind of tracker in repo reads gh. A GitHub
+// board reads its issues and PRs; a local markdown board reads the PRs
+// when repo has a GitHub remote.
+func readsGh(kind, repo string) bool {
+	return kind == tracker.KindGitHub || kind == tracker.KindLocal && tracker.HasGitHubRemote(repo)
+}
+
+// kept is repo's board and PRs from the last gh read, without a new one.
+// hasBoard is false when the tracker can't be read; for a GitHub board
+// that is also when there is no gh read. hasPRs is false when there is no
+// gh read of the PRs: a local markdown board is there all the same,
+// without its PRs. A board that reads no gh (local markdown without a
+// GitHub remote) has no PRs to wait for.
+func (b *boards) kept(repo string) (board tracker.Board, prs []tracker.PR, hasBoard, hasPRs bool) {
+	if board, hasBoard = b.readFrom(repo, ghKept); !hasBoard {
+		return board, nil, false, false
+	}
+	if !readsGh(board.Tracker, repo) {
+		return board, nil, true, true
+	}
+	gr := b.gh(context.Background(), repo, false, ghKept)
+	return board, gr.prs, true, gr.err == nil
 }
 
 // specs lists repo's Specs as its board has them now, for a new Idea's
@@ -372,6 +405,12 @@ func (b *boards) gh(ctx context.Context, repo string, withIssues bool, want ghWa
 	e := b.entry(repo)
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if want == ghKept {
+		if e.at.IsZero() || e.err != nil || withIssues && !e.withIssues {
+			return ghResult{err: errNoGhRead}
+		}
+		return e.ghResult
+	}
 	age := b.now().Sub(e.at)
 	fresh := !e.at.IsZero() && age < ghCacheFor
 	if fresh && !refresh && (e.withIssues || !withIssues || e.err != nil) {

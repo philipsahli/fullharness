@@ -253,6 +253,22 @@ func TestWaitingAtMergeUntilTheTicketLeavesReview(t *testing.T) {
 	}
 }
 
+// Autopilot's own Update branch (#294) is no step: the Ticket it updated
+// still waits for the user's merge.
+func TestAnUpdateBranchLeavesTheFeatureWaitingAtItsStopPoint(t *testing.T) {
+	s := skill("login", "11", "code-review", "s1", t0)
+	updated := autopilot.Event{Step: autopilot.Step{Project: proj, Feature: "login", Ticket: "11"},
+		Kind: autopilot.KindUpdateBranch, Time: t2, PR: 5}
+	got := statusOf(t, "login", status.Input{On: true,
+		Features: []tracker.Feature{feature("login", atReview)},
+		History:  []autopilot.Event{s, classified(s, classify.Done, t1), stop(s, autopilot.ReasonMerge, t2), updated},
+		Sessions: []session.Summary{sess("s1", session.Idle)},
+	})
+	check(t, got, want(status.Waiting, func(s *status.Status) {
+		s.Skill, s.Ticket, s.Session, s.Reason = "code-review", "11", "s1", status.Merge
+	}))
+}
+
 // Stuck after rework (#113): Autopilot starts nothing more for the Ticket,
 // so it waits while the Ticket is open at Review, even once the user has
 // closed its Session to take the work over.

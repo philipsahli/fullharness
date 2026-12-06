@@ -20,6 +20,7 @@ export const reasonName: Record<AutopilotReason, string> = {
   "autopilot-off": "Autopilot off",
   "not-in-now": "Not in Now",
   updating: "fh is updating",
+  "close-spec": "Close Spec",
 };
 
 type Words = {

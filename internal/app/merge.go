@@ -11,6 +11,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/autopilot"
 	"github.com/philipsahli/fullharness/internal/project"
 	"github.com/philipsahli/fullharness/internal/server"
+	"github.com/philipsahli/fullharness/internal/session"
 	"github.com/philipsahli/fullharness/internal/tracker"
 )
 
@@ -21,25 +22,48 @@ const (
 	holdScreen = "screenshot-review" // a Ticket PR that changes a screen, before Looks good
 	holdHead   = "head"              // the PR moved since the dialog read it
 	holdMethod = "method"            // the repo's merge methods changed since the dialog read them
+	holdBehind = "behind"            // behind main: Update branch shows in place of Merge
+	// holdUpToDate: Update branch, for a PR that is not behind main.
+	holdUpToDate = "up-to-date"
 	// holdUnknown: fh can't tell yet whether the gates hold (gh or the
 	// board can't be read), so it shows no Merge rather than guess.
 	holdUnknown = "unknown"
 )
 
-// merger merges PRs from the Ticket row and the Session's Worktree panel
-// (#290, ADR-0016).
+// merger merges PRs from the Ticket row, the Session's Worktree panel and
+// the Inbox item Merge PR #N (#290, #292, ADR-0016).
 type merger struct {
 	reg        *project.Registry
 	boards     *boards
 	changes    *prChanges
 	pilot      *autopilot.Runner
 	background func(func(context.Context))
+	// changed runs after a merge: the PR's Inbox item goes at once.
+	changed func()
 }
 
 // hold says why fh won't merge pr in p, with a message for the user;
 // reason is "" when it would. fresh reads the PR's changed files past the
 // cache, as the merge itself does.
 func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fresh bool) (reason, msg string) {
+	if reason, msg = holdPR(pr); reason != "" {
+		return reason, msg
+	}
+	feature, t, ok, read := m.ticketOf(p.Path, pr.Number)
+	switch {
+	case !read:
+		// An unread board can't say whether this is a Ticket PR, which
+		// Screenshot review may hold back.
+		return holdUnknown, "fh can't read this Project's board to tell whether PR #" + strconv.Itoa(pr.Number) + " is a Ticket's"
+	case !ok:
+		return "", "" // Screenshot review is for Ticket PRs only
+	}
+	return m.holdScreen(ctx, p, pr, feature, t.Number, fresh)
+}
+
+// holdPR holds back a PR that is not Open, is a Draft, whose checks
+// didn't all pass, or that is behind main.
+func holdPR(pr tracker.PR) (reason, msg string) {
 	name := "PR #" + strconv.Itoa(pr.Number)
 	rec := pr.Record()
 	switch {
@@ -47,32 +71,62 @@ func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fres
 		return holdState, name + " is a Draft"
 	case rec.State != tracker.PROpen:
 		return holdState, name + " is " + rec.State
+	case rec.Merge == tracker.MergeUpdated:
+		// Also while GitHub still shows the old head with its passed checks.
+		return holdChecks, name + "'s branch was updated: Merge shows again once the new checks pass"
 	case rec.Checks == tracker.ChecksRunning:
 		return holdChecks, name + "'s checks are still running"
 	case rec.Checks == tracker.ChecksFailed:
 		return holdChecks, name + " has a failed check"
 	case rec.Checks == "":
 		return holdChecks, name + " has no checks, so none passed"
+	case rec.Merge == tracker.MergeBehind:
+		return holdBehind, name + " is behind main: update its branch first"
 	}
-	feature, t, ok, read := m.ticketOf(p.Path, pr.Number)
-	switch {
-	case !read:
-		// An unread board can't say whether this is a Ticket PR, which
-		// Screenshot review may hold back.
-		return holdUnknown, "fh can't read this Project's board to tell whether " + name + " is a Ticket's"
-	case !ok:
-		return "", "" // Screenshot review is for Ticket PRs only
+	return "", ""
+}
+
+// holdUpdate says why fh won't update pr's branch; reason is "" when it
+// would. Update branch shows in place of Merge (ADR-0016), so it has
+// Merge's rules for the PR itself, and the PR must be behind main.
+// Screenshot review doesn't hold it back: an update merges nothing.
+func holdUpdate(pr tracker.PR) (reason, msg string) {
+	switch reason, msg = holdPR(pr); reason {
+	case holdBehind:
+		return "", ""
+	case "":
+		return holdUpToDate, "PR #" + strconv.Itoa(pr.Number) + " is not behind main"
 	}
+	return reason, msg
+}
+
+// inboxPR: pr gets a Merge PR #N item when Screenshot review doesn't hold
+// it back. That is a PR fh would merge, one that is behind main (the item
+// offers Update branch), and one fh updated whose new checks haven't
+// finished (the item waits with it, so Merge comes back in the same
+// place).
+func inboxPR(pr tracker.PR) bool {
+	reason, _ := holdPR(pr)
+	return reason == "" || reason == holdBehind || pr.Record().Merge == tracker.MergeUpdated
+}
+
+// holdScreen holds back pr, the PR of feature's Ticket ticket, when it
+// changes a screen and the user hasn't said Looks good (ADR-0016).
+func (m merger) holdScreen(ctx context.Context, p project.Project, pr tracker.PR, feature, ticket string, fresh bool) (reason, msg string) {
+	name := "PR #" + strconv.Itoa(pr.Number)
 	var changed tracker.PR
 	if fresh {
 		var err error
 		if changed, err = tracker.FetchPRChanges(ctx, p.Path, pr.Number); err != nil {
 			return holdUnknown, "fh can't tell whether " + name + " changes a screen: " + err.Error()
 		}
-	} else if changed, ok = m.changes.read(ctx, p.Path, pr.Number); !ok {
-		return holdUnknown, "fh can't tell yet whether " + name + " changes a screen"
+	} else {
+		var ok bool
+		if changed, ok = m.changes.read(ctx, p.Path, pr.Number); !ok {
+			return holdUnknown, "fh can't tell yet whether " + name + " changes a screen"
+		}
 	}
-	if changed.ChangesScreen(p.ScreenPaths()) && !m.lookedGood(p.Path, feature, t.Number) {
+	if changed.ChangesScreen(p.ScreenPaths()) && !m.lookedGood(p.Path, feature, ticket) {
 		return holdScreen, name + " changes a screen: Merge shows after Looks good at Screenshot review"
 	}
 	return "", ""
@@ -287,6 +341,112 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			m.reg.FetchPRs(p.Path)
 		}
 		server.WriteJSON(w, http.StatusOK, out)
+		m.changed()
 		stepAtOnce(m.reg, m.pilot, m.background, p.Path)
 	})
+
+	// Update branch for PR number, which is behind main: one click, no
+	// dialog (ADR-0016). fh reads the PR again first and refuses, without
+	// calling gh pr update-branch, unless it is still Open, not a Draft,
+	// its checks passed and it is behind. gh adds a merge commit. A
+	// failure answers with gh's message unchanged.
+	srv.Handle("POST /api/prs/update-branch", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Project string `json:"project"`
+			Number  int    `json:"number"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Number == 0 {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>}`)
+			return
+		}
+		p, ok := m.reg.Get(req.Project)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		// The write runs to the end even if the tab goes away (#215).
+		ctx := context.WithoutCancel(r.Context())
+		prs, err := tracker.FetchPRs(ctx, p.Path)
+		if err != nil {
+			server.WriteError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		pr, ok := find(prs, req.Number)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no PR #"+strconv.Itoa(req.Number))
+			return
+		}
+		if reason, msg := holdUpdate(pr); reason != "" {
+			writeHold(w, reason, msg)
+			return
+		}
+		switch err := m.updateBranch(ctx, p, pr); {
+		case errors.Is(err, tracker.ErrNoWrites):
+			server.WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		case err != nil:
+			server.WriteError(w, http.StatusBadGateway, ghMessage(err))
+			return
+		}
+		server.WriteJSON(w, http.StatusOK, map[string]any{"branch": pr.HeadRefName})
+	})
+}
+
+// updateBranch runs Update branch on pr, which the caller read just
+// before and found only behind (holdUpdate). Then the Worktrees show the
+// updated PR, and its Inbox item shows the running checks at once.
+// Autopilot has nothing to do until they pass, so fh doesn't step it.
+func (m merger) updateBranch(ctx context.Context, p project.Project, pr tracker.PR) error {
+	if err := tracker.UpdateBranch(ctx, p.Path, pr); err != nil {
+		return err
+	}
+	m.boards.expire(p.Path)
+	if prs, ok := m.boards.prs(ctx, p.Path); ok {
+		m.reg.SetPRs(p.Path, prs)
+	} else {
+		m.reg.FetchPRs(p.Path)
+	}
+	m.changed()
+	return nil
+}
+
+// updateOwn is Autopilot's Update branch (autopilot.Deps.UpdateBranch) on
+// PR n of feature's Ticket ticket in repo. It updates only a PR that is
+// Autopilot's and that, read again from gh, is still only behind main:
+// the button's own rule. Autopilot's is a PR on the Ticket's own branch,
+// where Autopilot starts the Ticket's Sessions, unless the Session there
+// now is one the user started (sessionOf, as the PR's Inbox item says
+// it). A PR someone opened for the Ticket from another branch is theirs.
+// These checks read the PRs and the board fh has, so a PR that is not
+// Autopilot's costs no gh call at every look.
+func (m merger) updateOwn(ctx context.Context, sessions []session.Summary, repo, feature, ticket string, n int) (updated bool, err error) {
+	p, ok := m.reg.Get(repo)
+	if !ok {
+		return false, nil
+	}
+	known, ok := m.boards.prs(ctx, p.Path)
+	if !ok {
+		return false, nil // gh can't be read now: the next look tries again
+	}
+	pr, ok := find(known, n)
+	if !ok {
+		return false, nil
+	}
+	if _, t, ok, _ := m.ticketOf(p.Path, n); !ok || t.Number != ticket || t.Branch != pr.HeadRefName {
+		return false, nil
+	}
+	if _, auto := m.sessionOf(p.Path, feature, ticket, pr.HeadRefName, sessions); !auto {
+		return false, nil
+	}
+	prs, err := tracker.FetchPRs(ctx, p.Path)
+	if err != nil {
+		return false, err
+	}
+	if pr, ok = find(prs, n); !ok {
+		return false, nil
+	}
+	if reason, _ := holdUpdate(pr); reason != "" {
+		return false, nil
+	}
+	return true, m.updateBranch(ctx, p, pr)
 }

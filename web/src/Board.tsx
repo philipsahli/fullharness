@@ -1,23 +1,20 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { command } from "./api";
+import { BusyButton, useBusy } from "./Busy";
 import type { AutopilotStatus, Project } from "./events";
 import { AutopilotBadge, AutopilotLive, goToSwitch, OutsideNow, showsBadge } from "./Autopilot";
-import { FeatureFlow } from "./Flow";
-import { PRPart, type PR } from "./PR";
-import { MergeButton } from "./Merge";
+import type { PR } from "./PR";
 import { LinkOrText } from "./LinkOrText";
 import { failedNote, lastRead, type LastReads } from "./lastRead";
-import { Missing } from "./Missing";
-import { projectKey } from "./navigation";
 import type { StartFrom } from "./Sessions";
 
 // These types match internal/tracker. A url opens the item in its tracker;
 // the server leaves it out where it can't build one (#86).
-type Stage = "idea" | "spec" | "tickets" | "implementing" | "review" | "shipped";
+export type Stage = "idea" | "spec" | "tickets" | "implementing" | "review" | "shipped";
 type Blocker = { number: string; known: boolean; open: boolean; url?: string };
 // Step is one row of the server's next-step rule (internal/tracker/next.go).
-type Step = { skill: string; label: string; implements?: boolean };
-type Ticket = {
+export type Step = { skill: string; label: string; implements?: boolean };
+export type Ticket = {
   number: string;
   title: string;
   label: string;
@@ -31,7 +28,7 @@ type Ticket = {
   next?: Step; // offered only while startable
   prs: PR[]; // newest first; empty means No PR yet
 };
-type Feature = {
+export type Feature = {
   id: string;
   title: string;
   closed: boolean;
@@ -48,8 +45,6 @@ type Feature = {
   roadmap?: string; // its Roadmap group: now, next or later (ADR 0005)
 };
 
-// A Ticket in one of these triage roles can be marked ready-for-agent.
-const markable = ["needs-info", "needs-triage"];
 // Idea matches internal/app's ideaView: an Idea without its Spec yet, and
 // the Specs that appeared since it started.
 type Idea = {
@@ -78,7 +73,7 @@ export type BoardData = {
 // A Needs triage group with more rows than this starts collapsed.
 const triageOpenUpTo = 5;
 
-const columns: { stage: Stage; name: string }[] = [
+export const columns: { stage: Stage; name: string }[] = [
   { stage: "idea", name: "Idea" },
   { stage: "spec", name: "Spec" },
   { stage: "tickets", name: "Tickets" },
@@ -86,7 +81,7 @@ const columns: { stage: Stage; name: string }[] = [
   { stage: "review", name: "Review" },
   { stage: "shipped", name: "Shipped" },
 ];
-const stageName = Object.fromEntries(columns.map((c) => [c.stage, c.name])) as Record<
+export const stageName = Object.fromEntries(columns.map((c) => [c.stage, c.name])) as Record<
   Stage,
   string
 >;
@@ -107,14 +102,49 @@ export function boardProject(projects: Project[]): Project | undefined {
   return projects.find((p) => p.path === stored) ?? projects[0];
 }
 
-function mainTree(p: Project): string {
+export function mainTree(p: Project): string {
   return p.worktrees.find((w) => w.main)?.path ?? p.path;
 }
 
-// BoardFocus is what the board opens on: a Feature, as the Roadmap's Open
-// asks; with ticket, also that Ticket's row (#195); or, with triage, the
-// Ref of an Untriaged issue whose Needs triage row a Switcher pick marks
-// (#254).
+// useBoardReads reads one Project's board into reads while a screen shows
+// it: at once, every 60 s while the tab is visible, and on refresh, which
+// reads past fh's GitHub cache. The Board and the Feature page both use it.
+// readNow reads once more, for a button whose write changed the board.
+export function useBoardReads(reads: LastReads<BoardData>, path: string | undefined) {
+  // Refresh bumps reloads to read again, past fh's GitHub cache; the ref
+  // marks that next read alone, so later Project switches use the cache.
+  const [reloads, setReloads] = useState(0);
+  const refreshNext = useRef(false);
+  // Keyed on the path, not the Project object: every projects event
+  // brings new objects, and the board shouldn't be read again for those.
+  const readBoard = reads.read;
+  useEffect(() => {
+    if (!path) return;
+    const url = boardURL(path);
+    const load = (refresh = false) => void readBoard(path, refresh ? `${url}&refresh=1` : url);
+    load(refreshNext.current);
+    refreshNext.current = false;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, refreshEvery);
+    return () => window.clearInterval(timer);
+  }, [path, reloads, readBoard]);
+  return {
+    refresh: () => {
+      refreshNext.current = true;
+      setReloads((n) => n + 1);
+    },
+    readNow: (pastCache = false) =>
+      path
+        ? readBoard(path, pastCache ? `${boardURL(path)}&refresh=1` : boardURL(path))
+        : Promise.resolve(undefined),
+  };
+}
+
+// BoardFocus is what an Address under /board names: a Project's board; with
+// feature, that Feature's page (Feature.tsx), and with ticket also that
+// Ticket's row (#195); or, with triage, the Ref of an Untriaged issue whose
+// Needs triage row a Switcher pick marks (#254).
 export type BoardFocus = { project: string; feature?: string; ticket?: string; triage?: string };
 
 // Board is the Software factory: one Project's Features by Stage. It reads
@@ -123,8 +153,8 @@ export type BoardFocus = { project: string; feature?: string; ticket?: string; t
 // last board shows at once when you come back to it, while the next read
 // runs (ADR 0015). Its buttons open the Start dialog (onStart).
 // focus comes from the Address (navigation.ts): its Project, else the last
-// picked one, and its Feature. Picking a Project or a Feature calls onShow,
-// which changes the Address.
+// picked one. Picking a Project or a Feature calls onShow, which changes the
+// Address; a Feature has its own page (Feature.tsx).
 export function Board({
   projects,
   reads,
@@ -132,7 +162,6 @@ export function Board({
   onStart,
   focus,
   onShow,
-  onOpenSession,
 }: {
   projects: Project[];
   reads: LastReads<BoardData>; // one entry per Project path
@@ -140,39 +169,18 @@ export function Board({
   onStart: (from: StartFrom) => void;
   focus?: BoardFocus;
   onShow: (f: BoardFocus) => void;
-  onOpenSession: (id: string) => void;
 }) {
   const chosen = projects.find((p) => p.path === focus?.project) ?? boardProject(projects);
   const last = lastRead(reads, chosen?.path ?? "");
   const board = last.data;
   // Nothing kept yet and no read has failed: the first read still runs.
   const loading = !board && last.failedAt === undefined;
-  const open = focus?.feature;
   // The Needs triage group's toggle; undefined until clicked, so its size
   // decides. Kept across board refreshes, not across reloads or Projects.
   const [triageOpen, setTriageOpen] = useState<boolean | undefined>();
 
-  // Refresh bumps reloads to read again, past fh's GitHub cache; the ref
-  // marks that next read alone, so later Project switches use the cache.
-  const [reloads, setReloads] = useState(0);
-  const refreshNext = useRef(false);
-
-  // Keyed on the path, not the Project object: every projects event
-  // brings new objects, and the board shouldn't be read again for those.
   const chosenPath = chosen?.path;
-  const readBoard = reads.read;
-  useEffect(() => {
-    if (!chosenPath) return;
-    const url = `/api/board?project=${encodeURIComponent(chosenPath)}`;
-    const load = (refresh = false) =>
-      void readBoard(chosenPath, refresh ? `${url}&refresh=1` : url);
-    load(refreshNext.current);
-    refreshNext.current = false;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") load();
-    }, refreshEvery);
-    return () => window.clearInterval(timer);
-  }, [chosenPath, reloads, readBoard]);
+  const { refresh, readNow } = useBoardReads(reads, chosenPath);
 
   if (!chosen) {
     return (
@@ -182,7 +190,6 @@ export function Board({
       </div>
     );
   }
-  const feature = board?.features.find((f) => f.id === open);
   return (
     <section className="board" aria-label="Software factory">
       <header className="board-head">
@@ -211,10 +218,7 @@ export function Board({
           className="btn small"
           // Pulses while any read of this board runs: a poll, or Refresh.
           aria-busy={last.reading > 0}
-          onClick={() => {
-            refreshNext.current = true;
-            setReloads((n) => n + 1);
-          }}
+          onClick={refresh}
         >
           Refresh
         </button>
@@ -309,10 +313,8 @@ export function Board({
                   <IdeaCard
                     key={i.session}
                     idea={i}
-                    onLinked={() => {
-                      refreshNext.current = true;
-                      setReloads((n) => n + 1);
-                    }}
+                    // Past fh's GitHub cache, as Refresh reads.
+                    onLinked={() => readNow(true)}
                   />
                 ))}
               </>
@@ -330,13 +332,7 @@ export function Board({
                       type="button"
                       className="fcard"
                       data-ap={ap?.kind}
-                      aria-pressed={f.id === open}
-                      onClick={() =>
-                        onShow({
-                          project: chosen.path,
-                          feature: f.id === open ? undefined : f.id,
-                        })
-                      }
+                      onClick={() => onShow({ project: chosen.path, feature: f.id })}
                     >
                       <span className="t">{f.title}</span>
                       {ap && <AutopilotBadge status={ap} />}
@@ -366,64 +362,38 @@ export function Board({
           Reading the Issue tracker…
         </p>
       )}
-      {open && board && !feature && (
-        <Missing
-          title="Feature not found"
-          text={`${chosen.name} has no Feature ${open}.`}
-          back={`Back to the board of ${chosen.name}`}
-          to={{ view: "factory", project: projectKey(projects, chosen.path) }}
-        />
-      )}
-      {feature && (
-        <FeatureDetail
-          // A new highlighted Ticket starts the detail over, so its row
-          // scrolls into view and glows again.
-          key={`${feature.id}:${focus?.ticket ?? ""}`}
-          feature={feature}
-          project={chosen.path}
-          start={(from) => onStart({ project: chosen.path, ...from })}
-          mainTree={mainTree(chosen)}
-          // fh expired its cached read with the write: a plain read shows it.
-          onWritten={() => setReloads((n) => n + 1)}
-          focusTicket={focus?.feature === feature.id ? focus.ticket : undefined}
-          flow={
-            <FeatureFlow
-              project={chosen.path}
-              feature={feature.id}
-              title={feature.title}
-              status={autopilot.find((x) => x.project === chosen.path && x.feature === feature.id)}
-              boardKey={JSON.stringify([
-                feature.stage,
-                feature.closed,
-                feature.approved,
-                feature.tickets,
-              ])}
-              onOpenSession={onOpenSession}
-            />
-          }
-        />
-      )}
     </section>
   );
 }
 
 // IdeaCard is one Idea in the Idea column. Once a Spec appears that its
 // grilling may have written, it offers to link it: one click (story 74).
-function IdeaCard({ idea, onLinked }: { idea: Idea; onLinked: () => void }) {
+// onLinked reads the board again; the button stays busy until that read
+// ends, because only the new board takes the button away.
+function IdeaCard({ idea, onLinked }: { idea: Idea; onLinked: () => Promise<unknown> }) {
   const [error, setError] = useState("");
-  const link = async (spec: string) => {
-    const r = await command(`/api/sessions/${idea.session}/link-spec`, { spec });
-    if (r.ok) onLinked();
-    else setError(r.error);
-  };
+  const [busy, run] = useBusy();
+  const link = (spec: string) =>
+    run(spec, async () => {
+      const r = await command(`/api/sessions/${idea.session}/link-spec`, { spec });
+      if (r.ok) await onLinked();
+      else setError(r.error);
+    });
   return (
     <div className="fcard">
       <span className="t">{idea.name}</span>
       {idea.suggest.length === 0 && <span className="s">grilling: no Spec yet</span>}
       {idea.suggest.map((s) => (
-        <button key={s.id} className="btn small" type="button" onClick={() => void link(s.id)}>
+        <BusyButton
+          key={s.id}
+          className="btn small"
+          busy={busy === s.id}
+          during={`Linking ${s.ref}…`}
+          disabled={busy !== ""}
+          onClick={() => void link(s.id)}
+        >
           Link {s.ref}: {s.title}
-        </button>
+        </BusyButton>
       ))}
       {error && (
         <span className="s error" role="alert">
@@ -502,177 +472,6 @@ function breakdown(f: Feature): string {
     .join(" · ");
 }
 
-// MarkReady is Mark ready-for-agent on a Spec or Ticket: fh writes the
-// label itself (ADR 0008, #192). A failure shows gh's message beside it.
-function MarkReady({
-  project,
-  itemRef,
-  onWritten,
-}: {
-  project: string;
-  itemRef: string;
-  onWritten: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const mark = async () => {
-    setBusy(true);
-    setError("");
-    const r = await command("/api/tracker/mark-ready", { project, ref: itemRef });
-    setBusy(false);
-    if (r.ok) onWritten();
-    else setError(r.error);
-  };
-  return (
-    <>
-      <button className="btn small" type="button" disabled={busy} onClick={() => void mark()}>
-        Mark ready-for-agent
-      </button>
-      {error && (
-        <span className="error" role="alert">
-          {error}
-        </span>
-      )}
-    </>
-  );
-}
-
-function FeatureDetail({
-  feature,
-  project,
-  start,
-  mainTree,
-  onWritten,
-  focusTicket,
-  flow,
-}: {
-  feature: Feature;
-  project: string;
-  start: (from: Omit<StartFrom, "project">) => void;
-  mainTree: string;
-  onWritten: () => void;
-  focusTicket?: string; // the Ticket a Switcher pick landed on: its row glows
-  flow: ReactNode; // the Feature's flow graph (Flow.tsx)
-}) {
-  // Bring the picked Ticket's row into view once, when it first shows;
-  // the board's later reads leave the scroll alone.
-  const tickets = useRef<HTMLUListElement>(null);
-  const hasFocusRow = feature.tickets.some((t) => t.number === focusTicket);
-  useEffect(() => {
-    if (hasFocusRow) {
-      tickets.current?.querySelector(".sw-flash")?.scrollIntoView({ block: "nearest" });
-    }
-  }, [hasFocusRow]);
-  // A Spec is never Startable itself; it offers its Stage's next skill.
-  const step = feature.next;
-  return (
-    <section className="fdetail" aria-label={`Feature ${feature.title}`}>
-      <h3>{feature.title}</h3>
-      <p className="crumb">
-        Spec <LinkOrText url={feature.url}>{feature.ref}</LinkOrText> ·{" "}
-        <span className={`stage ${feature.stage}`}>{stageName[feature.stage]}</span>
-        {!feature.closed && feature.tickets.length > 0 && " (earliest open Ticket)"}
-        {feature.idea && ` · from Idea "${feature.idea}"`}
-      </p>
-      {!feature.closed && !feature.approved && (
-        <p>
-          <MarkReady
-            key={feature.id}
-            project={project}
-            itemRef={feature.ref}
-            onWritten={onWritten}
-          />
-        </p>
-      )}
-      {step && (
-        <p>
-          <button
-            className="btn primary"
-            type="button"
-            onClick={() =>
-              start({
-                title: `${step.label}: ${feature.ref}`,
-                skill: step.skill,
-                ref: feature.ref,
-                ...(step.implements
-                  ? {
-                      branch: feature.branch,
-                      note: `(use this Worktree's branch, ${feature.branch}, as the integration branch)`,
-                      link: { feature: feature.id, allTickets: true },
-                    }
-                  : { worktree: mainTree, link: { feature: feature.id } }),
-              })
-            }
-          >
-            {step.label}
-          </button>
-        </p>
-      )}
-      {flow}
-      {feature.tickets.length === 0 && <p className="empty">No Tickets yet.</p>}
-      <ul className="ticketlist" ref={tickets}>
-        {feature.tickets.map((t) => {
-          // The Board offers a Ticket's next step only while it's Startable.
-          const next = t.startable ? t.next : undefined;
-          const open = t.prs.find((p) => p.state === "open");
-          const cls = [t.closed && "closed", t.number === focusTicket && "sw-flash"].filter(
-            Boolean,
-          );
-          return (
-            <li key={t.number} className={cls.join(" ") || undefined}>
-              <span className="num">
-                <LinkOrText url={t.url}>#{t.number}</LinkOrText>
-              </span>
-              <span className="t">{t.title}</span>
-              {t.label && <span className="lbl">{t.label}</span>}
-              <span className={`stage ${t.stage}`}>{stageName[t.stage]}</span>
-              {/* Startable is not a Stage: its own marker, beside the Stage. */}
-              {t.startable && <span className="stage startable">Startable</span>}
-              {next && (
-                <button
-                  className="btn small primary"
-                  type="button"
-                  onClick={() =>
-                    start({
-                      title: `${next.label} on ${t.ref}`,
-                      branch: t.branch,
-                      skill: next.skill,
-                      ref: t.ref,
-                      link: { feature: feature.id, ticket: t.number },
-                    })
-                  }
-                >
-                  {next.label}
-                </button>
-              )}
-              {!t.closed && markable.includes(t.label) && (
-                <MarkReady project={project} itemRef={t.ref} onWritten={onWritten} />
-              )}
-              <span className="prs">
-                {t.prs.length === 0
-                  ? "No PR yet"
-                  : t.prs.map((p) => <PRPart key={p.number} pr={p} />)}
-              </span>
-              {/* Merge for the Ticket's Open PR, the newest one (#290). */}
-              {open && <MergeButton project={project} pr={open} onMerged={onWritten} />}
-              {t.blockers.some((b) => b.open) && (
-                <span className="s">
-                  blocked by {/* One element per blocker, so each number is its own link. */}
-                  {t.blockers
-                    .filter((b) => b.open)
-                    .map((b, i) => (
-                      <Fragment key={b.number}>
-                        {i > 0 && ", "}
-                        <LinkOrText url={b.url}>#{b.number}</LinkOrText>
-                        {!b.known && " (unknown)"}
-                      </Fragment>
-                    ))}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
+export function boardURL(project: string): string {
+  return `/api/board?project=${encodeURIComponent(project)}`;
 }

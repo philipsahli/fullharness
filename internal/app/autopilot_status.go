@@ -48,8 +48,9 @@ func (a *autopilotStatuses) List() []status.Status {
 
 // run works the Autopilot statuses out on each kick, and each interval for
 // tracker changes nobody kicks for, until ctx ends. It broadcasts them only
-// when they changed.
-func (a *autopilotStatuses) run(ctx context.Context, interval time.Duration, compute func(prev []status.Status) []status.Status, broadcast func(any)) {
+// when they changed. then runs after each round: what else fh works out
+// from the same inputs (the Inbox's PR items).
+func (a *autopilotStatuses) run(ctx context.Context, interval time.Duration, compute func(prev []status.Status) []status.Status, broadcast func(any), then func(context.Context)) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -70,6 +71,7 @@ func (a *autopilotStatuses) run(ctx context.Context, interval time.Duration, com
 		if !same {
 			broadcast(map[string]any{"type": "autopilot", "statuses": next})
 		}
+		then(ctx)
 	}
 }
 
