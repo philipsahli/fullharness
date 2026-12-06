@@ -109,6 +109,88 @@ func TestATicketsSessionKeepsItsPurposeAndGetsTheWideningAsAnAddition(t *testing
 	}
 }
 
+func TestTheAdditionReachesTheCheckWithTheFeaturesScopeAndWithThePurposeLine(t *testing.T) {
+	t.Parallel()
+	repo := featureScopeRepo(t)
+	f, _ := startFhChecking(t, script{"default": []any{map[string]any{"say": "ok"}}}, "scope_check = true")
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+	tab := f.connectTab(c)
+	id := f.startSession(c, map[string]any{"project": repo, "branch": "1-form", "agent": "claude",
+		"link": map[string]any{"feature": "login", "ticket": "01"}})
+	waitPurpose(t, tab, id, "Ticket #01: Login form")
+	f.doItHere(c, id, f.refuse(c, id, "[out] fix the billing page"))
+	waitWidenedAndEnded(t, tab, id, "purposeAddition", "Fix the billing page")
+
+	// The board is read: the Feature's Spec and Tickets, then the addition.
+	delivered(t, f, c, tab, id, "[out] and the billing page's footer")
+	recs := scopeRecords(t, f.opts.Dir)
+	scope := scopeOfCheck(recs[len(recs)-1])
+	for _, part := range []string{"Spec: Login", "Ticket #02: Remember me", "Also: Fix the billing page"} {
+		if !strings.Contains(scope, part) {
+			t.Errorf("with the board: scope %q lacks %q", scope, part)
+		}
+	}
+
+	// fh reads no Jira: the board can't be read, and the scope falls back to
+	// the Purpose line, still with the addition.
+	if err := os.MkdirAll(filepath.Join(repo, "docs", "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(repo, "docs", "agents", "issue-tracker.md"), "# Issue tracker: Jira\n")
+	delivered(t, f, c, tab, id, "[out] and the billing page's header")
+	recs = scopeRecords(t, f.opts.Dir)
+	scope = scopeOfCheck(recs[len(recs)-1])
+	if !strings.Contains(scope, "Ticket #01: Login form\nAlso: Fix the billing page") || strings.Contains(scope, "Remember me") {
+		t.Errorf("without the board: scope %q, want the Purpose line and the addition", scope)
+	}
+}
+
+// Detach after Do it here (#578): the Loose Session's scope is its Purpose
+// line alone. An addition that widened the Feature's scope becomes the
+// Purpose when Detach leaves none (the Feature's title went with the link);
+// beside a Purpose the user typed it is dropped. Either way no addition is
+// left that the header shows and the user can't edit.
+func TestDetachAfterAWideningLeavesNoAddition(t *testing.T) {
+	t.Parallel()
+	repo := attachRepo(t, "shop")
+	f, _ := startFhChecking(t, script{"default": []any{map[string]any{"say": "ok"}}}, "scope_check = true")
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+	tab := f.connectTab(c)
+
+	plain := f.startSession(c, map[string]any{"project": repo, "branch": "tidy", "agent": "claude"})
+	waitState(t, tab, plain, "idle")
+	typed := f.startSession(c, map[string]any{"project": repo, "branch": "notes", "agent": "claude"})
+	waitState(t, tab, typed, "idle")
+	setPurpose(t, f, c, typed, "Tidy the notes")
+
+	for _, id := range []string{plain, typed} {
+		if status, body := f.post(c, "/api/sessions/"+id+"/attach", map[string]any{"feature": "login"}); status != http.StatusNoContent {
+			t.Fatalf("attach %s: status %d (%v)", id, status, body)
+		}
+		f.doItHere(c, id, f.refuse(c, id, "[out] fix the billing page"))
+		waitWidenedAndEnded(t, tab, id, "purposeAddition", "Fix the billing page")
+		if status, body := f.post(c, "/api/sessions/"+id+"/detach", nil); status != http.StatusNoContent {
+			t.Fatalf("detach %s: status %d (%v)", id, status, body)
+		}
+	}
+
+	for id, want := range map[string][2]any{plain: {"Fix the billing page", "widened"}, typed: {"Tidy the notes", "user"}} {
+		s := summaryOf(t, f, c, id)
+		if s["purpose"] != want[0] || s["purposeSource"] != want[1] || s["purposeAddition"] != nil {
+			t.Errorf("after detach purpose, source, addition = %v, %v, %v; want %v, %v and no addition",
+				s["purpose"], s["purposeSource"], s["purposeAddition"], want[0], want[1])
+		}
+	}
+	// The next check reads the Purpose line alone.
+	delivered(t, f, c, tab, typed, "tidy the notes' index")
+	recs := scopeRecords(t, f.opts.Dir)
+	if scope := scopeOfCheck(recs[len(recs)-1]); strings.Contains(scope, "Also:") || !strings.Contains(scope, "Tidy the notes") {
+		t.Errorf("scope after detach %q, want the Purpose line without an addition", scope)
+	}
+}
+
 // summaryOf is Session id's summary in GET /api/state.
 func summaryOf(t *testing.T, f *fh, c *http.Client, id string) map[string]any {
 	t.Helper()

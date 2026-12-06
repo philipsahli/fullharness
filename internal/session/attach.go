@@ -44,6 +44,10 @@ func (m *Manager) Attach(id, feature string) error {
 // from a Ticket or a Spec, and an Idea linked to its Spec, keep their link.
 // A Purpose taken from the Feature goes with the link, so the Loose row is
 // not named after a Feature the Session left; one the user typed stays.
+// A Loose Session has no PurposeAddition (#578): one that Do it here added
+// to the Feature's scope becomes the Purpose when none is left, and is
+// dropped beside the user's Purpose, which already says what the Session is
+// for.
 func (m *Manager) Detach(id string) error {
 	s, err := m.find(id)
 	if err != nil {
@@ -63,6 +67,10 @@ func (m *Manager) Detach(id string) error {
 	if src := s.sum.PurposeSource; src == PurposeFeature || src == PurposeTicket {
 		s.sum.Purpose, s.sum.PurposeSource = "", ""
 	}
+	if s.sum.Purpose == "" && s.sum.PurposeAddition != "" {
+		s.sum.Purpose, s.sum.PurposeSource = s.sum.PurposeAddition, PurposeWidened
+	}
+	s.sum.PurposeAddition = ""
 	s.mu.Unlock()
 	m.cfg.Log.Info("session detached", "session", id, "feature", feature)
 	m.persist()
