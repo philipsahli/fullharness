@@ -25,7 +25,7 @@ func TestStopAllReturnsAfterTheSessionsLastSave(t *testing.T) {
 		// A slow save, so one that is still running when StopAll returns
 		// ends visibly after it.
 		Persist: func([]session.Saved) {
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(100 * time.Millisecond) //nolint:forbidigo // the fake save is slow on purpose
 			mu.Lock()
 			lastSave = time.Now()
 			mu.Unlock()
@@ -36,7 +36,7 @@ func TestStopAllReturnsAfterTheSessionsLastSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		if d, err := m.Get(sum.ID); err == nil && d.State == session.Idle {
 			break
 		}
@@ -47,7 +47,7 @@ func TestStopAllReturnsAfterTheSessionsLastSave(t *testing.T) {
 
 	m.StopAll()
 	stopped := time.Now()
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(500 * time.Millisecond) //nolint:forbidigo // #533
 
 	mu.Lock()
 	defer mu.Unlock()

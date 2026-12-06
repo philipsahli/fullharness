@@ -78,7 +78,7 @@ func TestEachTurnEndCallsTheHookWithItsSessionAndStopReason(t *testing.T) {
 			} else if time.Now().After(deadline) {
 				t.Fatalf("prompt %q: %v", text, err)
 			}
-			time.Sleep(10 * time.Millisecond)
+			time.Sleep(10 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 		}
 	}
 

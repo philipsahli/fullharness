@@ -130,7 +130,7 @@ func waitBoardTitle(t *testing.T, f *fh, c *http.Client, repo, want string) {
 		if time.Now().After(deadline) {
 			t.Fatalf("Spec title = %q, want %q", got, want)
 		}
-		time.Sleep(10 * time.Millisecond) // polling the board; the background read tells no one when it ends
+		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // polling the board; the background read tells no one when it ends
 	}
 }
 

@@ -92,7 +92,7 @@ func TestTheAgentsCommandsAreSavedBeforeTheSummaryWithThemIsPublished(t *testing
 		} else if time.Now().After(deadline) {
 			t.Fatalf("prompt: %v", err)
 		}
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 	waitList(3)
 

@@ -16,7 +16,7 @@ func waitCalls(t *testing.T, what string, calls func() int, want int) {
 		if time.Now().After(deadline) {
 			t.Fatalf("%s: %d calls, want %d", what, calls(), want)
 		}
-		time.Sleep(10 * time.Millisecond) // polling the fake's call log; gh runs in its own process
+		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // polling the fake's call log; gh runs in its own process
 	}
 }
 

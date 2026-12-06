@@ -61,7 +61,7 @@ func (f *fh) ticketPR(c *http.Client, project, ticket string) map[string]any {
 func (f *fh) waitPRItemWhere(c *http.Client, n int, ok func(map[string]any) bool) map[string]any {
 	f.t.Helper()
 	var last map[string]any
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		for _, it := range objects(f.t, f.state(c), "prItems") {
 			if int(it["pr"].(map[string]any)["number"].(float64)) == n {
 				if last = it; ok(it) {

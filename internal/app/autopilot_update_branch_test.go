@@ -83,7 +83,7 @@ func ownPR(t *testing.T, pr map[string]any, others ...map[string]any) ownedPR {
 func (f *fh) waitBranchUpdate(c *http.Client, project string, keys ...string) []map[string]any {
 	f.t.Helper()
 	var events []map[string]any
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		events = eventsOf(f.t, f.waitEvents(c, project, "10", 1), "10", keys...)
 		for _, e := range events {
 			if e["kind"] == "update-branch" {
@@ -123,7 +123,7 @@ func (f *fh) afterALook(c *http.Client, project string, g ghFake, n int, more ..
 	g.setIssues(spec10(more...))
 	boardRefresh(f.t, f, c, project)
 	want := more[len(more)-1].Number
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		for _, s := range f.waitAutopilotSessions(c, n) {
 			if link, _ := s["link"].(map[string]any); link["ticket"] == strconv.Itoa(want) {
 				return s["id"].(string)
