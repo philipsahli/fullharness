@@ -183,7 +183,8 @@ export type AutopilotReason =
   // Close Spec #N is a Stop point (GLOSSARY.md), but one only the Inbox
   // item names (PRItems.tsx): fh's status.Reason has no value for it.
   | "close-spec"
-  // Conflicts with main: the same, for the item of a PR that conflicts.
+  // Conflicts with main: Autopilot's own PR still conflicts after its
+  // rebase turns (#296). The item of a PR opened by hand names it too.
   | "conflicts";
 export type AutopilotStatus = {
   project: string;
@@ -239,6 +240,8 @@ export type ConflictItem = {
   // No Session runs there: Ask the Agent to fix starts one with the Agent
   // of this name. Unset: the turn goes to session.
   starts?: string;
+  // Autopilot sent its rebase turns and the PR still conflicts (#296).
+  tried?: boolean;
 };
 
 // Close Spec #N is there for every open Spec whose Tickets are all closed

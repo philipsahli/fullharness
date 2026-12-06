@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/philipsahli/fullharness/internal/autopilot"
 	"github.com/philipsahli/fullharness/internal/project"
 	"github.com/philipsahli/fullharness/internal/server"
 	"github.com/philipsahli/fullharness/internal/session"
@@ -205,9 +206,11 @@ func branchSessions(p project.Project, branch string, sessions []session.Summary
 // prompt, and fh then closes the Exited one, so the Worktree keeps one
 // Session. With no Worktree on the branch, the new Session gets a new
 // Worktree on it (ADR-0016). started is true when a new Session started.
-func (m merger) askFix(p project.Project, pr tracker.PR) (id string, started bool, err error) {
+// byAutopilot: Autopilot asks, so a new Session is its own.
+func (m merger) askFix(p project.Project, pr tracker.PR, byAutopilot bool) (id string, started bool, err error) {
 	d := m.sessions
 	live, exited, auto := branchSessions(p, pr.HeadRefName, d.sessions.List())
+	auto = auto || byAutopilot
 	if live != "" {
 		switch err := d.sessions.Prompt(live, conflictPrompt); {
 		case err == nil:
@@ -237,6 +240,73 @@ func (m merger) askFix(p project.Project, pr tracker.PR) (id string, started boo
 		}
 	}
 	return sum.ID, true, nil
+}
+
+// autopilotAsksFirst reports whether Autopilot sends the rebase turns for
+// pr, the PR of f's Ticket t, before the user gets the item: the PR is
+// Autopilot's own, in a Feature in Now of a Project with Autopilot on,
+// and doesn't wait at the Stop point after Autopilot's tries (#296).
+func (m merger) autopilotAsksFirst(p project.Project, f tracker.Feature, t tracker.Ticket, pr tracker.PR, sessions []session.Summary) bool {
+	if !p.Autopilot || f.Roadmap != tracker.RoadmapNow || !m.ownPR(p.Path, f.ID, t.Number, pr, sessions) {
+		return false
+	}
+	_, waits := m.pilot.ConflictStop(p.Path, f.ID, t.Number)
+	return !waits
+}
+
+// conflictOwn is autopilot.Deps.Conflict: how PR n of feature's Ticket
+// ticket stands to main, read again from gh, if the PR is Autopilot's
+// (ownPR). The ownership check reads the PRs and the board fh has, so a
+// PR that is not Autopilot's costs no gh call.
+func (m merger) conflictOwn(ctx context.Context, sessions []session.Summary, repo, feature, ticket string, n int) (autopilot.ConflictState, error) {
+	known, ok := m.boards.prs(ctx, repo)
+	if !ok {
+		return autopilot.ConflictLeave, nil // gh can't be read now: the next look tries again
+	}
+	pr, ok := find(known, n)
+	if !ok || !m.ownPR(repo, feature, ticket, pr, sessions) {
+		return autopilot.ConflictLeave, nil
+	}
+	prs, err := tracker.FetchPRs(ctx, repo)
+	if err != nil {
+		return autopilot.ConflictLeave, err
+	}
+	pr, ok = find(prs, n)
+	switch {
+	case !ok || pr.Record().State != tracker.PROpen:
+		return autopilot.ConflictGone, nil
+	case pr.MergeStateStatus == "DIRTY":
+		return autopilot.ConflictStays, nil
+	case pr.MergeStateStatus == "UNKNOWN":
+		return autopilot.ConflictLeave, nil
+	}
+	return autopilot.ConflictGone, nil
+}
+
+// fixOwn is autopilot.Deps.FixConflict: Autopilot's Ask the Agent to fix
+// for PR n, which conflictOwn just read as its own and conflicting.
+func (m merger) fixOwn(ctx context.Context, repo string, n int) (string, error) {
+	p, ok := m.reg.Get(repo)
+	if !ok {
+		return "", errors.New("no such Project")
+	}
+	prs, _ := m.boards.prs(ctx, repo)
+	pr, ok := find(prs, n)
+	if !ok {
+		return "", errors.New("no PR #" + strconv.Itoa(n))
+	}
+	key := prFix{Project: p.Path, Number: n}
+	if !m.fixes.claim(key, m.sessions.sessions.List()) {
+		return "", errors.New("the Agent is already fixing PR #" + strconv.Itoa(n))
+	}
+	id, _, err := m.askFix(p, pr, true)
+	if err != nil {
+		m.fixes.drop(key)
+		return "", err
+	}
+	m.fixes.sent(key, id)
+	m.changed()
+	return id, nil
 }
 
 // registerFixRoute adds Ask the Agent to fix for PR number, which
@@ -280,7 +350,7 @@ func registerFixRoute(srv *server.Server, m merger) {
 			writeHold(w, holdFixing, "the Agent is already fixing PR #"+strconv.Itoa(pr.Number))
 			return
 		}
-		id, started, err := m.askFix(p, pr)
+		id, started, err := m.askFix(p, pr, false)
 		if err != nil {
 			m.fixes.drop(key)
 		}
@@ -293,6 +363,12 @@ func registerFixRoute(srv *server.Server, m merger) {
 			return
 		}
 		m.fixes.sent(key, id)
+		// At Autopilot's Stop point the click is the user's answer.
+		if feature, t, ok, _ := m.ticketOf(p.Path, pr.Number); ok {
+			if stop, waits := m.pilot.ConflictStop(p.Path, feature, t.Number); waits {
+				m.pilot.Answered(stop.Step, autopilot.AnswerAskFix)
+			}
+		}
 		server.WriteJSON(w, http.StatusAccepted, map[string]any{"session": id, "started": started, "branch": pr.HeadRefName})
 		m.changed()
 		stepAtOnce(m.reg, m.pilot, m.background, p.Path)

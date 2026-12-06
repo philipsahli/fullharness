@@ -70,6 +70,13 @@ type Deps struct {
 	// updated is false when it left the PR alone. Nil means Autopilot
 	// updates no branch.
 	UpdateBranch func(project, feature, ticket string, pr int) (updated bool, err error)
+	// Conflict reads PR pr of feature's Ticket ticket again and says how
+	// it stands to main, if the PR is Autopilot's own (ADR-0016). Nil
+	// means Autopilot fixes no conflict.
+	Conflict func(project, feature, ticket string, pr int) (ConflictState, error)
+	// FixConflict sends the rebase turn for that PR to its Session, or to
+	// a new one in its Worktree, and returns the Session.
+	FixConflict func(project, feature, ticket string, pr int) (session string, err error)
 	// Paused, if set, reports whether Autopilot must start no turn right
 	// now: fh is updating and restarts in a moment, which would cut the
 	// turn. Turn ends are still classified and recorded; the next look
@@ -96,6 +103,20 @@ type Step struct {
 	Round int `json:"round,omitempty"`
 }
 
+// ConflictState is how one of Autopilot's own PRs stands to main, read
+// from gh just now.
+type ConflictState int
+
+const (
+	// ConflictLeave: not Autopilot's PR, or GitHub doesn't know yet
+	// (UNKNOWN, for a moment after each push). Autopilot looks again later.
+	ConflictLeave ConflictState = iota
+	// ConflictGone: the PR doesn't conflict, or is no longer Open.
+	ConflictGone
+	// ConflictStays: the PR conflicts with main.
+	ConflictStays
+)
+
 // Action is one step Autopilot took.
 type Action struct {
 	Step
@@ -119,6 +140,20 @@ type Record struct {
 	// review. A revision starts once the Project isn't held, so a Project
 	// still never runs two Autopilot turns at once.
 	Revisions []Revision `json:"revisions,omitempty"`
+	// Conflicts are the PRs Autopilot asked its Agent to rebase and that
+	// haven't been read as free of conflicts since.
+	Conflicts []ConflictTries `json:"conflicts,omitempty"`
+}
+
+// ConflictTries counts the rebase turns Autopilot sent for one PR's
+// conflict with main. It goes once the PR no longer conflicts, so a later
+// conflict of the same PR gets its own tries.
+type ConflictTries struct {
+	Project string `json:"project"`
+	Feature string `json:"feature"`
+	Ticket  string `json:"ticket"`
+	PR      int    `json:"pr"`
+	Tries   int    `json:"tries"`
 }
 
 // Revision is a turn the user asked for with a Note: its Step runs
@@ -134,6 +169,16 @@ type Revision struct {
 
 // SkillRevise is the skill that revises a rejected Spec.
 const SkillRevise = "to-spec"
+
+// SkillConflictFix is the step of a rebase turn: not a skill the Agent
+// has, but the turn "Rebase onto main and resolve the conflicts" in the
+// Session of Autopilot's own PR (ADR-0016). Its Round counts the Ticket's
+// rebase turns, so each is a step of its own.
+const SkillConflictFix = "fix-conflicts"
+
+// MaxConflictFixes is how many rebase turns Autopilot sends for one
+// conflict before the PR that still conflicts is a Stop point.
+const MaxConflictFixes = 2
 
 // SkillFix is the skill that changes a Ticket's screens after Request
 // changes at Screenshot review (#227).
@@ -162,6 +207,8 @@ const (
 	AnswerReject    = "reject"     // Approve spec: the Spec goes back for a revision with the user's note
 	// Screenshot review: the PR goes back to its Session with the user's note.
 	AnswerRequestChanges = "request-changes"
+	// Conflicts with main: the user clicked Ask the Agent to fix.
+	AnswerAskFix = "ask-fix"
 )
 
 // Stop point reasons besides a turn-end verdict (asking, stuck, unsure,
@@ -174,6 +221,9 @@ const (
 	// ReasonRework is Stuck after rework: the review still found problems
 	// after MaxReworkRounds Rework rounds (#113).
 	ReasonRework = "stuck-after-rework"
+	// ReasonConflicts: Autopilot's own PR still conflicts with main after
+	// MaxConflictFixes rebase turns (ADR-0016).
+	ReasonConflicts = "conflicts"
 )
 
 // SkillRework is the step of a Rework round: not a skill the Agent has,
@@ -213,7 +263,8 @@ type Event struct {
 	// Answer is what the user did at a Stop point (KindUser): one of the
 	// Answer constants. By stays the classifier's: it never names the user.
 	Answer string `json:"answer,omitempty"`
-	// PR is the PR whose branch Autopilot updated (KindUpdateBranch).
+	// PR is the PR whose branch Autopilot updated (KindUpdateBranch), or
+	// whose conflict a Stop point or a failed rebase turn is about.
 	PR int `json:"pr,omitempty"`
 }
 
@@ -370,10 +421,23 @@ func (r *Runner) Step(p Project, refresh bool) {
 		return
 	}
 	sessions := r.d.Sessions.List()
-	for _, f := range features {
-		if f.Roadmap == tracker.RoadmapNow && r.stepFeature(p, f, sessions) {
-			return
+	stepFeatures := func() bool {
+		for _, f := range features {
+			if f.Roadmap == tracker.RoadmapNow && r.stepFeature(p, f, sessions) {
+				return true
+			}
 		}
+		return false
+	}
+	if stepFeatures() {
+		return
+	}
+	// Last: a Ticket's skills come before the rebase of its PR, so the
+	// review of a PR is never started on top of a rebase turn.
+	if sent, gone := r.fixConflicts(p, features); gone && !sent {
+		// A PR whose conflict is gone is back at its Stop point at Review
+		// in this look, not at the next one.
+		stepFeatures()
 	}
 }
 
@@ -463,7 +527,8 @@ func (r *Runner) review(p Project, step Step, t tracker.Ticket, sessions []sessi
 			// The PR waits for the user's Screenshot review if it changes
 			// a screen, then for the merge. A fix the user asked for that
 			// hasn't started yet answers the Stop point already.
-			if !r.revising(p.Path, step.Feature, step.Ticket) {
+			// Nor while its PR conflicts with main: that wait is fixConflicts'.
+			if !r.revising(p.Path, step.Feature, step.Ticket) && !r.conflicting(p.Path, step.Feature, step.Ticket) {
 				if reason := r.reviewedStop(p, last.Step, t); reason != "" {
 					r.recordUnlessRepeated(Event{Step: last.Step, Kind: KindStop, Reason: reason})
 				}
@@ -510,6 +575,155 @@ func (r *Runner) review(p Project, step Step, t tracker.Ticket, sessions []sessi
 		return false
 	}
 	return r.start(p, step, t.Ref, t.Branch)
+}
+
+// fixConflicts sends the rebase turn for one of Autopilot's own PRs that
+// conflicts with main, and reports whether it did (ADR-0016). A PR is
+// Autopilot's when it belongs to a Ticket Autopilot ran a skill on, in a
+// Feature in Now; Deps.Conflict checks the PR's branch and Session, and
+// reads the PR again, since the board fh has may be older than the
+// Agent's last push. A PR someone opened by hand always waits for the
+// user's click.
+//
+// A rebase turn takes a turn like any step, so it starts only when the
+// Project isn't held, and holds it until it ends. A turn that ends with
+// the PR still conflicting is a failed try. After MaxConflictFixes of
+// them the PR waits at the Stop point ReasonConflicts, where the Inbox
+// item offers Ask the Agent to fix. Once the PR no longer conflicts its
+// tries are forgotten, and review puts it back at its Stop point at
+// Review: gone says that this happened for some PR.
+func (r *Runner) fixConflicts(p Project, features []tracker.Feature) (sent, gone bool) {
+	if r.d.Conflict == nil || r.d.FixConflict == nil || !r.workedOnTickets(p.Path) {
+		return false, false
+	}
+	for _, f := range features {
+		if f.Roadmap != tracker.RoadmapNow {
+			continue
+		}
+		for _, t := range f.Tickets {
+			if t.Closed || !r.ticketAtRest(p.Path, f.ID, t.Number) {
+				continue
+			}
+			for _, pr := range t.PRs {
+				tries := r.conflictTries(p.Path, f.ID, t.Number, pr.Number)
+				// A PR with tries is read even when the board says it is
+				// fine: that is how its tries end.
+				if tries == 0 && (pr.State != tracker.PROpen || pr.Merge != tracker.MergeDirty) {
+					continue
+				}
+				state, err := r.d.Conflict(p.Path, f.ID, t.Number, pr.Number)
+				if err != nil {
+					r.d.Log.Error("autopilot conflict read failed", "project", p.Path, "feature", f.ID, "ticket", t.Number, "pr", pr.Number, "err", err)
+					continue
+				}
+				step := Step{Project: p.Path, Feature: f.ID, Ticket: t.Number, Skill: SkillConflictFix}
+				switch {
+				case state == ConflictGone:
+					r.setConflictTries(step, pr.Number, 0)
+					gone = gone || tries > 0
+				case state != ConflictStays:
+				case tries >= MaxConflictFixes:
+					// After the user's Ask the Agent to fix, the Stop point
+					// is back once that turn's verdict is in: until then
+					// the Ticket's latest verdict is an older turn's.
+					if !r.askedFix(step) {
+						r.recordUnlessRepeated(Event{Step: step, Kind: KindStop, Reason: ReasonConflicts, PR: pr.Number})
+					}
+				default:
+					step.Round = r.conflictRounds(step) + 1
+					id, err := r.d.FixConflict(p.Path, f.ID, t.Number, pr.Number)
+					if err != nil {
+						// The next look tries again.
+						r.d.Log.Error("autopilot conflict fix failed", "project", p.Path, "feature", f.ID, "ticket", t.Number, "pr", pr.Number, "err", err)
+						r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Error: err.Error(), PR: pr.Number})
+						continue
+					}
+					r.setConflictTries(step, pr.Number, tries+1)
+					r.record(step, id)
+					return true, gone
+				}
+			}
+		}
+	}
+	return false, gone
+}
+
+// askedFix reports whether the latest event of step's Ticket is the
+// user's Ask the Agent to fix.
+func (r *Runner) askedFix(step Step) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := len(r.rec.History) - 1; i >= 0; i-- {
+		if e := r.rec.History[i]; !e.AsideFromSteps() && e.Project == step.Project && e.Feature == step.Feature && e.Ticket == step.Ticket {
+			return e.Kind == KindUser && e.Answer == AnswerAskFix
+		}
+	}
+	return false
+}
+
+// conflictTries is how many rebase turns Autopilot sent for PR pr's
+// conflict.
+func (r *Runner) conflictTries(project, feature, ticket string, pr int) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.rec.Conflicts {
+		if c.Project == project && c.Feature == feature && c.Ticket == ticket && c.PR == pr {
+			return c.Tries
+		}
+	}
+	return 0
+}
+
+// conflicting reports whether a PR of the Ticket has tries: Autopilot
+// asked for a rebase and hasn't read the PR as free of conflicts since.
+func (r *Runner) conflicting(project, feature, ticket string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.ContainsFunc(r.rec.Conflicts, func(c ConflictTries) bool {
+		return c.Project == project && c.Feature == feature && c.Ticket == ticket
+	})
+}
+
+// ConflictStop reports whether the Ticket waits at the Stop point
+// ReasonConflicts, and returns that Stop point.
+func (r *Runner) ConflictStop(project, feature, ticket string) (Event, bool) {
+	e, waits := r.Waiting(project, feature, ticket)
+	return e, waits && e.Reason == ReasonConflicts
+}
+
+// setConflictTries sets the tries of PR pr of step's Ticket; 0 forgets
+// them.
+func (r *Runner) setConflictTries(step Step, pr, tries int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := slices.IndexFunc(r.rec.Conflicts, func(c ConflictTries) bool {
+		return c.Project == step.Project && c.Feature == step.Feature && c.Ticket == step.Ticket && c.PR == pr
+	})
+	switch {
+	case i < 0 && tries == 0:
+		return
+	case tries == 0:
+		r.rec.Conflicts = slices.Delete(r.rec.Conflicts, i, i+1)
+	case i < 0:
+		r.rec.Conflicts = append(r.rec.Conflicts, ConflictTries{Project: step.Project, Feature: step.Feature, Ticket: step.Ticket, PR: pr, Tries: tries})
+	default:
+		r.rec.Conflicts[i].Tries = tries
+	}
+	r.save()
+}
+
+// conflictRounds counts the rebase turns Autopilot ever sent for step's
+// Ticket.
+func (r *Runner) conflictRounds(step Step) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, a := range r.rec.Actions {
+		if a.Project == step.Project && a.Feature == step.Feature && a.Ticket == step.Ticket && a.Skill == SkillConflictFix {
+			n++
+		}
+	}
+	return n
 }
 
 // updateBranches runs Update branch on Autopilot's own PRs that are only

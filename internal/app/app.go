@@ -353,7 +353,13 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	autopilotUpdate := func(project, feature, ticket string, pr int) (bool, error) {
 		return merges.updateOwn(context.Background(), sessions.List(), project, feature, ticket, pr)
 	}
-	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick, autopilotUpdate); err != nil {
+	autopilotConflict := func(project, feature, ticket string, pr int) (autopilot.ConflictState, error) {
+		return merges.conflictOwn(context.Background(), sessions.List(), project, feature, ticket, pr)
+	}
+	autopilotFix := func(project, _, _ string, pr int) (string, error) {
+		return merges.fixOwn(context.Background(), project, pr)
+	}
+	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick, autopilotUpdate, autopilotConflict, autopilotFix); err != nil {
 		return fail(fmt.Errorf("read autopilot from state.json: %w", err))
 	}
 	registerAutopilotRoutes(srv, reg, agents, pilot, inst.goBackground)

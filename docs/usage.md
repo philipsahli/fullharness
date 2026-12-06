@@ -403,6 +403,13 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - While the Agent works, the item is gone and the Ticket row says **Agent fixing**.
   - When the turn ends, fh reads the PR again. If it still conflicts, the item and the button are back.
   - After a restart of fh, the item shows again, also for a PR you asked about before.
+  - For a PR from one of its own Sessions, Autopilot sends that turn by itself, in a Feature in Now.
+    - It does so after the Ticket's review, when no turn of the Ticket runs.
+    - A turn that ends with the PR still conflicting is a failed try.
+    - After 2 failed tries Autopilot stops: the Feature waits at **Conflicts with main**, and the item shows only then.
+    - **Ask the Agent to fix** there is your turn. If the PR still conflicts after it, the item is back.
+    - Once the PR no longer conflicts, it is back at Merge PR #N. A later conflict gets 2 new tries.
+    - Autopilot sends no such turn for a PR you opened by hand.
 - A Spec to close: the Inbox shows **Close Spec #N**. Autopilot never closes one.
   - Every open Spec whose Tickets are all closed gets the item, in every Project, also with Autopilot off.
   - A Spec with an open Ticket or with no Tickets gets none.

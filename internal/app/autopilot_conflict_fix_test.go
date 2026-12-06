@@ -1,0 +1,227 @@
+package app_test
+
+import (
+	"net/http"
+	"reflect"
+	"testing"
+	"time"
+)
+
+// Autopilot asks its own Session to fix conflicts, twice (#296, ADR-0016):
+// for its own PR that conflicts with main, Autopilot sends the rebase turn
+// by itself and records it. A turn that ends with the PR still conflicting
+// is a failed try. After two, the PR waits at a Stop point and the
+// Conflicts with main item shows. A PR opened by hand gets no turn.
+
+// ownedConflict is what ownConflict set up.
+type ownedConflict struct {
+	f       *fh
+	c       *http.Client
+	repo    string
+	g       ghFake
+	session string // Autopilot's Session for Ticket #11
+	// onBranch puts a PR on the branch of that Session.
+	onBranch func(map[string]any) map[string]any
+	// openRebase ends the rebase turns, which wait for it.
+	openRebase func()
+}
+
+// ownConflict runs Autopilot on nowIssues until the implement turn of
+// Ticket #11 has opened PR #5, which conflicts with main. Every turn ends
+// done. A rebase turn runs until openRebase.
+func ownConflict(t *testing.T) ownedConflict {
+	t.Helper()
+	g := newFakeGh(t, nowIssues, nil, true)
+	g.setPRView(5, []string{"internal/app/app.go"}, "")
+	// The implement turn holds until the PR is set, as when the skill opens it.
+	gate, openGate := turnGate(t)
+	rebaseGate, openRebase := turnGate(t)
+	f := startAutopilotFh(t, script{
+		"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Opened PR #5."}},
+		"prompts": map[string]any{rebasePrompt: []any{map[string]any{"waitFile": rebaseGate}, map[string]any{"say": "Rebased."}}},
+	}, "done")
+	c := f.authorisedClient()
+	repo := githubRepo(t)
+	f.addProject(c, repo)
+	f.setAutopilot(c, repo, true)
+	s := f.waitAutopilotSessions(c, 1)[0]
+	onBranch := func(p map[string]any) map[string]any {
+		p["headRefName"] = s["title"]
+		return p
+	}
+	g.setPRs([]map[string]any{onBranch(conflictPR())})
+	openGate()
+	return ownedConflict{f: f, c: c, repo: repo, g: g, session: s["id"].(string), onBranch: onBranch, openRebase: openRebase}
+}
+
+// rebaseTurns counts the rebase turns Session id got.
+func (f *fh) rebaseTurns(c *http.Client, id string) int {
+	f.t.Helper()
+	n := 0
+	for _, text := range userTexts(f.transcript(c, id)) {
+		if text == rebasePrompt {
+			n++
+		}
+	}
+	return n
+}
+
+// waitStatus waits until Feature 10's Autopilot status is kind with reason.
+func (f *fh) waitStatus(c *http.Client, kind, reason string) {
+	f.t.Helper()
+	var st map[string]any
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if st = statusIn(f.t, f.state(c), "autopilot", "10"); st["kind"] == kind && st["reason"] == reason {
+			return
+		}
+	}
+	f.t.Fatalf("Autopilot status %v, want %s at %s", st, kind, reason)
+}
+
+func TestAutopilotAsksItsSessionTwiceToFixAConflictThenStops(t *testing.T) {
+	t.Parallel()
+	o := ownConflict(t)
+	f, c, repo, g := o.f, o.c, o.repo, o.g
+	o.openRebase() // both rebase turns end at once, with the PR still conflicting
+
+	// implement, review and its merge Stop point, two rebase turns, then
+	// the Stop point.
+	keys := []string{"kind", "ticket", "skill", "round", "verdict", "reason", "pr"}
+	want := []map[string]any{
+		{"kind": "skill", "ticket": "11", "skill": "fix-conflicts", "round": float64(1)},
+		{"kind": "classified", "ticket": "11", "skill": "fix-conflicts", "round": float64(1), "verdict": "done"},
+		{"kind": "skill", "ticket": "11", "skill": "fix-conflicts", "round": float64(2)},
+		{"kind": "classified", "ticket": "11", "skill": "fix-conflicts", "round": float64(2), "verdict": "done"},
+		{"kind": "stop", "ticket": "11", "skill": "fix-conflicts", "reason": "conflicts", "pr": float64(5)},
+	}
+	check := func(when string, got []map[string]any) {
+		t.Helper()
+		if len(got) != 10 || !reflect.DeepEqual(got[5:], want) {
+			t.Fatalf("events %s\n%v\nwant them to end\n%v", when, got, want)
+		}
+	}
+	check("after two tries", eventsOf(t, f.waitEvents(c, repo, "10", 10), "10", keys...))
+	if n := f.rebaseTurns(c, o.session); n != 2 {
+		t.Errorf("%d rebase turns in the PR's Session, want 2", n)
+	}
+	if n := len(f.autopilotSessions(c)); n != 1 {
+		t.Errorf("%d Autopilot Sessions, want the Ticket's one", n)
+	}
+	if got := g.branchUpdates() + g.merges(); got != "" {
+		t.Errorf("gh ran %q: Autopilot neither updates nor merges a conflicting PR", got)
+	}
+
+	// The Feature waits at the Stop point, and the item shows the button.
+	f.waitStatus(c, "waiting", "conflicts")
+	it := f.waitConflictItems(c, 5)[5]
+	if it["tried"] != true || it["autopilot"] != true || it["session"] != o.session {
+		t.Errorf("item %v, want Autopilot's PR after its tries, with its Session", it)
+	}
+
+	// The Stop point and the tries survive a restart: no third turn.
+	f.stop()
+	f = startFhWith(t, f.opts)
+	c = f.authorisedClient()
+	check("after a restart", eventsOf(t, f.autopilotFeatures(c, repo), "10", keys...))
+	f.waitTurnEnded(c, f.afterALook(c, repo, g, 1, ticket12))
+	for _, feat := range f.autopilotFeatures(c, repo) {
+		for _, e := range objects(t, feat, "events") {
+			if e["skill"] == "fix-conflicts" && e["round"] == float64(3) {
+				t.Errorf("the history has %v, want no third rebase turn", e)
+			}
+		}
+	}
+}
+
+func TestARebaseTurnThatFixesTheConflictPutsThePRBackAtMerge(t *testing.T) {
+	t.Parallel()
+	o := ownConflict(t)
+	f, c, repo, g := o.f, o.c, o.repo, o.g
+
+	// The first rebase turn runs: the PR has no item, its row says so.
+	f.waitFixing(c, 5)
+	f.waitConflictItems(c)
+	// The Agent pushes the rebase, then its turn ends.
+	g.setPRs([]map[string]any{o.onBranch(mergeablePR())})
+	o.openRebase()
+
+	f.waitStatus(c, "waiting", "merge")
+	if n := f.rebaseTurns(c, o.session); n != 1 {
+		t.Errorf("%d rebase turns, want 1: the first one fixed it", n)
+	}
+	f.waitPRItems(c, 5)
+	f.waitConflictItems(c)
+
+	// The PR conflicts again later: that conflict gets its own two tries.
+	g.setPRs([]map[string]any{o.onBranch(conflictPR())})
+	f.afterALook(c, repo, g, 2, ticket12)
+	for deadline := time.Now().Add(waitBudget); f.rebaseTurns(c, o.session) < 3; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d rebase turns, want 3: two more for the new conflict", f.rebaseTurns(c, o.session))
+		}
+	}
+}
+
+func TestAutopilotSendsNoRebaseTurnForAPROpenedByHand(t *testing.T) {
+	t.Parallel()
+	// PR #5 of #11 was opened by hand and conflicts: Autopilot ran nothing
+	// on #11.
+	g := newFakeGh(t, nowIssues, []map[string]any{conflictPR()}, true)
+	f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "done")
+	c := f.authorisedClient()
+	repo := githubRepo(t)
+	f.addProject(c, repo)
+	f.setAutopilot(c, repo, true)
+
+	// It waits for the user's click from the start.
+	if it := f.waitConflictItems(c, 5)[5]; it["tried"] != nil || it["autopilot"] != nil {
+		t.Errorf("item %v, want a PR opened by hand, no tries", it)
+	}
+	// Two looks: the one that starts #13 comes after the one that started
+	// #12 is over.
+	f.waitTurnEnded(c, f.afterALook(c, repo, g, 1, ticket12))
+	f.waitTurnEnded(c, f.afterALook(c, repo, g, 2, ticket12, ticket13))
+
+	for _, s := range f.autopilotSessions(c) {
+		if n := f.rebaseTurns(c, s["id"].(string)); n != 0 {
+			t.Errorf("Session %v got %d rebase turns, want none", s["title"], n)
+		}
+	}
+	for _, feat := range f.autopilotFeatures(c, repo) {
+		for _, e := range objects(t, feat, "events") {
+			if e["skill"] == "fix-conflicts" {
+				t.Errorf("the history has %v, want no rebase turn", e)
+			}
+		}
+	}
+	f.waitConflictItems(c, 5)
+}
+
+func TestAskTheAgentToFixAtAutopilotsStopPointIsTheUsersAnswer(t *testing.T) {
+	t.Parallel()
+	o := ownConflict(t)
+	f, c, repo := o.f, o.c, o.repo
+	o.openRebase()
+	f.waitStatus(c, "waiting", "conflicts")
+	f.waitConflictItems(c, 5)
+
+	if status, body := f.askFix(c, repo, 5); status != http.StatusAccepted || body["session"] != o.session {
+		t.Fatalf("ask: status %d (%v), want 202 for Autopilot's Session", status, body)
+	}
+	// The click is recorded as the user's. Its turn ends with the PR still
+	// conflicting, so the PR is back at the Stop point once that turn's
+	// verdict is in, with no new try of Autopilot's.
+	events := eventsOf(t, f.waitEvents(c, repo, "10", 13), "10", "kind", "answer", "reason", "verdict", "round")
+	want := []map[string]any{
+		{"kind": "user", "answer": "ask-fix"},
+		{"kind": "classified", "verdict": "done", "round": float64(2)},
+		{"kind": "stop", "reason": "conflicts"},
+	}
+	if got := tail(events, 3); !reflect.DeepEqual(got, want) {
+		t.Errorf("events end\n%v\nwant\n%v", got, want)
+	}
+	if n := f.rebaseTurns(c, o.session); n != 3 {
+		t.Errorf("%d rebase turns, want 3: Autopilot's two and the user's", n)
+	}
+	f.waitStatus(c, "waiting", "conflicts")
+}
