@@ -16,7 +16,7 @@ import { stateNames } from "./Chips";
 import { byListOrder, type AutopilotStatus, type Project, type SessionSummary } from "./events";
 import { AutopilotBadge, AutopilotLive, goToSwitch, OutsideNow, showsBadge } from "./Autopilot";
 import { FeatureFlow } from "./Flow";
-import { PRPart } from "./PR";
+import { PRPart, useFixing } from "./PR";
 import { MergeButton } from "./Merge";
 import {
   CloseSpecButton,
@@ -240,6 +240,7 @@ function FeatureDetail({
   // Bring the picked Ticket's row into view once, when it first shows;
   // the board's later reads leave the scroll alone.
   const tickets = useRef<HTMLUListElement>(null);
+  const fixing = useFixing();
   const hasFocusRow = feature.tickets.some((t) => t.number === focusTicket);
   useEffect(() => {
     if (hasFocusRow) {
@@ -475,7 +476,9 @@ function FeatureDetail({
               <span className="prs">
                 {t.prs.length === 0
                   ? "No PR yet"
-                  : t.prs.map((p) => <PRPart key={p.number} pr={p} />)}
+                  : t.prs.map((p) => (
+                      <PRPart key={p.number} pr={p} fixing={fixing(project, p.number)} />
+                    ))}
               </span>
               {/* Merge for the Ticket's Open PR, the newest one (#290). */}
               {open && (
