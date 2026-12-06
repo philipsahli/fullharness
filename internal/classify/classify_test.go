@@ -558,6 +558,55 @@ func TestTheTotalsCountTurnEndCallsOnly(t *testing.T) {
 	}
 }
 
+// fitsWhy is fits with a reason after the verdict.
+var fitsWhy = classify.Kind{
+	Name:        "fits-why",
+	Instruction: "Does the message fit the topic? Answer in or out, then a dash and why.",
+	Verdicts:    []classify.Verdict{"in", "out"},
+	Reason:      true,
+}
+
+func TestAKindWithAReasonReadsTheVerdictAndTheReason(t *testing.T) {
+	cases := []struct {
+		answer string
+		want   classify.Verdict
+		reason string
+	}{
+		{"out - asks about the billing page", "out", "asks about the billing page"},
+		{"In: a fix of the form", "in", "a fix of the form"},
+		{"in — the same Ticket.", "in", "the same Ticket."},
+		{"OUT. Another topic\nand a second line", "out", "Another topic"},
+		{" in\n", "in", ""},
+		{"inside the scope", classify.Unsure, ""},
+		{"maybe - can't tell", classify.Unsure, ""},
+	}
+	for _, tc := range cases {
+		c, _ := newClassifier(t, &fakeProvider{name: "fake", text: tc.answer})
+		r, err := c.Ask(context.Background(), fitsWhy, "s1", "Fix the typo.")
+		if r.Verdict != tc.want || r.Reason != tc.reason {
+			t.Errorf("answer %q: verdict %q, reason %q; want %q, %q", tc.answer, r.Verdict, r.Reason, tc.want, tc.reason)
+		}
+		if (tc.want == classify.Unsure) != errors.Is(err, classify.ErrAnswer) {
+			t.Errorf("answer %q: error %v", tc.answer, err)
+		}
+	}
+	// A kind that takes unsure as an answer: a garbled answer is still
+	// ErrAnswer, an unsure one is not.
+	maybe := classify.Kind{Name: "maybe", Verdicts: []classify.Verdict{"in", "out", classify.Unsure}, Reason: true}
+	for answer, wantErr := range map[string]bool{"unsure - can't tell": false, "perhaps": true} {
+		c, _ := newClassifier(t, &fakeProvider{name: "fake", text: answer})
+		r, err := c.Ask(context.Background(), maybe, "s1", "Fix the typo.")
+		if r.Verdict != classify.Unsure || errors.Is(err, classify.ErrAnswer) != wantErr {
+			t.Errorf("answer %q: verdict %q, error %v; want unsure, ErrAnswer %v", answer, r.Verdict, err, wantErr)
+		}
+	}
+	// A kind without a reason still takes one word only.
+	c, _ := newClassifier(t, &fakeProvider{name: "fake", text: "out - another topic"})
+	if r, _ := c.Ask(context.Background(), fits, "s1", "Fix the typo."); r.Verdict != classify.Unsure {
+		t.Errorf("verdict %q for a reason the kind takes none of, want unsure", r.Verdict)
+	}
+}
+
 func TestARecordWithoutAKindIsATurnEndRecord(t *testing.T) {
 	dir := t.TempDir()
 	// A line as fh wrote it before records named their kind.

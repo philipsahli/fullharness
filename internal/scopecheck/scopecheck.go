@@ -1,0 +1,171 @@
+// Package scopecheck is the Scope check of Spec #510: before fh sends a
+// message the user typed, it asks whether the message belongs to the
+// Session's scope. Rules decide first; otherwise the [classifier] command of
+// ADR-0010 answers, as its own kind of call. A check that fails never holds
+// a message back: only a definite "out" does.
+package scopecheck
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/philipsahli/fullharness/internal/classify"
+)
+
+// Timeout bounds one check. The user waits for it before the message goes
+// out, so it is far shorter than the turn-end classify.Timeout; a check
+// that runs out of time counts as in.
+const Timeout = 15 * time.Second
+
+// The verdicts of a check.
+const (
+	In     classify.Verdict = "in"     // the message belongs to the scope
+	Out    classify.Verdict = "out"    // the message is work on another topic
+	Unsure classify.Verdict = "unsure" // the classifier can't tell
+)
+
+// Instruction is what the classifier is asked. Replies and short follow-ups
+// are named because they have no topic of their own: read without the
+// Agent's last message they would look off-topic.
+const Instruction = `You check whether a user's new message to a coding agent belongs to the work of the agent's session. You get the session's scope, the agent's last message if there is one, and the user's new message.
+Answer on one line: one word, then " - " and a reason of at most 12 words.
+in - the message is about the work the scope names: that work, its tests, docs, fixes, review findings, rework, or another part of the same feature; or it answers the agent's last message, or is a short follow-up to it ("yes", "do that", "go on").
+out - the message asks for work on a topic the scope does not cover.
+unsure - you can't tell.`
+
+// Kind is the Scope check's kind of classifier call. Its records sit in
+// classifier.jsonl under its name, apart from the turn-end totals.
+var Kind = classify.Kind{
+	Name:        "scope",
+	Instruction: Instruction,
+	Verdicts:    []classify.Verdict{In, Out, Unsure},
+	Timeout:     Timeout,
+	Reason:      true,
+}
+
+// Caps of the parts of one call, in bytes. Together they stay under
+// classify.MaxMessage, which would otherwise cut the scope off the front.
+const (
+	maxScope   = 2 << 10
+	maxLast    = 2 << 10
+	maxMessage = 3 << 10
+)
+
+// Input is one message the user typed.
+type Input struct {
+	Session string // the Session the message is for, for the record
+	// Scope is what the Session is for: the Purpose line, or a Feature's
+	// Spec title and its Tickets' titles.
+	Scope   string
+	Message string
+	// LastAgentMessage is the Agent's last message, if any. It is context
+	// only: it lets a reply or "yes, do that" read as in.
+	LastAgentMessage string
+}
+
+// Result is a checked message.
+type Result struct {
+	Verdict classify.Verdict
+	// Reason is one line: the classifier's reason, or why the check did not
+	// decide.
+	Reason string
+	// By is "rule:<name>" or the classifier's name.
+	By string
+	// ID names the recorded classifier call; empty when no call was made.
+	ID string
+	// Err says why the classifier did not decide: it failed, ran out of
+	// time, or answered none of the three verdicts. The verdict is then in.
+	Err error
+}
+
+// Send reports whether the message goes out: everything but out does.
+func (r Result) Send() bool { return r.Verdict != Out }
+
+// Checker runs the Scope check.
+type Checker struct {
+	classifier *classify.Classifier
+	kind       classify.Kind
+}
+
+// New returns a Checker that asks c. A nil c is no [classifier] in the
+// config: every message is in and no call is made.
+func New(c *classify.Classifier) *Checker {
+	return &Checker{classifier: c, kind: Kind}
+}
+
+// WithTimeout returns a copy of ch whose calls have d to answer. The replay
+// uses it to measure calls that Timeout would cut short.
+func (ch *Checker) WithTimeout(d time.Duration) *Checker {
+	out := *ch
+	out.kind.Timeout = d
+	return &out
+}
+
+// slashCommand is a message that starts with /name, where the name has no
+// second slash: "/code-review" is one, "/etc/hosts is wrong" is not.
+var slashCommand = regexp.MustCompile(`^/[A-Za-z][\w:.-]*(\s|$)`)
+
+// Check decides whether in.Message belongs to in.Scope. It never fails: a
+// classifier that fails, runs out of time or answers something else is in.
+func (ch *Checker) Check(ctx context.Context, in Input) Result {
+	msg := strings.TrimSpace(in.Message)
+	switch {
+	case slashCommand.MatchString(msg):
+		return Result{Verdict: In, Reason: "a slash command", By: "rule:slash-command"}
+	case msg == "":
+		return Result{Verdict: In, Reason: "an empty message", By: "rule:empty"}
+	case strings.TrimSpace(in.Scope) == "":
+		return Result{Verdict: In, Reason: "the Session has no scope", By: "rule:no-scope"}
+	case ch.classifier == nil:
+		return Result{Verdict: In, Reason: "no classifier configured", By: "rule:no-classifier"}
+	}
+	r, err := ch.classifier.Ask(ctx, ch.kind, in.Session, prompt(in))
+	if err != nil {
+		return Result{Verdict: In, Reason: "the check failed: " + firstLine(err.Error()), By: r.By, ID: r.ID, Err: err}
+	}
+	return Result{Verdict: r.Verdict, Reason: r.Reason, By: r.By, ID: r.ID}
+}
+
+// prompt is what the classifier reads on stdin.
+func prompt(in Input) string {
+	last := strings.TrimSpace(in.LastAgentMessage)
+	if last == "" {
+		last = "(none)"
+	}
+	return fmt.Sprintf("Scope:\n%s\n\nThe agent's last message:\n%s\n\nThe user's new message:\n%s\n",
+		head(strings.TrimSpace(in.Scope), maxScope),
+		// A question or a result is at the end of a message.
+		tail(last, maxLast),
+		head(strings.TrimSpace(in.Message), maxMessage))
+}
+
+func head(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	// Cut before the rune that straddles n.
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + " …"
+}
+
+func tail(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	s = s[len(s)-n:]
+	for len(s) > 0 && !utf8.RuneStart(s[0]) {
+		s = s[1:]
+	}
+	return "… " + s
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return line
+}

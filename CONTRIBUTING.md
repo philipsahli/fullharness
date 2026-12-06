@@ -22,6 +22,7 @@ You need Go 1.27.2 or later, and Node 22.12 or later with npm.
 | `make e2e-visual` | Takes twenty-seven screenshots each in light and dark (among them the rail grouped by Feature and Loose, the rail with Agent worktrees under a Session, the Software factory board with Autopilot badges in two states, the Switcher with results by number and with a closed item, the Roadmap, the Inbox with Approve spec, the Inbox with Screenshot review, the Feature page with its flow graph, the Ticket row and the Inbox with Update branch, and the Merge dialog) and compares them with your last baselines. Mac only; CI never runs it. |
 | `make e2e-visual-update` | Takes new baselines in `web/e2e/__visual__/`, which git ignores. |
 | `make smoke` | Runs the release smoke test against the real Claude Code, Copilot CLI and OpenCode. It needs all three installed and logged in, and spends real tokens, so CI never runs it. See [Releasing](docs/releasing.md). |
+| `make scope-replay` | Runs the Scope check's replay set, `internal/scopecheck/replayset.jsonl`, against the classifier your `config.toml` sets (the default `claude -p` with Haiku when it has no `[classifier]`). It prints agreement, median and 95th-percentile latency, cost per check, and each message the check got wrong. It spends real tokens, so `make check` and CI never run it. `go run ./scripts/scopereplay --dir <folder>` reads another fh folder. |
 
 The lint tool versions are pinned in `tools/go.mod` (Go) and `web/package.json` (UI). `cd web && npm run format` fixes Prettier findings.
 

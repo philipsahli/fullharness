@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -68,6 +69,9 @@ type Result struct {
 	// ID names the recorded Provider call, for Override; empty when a rule
 	// decided.
 	ID string
+	// Reason is the Provider's reason, for a Kind that asks for one; it may
+	// be empty.
+	Reason string
 }
 
 // StopPoint reports whether Autopilot waits for the user here: everything
@@ -103,6 +107,10 @@ type Kind struct {
 	Verdicts []Verdict
 	// Timeout bounds one call; zero means Timeout.
 	Timeout time.Duration
+	// Reason: the answer is the verdict, then a reason on the same line, as
+	// in "out - asks about the billing page". Without it the answer is one
+	// word and nothing more.
+	Reason bool
 }
 
 // TurnEnd is the call Classify makes when no rule decides (ADR-0010). A
@@ -157,7 +165,9 @@ func (c *Classifier) Classify(ctx context.Context, in Input) Result {
 // Ask makes one call of kind k about message and records it under k.Name.
 // The verdict is one of k.Verdicts and the error nil, or the verdict is
 // Unsure and the error says why: the Provider failed or ran out of time,
-// its answer was none of k.Verdicts (ErrAnswer), or ctx ended. session is
+// its answer was none of k.Verdicts (ErrAnswer, also when Unsure is one of
+// them, so a caller tells a garbled answer from an unsure one), or ctx
+// ended. session is
 // the Session the message is from, for the record; it may be empty.
 func (c *Classifier) Ask(ctx context.Context, k Kind, session, message string) (Result, error) {
 	message = tail(message, MaxMessage)
@@ -175,6 +185,7 @@ func (c *Classifier) Ask(ctx context.Context, k Kind, session, message string) (
 		// and the record is left alone (#68).
 		return Result{Verdict: Unsure, By: c.provider.Name()}, parent.Err()
 	}
+	verdict, reason, answered := k.parse(a.Text)
 	call := call{
 		ID:           newID(),
 		Kind:         k.Name,
@@ -183,7 +194,7 @@ func (c *Classifier) Ask(ctx context.Context, k Kind, session, message string) (
 		Provider:     c.provider.Name(),
 		Message:      message,
 		Answer:       a.Text,
-		Verdict:      k.parse(a.Text),
+		Verdict:      verdict,
 		LatencyMS:    time.Since(start).Milliseconds(),
 		InputTokens:  a.InputTokens,
 		OutputTokens: a.OutputTokens,
@@ -191,8 +202,8 @@ func (c *Classifier) Ask(ctx context.Context, k Kind, session, message string) (
 	}
 	switch {
 	case err != nil:
-		call.Verdict, call.Error = Unsure, err.Error()
-	case call.Verdict == Unsure && !slices.Contains(k.Verdicts, Unsure):
+		call.Verdict, call.Error, reason = Unsure, err.Error(), ""
+	case !answered:
 		err = fmt.Errorf("%s: %w", k.Name, ErrAnswer)
 	}
 	if call.LatencyMS == 0 {
@@ -202,7 +213,7 @@ func (c *Classifier) Ask(ctx context.Context, k Kind, session, message string) (
 	if err := c.set.addCall(call); err != nil {
 		c.log.Error("record classifier call failed", "err", err)
 	}
-	return Result{Verdict: call.Verdict, By: call.Provider, ID: call.ID}, err
+	return Result{Verdict: call.Verdict, By: call.Provider, ID: call.ID, Reason: reason}, err
 }
 
 // decideByRule returns the verdict and the rule's name, or "" when no rule
@@ -238,12 +249,30 @@ func tail(s string, max int) string {
 
 // parse reads a provider's answer: one of the kind's verdicts, any case,
 // with surrounding space and a full stop allowed; anything else is Unsure.
-func (k Kind) parse(text string) Verdict {
-	v := Verdict(strings.ToLower(strings.TrimSuffix(strings.TrimSpace(text), ".")))
-	if slices.Contains(k.Verdicts, v) {
-		return v
+// For a kind with a Reason, the verdict is the answer's first word and the
+// reason the rest of its first line, after a dash, colon or full stop.
+// ok is false when the answer is none of the verdicts, also for a kind that
+// takes Unsure as one.
+func (k Kind) parse(text string) (v Verdict, reason string, ok bool) {
+	text = strings.TrimSpace(text)
+	if !k.Reason {
+		v := Verdict(strings.ToLower(strings.TrimSuffix(text, ".")))
+		if slices.Contains(k.Verdicts, v) {
+			return v, "", true
+		}
+		return Unsure, "", false
 	}
-	return Unsure
+	first, _, _ := strings.Cut(text, "\n")
+	end := strings.IndexFunc(first, func(r rune) bool { return !unicode.IsLetter(r) })
+	if end < 0 {
+		end = len(first)
+	}
+	v = Verdict(strings.ToLower(first[:end]))
+	if !slices.Contains(k.Verdicts, v) {
+		return Unsure, "", false
+	}
+	reason = strings.TrimLeft(first[end:], " \t.,:;-–—")
+	return v, strings.TrimSpace(reason), true
 }
 
 // valid reports whether v is one of the four turn-end answers; Unsure is
@@ -345,7 +374,7 @@ func (c *Classifier) Replay(ctx context.Context, p Provider) (Replay, error) {
 		got := Unsure
 		callCtx, cancel := context.WithTimeout(ctx, TurnEnd.Timeout)
 		if a, err := p.Classify(callCtx, TurnEnd.Instruction, rec.Message); err == nil {
-			got = TurnEnd.parse(a.Text)
+			got, _, _ = TurnEnd.parse(a.Text)
 		}
 		cancel()
 		rep.Cases = append(rep.Cases, ReplayCase{ID: rec.ID, Message: rec.Message, Want: want, Got: got})

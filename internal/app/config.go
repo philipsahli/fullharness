@@ -39,6 +39,20 @@ type config struct {
 type classifierConfig struct {
 	Name    string   `toml:"name"`
 	Command []string `toml:"command"`
+	// set: config.toml has a [classifier] table. The Scope check runs only
+	// then (#572); the turn-end classifier falls back to the default.
+	set bool
+}
+
+// ClassifierProvider returns the classifier Provider config.toml in dir
+// sets, and whether it has a [classifier] table at all. The Scope check's
+// replay (scripts/scopereplay) uses it.
+func ClassifierProvider(dir string) (classify.Provider, bool, error) {
+	c, err := loadConfig(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	return c.Classifier.provider(), c.Classifier.set, nil
 }
 
 // provider returns the configured Provider.
@@ -67,12 +81,14 @@ func DefaultDir() (string, error) {
 func loadConfig(dir string) (config, error) {
 	var c config
 	path := filepath.Join(dir, configFileName)
-	if _, err := toml.DecodeFile(path, &c); err != nil {
+	md, err := toml.DecodeFile(path, &c)
+	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return config{}, nil
 		}
 		return config{}, fmt.Errorf("read %s: %w", path, err)
 	}
+	c.Classifier.set = md.IsDefined("classifier")
 	if rest, ok := strings.CutPrefix(c.ScanFolder, "~/"); ok {
 		home, err := os.UserHomeDir()
 		if err != nil {

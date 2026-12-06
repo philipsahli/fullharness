@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/philipsahli/fullharness/internal/app"
+	"github.com/philipsahli/fullharness/internal/classify"
 )
 
 func freePort(t *testing.T) int {
@@ -32,6 +33,30 @@ func TestPortComesFromConfigFile(t *testing.T) {
 
 	if got := f.launchURL().Port(); got != strconv.Itoa(port) {
 		t.Fatalf("listening on port %s, want %d from config.toml", got, port)
+	}
+}
+
+// The Scope check (#572) runs only with a [classifier] in the config; the
+// turn-end classifier falls back to the default command without one.
+func TestClassifierProviderSaysWhetherTheConfigSetsOne(t *testing.T) {
+	t.Parallel()
+	empty := t.TempDir()
+	p, set, err := app.ClassifierProvider(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set || p.Name() != classify.DefaultName {
+		t.Errorf("no config: provider %q, set %v; want the default and not set", p.Name(), set)
+	}
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "[classifier]\nname = \"claude sonnet\"\ncommand = [\"claude\", \"-p\", \"--model\", \"claude-sonnet-5-5\"]\n")
+	p, set, err = app.ClassifierProvider(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !set || p.Name() != "claude sonnet" {
+		t.Errorf("with [classifier]: provider %q, set %v; want claude sonnet and set", p.Name(), set)
 	}
 }
 
