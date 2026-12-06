@@ -137,6 +137,7 @@ The header also shows the Session's **Purpose**, one line that says what the Ses
 - fh derives the line with the [classifier](#turn-end-classifier) command. The first turn does not wait for it: the line shows a few seconds after the Session starts.
 - fh derives a line only when `config.toml` has a `[classifier]` table. Without one, the Session has no Purpose until you type one.
 - A derived line is at most 80 characters. fh cuts a longer answer.
+- A slash command, such as `/compact`, is not the first message: fh derives the line from the first message that is no slash command.
 - When the classifier command fails or takes more than 30 seconds, the Session has no Purpose.
 - The order of sources is: your edit, the Ticket's or the Feature's title, the Idea's name, the derived line. **Do it here** on a refused message widens the Purpose (see [Scope check](#scope-check)). A Session with a Ticket, a Spec or an Idea gets no derived line.
 - Click the Purpose to edit it, then **Save** or press Enter. Escape or **Cancel** leaves it as it was.

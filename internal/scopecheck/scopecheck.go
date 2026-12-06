@@ -137,12 +137,18 @@ func (ch *Checker) Clicked(id string, b Button) error {
 // second slash: "/code-review" is one, "/etc/hosts is wrong" is not.
 var slashCommand = regexp.MustCompile(`^/[A-Za-z][\w:.-]*(\s|$)`)
 
+// IsSlashCommand reports whether msg, after leading space, is a slash
+// command. A Purpose is not derived from one either (#573).
+func IsSlashCommand(msg string) bool {
+	return slashCommand.MatchString(strings.TrimSpace(msg))
+}
+
 // Check decides whether in.Message belongs to in.Scope. It never fails: a
 // classifier that fails, runs out of time or answers something else is in.
 func (ch *Checker) Check(ctx context.Context, in Input) Result {
 	msg := strings.TrimSpace(in.Message)
 	switch {
-	case slashCommand.MatchString(msg):
+	case IsSlashCommand(msg):
 		return Result{Verdict: In, Reason: "a slash command", By: "rule:slash-command"}
 	case msg == "":
 		return Result{Verdict: In, Reason: "an empty message", By: "rule:empty"}

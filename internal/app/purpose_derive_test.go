@@ -218,6 +218,32 @@ func TestWithoutAClassifierTableNoPurposeIsDerived(t *testing.T) {
 	}
 }
 
+// A slash command says nothing about what the Session is for: the Purpose
+// comes from the first message that is no slash command.
+func TestASlashCommandDoesNotBecomeThePurpose(t *testing.T) {
+	t.Parallel()
+	f, calls := startFhDeriving(t, script{}, purposeAnswer("Fix the login bug"))
+	c, tab, id, _ := newSessionIn(t, f, "/compact")
+
+	waitEnded(t, tab, id)
+	if status, body := f.prompt(c, id, "/review"); status != http.StatusAccepted {
+		t.Fatalf("prompt: status %d (%v)", status, body)
+	}
+	waitTurn(t, tab, id)
+	if status, body := f.prompt(c, id, "the login page throws on submit, fix it"); status != http.StatusAccepted {
+		t.Fatalf("prompt: status %d (%v)", status, body)
+	}
+	waitPurpose(t, tab, id, "Fix the login bug")
+	f.stop() // waits for any call's goroutine
+
+	if n := countLines(t, calls); n != 1 {
+		t.Errorf("%d calls derived a Purpose, want 1: the slash commands make none", n)
+	}
+	if rec := purposeCalls(t, f.opts.Dir)[0]; rec["message"] != "the login page throws on submit, fix it" {
+		t.Errorf("record %v, want the first message that is no slash command", rec)
+	}
+}
+
 func TestADerivedPurposeIsOneLineAndCut(t *testing.T) {
 	t.Parallel()
 	answer := `\n  Rename   the config file and move every reader of it to the new name so nothing breaks anywhere\nSecond line`

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/philipsahli/fullharness/internal/classify"
+	"github.com/philipsahli/fullharness/internal/scopecheck"
 	"github.com/philipsahli/fullharness/internal/session"
 )
 
@@ -124,9 +125,11 @@ type purposes struct {
 
 // sent tells p that the user sent text to Session sum. Only the first
 // message of a Session with no Purpose and no Ticket, Spec or Idea starts a
-// call: any of those gives the Session its Purpose instead.
+// call: any of those gives the Session its Purpose instead. A slash command
+// says nothing about the work and does not count as the first message.
 func (p *purposes) sent(sum session.Summary, text string) {
-	if p.classifier == nil || strings.TrimSpace(text) == "" || sum.Link != nil || sum.Idea != "" || sum.PurposeSource != "" {
+	if p.classifier == nil || strings.TrimSpace(text) == "" || scopecheck.IsSlashCommand(text) ||
+		sum.Link != nil || sum.Idea != "" || sum.PurposeSource != "" {
 		return
 	}
 	p.mu.Lock()
