@@ -350,6 +350,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		start:    &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Purpose: boards.startPurpose, Log: log},
 		updating: upd.upgrading,
 		purposes: &purposes{classifier: classifier, sessions: sessions, background: inst.goBackground, log: log},
+		scopes:   &scopes{checker: scopeChecker(cfg, classifier), sessions: sessions, log: log},
 		boards:   boards,
 		log:      log,
 	}

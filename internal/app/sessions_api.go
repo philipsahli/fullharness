@@ -30,6 +30,9 @@ type sessionDeps struct {
 	// purposes derives a Purpose from the first message the user sends a
 	// Session through these routes; Autopilot's prompts don't come here.
 	purposes *purposes
+	// scopes checks a message typed into the composer before it goes out
+	// (scope.go); like purposes, only these routes use it.
+	scopes *scopes
 	// boards reads a Project's board for Attach, which takes only a Feature
 	// the board has.
 	boards *boards
@@ -144,11 +147,43 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 			return
 		}
 		id := r.PathValue("id")
-		err := d.sessions.Prompt(id, req.Text)
-		if err == nil {
+		refused, err := d.scopes.send(r.Context(), id, req.Text)
+		switch {
+		case err != nil:
+			writeSessionError(w, err)
+		case refused != nil:
+			// Not sent: the Session holds it as its refused message.
+			server.WriteJSON(w, http.StatusOK, map[string]any{"refused": refused})
+		default:
 			d.purposes.sentTo(id, req.Text)
+			w.WriteHeader(http.StatusAccepted)
 		}
-		accepted(w, err)
+	})
+
+	// A button on the refused message (#574), one of RefusedAction:
+	// "dismiss" returns its text for the composer; "do-it-here" answers 202.
+	srv.Handle("POST /api/sessions/{id}/refused", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     string        `json:"id"`
+			Action RefusedAction `json:"action"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeSessionError(w, errRefusedAction)
+			return
+		}
+		if req.Action == RefusedDoItHere && d.updating() {
+			server.WriteError(w, http.StatusConflict, errUpdating.Error())
+			return
+		}
+		text, err := d.scopes.act(r.PathValue("id"), req.ID, req.Action)
+		switch {
+		case err != nil:
+			writeSessionError(w, err)
+		case req.Action == RefusedDismiss:
+			server.WriteJSON(w, http.StatusOK, map[string]string{"text": text})
+		default:
+			w.WriteHeader(http.StatusAccepted)
+		}
 	})
 
 	// The user's edit of the Purpose in the Session header (Spec #510). An
@@ -366,7 +401,8 @@ func writeSessionError(w http.ResponseWriter, err error) {
 	var refused *worktree.RefusedError
 	switch {
 	case errors.As(err, &startRefused), errors.As(err, &refused), errors.Is(err, session.ErrChoice),
-		errors.Is(err, session.ErrNotOffered), errors.Is(err, session.ErrQueuedVerb), errors.Is(err, session.ErrPurposeLong):
+		errors.Is(err, session.ErrNotOffered), errors.Is(err, session.ErrQueuedVerb), errors.Is(err, session.ErrPurposeLong),
+		errors.Is(err, errRefusedAction):
 		server.WriteError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, session.ErrNotFound), errors.Is(err, session.ErrNoRequest), errors.Is(err, session.ErrNoItem):
 		server.WriteError(w, http.StatusNotFound, err.Error())
@@ -375,7 +411,7 @@ func writeSessionError(w http.ResponseWriter, err error) {
 		errors.Is(err, session.ErrNotExited), errors.Is(err, session.ErrRemoving), errors.Is(err, session.ErrFolderGone),
 		errors.Is(err, session.ErrNotIdea), errors.Is(err, session.ErrIdeaLinked),
 		errors.Is(err, session.ErrHasFeature), errors.Is(err, session.ErrIsIdea),
-		errors.Is(err, session.ErrNotAttached), errors.Is(err, session.ErrStartedFrom):
+		errors.Is(err, session.ErrNotAttached), errors.Is(err, session.ErrStartedFrom), errors.Is(err, session.ErrNoRefused):
 		server.WriteError(w, http.StatusConflict, err.Error())
 	default:
 		server.WriteError(w, http.StatusInternalServerError, err.Error())

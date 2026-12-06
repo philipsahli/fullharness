@@ -151,6 +151,9 @@ type Summary struct {
 	// was cancelled or failed, or the Agent exited. It goes back into the
 	// composer so it is never lost.
 	Unsent string `json:"unsent,omitempty"`
+	// Refused is the message the Scope check held back (refused.go); nil
+	// when there is none.
+	Refused *Refused `json:"refused,omitempty"`
 }
 
 // Usage is how much of the context window a Session uses and, when the

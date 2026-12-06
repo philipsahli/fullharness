@@ -668,3 +668,31 @@ func TestAnEmptyAnswerToAKindWithoutVerdictsIsAnError(t *testing.T) {
 		t.Errorf("result %+v, error %v; want unsure with no text and ErrAnswer", r, err)
 	}
 }
+
+func TestAButtonIsRecordedAgainstAnyKindsCallButNoUnknownOne(t *testing.T) {
+	c, dir := newClassifier(t, &fakeProvider{name: "fake", text: "out"})
+	r, err := c.Ask(context.Background(), fits, "s1", "Also rename the config file.")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := c.Button(r.ID, "dismiss"); err != nil {
+		t.Fatalf("button on the call: %v", err)
+	}
+	if err := c.Button("nosuch", "dismiss"); !errors.Is(err, classify.ErrNoCall) {
+		t.Errorf("button on no call: %v, want ErrNoCall", err)
+	}
+	// The call's record stays as written; the button is a line after it.
+	data, err := os.ReadFile(filepath.Join(dir, "classifier.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var last struct{ Kind, Of, Button string }
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 2 || last.Kind != "button" || last.Of != r.ID || last.Button != "dismiss" {
+		t.Errorf("record file %q, want the call and one button line for it", lines)
+	}
+}

@@ -30,6 +30,10 @@ type config struct {
 	// UpdateCheck = false stops fh from asking GitHub for newer releases, so
 	// it shows no Update notice (#390). Unset means it asks.
 	UpdateCheck *bool `toml:"update_check"`
+	// ScopeCheck = true checks each message the user types into a Session
+	// with a Purpose before fh sends it, with the classifier command
+	// (#574, ADR 0027). Unset or false checks nothing.
+	ScopeCheck bool `toml:"scope_check"`
 }
 
 // classifierConfig is [classifier]. Command runs with the Agent's last

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -35,6 +36,10 @@ type call struct {
 	OutputTokens int       `json:"outputTokens,omitempty"`
 	CostUSD      float64   `json:"costUsd,omitempty"`
 	Override     Verdict   `json:"-"`
+	// Button is what the user did with the call's result, from a later
+	// button line: for a Scope check that held a message back, the button
+	// they clicked on the refused message (#574).
+	Button string `json:"-"`
 }
 
 // want is the right verdict as far as fh knows: the user's override, else
@@ -52,16 +57,19 @@ type lineKind string
 const (
 	callLine     lineKind = "call"
 	overrideLine lineKind = "override"
+	buttonLine   lineKind = "button"
 )
 
-// line is one line of the log: a call, or an override of an earlier one.
-// Appending an override, not rewriting the call, keeps the file
-// append-only.
+// line is one line of the log: a call, or an override of an earlier one,
+// or the button the user clicked on an earlier one's result. Appending
+// these, not rewriting the call, keeps the file append-only.
 type line struct {
 	Kind      lineKind  `json:"kind"`
 	Call      *call     `json:"call,omitempty"`
 	Overrides string    `json:"overrides,omitempty"` // the call's ID, for an override
 	Override  Verdict   `json:"override,omitempty"`
+	Of        string    `json:"of,omitempty"` // the call's ID, for a button
+	Button    string    `json:"button,omitempty"`
 	At        time.Time `json:"at,omitzero"`
 }
 
@@ -95,6 +103,17 @@ func (l *replaySet) addOverride(id string, v Verdict) error {
 		return ErrNoCall
 	}
 	return l.append(line{Kind: overrideLine, Overrides: id, Override: v, At: time.Now().UTC()})
+}
+
+func (l *replaySet) addButton(id, button string) error {
+	calls, err := l.read()
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(calls, func(c call) bool { return c.ID == id }) {
+		return ErrNoCall
+	}
+	return l.append(line{Kind: buttonLine, Of: id, Button: button, At: time.Now().UTC()})
 }
 
 func (l *replaySet) append(ln line) error {
@@ -168,6 +187,10 @@ func (l *replaySet) read() ([]call, error) {
 		case overrideLine:
 			if i, ok := index[ln.Overrides]; ok {
 				calls[i].Override = ln.Override
+			}
+		case buttonLine:
+			if i, ok := index[ln.Of]; ok {
+				calls[i].Button = ln.Button
 			}
 		}
 	}

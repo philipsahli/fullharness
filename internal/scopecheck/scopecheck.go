@@ -109,6 +109,24 @@ func (ch *Checker) WithTimeout(d time.Duration) *Checker {
 	return &out
 }
 
+// Button is what the user clicked on a refused message (#574). Its record
+// goes against the check that refused the message.
+type Button string
+
+const (
+	DoItHere Button = "do-it-here" // the message was sent as typed
+	Dismiss  Button = "dismiss"    // the text went back to the composer
+)
+
+// Clicked records that the user clicked b on the message that check id
+// refused. Without a classifier no check was recorded, so nothing is.
+func (ch *Checker) Clicked(id string, b Button) error {
+	if ch.classifier == nil || id == "" {
+		return nil
+	}
+	return ch.classifier.Button(id, string(b))
+}
+
 // slashCommand is a message that starts with /name, where the name has no
 // second slash: "/code-review" is one, "/etc/hosts is wrong" is not.
 var slashCommand = regexp.MustCompile(`^/[A-Za-z][\w:.-]*(\s|$)`)

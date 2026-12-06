@@ -308,6 +308,13 @@ func (c *Classifier) Override(id string, v Verdict) error {
 	return c.set.addOverride(id, v)
 }
 
+// Button records the button the user clicked on the result of call id, of
+// any kind: for a Scope check, what they did with the message it held back
+// (#574). The ID of no recorded call is ErrNoCall.
+func (c *Classifier) Button(id, button string) error {
+	return c.set.addButton(id, button)
+}
+
 // Stats sums up the recorded calls.
 type Stats struct {
 	Calls         int     `json:"calls"`
