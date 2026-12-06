@@ -127,6 +127,12 @@ export class Fh {
     return path.join(this.dir, "scope-calls");
   }
 
+  // releaseScopeChecks lets the fake classifier answer the Scope checks of
+  // "[slow]" messages, which wait until then.
+  releaseScopeChecks(): void {
+    writeFileSync(`${this.scopeCallsFile}-gate`, "");
+  }
+
   // scopeCalls is how many Scope checks the fake classifier answered.
   scopeCalls(): number {
     try {
@@ -285,12 +291,14 @@ function installAgentGuard(bin: string, searchPath: string): void {
 // page" added, or "Fix the billing page" when there was none. Every other
 // call, such as the one that derives a Purpose (#573), fails, so no
 // Purpose or rail title becomes an answer. Each Scope check appends a line
-// to the file scopeCalls.
+// to the file scopeCalls. The check of a message that holds "[slow]"
+// answers only once the file scopeCalls-gate exists (releaseScopeChecks).
 function fakeClassifier(verdict: string, scopeCalls?: string): string {
   const scopeArm = scopeCalls
     ? `  *"belongs to the work"*)
     echo x >>${JSON.stringify(scopeCalls)}
     msg=$(printf '%s\\n' "$input" | sed -n '/^The user.s new message:$/,$p')
+    case "$msg" in *"[slow]"*) while [ ! -e ${JSON.stringify(scopeCalls + "-gate")} ]; do sleep 0.05; done ;; esac
     scope=$(printf '%s\\n' "$input" | sed -n '/^Scope:$/,/^The agent.s last message:$/p')
     case "$msg" in
       *"[out]"*) case "$scope" in

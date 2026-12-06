@@ -606,6 +606,7 @@ command = ["claude", "-p", "--model", "claude-haiku-5-5", "--output-format", "js
 - The Agent's last message is the last text it wrote in its last turn, without tool output, cut to its last 2 KB. A reply to a question in it is in, also a reply of one word such as "yes" or "the second one". A message that ignores the question and asks for other work is still checked against the scope.
 - Before the Agent's first message, and after a restart of fh when the reopened Agent did not replay the conversation, the check runs without the Agent's last message.
 - While it runs, **Send** shows **Sending…**. A check takes a few seconds, at most 30.
+- You can type on while it runs. Once the message is sent, only its text leaves the composer; what you typed after it stays.
 - A message typed while a turn runs is checked when you click **Queue**, not when the turn ends.
 - Not checked: a slash command, a Session's first prompt, a skill button's prompt, Autopilot's prompts, and any message to a Session with no Purpose.
 - If the check is unsure, fails or takes more than 30 seconds, your message goes out as usual, with no notice.

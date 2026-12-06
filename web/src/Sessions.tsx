@@ -657,14 +657,16 @@ export function Conversation(props: {
 
   // With scope_check on, fh checks the message before it answers (#574),
   // which takes seconds: the button spins meanwhile. A message it holds
-  // back leaves the composer too; it shows as the refused message.
+  // back leaves the composer too; it shows as the refused message. Only
+  // the sent text leaves: what was typed during the check stays.
   const send = async (e: FormEvent) => {
     e.preventDefault();
+    const sent = text;
     const r = await run(`send ${session.id}`, () =>
-      command(`/api/sessions/${session.id}/prompt`, { text }),
+      command(`/api/sessions/${session.id}/prompt`, { text: sent }),
     );
     if (!r) return;
-    if (r.ok) setText("");
+    if (r.ok) setText((t) => withoutSent(t, sent));
     setError(r.ok ? "" : r.error);
   };
   // Dismiss on the refused message puts its text back after what the
@@ -1044,6 +1046,14 @@ function RefusedMessage(props: {
 // as fh joins a Queued message.
 function joinMessages(held: string, more: string): string {
   return held.trim() ? `${held}\n\n${more}` : more;
+}
+
+// withoutSent is what the composer keeps once sent went out: the Scope
+// check takes seconds, and the composer stays editable meanwhile. Text
+// typed after sent stays; text that no longer starts with sent was
+// rewritten and stays whole.
+function withoutSent(held: string, sent: string): string {
+  return held.startsWith(sent) ? held.slice(sent.length).trimStart() : held;
 }
 
 // slashMatches lists the commands for a composer holding "/" and a partial

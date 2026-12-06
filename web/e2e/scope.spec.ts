@@ -227,6 +227,29 @@ test("with context, the new Session's first prompt begins with the old Session's
   }
 });
 
+test("text typed while the check runs stays in the composer once the message is sent", async ({
+  page,
+}) => {
+  const fh = await Fh.start({ agentScript: { default: [{ say: "ok" }] }, scopeCheck: true });
+  try {
+    const conversation = await sessionWithPurpose(page, fh);
+    const message = conversation.getByRole("textbox", { name: "Message" });
+
+    await message.fill("[slow] tidy the intro");
+    await conversation.getByRole("button", { name: "Send" }).click();
+    await expect(conversation.getByRole("button", { name: "Sending…" })).toBeVisible();
+    // The user goes on typing after what was sent.
+    await message.press("End");
+    await message.pressSequentially(" then the outro");
+    fh.releaseScopeChecks();
+
+    await expect(conversation.locator(".msg.user")).toHaveText(["[slow] tidy the intro"]);
+    await expect(message).toHaveValue("then the outro");
+  } finally {
+    await fh.dispose();
+  }
+});
+
 test("a message inside the Purpose and a slash command are sent; only the first is checked", async ({
   page,
 }) => {
