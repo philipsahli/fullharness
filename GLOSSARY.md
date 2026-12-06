@@ -159,7 +159,7 @@ The user sending a message in a Session Autopilot started, or pushing a commit t
 _Avoid_: intervention, override, manual mode
 
 **Autopilot history**:
-What Autopilot did for one Feature, in order: each skill it started, each Rework round, how each turn ended, each Stop point it reached, each skill that failed to start. It is kept across restarts.
+What Autopilot did for one Feature, in order: each skill it started, each Rework round, how each turn ended, each Stop point it reached, each skill that failed to start, each Update branch it ran on one of its own PRs. An Update branch is no step: a Stop point recorded before it still waits. It is kept across restarts.
 _Avoid_: log (fh.log is fh's own log), audit trail, timeline
 
 **Autopilot status**:
