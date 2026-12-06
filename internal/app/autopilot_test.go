@@ -53,7 +53,10 @@ func autopilotOptions(t *testing.T, dir string, s script, body string) app.Optio
 		t.Fatal(err)
 	}
 	classifier := filepath.Join(dir, "fake-classifier")
-	writeFile(t, classifier, "#!/bin/sh\ncat >/dev/null\n"+body+"\n")
+	// Only a turn-end call runs body: another kind of call, such as the one
+	// that derives a Purpose (#573), fails, so it never takes a verdict
+	// meant for a turn end.
+	writeFile(t, classifier, "#!/bin/sh\ncat >/dev/null\ncase \"$*\" in\n  *\"end of its turn\"*) ;;\n  *) exit 1 ;;\nesac\n"+body+"\n")
 	if err := os.Chmod(classifier, 0o755); err != nil {
 		t.Fatal(err)
 	}

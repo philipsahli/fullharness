@@ -27,6 +27,9 @@ type sessionDeps struct {
 	// then takes no new Session and no new message, and Autopilot starts
 	// no turn, because the restart would cut them.
 	updating func() bool
+	// purposes derives a Purpose from the first message the user sends a
+	// Session through these routes; Autopilot's prompts don't come here.
+	purposes *purposes
 	// boards reads a Project's board for Attach, which takes only a Feature
 	// the board has.
 	boards *boards
@@ -104,6 +107,7 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 			writeSessionError(w, err)
 			return
 		}
+		d.purposes.sent(sum, req.Prompt)
 		server.WriteJSON(w, http.StatusCreated, sum)
 	})
 
@@ -139,7 +143,12 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 			server.WriteError(w, http.StatusConflict, errUpdating.Error())
 			return
 		}
-		accepted(w, d.sessions.Prompt(r.PathValue("id"), req.Text))
+		id := r.PathValue("id")
+		err := d.sessions.Prompt(id, req.Text)
+		if err == nil {
+			d.purposes.sentTo(id, req.Text)
+		}
+		accepted(w, err)
 	})
 
 	// The user's edit of the Purpose in the Session header (Spec #510). An

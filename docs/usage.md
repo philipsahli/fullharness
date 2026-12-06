@@ -131,8 +131,13 @@ The header also shows the Session's **Purpose**, one line that says what the Ses
 | from a Ticket | "Ticket #N: " and the Ticket's title |
 | from a Spec, without a Ticket | the Feature's title |
 | with **Grill new idea** | the Idea's name |
-| with **+ New Session** | none yet |
+| with **+ New Session** and a prompt | one line fh derives from the prompt |
+| with **+ New Session** and no prompt | one line fh derives from the first message you send |
 
+- fh derives the line with the [classifier](#turn-end-classifier) command. The first turn does not wait for it: the line shows a few seconds after the Session starts.
+- A derived line is at most 80 characters. fh cuts a longer answer.
+- When the classifier command fails or takes more than 30 seconds, the Session has no Purpose.
+- The order of sources is: your edit, the Ticket's or the Feature's title, the Idea's name, the derived line. A Session with a Ticket, a Spec or an Idea gets no derived line.
 - Click the Purpose to edit it, then **Save** or press Enter. Escape or **Cancel** leaves it as it was.
 - A Session without a Purpose shows "None yet. Add one…". Click it to type one.
 - Your text shows at once in every open tab, and fh keeps it across restarts.
@@ -570,7 +575,9 @@ name = "claude sonnet"                         # how the measurements record it
 command = ["claude", "-p", "--model", "claude-sonnet-5-5", "--output-format", "json", "--tools", ""]
 ```
 
-fh records each call in `classifier.jsonl` next to `state.json`: its kind (`turn-end`), the message, the verdict, the latency and the cost. A record without a kind, written by an older fh, is a `turn-end` record. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals of the `turn-end` calls. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
+The same command derives a new Session's [Purpose](#sessions) from its first message, with its own question.
+
+fh records each call in `classifier.jsonl` next to `state.json`: its kind (`turn-end`, or `purpose` for a derived Purpose), the message, the verdict, the latency and the cost. A record without a kind, written by an older fh, is a `turn-end` record. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals of the `turn-end` calls. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
 
 ```json
 { "provider": "claude -p claude-haiku-5-5", "calls": 12, "overrides": 1, "meanLatencyMs": 2100, "costUsd": 0.0014 }

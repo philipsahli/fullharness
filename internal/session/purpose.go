@@ -18,6 +18,9 @@ const (
 	PurposeFeature = "feature"
 	// PurposeIdea: the name of the Idea a Grill new idea Session is for.
 	PurposeIdea = "idea"
+	// PurposeDerived: one line the classifier command derived from the
+	// first message the user sent (#573). Every other source replaces it.
+	PurposeDerived = "derived"
 )
 
 // MaxPurpose is how many characters a Purpose the user types may have: it
@@ -50,6 +53,27 @@ func (m *Manager) SetPurpose(id, text string) error {
 			sum.Purpose, sum.PurposeSource = "", ""
 		}
 	})
+	m.persist()
+	return nil
+}
+
+// DerivedPurpose sets Session id's Purpose to text, with PurposeDerived,
+// unless it has a Purpose already: the derived line arrives seconds after
+// the Session started, and a Purpose the user typed or one from the Issue
+// tracker in the meantime ranks above it.
+func (m *Manager) DerivedPurpose(id, text string) error {
+	s, err := m.find(id)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.sum.PurposeSource != "" || text == "" {
+		s.mu.Unlock()
+		return nil
+	}
+	s.sum.Purpose, s.sum.PurposeSource = text, PurposeDerived
+	s.mu.Unlock()
+	s.publish()
 	m.persist()
 	return nil
 }

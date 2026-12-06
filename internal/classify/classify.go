@@ -72,6 +72,9 @@ type Result struct {
 	// Reason is the Provider's reason, for a Kind that asks for one; it may
 	// be empty.
 	Reason string
+	// Text is the answer of a kind without Verdicts, without surrounding
+	// space; empty for every other call.
+	Text string
 }
 
 // StopPoint reports whether Autopilot waits for the user here: everything
@@ -103,7 +106,9 @@ type Kind struct {
 	Name        string
 	Instruction string
 	// Verdicts are the answers the kind takes, in lower case. Any other
-	// answer is ErrAnswer.
+	// answer is ErrAnswer. A kind without Verdicts asks for text, such as a
+	// Session's Purpose (#573): any answer but an empty one goes back in
+	// Result.Text, with an empty Verdict.
 	Verdicts []Verdict
 	// Timeout bounds one call; zero means Timeout.
 	Timeout time.Duration
@@ -213,7 +218,11 @@ func (c *Classifier) Ask(ctx context.Context, k Kind, session, message string) (
 	if err := c.set.addCall(call); err != nil {
 		c.log.Error("record classifier call failed", "err", err)
 	}
-	return Result{Verdict: call.Verdict, By: call.Provider, ID: call.ID, Reason: reason}, err
+	r := Result{Verdict: call.Verdict, By: call.Provider, ID: call.ID, Reason: reason}
+	if len(k.Verdicts) == 0 && err == nil {
+		r.Text = strings.TrimSpace(a.Text)
+	}
+	return r, err
 }
 
 // decideByRule returns the verdict and the rule's name, or "" when no rule
@@ -249,12 +258,19 @@ func tail(s string, max int) string {
 
 // parse reads a provider's answer: one of the kind's verdicts, any case,
 // with surrounding space and a full stop allowed; anything else is Unsure.
-// For a kind with a Reason, the verdict is the answer's first word and the
-// reason the rest of its first line, after a dash, colon or full stop.
-// ok is false when the answer is none of the verdicts, also for a kind that
-// takes Unsure as one.
+// For a kind without verdicts, any text is the empty Verdict and no text is
+// Unsure. For a kind with a Reason, the verdict is the answer's first word
+// and the reason the rest of its first line, after a dash, colon or full
+// stop. ok is false when the answer is none of the verdicts, also for a kind
+// that takes Unsure as one.
 func (k Kind) parse(text string) (v Verdict, reason string, ok bool) {
 	text = strings.TrimSpace(text)
+	if len(k.Verdicts) == 0 {
+		if text == "" {
+			return Unsure, "", false
+		}
+		return "", "", true
+	}
 	if !k.Reason {
 		v := Verdict(strings.ToLower(strings.TrimSuffix(text, ".")))
 		if slices.Contains(k.Verdicts, v) {

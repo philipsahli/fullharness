@@ -84,16 +84,6 @@ func TestAGrillNewIdeaSessionHasTheIdeasNameAsItsPurpose(t *testing.T) {
 	}
 }
 
-func TestASessionStartedWithOnlyAPromptHasNoPurpose(t *testing.T) {
-	t.Parallel()
-	f := startFhWithAgent(t, script{})
-	c, _, id, _ := newSessionIn(t, f, "tidy the README")
-
-	if text, source := purposeOf(t, f, c, id); text != nil || source != nil {
-		t.Errorf("purpose, source = %v, %v; want none: nothing derives it from the prompt yet (#573)", text, source)
-	}
-}
-
 func TestAnEditedPurposeShowsInEveryTabAsOneLine(t *testing.T) {
 	t.Parallel()
 	f := startFhWithAgent(t, script{})

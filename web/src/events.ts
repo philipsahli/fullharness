@@ -68,8 +68,9 @@ export type SessionSummary = {
   state: SessionState;
   title: string;
   purpose?: string; // one line that says what the Session is for (#510); none yet when missing
-  // Where the Purpose comes from; "user" is the user's edit in the header.
-  purposeSource?: "user" | "ticket" | "feature" | "idea";
+  // Where the Purpose comes from; "user" is the user's edit in the header,
+  // "derived" the line fh derived from the first message (#573).
+  purposeSource?: "user" | "ticket" | "feature" | "idea" | "derived";
   autoApprove: boolean; // started in the Agent's auto mode
   waiting?: "permission" | "turn"; // why a Waiting Session waits
   since: string; // when the state last changed; orders the list

@@ -44,7 +44,7 @@ export class Fh {
   // answers with those PRs (as `gh pr list --json` gives them); any other gh
   // command fails. verdict sets a fake turn-end classifier that answers
   // it for every turn (asking, done, stuck), so Autopilot never calls the
-  // real Claude Code. autopilotHistory seeds Autopilot's history in
+  // real Claude Code; every other classifier call fails. autopilotHistory seeds Autopilot's history in
   // state.json (internal/autopilot Event, oldest first), for screens that
   // draw a history no fake turn can reach quickly, such as a failed start.
   // autopilotActions seeds the steps Autopilot took (internal/autopilot
@@ -108,7 +108,10 @@ export class Fh {
       const classifier = path.join(fh.dir, "classifier");
       writeFileSync(
         classifier,
-        `#!/bin/sh\ncat >/dev/null\necho '{"is_error":false,"result":"${verdict}","total_cost_usd":0,"usage":{}}'\n`,
+        // Only the turn-end call gets the verdict; any other call, such as
+        // the one that derives a Purpose (#573), fails, so no Session's
+        // Purpose or rail title becomes the verdict.
+        `#!/bin/sh\ncat >/dev/null\ncase "$*" in\n  *"end of its turn"*) echo '{"is_error":false,"result":"${verdict}","total_cost_usd":0,"usage":{}}' ;;\n  *) exit 1 ;;\nesac\n`,
       );
       chmodSync(classifier, 0o755);
       config += `\n[classifier]\nname = "fake"\ncommand = [${JSON.stringify(classifier)}]\n`;

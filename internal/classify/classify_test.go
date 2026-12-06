@@ -633,3 +633,38 @@ func TestARecordWithoutAKindIsATurnEndRecord(t *testing.T) {
 		t.Errorf("stats of another kind %+v, want no calls", other)
 	}
 }
+
+// line is a kind without verdicts: it asks for a line of text (#573).
+var line = classify.Kind{Name: "line", Instruction: "Say in one line what the message asks for."}
+
+func TestAKindWithoutVerdictsTakesTheAnswerAsText(t *testing.T) {
+	c, dir := newClassifier(t, &fakeProvider{name: "fake", text: "  Tidy the README\n"})
+
+	r, err := c.Ask(context.Background(), line, "s1", "please tidy the readme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Text != "Tidy the README" || r.By != "fake" || r.ID == "" {
+		t.Errorf("result %+v, want the text without surrounding space, by fake, with the record's ID", r)
+	}
+	recs := records(t, dir)
+	if len(recs) != 1 || recs[0]["kind"] != "line" || recs[0]["answer"] != "  Tidy the README\n" {
+		t.Errorf("records %v, want the 1 call under its kind with the answer as given", recs)
+	}
+	s, err := c.StatsOf(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Calls != 1 || s.Unsure != 0 || s.CostUSD != 0.0001 || s.MeanLatencyMS <= 0 {
+		t.Errorf("stats %+v, want 1 measured call that is not unsure", s)
+	}
+}
+
+func TestAnEmptyAnswerToAKindWithoutVerdictsIsAnError(t *testing.T) {
+	c, _ := newClassifier(t, &fakeProvider{name: "fake", text: " \n"})
+
+	r, err := c.Ask(context.Background(), line, "s1", "please tidy the readme")
+	if !errors.Is(err, classify.ErrAnswer) || r.Verdict != classify.Unsure || r.Text != "" {
+		t.Errorf("result %+v, error %v; want unsure with no text and ErrAnswer", r, err)
+	}
+}
