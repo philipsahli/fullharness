@@ -48,7 +48,7 @@ func setIssues(t *testing.T, issues []ghIssue) {
 // than those in skip.
 func (f *fh) waitSessionOf(c *http.Client, feature string, skip ...string) map[string]any {
 	f.t.Helper()
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 	next:
 		for _, s := range f.autopilotSessions(c) {
 			for _, id := range skip {

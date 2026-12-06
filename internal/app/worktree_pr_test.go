@@ -173,7 +173,7 @@ func TestAddingAProjectAndARefreshDoNotWaitForGh(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("gh pr list never started")
 		}
-		time.Sleep(10 * time.Millisecond) // polling the fake's call log; gh runs in its own process
+		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // polling the fake's call log; gh runs in its own process
 	}
 	if w := worktreeAt(t, added, paths["form"]); w["pr"] != nil || w["noPR"] != nil {
 		t.Errorf("form before gh answered: pr, noPR = %v, %v, want both absent", w["pr"], w["noPR"])
@@ -202,7 +202,7 @@ func TestQuittingFhCancelsARunningPRFetch(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("gh pr list never started")
 		}
-		time.Sleep(10 * time.Millisecond) // polling the fake's call log; gh runs in its own process
+		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // polling the fake's call log; gh runs in its own process
 	}
 
 	start := time.Now()
