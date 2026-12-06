@@ -83,6 +83,48 @@ func TestAttachMovesALooseSessionIntoAFeatureAndDetachMakesItLooseAgain(t *testi
 	}
 }
 
+// Spec #510: a Session with a Feature has the Feature's title as its
+// Purpose. Detach takes that back, so the Loose row is not named after a
+// Feature the Session left; a Purpose the user typed stays through both.
+func TestAttachGivesTheFeaturesTitleAsPurposeAndDetachTakesItBack(t *testing.T) {
+	t.Parallel()
+	repo := attachRepo(t, "shop")
+	f := startFhWithAgent(t, script{})
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+	tab := f.connectTab(c)
+
+	plain := f.startSession(c, map[string]any{"project": repo, "branch": "tidy", "agent": "claude"})
+	waitState(t, tab, plain, "idle")
+	typed := f.startSession(c, map[string]any{"project": repo, "branch": "notes", "agent": "claude"})
+	waitState(t, tab, typed, "idle")
+	setPurpose(t, f, c, typed, "Tidy the notes")
+
+	for _, id := range []string{plain, typed} {
+		if status, body := f.post(c, "/api/sessions/"+id+"/attach", map[string]any{"feature": "login"}); status != http.StatusNoContent {
+			t.Fatalf("attach %s: status %d (%v)", id, status, body)
+		}
+	}
+	if text, source := purposeOf(t, f, c, plain); text != "Login" || source != "feature" {
+		t.Errorf("Purpose after attach = %v (%v), want the Feature's title Login", text, source)
+	}
+	if text, _ := purposeOf(t, f, c, typed); text != "Tidy the notes" {
+		t.Errorf("typed Purpose after attach = %v, want the user's Tidy the notes", text)
+	}
+
+	for _, id := range []string{plain, typed} {
+		if status, body := f.post(c, "/api/sessions/"+id+"/detach", nil); status != http.StatusNoContent {
+			t.Fatalf("detach %s: status %d (%v)", id, status, body)
+		}
+	}
+	if text, source := purposeOf(t, f, c, plain); text != nil || source != nil {
+		t.Errorf("Purpose after detach = %v (%v), want none: the Session left the Feature", text, source)
+	}
+	if text, _ := purposeOf(t, f, c, typed); text != "Tidy the notes" {
+		t.Errorf("typed Purpose after detach = %v, want the user's Tidy the notes", text)
+	}
+}
+
 func TestOnlyASessionTheUserAttachedCanBeDetached(t *testing.T) {
 	t.Parallel()
 	repo := attachRepo(t, "shop")

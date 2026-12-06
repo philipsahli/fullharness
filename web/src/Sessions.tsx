@@ -753,7 +753,8 @@ export function Conversation(props: {
               ? ` → ${linkText(session.link)}`
               : ` · ${session.link.attached ? "attached to" : "started from"} ${linkText(session.link)}`)}
         </span>
-        <AttachFeature key={session.id} session={session} />
+        {/* Its own key: PurposeLine, a sibling, has key={session.id}. */}
+        <AttachFeature key={`attach ${session.id}`} session={session} />
         <BranchLine
           project={session.project}
           worktree={props.snapshot.projects

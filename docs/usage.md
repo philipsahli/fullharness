@@ -195,7 +195,8 @@ To put a Loose Session into a Feature, open it and attach it:
 2. Pick one. The Session moves into that Feature's group, in every open tab, and its header says "attached to" with the Spec. The Feature's page lists it too.
 
 - The Session keeps its Worktree and its branch. Attaching starts no Ticket: every Ticket of the Feature stays at its Stage.
-- **Detach** in the header makes the Session Loose again. Only a Session you attached has it.
+- An attached Session's Purpose is the Feature's title, unless you typed one.
+- **Detach** in the header makes the Session Loose again. Only a Session you attached has it. The Feature's title stops being the Purpose; a Purpose you typed stays.
 - A Session started from a Ticket or a Spec has neither button: it keeps its Feature.
 - A Grill new idea Session has neither button: link its Idea to its Spec on the board.
 - fh keeps the attachment across a restart.

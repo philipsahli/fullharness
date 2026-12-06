@@ -204,7 +204,16 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 			server.WriteError(w, http.StatusBadRequest, featureRef(req.Feature)+" is not a Feature of "+p.Name+". Pick one of the Project's Features.")
 			return
 		}
-		noContent(w, d.sessions.Attach(id, req.Feature))
+		if err := d.sessions.Attach(id, req.Feature); err != nil {
+			writeSessionError(w, err)
+			return
+		}
+		// The Feature's title is the Purpose now (Spec #510), from the board
+		// just read; a Purpose the user typed stays.
+		if text, source := linkPurpose(board, tracker.Link{Feature: req.Feature}); text != "" {
+			_ = d.sessions.PurposeFromTracker(id, text, source) // fails only for a Session closed meanwhile
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 
 	// Detach makes a Session the user attached Loose again.

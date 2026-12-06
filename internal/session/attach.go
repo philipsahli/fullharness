@@ -42,6 +42,8 @@ func (m *Manager) Attach(id, feature string) error {
 
 // Detach makes a Session the user attached Loose again. A Session started
 // from a Ticket or a Spec, and an Idea linked to its Spec, keep their link.
+// A Purpose taken from the Feature goes with the link, so the Loose row is
+// not named after a Feature the Session left; one the user typed stays.
 func (m *Manager) Detach(id string) error {
 	s, err := m.find(id)
 	if err != nil {
@@ -58,6 +60,9 @@ func (m *Manager) Detach(id string) error {
 	}
 	feature := s.sum.Link.Feature
 	s.sum.Link = nil
+	if src := s.sum.PurposeSource; src == PurposeFeature || src == PurposeTicket {
+		s.sum.Purpose, s.sum.PurposeSource = "", ""
+	}
 	s.mu.Unlock()
 	m.cfg.Log.Info("session detached", "session", id, "feature", feature)
 	m.persist()
