@@ -193,7 +193,7 @@ One of Now, Next or Later. For a Feature with a Spec it is recorded on the Spec 
 _Avoid_: bucket, column, priority, lane
 
 **Last read**:
-The board of a Project, or the Roadmap, as fullharness last got it from the Issue tracker, together with the time that answer arrived.
+The board of a Project, or the Roadmap, as fullharness last got it from the Issue tracker, together with the time that answer arrived. fullharness keeps each Project's Last read, its PR items included, on disk, so it shows at once after a page reload or a restart, with its age, while a new read runs. Nothing fullharness acts on (merge, a Stop point, Autopilot) uses a Last read from disk (ADR 0029).
 _Avoid_: stale board, cached board, snapshot (Stale is for an Assessment)
 
 **Readiness**:
