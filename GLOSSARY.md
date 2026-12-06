@@ -51,7 +51,7 @@ An Agent's call to `start_session`, waiting in the Inbox for Approve or Deny. Th
 _Avoid_: spawn request, Child approval
 
 **Loose Session**:
-A Session that belongs to no Feature, because it was started outside the Software factory. The user can attach it to a Feature or turn it into a new Idea; until then it stays Loose.
+A Session that belongs to no Feature, because it was started outside the Software factory. The user can attach it to a Feature of its Project or turn it into a new Idea; until then it stays Loose. An attached Session keeps its Worktree and branch and marks no Ticket as started. The user can detach it, and it is Loose again; a Session started from a Ticket or a Spec keeps its Feature.
 _Avoid_: orphan, ad-hoc session, scratch session
 
 **Purpose**:

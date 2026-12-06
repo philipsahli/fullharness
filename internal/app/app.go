@@ -349,6 +349,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		state:    st,
 		start:    &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Purpose: boards.startPurpose, Log: log},
 		updating: upd.upgrading,
+		boards:   boards,
 		log:      log,
 	}
 	registerSessionRoutes(srv, deps)

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { command, get } from "./api";
+import { AttachFeature } from "./Attach";
 import { BusyButton, useBusy } from "./Busy";
 import { Highlighted, languageOfPath, unfence } from "./Code";
 import { ChangeCounts, Diffs } from "./Diff";
@@ -750,8 +751,9 @@ export function Conversation(props: {
           {session.link &&
             (session.idea
               ? ` → ${linkText(session.link)}`
-              : ` · started from ${linkText(session.link)}`)}
+              : ` · ${session.link.attached ? "attached to" : "started from"} ${linkText(session.link)}`)}
         </span>
+        <AttachFeature key={session.id} session={session} />
         <BranchLine
           project={session.project}
           worktree={props.snapshot.projects

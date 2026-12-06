@@ -272,10 +272,14 @@ func Derive(features []Feature, links []Link) {
 // on the board. Ticket is empty for a Session about the whole Feature.
 // AllTickets marks Implement spec, whose Session works on every open
 // Ticket; a Feature link without it (Make tickets, Retro) marks none.
+// Attached marks a link the user set with "Attach to a Feature…" on a Loose
+// Session (#571): it names the Feature alone, so it marks no Ticket, and it
+// is the only kind of link Detach clears.
 type Link struct {
 	Feature    string `json:"feature"`
 	Ticket     string `json:"ticket,omitempty"`
 	AllTickets bool   `json:"allTickets,omitempty"`
+	Attached   bool   `json:"attached,omitempty"`
 }
 
 // maxSlug bounds the slug part of a branch fh names after a title.

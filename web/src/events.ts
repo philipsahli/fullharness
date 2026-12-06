@@ -52,7 +52,9 @@ export const DEFAULT_UI_PATHS = ["web/src/**"];
 // Link matches internal/tracker.Link: the Feature (and Ticket) a Session
 // was started from on the board.
 // allTickets marks Implement spec, whose Session takes every open Ticket.
-export type Link = { feature: string; ticket?: string; allTickets?: boolean };
+// attached: the user set the link with "Attach to a Feature…" (#571); only
+// such a link can be detached.
+export type Link = { feature: string; ticket?: string; allTickets?: boolean; attached?: boolean };
 
 // SessionSummary, Tool and Item match internal/session.
 export type SessionState = "starting" | "working" | "waiting" | "idle" | "exited";

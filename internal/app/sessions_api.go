@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strconv"
 
 	"github.com/philipsahli/fullharness/internal/project"
 	"github.com/philipsahli/fullharness/internal/server"
@@ -25,7 +27,10 @@ type sessionDeps struct {
 	// then takes no new Session and no new message, and Autopilot starts
 	// no turn, because the restart would cut them.
 	updating func() bool
-	log      *slog.Logger
+	// boards reads a Project's board for Attach, which takes only a Feature
+	// the board has.
+	boards *boards
+	log    *slog.Logger
 }
 
 // agentInfo is an Agent as the New Session and Start dialogs list it.
@@ -166,6 +171,47 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	// Attach a Loose Session to a Feature of its own Project (#571), with
+	// feature the Feature's id on the board. The Project is the Session's,
+	// so a Feature of another Project is refused like any other id the
+	// board doesn't have.
+	srv.Handle("POST /api/sessions/{id}/attach", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Feature string `json:"feature"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Feature == "" {
+			server.WriteError(w, http.StatusBadRequest, `send {"feature": "<the Feature's id on the board>"}`)
+			return
+		}
+		id := r.PathValue("id")
+		sessions := d.sessions.List()
+		i := slices.IndexFunc(sessions, func(s session.Summary) bool { return s.ID == id })
+		if i < 0 {
+			writeSessionError(w, session.ErrNotFound)
+			return
+		}
+		p, ok := d.projects.Get(sessions[i].Project)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		board, read := d.boards.read(p.Path, false)
+		if !read {
+			server.WriteError(w, http.StatusBadGateway, "fh can't read the Features of "+p.Name+": "+board.Note)
+			return
+		}
+		if !slices.ContainsFunc(board.Features, func(f tracker.Feature) bool { return f.ID == req.Feature }) {
+			server.WriteError(w, http.StatusBadRequest, featureRef(req.Feature)+" is not a Feature of "+p.Name+". Pick one of the Project's Features.")
+			return
+		}
+		noContent(w, d.sessions.Attach(id, req.Feature))
+	})
+
+	// Detach makes a Session the user attached Loose again.
+	srv.Handle("POST /api/sessions/{id}/detach", func(w http.ResponseWriter, r *http.Request) {
+		noContent(w, d.sessions.Detach(r.PathValue("id")))
+	})
+
 	// The Queued message (#93), one of session.QueuedAction: "edit" returns
 	// its text for the composer; the others answer 202 or 204.
 	srv.Handle("POST /api/sessions/{id}/queued", func(w http.ResponseWriter, r *http.Request) {
@@ -271,6 +317,15 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 	})
 }
 
+// featureRef names a Feature id in a message the way its tracker does: "#12"
+// for a GitHub Spec, the folder name for a local one.
+func featureRef(id string) string {
+	if _, err := strconv.Atoi(id); err == nil {
+		return "#" + id
+	}
+	return id
+}
+
 func accepted(w http.ResponseWriter, err error) {
 	if err != nil {
 		writeSessionError(w, err)
@@ -300,7 +355,9 @@ func writeSessionError(w http.ResponseWriter, err error) {
 	case errors.Is(err, session.ErrNoQueued), errors.Is(err, session.ErrNoTurn), errors.Is(err, session.ErrNotRunning), errors.Is(err, session.ErrWorktreeUse),
 		errors.Is(err, session.ErrAnswered), errors.Is(err, session.ErrConfirm), errors.Is(err, session.ErrNoReopen),
 		errors.Is(err, session.ErrNotExited), errors.Is(err, session.ErrRemoving), errors.Is(err, session.ErrFolderGone),
-		errors.Is(err, session.ErrNotIdea), errors.Is(err, session.ErrIdeaLinked):
+		errors.Is(err, session.ErrNotIdea), errors.Is(err, session.ErrIdeaLinked),
+		errors.Is(err, session.ErrHasFeature), errors.Is(err, session.ErrIsIdea),
+		errors.Is(err, session.ErrNotAttached), errors.Is(err, session.ErrStartedFrom):
 		server.WriteError(w, http.StatusConflict, err.Error())
 	default:
 		server.WriteError(w, http.StatusInternalServerError, err.Error())

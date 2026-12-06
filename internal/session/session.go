@@ -126,7 +126,9 @@ type Summary struct {
 	Stderr []string `json:"stderr,omitempty"`
 	// Link is the Feature (and Ticket) the Session was started from on the
 	// board; nil for a Session started from New Session. An Idea's Session
-	// gets a link to its Spec once you confirm it (LinkSpec).
+	// gets a link to its Spec once you confirm it (LinkSpec). A Loose
+	// Session gets one, marked Attached, when the user attaches it to a
+	// Feature, and loses it on Detach (attach.go).
 	Link *tracker.Link `json:"link,omitempty"`
 	// Idea is the name of the Idea a Grill new idea Session is for (#14).
 	Idea string `json:"idea,omitempty"`

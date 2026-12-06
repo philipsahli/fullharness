@@ -182,12 +182,23 @@ A turn counts as seen once its conversation is open in a visible tab. If a Sessi
 
 The Sessions list in the left rail covers all Projects. It groups the Sessions by Feature:
 
-- A Session started from a Ticket or a Spec is in its Feature's group. The header shows the Spec's number and title, such as **#12 Login**. The title shows once fh has read the Project's Issue tracker; until then the header shows the number alone (on a local markdown tracker, the Spec's folder name).
+- A Session started from a Ticket or a Spec, or attached to a Feature, is in its Feature's group. The header shows the Spec's number and title, such as **#12 Login**. The title shows once fh has read the Project's Issue tracker; until then the header shows the number alone (on a local markdown tracker, the Spec's folder name).
 - Click a Feature's header to open the Feature's page.
 - Every other Session is in the **Loose** group, a Grill new idea Session included until its Idea has a Spec.
 - A Loose Session's row shows its Purpose as its title. Without a Purpose it shows the Session's title: the branch, until the Agent names the Session.
 - Each header counts its group, such as "2 Sessions · 1 waiting".
 - A Feature without a Session has no group. Find it on the Software factory tab.
+
+To put a Loose Session into a Feature, open it and attach it:
+
+1. Click **Attach to a Feature…** in the Session header. It lists the Features of the Session's Project that have a Spec and are not Shipped.
+2. Pick one. The Session moves into that Feature's group, in every open tab, and its header says "attached to" with the Spec. The Feature's page lists it too.
+
+- The Session keeps its Worktree and its branch. Attaching starts no Ticket: every Ticket of the Feature stays at its Stage.
+- **Detach** in the header makes the Session Loose again. Only a Session you attached has it.
+- A Session started from a Ticket or a Spec has neither button: it keeps its Feature.
+- A Grill new idea Session has neither button: link its Idea to its Spec on the board.
+- fh keeps the attachment across a restart.
 
 The list puts what needs you first. Inside a group the order is:
 

@@ -5,6 +5,7 @@
        renderRail (Projects part) ...... Projects.tsx
        renderSession, renderMsgs ....... Sessions.tsx (Session view, transcript, composer)
        purposeLine, purposeOf .......... Purpose.tsx (the header's Purpose line, #510); events.ts railTitle (a Loose row's title)
+       attachCtl ....................... Attach.tsx (Attach to a Feature… and Detach in the Session header, #571)
        openNew, openStart, openTriage .. Sessions.tsx (New Session panel), Board.tsx (fills it)
        renderFactory ................... Board.tsx
        renderFeature ................... Feature.tsx (FeaturePage: its own screen, #509)
@@ -157,6 +158,9 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .main { min-width: 0; display: flex; flex-direction: column; }
 .mhead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 18px; border-bottom: 1px solid var(--line); }
 .mhead h2 { font-family: var(--f-display); font-size: 19px; letter-spacing: -.01em; }
+/* "Attach to a Feature…" and Detach in the Session header (#571): the button, or the picker with Cancel. */
+.attach { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.attach select { max-width: 36ch; }
 .crumb { color: var(--muted); font-size: 12.5px; }
 /* The Session's Purpose (#510): one line under the title; a click opens the field. Purpose.tsx, .purpose in styles.css. */
 .purpose { display: flex; gap: 8px; align-items: baseline; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; font: inherit; font-size: 13.5px; color: var(--fg); }
@@ -1661,14 +1665,23 @@ function branchLine(s) {
   const merge = tk && state === "open" && (ci === "pass" || pr.updating) ? ` ${mergeAct(s.fid, tk, pr, `Merge #${pr.n}`)}` : "";
   return `${branch} · <a class="ext" href="#">PR #${pr.n} ↗</a> ${PR_STATE[state]}${ci ? ` · checks <span class="ci ${ci}" title="checks ${ci}">${CI_MARK[ci]}</span>` : ""}${merge}`;
 }
+// Attach to a Feature… and Detach in the Session header (#571, Attach.tsx). A Loose Session gets Attach: the picker lists the Features of the Session's own Project that have a Spec and are not Shipped. Only a Session the user attached gets Detach; one started from a Ticket or a Spec keeps its Feature. Worktree and branch stay in both.
+function attachCtl(s) {
+  if (s.attached) return `<span class="attach"><button class="btn small" data-detach="${s.id}" title="Make this a Loose Session again. Its Worktree and branch stay.">Detach</button></span>`;
+  if (s.fid) return "";
+  if (ui.attach !== s.id) return `<span class="attach"><button class="btn small" data-attach="${s.id}">Attach to a Feature…</button></span>`;
+  const fs = (factory[s.project] || []).filter(f => f.ref.startsWith("Spec") && f.stage !== "Shipped");
+  return `<span class="attach">${fs.length ? `<select id="attach-pick" aria-label="Feature to attach to"><option value="" disabled selected>Pick a Feature…</option>${fs.map(f => `<option value="${f.id}">${f.ref.replace("Spec ", "")} ${esc(f.name)}</option>`).join("")}</select>` : `<span role="status">This Project has no open Feature.</span>`}<button class="btn small" data-attachcancel="1">Cancel</button></span>`;
+}
 function renderSession() {
   const s = sess(ui.current), p = proj(s.project), fx = s.fid && feat(s.fid);
-  const crumb = fx ? `<button class="btn small" data-feat="${s.fid}">${esc(fx.f.name)}</button>${s.ticket ? ` / Ticket #${s.ticket}` : ""}` : `${p.name} / Loose Session`;
+  const crumb = fx ? `<button class="btn small" data-feat="${s.fid}">${esc(fx.f.name)}</button>${s.ticket ? ` / Ticket #${s.ticket}` : s.attached ? " / attached" : ""}` : `${p.name} / Loose Session`;
   const controls = s.mode ? `<select aria-label="Mode"><option>${s.mode}</option><option>plan</option><option>auto-accept edits</option></select><select aria-label="Model"><option>${s.model}</option></select><span class="usage">${s.usage}</span>` : "";
   $("#main").innerHTML = `
     <div class="mhead">
       <div style="display:grid;gap:2px;min-width:0${ui.purposeEdit === s.id ? ";flex:1 1 100%" : ""}"><span class="crumb">${crumb}</span><h2>${esc(s.title)}</h2>${purposeLine(s)}<span class="crumb">${branchLine(s)}</span></div>
       ${agentTag(s.agent)} <span class="state ${s.state}">${STATE_LABEL[s.state]}${s.exit ? ` · ${s.exit}` : ""}</span>
+      ${attachCtl(s)}
       ${s.state !== "exited" ? `<button class="btn small" style="margin-left:auto" data-closesess="${s.id}">Close Session</button>` : ""}
     </div>
     ${controls ? `<div class="mhead" style="padding-block:6px;gap:8px">${controls}</div>` : ""}
@@ -1693,7 +1706,7 @@ function renderSession() {
       ${tk && pr && pr.n && REVIEWS[rvKey(s.project, pr.n)] ? rvCard(rvKey(s.project, pr.n), { compact: true }) : ""}</section>
     ${gone ? "" : `<section><h3>Uncommitted · ${s.git.files.length}</h3>${files}</section>`}
     ${fx ? `<section><h3>${tk ? "Ticket" : "Feature"}</h3><div class="ticketcard">${tk ? `<span class="mono">#${tk.n}</span><strong>${esc(tk.t)}</strong>` : `<strong>${esc(fx.f.name)}</strong>`}<span class="crumb">${esc(fx.f.name)} · Stage: ${tk ? tk.stage : fx.f.stage}</span><button class="btn small" data-feat="${s.fid}" style="justify-self:start">Open Feature</button></div></section>`
-      : `<section><h3>Feature</h3><p class="hint" style="margin:0 0 6px">Not part of a Feature.</p><button class="btn small" data-toast="Pick a Feature, or file this as a new Idea">Attach to a Feature…</button></section>`}
+      : `<section><h3>Feature</h3><p class="hint" style="margin:0 0 6px">Not part of a Feature.</p><button class="btn small" data-attach="${s.id}">Attach to a Feature…</button></section>`}
     <section><h3>Session</h3><dl class="kv"><dt>Agent</dt><dd>${AGENTS[s.agent].name}</dd><dt>ACP id</dt><dd class="mono">${s.acp}</dd><dt>Started</dt><dd>${s.started}</dd></dl>
       ${gone ? "" : `<p class="hint" style="margin-top:10px"><button class="btn small" data-rmwt="${s.id}" ${pr && pr.state === "merged" ? "" : "disabled"}>Remove Worktree</button></p>
       <p class="hint">Offered once the branch is merged (fh fetches first), has no uncommitted changes, and the Session is closed. One click closes the Session and removes the Worktree.</p>`}</section>`;
@@ -3671,6 +3684,9 @@ document.addEventListener("click", e => {
   if (d.allowAlways) return answer(d.allowAlways, true, true);
   if (d.deny) return answer(d.deny, false);
   if (d.diff) { ui.open[d.diff] = !ui.open[d.diff]; return render(); }
+  if (d.attach) { ui.attach = d.attach; return render(); }
+  if (d.attachcancel) { ui.attach = ""; return render(); }
+  if (d.detach) { const s = sess(d.detach), name = feat(s.fid).f.name; delete s.fid; delete s.attached; toast(`Detached from ${name} · Loose again, Worktree and branch stay`); return render(); }
   if (d.reopen) { const s = sess(d.reopen); s.state = "idle"; s.exit = null; s.msgs.push({ r: "agent", t: "Session reopened via `session/load`. History restored." }); toast("Session reopened"); return render(); }
   if (d.closesess) { const s = sess(d.closesess); if (kidsOf(s.id).length || reqsOf(s.id).length) return openCloseParent(s); return confirmModal(`Close “${esc(s.title)}”?`, `<p style="margin:0">${s.state === "exited" ? "" : `${AGENTS[s.agent].name} is stopped first. `}${s.folderGone ? `The Worktree's folder <span class="mono">${s.wt}</span> is already gone` : `The Worktree <span class="mono">${s.wt}</span> and its commits stay`}; ${AGENTS[s.agent].name} keeps its own history.</p>`, "Close Session",
       () => busyThen(document.querySelector(`[data-closesess="${s.id}"]`), "Closing…", () => { sessions = sessions.filter(x => x.id !== s.id); toast(`Closed ${s.title}`); ui.view = s.fid ? "feature" : "factory"; if (s.fid) ui.feature = s.fid; render(); }), true); }
@@ -3705,6 +3721,12 @@ document.addEventListener("click", e => {
   if (d.new) return openNew();
   if (d.toast) return toast(d.toast);
   if (b.id === "jump-btn") return openPalette();
+});
+// The pick of "Attach to a Feature…" (#571): the Session moves into the Feature's group in the rail.
+document.addEventListener("change", e => {
+  if (e.target.id !== "attach-pick") return;
+  const s = sess(ui.attach); s.fid = e.target.value; s.attached = true; ui.attach = "";
+  toast(`Attached to ${feat(s.fid).f.name} · Worktree and branch stay`); render();
 });
 document.addEventListener("submit", e => {
   // The Purpose field (#510): Save keeps the text as the user's edit; empty takes the edit back.
