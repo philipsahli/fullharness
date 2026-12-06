@@ -126,7 +126,7 @@ func TestTheSessionListPutsWhatNeedsYouFirst(t *testing.T) {
 	waitState(t, tab, working, "working")
 	waitedLong := start("wait1", "wait")
 	waitEnded(t, tab, waitedLong)
-	time.Sleep(10 * time.Millisecond) // distinct "since" times
+	time.Sleep(10 * time.Millisecond) //nolint:forbidigo // distinct "since" times
 	waitedShort := start("wait2", "wait")
 	waitEnded(t, tab, waitedShort)
 

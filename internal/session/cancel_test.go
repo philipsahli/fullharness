@@ -21,7 +21,7 @@ import (
 // test never waits the budget out; a loaded machine can't fail one by being
 // slow (#258). It is also the StartTimeout, so the product's own start
 // deadline can't fail a slow start first. Same value as the app tests'
-// waitBudget. The one fixed sleep left, in the overtaking test, is #287's.
+// waitBudget. The one fixed sleep left, in the overtaking test, is #533's.
 const waitBudget = 60 * time.Second
 
 // startHooked starts a Session of the fake Agent running script and waits
@@ -208,7 +208,7 @@ func TestACancelThatOvertakesThePromptStillEndsTheTurn(t *testing.T) {
 	session.SetBeforePromptWrite(t, func(string) {
 		cancelled <- m.Cancel(id)
 		// Give the cancel time to reach the Agent before the prompt does.
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond) //nolint:forbidigo // #533
 	})
 	if err := m.Prompt(id, "go"); err != nil {
 		t.Fatal(err)
