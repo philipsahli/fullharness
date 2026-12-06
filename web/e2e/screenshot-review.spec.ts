@@ -34,8 +34,13 @@ test("Screenshot review shows the Agent's screenshot, and Looks good moves the P
 
     await item.getByRole("button", { name: "Looks good" }).click();
 
-    await expect(item).toHaveCount(0);
+    await expect(item.locator(".resolved")).toHaveText("Looks good");
     await expect(inboxTab).toContainText("0");
+    // It stays, marked, until the user leaves the Inbox; then it is a line
+    // under Just now (#426).
+    await page.getByRole("tab", { name: "Sessions" }).click();
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+    await expect(item).toHaveCount(0);
     const row = page.getByRole("region", { name: "Inbox" }).locator(".jn");
     await expect(row).toContainText("Looks good: PR #5");
     await expect(row.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(
@@ -71,6 +76,11 @@ test("Request changes sends the note back, and the PR returns with a new screens
 
     await send.click();
 
+    await expect(item.locator(".resolved")).toHaveText("Changes requested");
+    // It stays, marked, until the user leaves the Inbox; then it is a line
+    // under Just now (#426).
+    await page.getByRole("tab", { name: "Sessions" }).click();
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
     const row = page.getByRole("region", { name: "Inbox" }).locator(".jn");
     await expect(row).toContainText("Changes requested on PR #5");
     expect(fakeGhComments(setup.PATH)).toContain("The badge covers the card's title.");

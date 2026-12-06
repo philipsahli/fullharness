@@ -83,10 +83,15 @@ test("a Feature moved into Now waits at Approve spec, and Approve starts /to-tic
     // 5. Approve writes the label and starts /to-tickets without waiting
     // for Autopilot's next look, a minute later.
     await item.getByRole("button", { name: "Approve" }).click();
-    await expect(item).toHaveCount(0);
+    await expect(item.locator(".resolved")).toHaveText("Approved");
     expect(readFileSync(path.join(repo, ".scratch/search/spec.md"), "utf8")).toContain(
       "**Status:** ready-for-agent",
     );
+    // It stays, marked, until the user leaves the Inbox; then it is a line
+    // under Just now (#426).
+    await page.getByRole("tab", { name: "Sessions" }).click();
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+    await expect(item).toHaveCount(0);
     const row = inbox.locator(".jn");
     await expect(row.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(
       "Autopilot status: Running /to-tickets",
