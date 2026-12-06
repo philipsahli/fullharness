@@ -99,8 +99,8 @@ type Checker struct {
 	kind       classify.Kind
 }
 
-// New returns a Checker that asks c. With a nil c every message is in and
-// no call is made.
+// New returns a Checker that asks c, which must not be nil. With the check
+// off fh builds no Checker at all (app.scopeChecker).
 func New(c *classify.Classifier) *Checker {
 	return &Checker{classifier: c, kind: Kind}
 }
@@ -113,8 +113,9 @@ func (ch *Checker) WithTimeout(d time.Duration) *Checker {
 	return &out
 }
 
-// Button is what the user clicked on a refused message (#574). Its record
-// goes against the check that refused the message.
+// Button is what the user clicked on a refused message (#574): the action
+// of POST /api/sessions/{id}/refused, and the record that goes against the
+// check that refused the message.
 type Button string
 
 const (
@@ -125,9 +126,9 @@ const (
 )
 
 // Clicked records that the user clicked b on the message that check id
-// refused. Without a classifier no check was recorded, so nothing is.
+// refused. A message a rule decided has no recorded check, so nothing is.
 func (ch *Checker) Clicked(id string, b Button) error {
-	if ch.classifier == nil || id == "" {
+	if id == "" {
 		return nil
 	}
 	return ch.classifier.Button(id, string(b))
@@ -154,8 +155,6 @@ func (ch *Checker) Check(ctx context.Context, in Input) Result {
 		return Result{Verdict: In, Reason: "an empty message", By: "rule:empty"}
 	case strings.TrimSpace(in.Scope) == "":
 		return Result{Verdict: In, Reason: "the Session has no scope", By: "rule:no-scope"}
-	case ch.classifier == nil:
-		return Result{Verdict: In, Reason: "no classifier configured", By: "rule:no-classifier"}
 	}
 	r, err := ch.classifier.Ask(ctx, ch.kind, in.Session, prompt(in))
 	if err != nil {

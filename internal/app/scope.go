@@ -133,35 +133,29 @@ func lastAgentMessage(items []session.Item) string {
 	return ""
 }
 
-// RefusedAction is a button on a refused message.
-type RefusedAction string
-
-const (
-	// RefusedDoItHere sends the message as typed, or queues it.
-	RefusedDoItHere RefusedAction = "do-it-here"
-	// RefusedDismiss drops the refused message; its text goes back to the
-	// composer of the tab that clicked.
-	RefusedDismiss RefusedAction = "dismiss"
-	// RefusedStartNewSession starts a Loose Session with the message as its
-	// first prompt (#576); the old Session's Agent never gets it.
-	RefusedStartNewSession RefusedAction = "start-new-session"
-)
-
 var errRefusedAction = errors.New(`send {"id": "<the refused message's id>", "action": "do-it-here" | "dismiss" | "start-new-session"}`)
 
-// act does what the user clicked on Session id's refused message refusedID
-// and records the click against the check. text is the message's text;
-// started is the new Session for Start as new Session. withContext asks the
-// old Session for a handoff note first (#577); act returns once the new
-// Session started. When sending or starting fails, the refused message
-// stays, so no text is lost.
-func (sc *scopes) act(id, refusedID string, action RefusedAction, withContext bool) (text string, started *session.Summary, err error) {
-	if action != RefusedDoItHere && action != RefusedDismiss && action != RefusedStartNewSession {
+// act does what the user clicked on Session id's refused message refusedID,
+// the button the route names as its action, and records the click against
+// the check:
+//   - DoItHere sends the message as typed, or queues it, and widens the
+//     Purpose.
+//   - Dismiss drops it; its text goes back to the composer of the tab that
+//     clicked.
+//   - StartNewSession starts a Loose Session with the message as its first
+//     prompt (#576); the old Session's Agent never gets it.
+//
+// text is the message's text; started is the new Session for Start as new
+// Session. withContext asks the old Session for a handoff note first
+// (#577); act returns once the new Session started. When sending or
+// starting fails, the refused message stays, so no text is lost.
+func (sc *scopes) act(id, refusedID string, button scopecheck.Button, withContext bool) (text string, started *session.Summary, err error) {
+	if button != scopecheck.DoItHere && button != scopecheck.Dismiss && button != scopecheck.StartNewSession {
 		return "", nil, errRefusedAction
 	}
 	var r session.Refused
 	var note handoff
-	if action == RefusedStartNewSession && withContext {
+	if button == scopecheck.StartNewSession && withContext {
 		if r, err = sc.sessions.HoldRefused(id, refusedID); err != nil {
 			return "", nil, err
 		}
@@ -170,23 +164,21 @@ func (sc *scopes) act(id, refusedID string, action RefusedAction, withContext bo
 	} else if r, err = sc.sessions.TakeRefused(id, refusedID); err != nil {
 		return "", nil, err
 	}
-	button := scopecheck.Dismiss
-	switch action {
-	case RefusedDoItHere:
+	switch button {
+	case scopecheck.DoItHere:
 		if err := sc.sessions.Prompt(id, r.Text); err != nil {
 			// The Agent is gone.
 			_ = sc.sessions.Refuse(id, r) // fails only for a Session closed meanwhile
 			return "", nil, err
 		}
-		button = scopecheck.DoItHere
 		sc.widen(id, r.Text)
-	case RefusedStartNewSession:
+	case scopecheck.StartNewSession:
 		sum, err := sc.startNew(id, r, note)
 		if err != nil {
 			_ = sc.sessions.Refuse(id, r) // fails only for a Session closed meanwhile
 			return "", nil, err
 		}
-		started, button = &sum, scopecheck.StartNewSession
+		started = &sum
 	}
 	if sc.checker != nil {
 		if err := sc.checker.Clicked(r.ID, button); err != nil {

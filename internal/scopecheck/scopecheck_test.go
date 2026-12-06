@@ -174,13 +174,6 @@ func TestACheckThatRunsOutOfTimeIsIn(t *testing.T) {
 	}
 }
 
-func TestWithoutAClassifierEveryMessageIsIn(t *testing.T) {
-	r := scopecheck.New(nil).Check(context.Background(), message("Export the invoices as CSV."))
-	if r.Verdict != scopecheck.In || r.ID != "" || r.By != "rule:no-classifier" {
-		t.Errorf("%+v, want in by rule with no call", r)
-	}
-}
-
 func TestEachCallIsRecordedUnderTheScopeKind(t *testing.T) {
 	p := &fakeProvider{text: "out - another topic"}
 	ch, c := newChecker(t, p)

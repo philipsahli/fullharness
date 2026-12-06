@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/philipsahli/fullharness/internal/project"
+	"github.com/philipsahli/fullharness/internal/scopecheck"
 	"github.com/philipsahli/fullharness/internal/server"
 	"github.com/philipsahli/fullharness/internal/session"
 	"github.com/philipsahli/fullharness/internal/starter"
@@ -162,7 +163,7 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 		}
 	})
 
-	// A button on the refused message (#574), one of RefusedAction:
+	// A button on the refused message (#574), one of scopecheck.Button:
 	// "dismiss" returns its text for the composer; "start-new-session"
 	// answers 201 with the new Session, like POST /api/sessions;
 	// "do-it-here" answers 202. "withContext" on "start-new-session" runs the
@@ -170,14 +171,14 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 	srv.Handle("POST /api/sessions/{id}/refused", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ID          string        `json:"id"`
-			Action      RefusedAction `json:"action"`
-			WithContext bool          `json:"withContext"`
+			Action      scopecheck.Button `json:"action"`
+			WithContext bool              `json:"withContext"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeSessionError(w, errRefusedAction)
 			return
 		}
-		if req.Action != RefusedDismiss && d.updating() {
+		if req.Action != scopecheck.Dismiss && d.updating() {
 			server.WriteError(w, http.StatusConflict, errUpdating.Error())
 			return
 		}
@@ -188,7 +189,7 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 		case started != nil:
 			d.purposes.sent(*started, text)
 			server.WriteJSON(w, http.StatusCreated, started)
-		case req.Action == RefusedDismiss:
+		case req.Action == scopecheck.Dismiss:
 			server.WriteJSON(w, http.StatusOK, map[string]string{"text": text})
 		default:
 			w.WriteHeader(http.StatusAccepted)
