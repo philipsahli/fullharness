@@ -15,8 +15,9 @@ import (
 	"github.com/philipsahli/fullharness/internal/proc"
 )
 
-// Instruction tells the model what to answer. The Agent's message goes on
-// stdin, so its length is never an argument-length problem.
+// Instruction tells the model what to answer on a turn-end call; another
+// Kind brings its own. The Agent's message goes on stdin, so its length is
+// never an argument-length problem.
 const Instruction = `You read the last message a coding agent wrote at the end of its turn. Answer with exactly one word:
 asking - it asks the user a question, or waits for their decision or approval;
 done - it finished what it was asked and needs nothing from the user;
@@ -37,9 +38,9 @@ var DefaultCommand = []string{
 }
 
 // Command is a Provider that runs a command with the message on stdin and
-// --system-prompt Instruction appended, and reads `claude -p --output-format
-// json` output from stdout. Appending the instruction keeps it the same for
-// every configured command, so their replays compare.
+// --system-prompt with the call's instruction appended, and reads `claude -p
+// --output-format json` output from stdout. Appending the instruction keeps
+// it the same for every configured command, so their replays compare.
 type Command struct {
 	name string
 	args []string
@@ -72,11 +73,11 @@ type claudeResult struct {
 	} `json:"usage"`
 }
 
-func (c *Command) Classify(ctx context.Context, message string) (Answer, error) {
+func (c *Command) Classify(ctx context.Context, instruction, message string) (Answer, error) {
 	if len(c.args) == 0 {
 		return Answer{}, errors.New("no classifier command")
 	}
-	args := append(slices.Clone(c.args[1:]), "--system-prompt", Instruction)
+	args := append(slices.Clone(c.args[1:]), "--system-prompt", instruction)
 	cmd := exec.CommandContext(ctx, c.args[0], args...)
 	// Run outside every repo, so no project's CLAUDE.md or settings shape
 	// the answer.

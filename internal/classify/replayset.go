@@ -19,7 +19,10 @@ const setFile = "classifier.jsonl"
 // call is one Provider call. Override is filled in from later override
 // lines when the log is read.
 type call struct {
-	ID           string    `json:"id"`
+	ID string `json:"id"`
+	// Kind is the Kind's name. Records from before #569 have none; read
+	// makes them turn-end records, the only kind there was.
+	Kind         string    `json:"kind"`
 	Time         time.Time `json:"time"`
 	Session      string    `json:"session,omitempty"`
 	Provider     string    `json:"provider"`
@@ -85,7 +88,8 @@ func (l *replaySet) addOverride(id string, v Verdict) error {
 	}
 	found := false
 	for _, c := range calls {
-		found = found || c.ID == id
+		// An override is a turn-end verdict, so only a turn-end call has one.
+		found = found || (c.ID == id && c.Kind == TurnEnd.Name)
 	}
 	if !found {
 		return ErrNoCall
@@ -111,7 +115,24 @@ func (l *replaySet) append(ln line) error {
 	return f.Close()
 }
 
-// read returns the calls in order, each with its latest override.
+// readKind returns the calls of one kind in order, each with its latest
+// override.
+func (l *replaySet) readKind(kind string) ([]call, error) {
+	all, err := l.read()
+	if err != nil {
+		return nil, err
+	}
+	var calls []call
+	for _, c := range all {
+		if c.Kind == kind {
+			calls = append(calls, c)
+		}
+	}
+	return calls, nil
+}
+
+// read returns the calls of every kind in order, each with its latest
+// override.
 func (l *replaySet) read() ([]call, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -138,6 +159,9 @@ func (l *replaySet) read() ([]call, error) {
 		switch ln.Kind {
 		case callLine:
 			if ln.Call != nil {
+				if ln.Call.Kind == "" {
+					ln.Call.Kind = TurnEnd.Name
+				}
 				index[ln.Call.ID] = len(calls)
 				calls = append(calls, *ln.Call)
 			}

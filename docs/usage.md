@@ -541,7 +541,7 @@ name = "claude sonnet"                         # how the measurements record it
 command = ["claude", "-p", "--model", "claude-sonnet-5-5", "--output-format", "json", "--tools", ""]
 ```
 
-fh records each call in `classifier.jsonl` next to `state.json`: the message, the verdict, the latency and the cost. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
+fh records each call in `classifier.jsonl` next to `state.json`: its kind (`turn-end`), the message, the verdict, the latency and the cost. A record without a kind, written by an older fh, is a `turn-end` record. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals of the `turn-end` calls. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
 
 ```json
 { "provider": "claude -p claude-haiku-5-5", "calls": 12, "overrides": 1, "meanLatencyMs": 2100, "costUsd": 0.0014 }

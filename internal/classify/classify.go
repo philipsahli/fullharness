@@ -4,6 +4,10 @@
 // decide when they can; otherwise a Provider reads the Agent's last message.
 // Every Provider call is recorded, with its latency and cost, in a replay
 // set that also counts the user's overrides.
+//
+// The turn-end call is one Kind. A caller with another question for the
+// same Provider defines its own Kind and calls Ask; its records sit in the
+// same file under the Kind's name.
 package classify
 
 import (
@@ -11,7 +15,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -77,12 +83,41 @@ type Answer struct {
 	CostUSD      float64
 }
 
-// Provider classifies an Agent's last message. Its answer should be one of
-// asking, done, stuck or changes; Classifier checks.
+// Provider answers an instruction about a message. Its answer should be one
+// of the verdicts the instruction names; Classifier checks.
 type Provider interface {
 	Name() string
-	Classify(ctx context.Context, message string) (Answer, error)
+	Classify(ctx context.Context, instruction, message string) (Answer, error)
 }
+
+// Kind is one kind of call to the Provider: what it asks and which answers
+// it takes. The kinds share the Provider, the record file and the handling
+// of a failed or hung call.
+type Kind struct {
+	// Name is what a record of this kind is filed under. Changing it
+	// orphans the records written so far.
+	Name        string
+	Instruction string
+	// Verdicts are the answers the kind takes, in lower case. Any other
+	// answer is ErrAnswer.
+	Verdicts []Verdict
+	// Timeout bounds one call; zero means Timeout.
+	Timeout time.Duration
+}
+
+// TurnEnd is the call Classify makes when no rule decides (ADR-0010). A
+// record without a kind is a TurnEnd record: it was the only kind before
+// #569.
+var TurnEnd = Kind{
+	Name:        "turn-end",
+	Instruction: Instruction,
+	Verdicts:    []Verdict{Asking, Done, Stuck, Changes},
+	Timeout:     Timeout,
+}
+
+// ErrAnswer is what Ask returns when the Provider answered, but with none
+// of the Kind's Verdicts.
+var ErrAnswer = errors.New("the classifier's answer is not one of the kind's verdicts")
 
 // Errors Override returns.
 var (
@@ -113,32 +148,52 @@ func (c *Classifier) Classify(ctx context.Context, in Input) Result {
 	if v, rule := decideByRule(in); rule != "" {
 		return Result{Verdict: v, By: "rule:" + rule}
 	}
-	message := tail(in.Message, MaxMessage)
+	// The error says why the verdict is Unsure; a turn end only needs to
+	// know that it is, and the record keeps the Provider's error.
+	r, _ := c.Ask(ctx, TurnEnd, in.Session, in.Message)
+	return r
+}
+
+// Ask makes one call of kind k about message and records it under k.Name.
+// The verdict is one of k.Verdicts and the error nil, or the verdict is
+// Unsure and the error says why: the Provider failed or ran out of time,
+// its answer was none of k.Verdicts (ErrAnswer), or ctx ended. session is
+// the Session the message is from, for the record; it may be empty.
+func (c *Classifier) Ask(ctx context.Context, k Kind, session, message string) (Result, error) {
+	message = tail(message, MaxMessage)
+	timeout := k.Timeout
+	if timeout <= 0 {
+		timeout = Timeout
+	}
 	parent := ctx
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	start := time.Now()
-	a, err := c.provider.Classify(ctx, message)
+	a, err := c.provider.Classify(ctx, k.Instruction, message)
 	if parent.Err() != nil {
 		// The caller gave up (fh is closing): there's no answer to measure,
 		// and the record is left alone (#68).
-		return Result{Verdict: Unsure, By: c.provider.Name()}
+		return Result{Verdict: Unsure, By: c.provider.Name()}, parent.Err()
 	}
 	call := call{
 		ID:           newID(),
+		Kind:         k.Name,
 		Time:         start.UTC(),
-		Session:      in.Session,
+		Session:      session,
 		Provider:     c.provider.Name(),
 		Message:      message,
 		Answer:       a.Text,
-		Verdict:      parse(a.Text),
+		Verdict:      k.parse(a.Text),
 		LatencyMS:    time.Since(start).Milliseconds(),
 		InputTokens:  a.InputTokens,
 		OutputTokens: a.OutputTokens,
 		CostUSD:      a.CostUSD,
 	}
-	if err != nil {
+	switch {
+	case err != nil:
 		call.Verdict, call.Error = Unsure, err.Error()
+	case call.Verdict == Unsure && !slices.Contains(k.Verdicts, Unsure):
+		err = fmt.Errorf("%s: %w", k.Name, ErrAnswer)
 	}
 	if call.LatencyMS == 0 {
 		call.LatencyMS = 1 // under a millisecond still took time; 0 reads as unmeasured
@@ -147,7 +202,7 @@ func (c *Classifier) Classify(ctx context.Context, in Input) Result {
 	if err := c.set.addCall(call); err != nil {
 		c.log.Error("record classifier call failed", "err", err)
 	}
-	return Result{Verdict: call.Verdict, By: call.Provider, ID: call.ID}
+	return Result{Verdict: call.Verdict, By: call.Provider, ID: call.ID}, err
 }
 
 // decideByRule returns the verdict and the rule's name, or "" when no rule
@@ -181,24 +236,26 @@ func tail(s string, max int) string {
 	return s
 }
 
-// parse reads a provider's answer: one of the four words, any case, with
-// surrounding space and a full stop allowed; anything else is Unsure.
-func parse(text string) Verdict {
+// parse reads a provider's answer: one of the kind's verdicts, any case,
+// with surrounding space and a full stop allowed; anything else is Unsure.
+func (k Kind) parse(text string) Verdict {
 	v := Verdict(strings.ToLower(strings.TrimSuffix(strings.TrimSpace(text), ".")))
-	if v.valid() {
+	if slices.Contains(k.Verdicts, v) {
 		return v
 	}
 	return Unsure
 }
 
-// valid reports whether v is one of the four answers; Unsure is not one.
-func (v Verdict) valid() bool { return v == Asking || v == Done || v == Stuck || v == Changes }
+// valid reports whether v is one of the four turn-end answers; Unsure is
+// not one.
+func (v Verdict) valid() bool { return slices.Contains(TurnEnd.Verdicts, v) }
 
 // Provider names the Classifier's Provider.
 func (c *Classifier) Provider() string { return c.provider.Name() }
 
 // Override records that the user decided the turn end differently, or
-// confirms the verdict when v equals it.
+// confirms the verdict when v equals it. Only a turn-end call has an
+// override: the ID of a call of another kind is ErrNoCall.
 func (c *Classifier) Override(id string, v Verdict) error {
 	if !v.valid() {
 		return ErrVerdict
@@ -219,9 +276,13 @@ type Stats struct {
 	CostUSD       float64 `json:"costUsd"`
 }
 
-// Stats reads the replay set and sums it up.
-func (c *Classifier) Stats() (Stats, error) {
-	calls, err := c.set.read()
+// Stats reads the replay set and sums up its turn-end calls. These are the
+// totals fh shows; a call of another kind does not change them.
+func (c *Classifier) Stats() (Stats, error) { return c.StatsOf(TurnEnd) }
+
+// StatsOf sums up the recorded calls of kind k.
+func (c *Classifier) StatsOf(k Kind) (Stats, error) {
+	calls, err := c.set.readKind(k.Name)
 	if err != nil {
 		return Stats{}, err
 	}
@@ -267,10 +328,11 @@ type Replay struct {
 	Agree    int
 }
 
-// Replay runs every recorded message with a definite verdict through p and
-// compares, to measure p before switching to it. It records nothing.
+// Replay runs every recorded turn-end message with a definite verdict
+// through p and compares, to measure p before switching to it. It records
+// nothing.
 func (c *Classifier) Replay(ctx context.Context, p Provider) (Replay, error) {
-	calls, err := c.set.read()
+	calls, err := c.set.readKind(TurnEnd.Name)
 	if err != nil {
 		return Replay{}, err
 	}
@@ -281,9 +343,9 @@ func (c *Classifier) Replay(ctx context.Context, p Provider) (Replay, error) {
 			continue // nothing to compare against
 		}
 		got := Unsure
-		callCtx, cancel := context.WithTimeout(ctx, Timeout)
-		if a, err := p.Classify(callCtx, rec.Message); err == nil {
-			got = parse(a.Text)
+		callCtx, cancel := context.WithTimeout(ctx, TurnEnd.Timeout)
+		if a, err := p.Classify(callCtx, TurnEnd.Instruction, rec.Message); err == nil {
+			got = TurnEnd.parse(a.Text)
 		}
 		cancel()
 		rep.Cases = append(rep.Cases, ReplayCase{ID: rec.ID, Message: rec.Message, Want: want, Got: got})
