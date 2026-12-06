@@ -27,8 +27,15 @@ function fixed(): { parent: string } {
   return { parent: path.join(tmpdir(), "fh-visual", slug) };
 }
 
-// Text that changes between machines or runs: times and temp paths.
-const dynamic = (page: Page) => [page.locator("time"), page.getByText(/fh-visual/)];
+// Text that changes between machines or runs: times, temp paths and the
+// version of a source build, which names the commit (v0.2.2-115-g294be70)
+// and so differed from every baseline after each commit. The beta build's
+// version is fixed (0.3.0-beta.2) and stays in the picture with its tag.
+const dynamic = (page: Page) => [
+  page.locator("time"),
+  page.getByText(/fh-visual/),
+  page.getByLabel("fh version").filter({ hasNot: page.locator(".tag") }),
+];
 
 // greenPRPath is a PATH whose fake gh has Spec #10 with Ticket #11 and its
 // PR #5: Open, opened by hand, with both checks passed (#290, #292). With
