@@ -33,9 +33,8 @@ const ids = (sessions: SessionSummary[]) =>
 
 describe("railTitle", () => {
   test("a Loose Session with a Purpose shows the Purpose", () => {
-    expect(railTitle(session("a", "idle", 1, { title: "try", purpose: "Try the new parser" }))).toBe(
-      "Try the new parser",
-    );
+    const s = session("a", "idle", 1, { title: "try", purpose: "Try the new parser" });
+    expect(railTitle(s)).toBe("Try the new parser");
   });
 
   test("a Loose Session without a Purpose shows its title", () => {
