@@ -2457,6 +2457,32 @@ button.rhead[aria-current="true"] {
   overflow-wrap: anywhere;
 }
 
+/* The refused message (#574): a typed message the Scope check held back.
+   It sits where the Queued message does, in the waiting colour: it waits
+   for the user, as the mockup's Session screen draws it. */
+.refused {
+  border: 1px solid var(--waiting);
+  background: var(--waiting-soft);
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.refused .why {
+  color: var(--waiting);
+  font-weight: 600;
+}
+.refused p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.refused .reason {
+  color: var(--muted);
+  font-size: 13px;
+}
+
 /* Roadmap (#214): every Project's open Features in Now, Next and Later, as
    the mockup's Roadmap screen draws them (.fhead, .pchip, .roadmap, .rcard). */
 .roadmap-view {

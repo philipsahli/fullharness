@@ -35,6 +35,7 @@ import type {
   PRItem,
   Project,
   RailGroup,
+  Refused,
   SessionState,
   SessionSummary,
   Snapshot,
@@ -654,12 +655,21 @@ export function Conversation(props: {
     }
   };
 
+  // With scope_check on, fh checks the message before it answers (#574),
+  // which takes seconds: the button spins meanwhile. A message it holds
+  // back leaves the composer too; it shows as the refused message.
   const send = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await command(`/api/sessions/${session.id}/prompt`, { text });
+    const r = await run(`send ${session.id}`, () =>
+      command(`/api/sessions/${session.id}/prompt`, { text }),
+    );
+    if (!r) return;
     if (r.ok) setText("");
     setError(r.ok ? "" : r.error);
   };
+  // Dismiss on the refused message puts its text back after what the
+  // composer holds.
+  const takeBackRefused = (back: string) => setText((t) => joinMessages(t, back));
 
   // Edit takes the Queued message (and any unsent text) back from fh into
   // the composer, after what is already typed.
@@ -819,6 +829,15 @@ export function Conversation(props: {
             </div>
           </div>
         )}
+        {session.refused && (
+          <RefusedMessage
+            key={session.refused.id}
+            session={session.id}
+            refused={session.refused}
+            onDismissed={takeBackRefused}
+            onError={setError}
+          />
+        )}
         <div ref={end} />
       </div>
       <form className="composer" onSubmit={(e) => void send(e)}>
@@ -880,9 +899,15 @@ export function Conversation(props: {
             }
           }}
         />
-        <button className="btn primary" type="submit" disabled={!canSend}>
+        <BusyButton
+          className="btn primary"
+          type="submit"
+          busy={busy === `send ${session.id}`}
+          during="Sending…"
+          disabled={!canSend}
+        >
           {queues ? "Queue" : "Send"}
-        </button>
+        </BusyButton>
         {queues && session.state !== "starting" && (
           <button
             className="btn"
@@ -925,6 +950,55 @@ function BranchLine({ worktree: w, project }: { worktree?: Worktree; project: st
       )}
       {w.noPR && " · No PR yet"}
     </span>
+  );
+}
+
+// RefusedMessage is a typed message the Scope check held back (#574): fh
+// did not send it. Do it here sends it as typed (queued while a turn
+// runs); Dismiss gives its text back to this tab's composer. Every tab
+// shows it until one of them picks a button.
+function RefusedMessage(props: {
+  session: string;
+  refused: Refused;
+  onDismissed: (text: string) => void;
+  onError: (error: string) => void;
+}) {
+  const { session, refused } = props;
+  const [busy, run] = useBusy();
+  const act = async (action: "do-it-here" | "dismiss") => {
+    const r = await run(action, () =>
+      command(`/api/sessions/${session}/refused`, { id: refused.id, action }),
+    );
+    if (!r) return;
+    if (!r.ok) return props.onError(r.error);
+    props.onError("");
+    const back = (r.body as { text?: string } | undefined)?.text;
+    if (action === "dismiss" && back) props.onDismissed(back);
+  };
+  return (
+    <div className="refused" role="status" aria-label="Refused message">
+      <span className="why">Not sent: outside this Session's Purpose</span>
+      <p className="reason">{refused.reason}</p>
+      <p className="text">{refused.text}</p>
+      <div className="row">
+        <BusyButton
+          className="btn small primary"
+          busy={busy === "do-it-here"}
+          during="Sending…"
+          onClick={() => void act("do-it-here")}
+        >
+          Do it here
+        </BusyButton>
+        <BusyButton
+          className="btn small"
+          busy={busy === "dismiss"}
+          during="Dismissing…"
+          onClick={() => void act("dismiss")}
+        >
+          Dismiss
+        </BusyButton>
+      </div>
+    </div>
   );
 }
 

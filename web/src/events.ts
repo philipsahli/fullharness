@@ -88,7 +88,12 @@ export type SessionSummary = {
   usage?: Usage; // the Agent's latest usage_update
   queued?: string; // the Queued message, sent when the current turn ends (#93)
   unsent?: string; // a Queued message that went back to the composer
+  refused?: Refused; // a typed message the Scope check held back (#574)
 };
+
+// Refused matches internal/session.Refused: id names the check that held
+// the message back, and goes with the button the user clicks.
+export type Refused = { id: string; text: string; reason: string };
 
 // Command, Choice, ConfigOption and Usage match internal/session and
 // internal/acp.

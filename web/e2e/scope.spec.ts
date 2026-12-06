@@ -1,0 +1,100 @@
+import { test, expect, type Page } from "@playwright/test";
+import { Fh } from "./fh";
+import { open } from "./reads";
+import { tempRepo } from "./repo";
+
+// The Scope check (#574): with scope_check on, a typed message outside the
+// Session's Purpose is held back as a refused message, with Do it here and
+// Dismiss. The fake classifier calls a message out when it holds "[out]".
+
+// started bounds the wait for a Session's page after Start Session; it only
+// guards against a hang.
+const started = 30_000;
+
+// sessionWithPurpose starts a Session on main without a prompt and types
+// "Tidy the README" as its Purpose.
+async function sessionWithPurpose(page: Page, fh: Fh) {
+  await open(page, fh, tempRepo("shop"));
+  await page.getByRole("button", { name: "+ New Session" }).click();
+  const form = page.getByRole("form", { name: "New Session" });
+  await form.getByRole("radio", { name: /main/ }).check();
+  await form.getByRole("button", { name: "Start Session" }).click();
+  const conversation = page.getByRole("region", { name: "Session main" });
+  const purpose = conversation.locator(".mhead .purpose");
+  await expect(purpose).toHaveText("PurposeNone yet. Add one…", { timeout: started });
+  await purpose.click();
+  await conversation.getByRole("textbox", { name: "Purpose" }).fill("Tidy the README");
+  await conversation.getByRole("textbox", { name: "Purpose" }).press("Enter");
+  await expect(purpose).toHaveText("PurposeTidy the README");
+  return conversation;
+}
+
+test("a message outside the Purpose is held back; Dismiss gives it back, Do it here sends it as typed", async ({
+  page,
+  context,
+}) => {
+  const fh = await Fh.start({ agentScript: { default: [{ say: "ok" }] }, scopeCheck: true });
+  try {
+    const conversation = await sessionWithPurpose(page, fh);
+    const message = conversation.getByRole("textbox", { name: "Message" });
+    const refused = conversation.getByRole("status", { name: "Refused message" });
+
+    await message.fill("[out] fix the billing page");
+    await conversation.getByRole("button", { name: "Send" }).click();
+
+    await expect(refused).toContainText("outside this Session's Purpose");
+    await expect(refused).toContainText("asks about billing, not the README");
+    await expect(refused).toContainText("[out] fix the billing page");
+    await expect(message).toHaveValue("");
+    await expect(conversation.locator(".msg.user")).toHaveCount(0);
+
+    // Every tab shows it, also one opened after the refusal.
+    const other = await context.newPage();
+    await other.goto(fh.origin);
+    await other.getByRole("region", { name: "Sessions" }).locator(".srow").click();
+    await expect(other.getByRole("status", { name: "Refused message" })).toContainText(
+      "[out] fix the billing page",
+    );
+    await other.close();
+
+    // Dismiss: the text goes back after what the composer already holds.
+    await message.fill("half a thought");
+    await refused.getByRole("button", { name: "Dismiss" }).click();
+    await expect(refused).toHaveCount(0);
+    await expect(message).toHaveValue("half a thought\n\n[out] fix the billing page");
+
+    // Refused again; Do it here sends the message exactly as typed.
+    await message.fill("[out] fix the billing page");
+    await conversation.getByRole("button", { name: "Send" }).click();
+    await refused.getByRole("button", { name: "Do it here" }).click();
+    await expect(refused).toHaveCount(0);
+    await expect(conversation.locator(".msg.user")).toHaveText(["[out] fix the billing page"]);
+    await expect(conversation.locator(".msg.agent")).toHaveText(["ok"]);
+    expect(fh.scopeCalls()).toBe(2);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("a message inside the Purpose and a slash command are sent; only the first is checked", async ({
+  page,
+}) => {
+  const fh = await Fh.start({ agentScript: { default: [{ say: "ok" }] }, scopeCheck: true });
+  try {
+    const conversation = await sessionWithPurpose(page, fh);
+    const message = conversation.getByRole("textbox", { name: "Message" });
+
+    await message.fill("tidy the intro");
+    await conversation.getByRole("button", { name: "Send" }).click();
+    await expect(conversation.locator(".msg.agent")).toHaveText(["ok"]);
+
+    await message.fill("/review [out]");
+    await message.press("Escape"); // hides the "/" list, if the Agent offers commands
+    await conversation.getByRole("button", { name: "Send" }).click();
+    await expect(conversation.locator(".msg.user")).toHaveText(["tidy the intro", "/review [out]"]);
+    await expect(conversation.getByRole("status", { name: "Refused message" })).toHaveCount(0);
+    expect(fh.scopeCalls()).toBe(1);
+  } finally {
+    await fh.dispose();
+  }
+});
