@@ -224,12 +224,16 @@ func TestCancelWhileWaitingAnswersCancelledAndEndsTheTurn(t *testing.T) {
 
 func TestARequestWhoseAgentExitedLeavesTheInbox(t *testing.T) {
 	t.Parallel()
+	// The Agent exits once the request is in the Inbox: an exit on a timer
+	// could come before the request under load (#267).
+	exit, openExit := turnGate(t)
 	f := startFhWithAgent(t, script{"default": []any{
-		map[string]any{"exitAfter": 300},
+		map[string]any{"exitOnFile": exit},
 		map[string]any{"permission": map[string]any{"id": "t1", "title": "rm x"}},
 	}})
 	c, tab, id, _ := askAndWait(t, f)
 
+	openExit()
 	waitState(t, tab, id, "exited")
 
 	if inbox := objects(t, f.state(c), "inbox"); len(inbox) != 0 {
