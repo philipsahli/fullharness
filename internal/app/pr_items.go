@@ -12,9 +12,11 @@ import (
 	"github.com/philipsahli/fullharness/internal/tracker"
 )
 
-// The kinds of Inbox item: "Merge PR #N" and "Close Spec #N".
+// The kinds of Inbox item: "Merge PR #N", "Conflicts with main" and
+// "Close Spec #N".
 const (
 	itemMerge     = "merge"
+	itemConflict  = "conflict"
 	itemCloseSpec = "closeSpec"
 )
 
@@ -23,12 +25,13 @@ const (
 // Autopilot history and the Sessions, like the Autopilot status
 // (ADR-0013); the UI only draws them.
 type prItem struct {
-	Kind         string `json:"kind"` // itemMerge or itemCloseSpec
+	Kind         string `json:"kind"` // itemMerge, itemConflict or itemCloseSpec
 	Project      string `json:"project"`
 	Feature      string `json:"feature"`
 	FeatureTitle string `json:"featureTitle"`
 
-	// A Merge PR #N item names its Ticket and its PR.
+	// A Merge PR #N and a Conflicts with main item name their Ticket and
+	// their PR.
 	Ticket      string `json:"ticket,omitempty"`
 	TicketTitle string `json:"ticketTitle,omitempty"`
 	// PR, Branch and Checks are the PR as the item shows it. PR.Merge says
@@ -48,6 +51,10 @@ type prItem struct {
 	Session string `json:"session,omitempty"`
 	// Autopilot: the PR is Autopilot's, not one opened by hand.
 	Autopilot bool `json:"autopilot,omitempty"`
+	// Starts, on a Conflicts with main item: Ask the Agent to fix starts a
+	// new Session with the Agent of this name, because no Session runs in
+	// the Worktree on the PR's branch. Empty: the turn goes to Session.
+	Starts string `json:"starts,omitempty"`
 
 	// A Close Spec #N item names its Spec: Ref as the Feature has it, and
 	// URL to open it in its tracker, if it has one.
@@ -73,9 +80,19 @@ type itemTicket struct {
 type prItems struct {
 	mu  sync.Mutex
 	all []prItem
+	// fixing are the PRs whose conflicts the Agent is fixing: they have
+	// no item, and their Ticket row says so.
+	fixing []prFix
 }
 
-func newPRItems() *prItems { return &prItems{all: []prItem{}} }
+func newPRItems() *prItems { return &prItems{all: []prItem{}, fixing: []prFix{}} }
+
+// Fixing are the PRs whose conflicts the Agent is fixing; never nil.
+func (s *prItems) Fixing() []prFix {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fixing
+}
 
 // List is the last items worked out; never nil.
 func (s *prItems) List() []prItem {
@@ -84,14 +101,15 @@ func (s *prItems) List() []prItem {
 	return s.all
 }
 
-// set keeps next and reports whether it differs from the items before.
-func (s *prItems) set(next []prItem) (changed bool) {
+// set keeps next and fixing and reports whether either differs from what
+// was there before.
+func (s *prItems) set(next []prItem, fixing []prFix) (changed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if reflect.DeepEqual(s.all, next) {
+	if reflect.DeepEqual(s.all, next) && slices.Equal(s.fixing, fixing) {
 		return false
 	}
-	s.all = next
+	s.all, s.fixing = next, fixing
 	return true
 }
 
@@ -118,15 +136,18 @@ func (s *prItems) dropCloseSpec(project, feature string) (left []prItem, changed
 // while the PR is behind main, and it stays while the checks of that
 // update run (inboxPR). A PR of no Ticket gets none. Close Spec #N: one
 // for each Spec fh would close now (whyNotClosable), after the Feature's
-// Merge items.
+// Merge items. Conflicts with main: one for each Open, non-Draft Ticket PR
+// that conflicts with main, whatever its checks say, in place of its Merge
+// item. While the Agent works on Ask the Agent to fix, the PR has no item
+// and is in fixing instead; so is a conflicting PR of no Ticket then.
 //
 // It reads the board the Autopilot statuses read just before (boards.kept)
 // and so adds no `gh pr list` of its own. With no such read, the Project
 // keeps its prev items, as the Autopilot statuses do. A local markdown
 // board needs gh only for its PRs: without that read the Project keeps
-// its prev Merge items, and its Close Spec items come from the files.
-func (m merger) items(ctx context.Context, sessions []session.Summary, prev []prItem) []prItem {
-	out := []prItem{}
+// its prev PR items, and its Close Spec items come from the files.
+func (m merger) items(ctx context.Context, sessions []session.Summary, prev []prItem, prevFixing []prFix) (out []prItem, fixing []prFix) {
+	out, fixing = []prItem{}, []prFix{}
 	for _, p := range m.reg.List() {
 		if p.Missing {
 			continue
@@ -134,10 +155,11 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 		board, prs, hasBoard, hasPRs := m.boards.kept(p.Path)
 		if !hasBoard || !hasPRs {
 			for _, it := range prev {
-				if it.Project == p.Path && (!hasBoard || it.Kind == itemMerge) {
+				if it.Project == p.Path && (!hasBoard || it.Kind != itemCloseSpec) {
 					out = append(out, it)
 				}
 			}
+			fixing = append(fixing, slices.DeleteFunc(slices.Clone(prevFixing), func(x prFix) bool { return x.Project != p.Path })...)
 		}
 		if !hasBoard {
 			continue
@@ -151,6 +173,15 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 						continue
 					}
 					seen[rec.Number] = true
+					if reason, _ := holdFix(pr); reason == "" {
+						if m.fixing(p.Path, pr, sessions) {
+							fixing = append(fixing, prFix{Project: p.Path, Number: pr.Number})
+						} else {
+							out = append(out, m.conflictItem(p, f, t, pr, sessions))
+						}
+						continue
+					}
+					m.fixes.forget(prFix{Project: p.Path, Number: pr.Number}, sessions)
 					if !inboxPR(pr) {
 						continue
 					}
@@ -177,8 +208,35 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 				out = append(out, m.closeSpecItem(p, f))
 			}
 		}
+		// A PR of no Ticket has no item, but the Session header offers Ask
+		// the Agent to fix for it and says when the Agent works on it.
+		for _, pr := range prs {
+			key := prFix{Project: p.Path, Number: pr.Number}
+			switch reason, _ := holdFix(pr); {
+			case seen[pr.Number]:
+			case reason != "":
+				m.fixes.forget(key, sessions)
+			case m.fixing(p.Path, pr, sessions):
+				fixing = append(fixing, key)
+			}
+		}
 	}
-	return out
+	return out, fixing
+}
+
+// conflictItem is the Conflicts with main item of pr, the PR of f's
+// Ticket t. Starts says what the button does, as askFix would do it now.
+func (m merger) conflictItem(p project.Project, f tracker.Feature, t tracker.Ticket, pr tracker.PR, sessions []session.Summary) prItem {
+	it := prItem{Kind: itemConflict, Project: p.Path, Feature: f.ID, FeatureTitle: f.Title,
+		Ticket: t.Number, TicketTitle: t.Title, PR: pr.Record(), Branch: pr.HeadRefName}
+	it.Session, it.Autopilot = m.sessionOf(p.Path, f.ID, t.Number, pr.HeadRefName, sessions)
+	if live, _, _ := branchSessions(p, pr.HeadRefName, sessions); live == "" {
+		it.Starts = projectAgent(p)
+		if a, ok := m.sessions.start.Agent(it.Starts); ok {
+			it.Starts = a.Name
+		}
+	}
+	return it
 }
 
 // closeSpecItem is the Close Spec #N item of f, whose Tickets are all

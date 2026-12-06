@@ -20,7 +20,7 @@ type PR struct {
 	URL        string  `json:"url"`
 	Checks     []Check `json:"statusCheckRollup"`
 	// MergeStateStatus is GitHub's word for how the PR stands to its base
-	// branch; fh reads only BEHIND from it (ADR-0016).
+	// branch; fh reads BEHIND and DIRTY from it (ADR-0016).
 	MergeStateStatus string `json:"mergeStateStatus"`
 	// Updated: fh updated the PR's branch and the new checks haven't
 	// finished. gh doesn't say it; FetchPRs sets it from fh's own updates.
@@ -110,8 +110,8 @@ type PRRecord struct {
 	// Head is the PR's head commit: a Worktree at that commit lost nothing
 	// once the PR is merged.
 	Head string `json:"head,omitempty"`
-	// Merge is MergeBehind or MergeUpdated for an Open PR that waits on
-	// its branch, else empty.
+	// Merge is MergeDirty, MergeBehind or MergeUpdated for an Open PR that
+	// waits on its branch, else empty.
 	Merge string `json:"merge,omitempty"`
 }
 
@@ -123,6 +123,9 @@ const (
 	// MergeUpdated: fh updated the branch and the new checks haven't
 	// finished, so Merge isn't back yet.
 	MergeUpdated = "updated"
+	// MergeDirty: the branch conflicts with its base, so the PR shows Ask
+	// the Agent to fix and never Merge or Update branch.
+	MergeDirty = "dirty"
 )
 
 // Record is p as the UI gets it.
@@ -134,6 +137,8 @@ func (p PR) merge() string {
 	switch {
 	case p.state() != PROpen:
 		return ""
+	case p.MergeStateStatus == "DIRTY":
+		return MergeDirty
 	case p.Updated:
 		return MergeUpdated
 	case p.MergeStateStatus == "BEHIND":
