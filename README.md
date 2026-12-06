@@ -144,7 +144,7 @@ fh reads `~/.config/fullharness/config.toml`. fh never writes this file, so your
 port = 4815               # the port fh listens on
 scan_folder = "~/work"    # where Add Project looks for git repositories to suggest
 update_check = false      # never ask GitHub for newer releases (default: true)
-scope_check = true        # hold back a typed message outside the Session's Purpose (default: false)
+scope_check = true        # hold back a typed message outside the Session's Purpose; needs a [classifier] table (default: false)
 ```
 
 Flags override the config file:

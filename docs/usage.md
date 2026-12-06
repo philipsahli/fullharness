@@ -587,10 +587,13 @@ fh records each call in `classifier.jsonl` next to `state.json`: its kind (`turn
 
 ## Scope check
 
-With `scope_check = true` in `config.toml`, fh checks each message you type into a Session with a Purpose before it sends it ([ADR 0027](adr/0027-fh-holds-back-a-typed-message-outside-the-purpose.md)). The check is off by default.
+With `scope_check = true` and a `[classifier]` table in `config.toml`, fh checks each message you type into a Session with a Purpose before it sends it ([ADR 0028](adr/0028-fh-holds-back-a-typed-message-outside-the-purpose.md)). The check is off by default. The key alone does not turn it on: without a `[classifier]` table, no message is checked.
 
 ```toml
 scope_check = true   # a top-level key: put it above the first [table]
+
+[classifier]                         # needed: the key alone checks nothing
+command = ["claude", "-p", "--model", "claude-haiku-5-5", "--output-format", "json", "--tools", ""]
 ```
 
 - The [classifier command](#turn-end-classifier) reads the Session's Purpose, the Agent's last message and your message, and answers in, out or unsure.

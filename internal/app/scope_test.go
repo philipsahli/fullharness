@@ -46,8 +46,9 @@ func scopeArm(calls string) string {
 // answerFn is the shell function scopeArm answers with.
 const answerFn = "answer() { printf '{\"is_error\":false,\"result\":\"%s\",\"total_cost_usd\":0.0003,\"usage\":{\"input_tokens\":80,\"output_tokens\":9}}\\n' \"$1\"; }\n"
 
-// checkScope turns scope_check on in the config.toml of dir. The key goes
-// first: after a [table] it would belong to that table.
+// checkScope turns scope_check on in the config.toml of dir, which must
+// already have a [classifier] table: without one the key checks nothing.
+// The key goes first: after a [table] it would belong to that table.
 func checkScope(t *testing.T, dir string) {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, "config.toml"))
@@ -296,6 +297,29 @@ func TestWithTheKeyOffNoMessageIsChecked(t *testing.T) {
 				t.Errorf("%d Scope check calls, want none", n)
 			}
 		})
+	}
+}
+
+// The key alone does not turn the check on: without a [classifier] table
+// no message is checked, whatever scope_check says (#572, #581).
+func TestWithTheKeyOnButNoClassifierTableNoMessageIsChecked(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	raw, err := json.Marshal(script{"default": []any{map[string]any{"say": "ok"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, dir, fmt.Sprintf("scope_check = true\n\n[agents.claude]\ncommand = [%q]\nenv = { FH_FAKE_SCRIPT = %q }\n",
+		fakeAgentBin, raw))
+	f := startFhWith(t, appOptions(dir))
+	c, tab, id := idleWithPurpose(t, f)
+
+	if status, body := f.prompt(c, id, "[out] fix the billing page"); status != http.StatusAccepted {
+		t.Fatalf("prompt: status %d (%v), want 202", status, body)
+	}
+	waitTurn(t, tab, id)
+	if recs := scopeRecords(t, dir); len(recs) != 0 {
+		t.Errorf("Scope check calls %v, want none", recs)
 	}
 }
 

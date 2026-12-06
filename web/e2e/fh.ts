@@ -54,7 +54,8 @@ export class Fh {
   // with update_check = false, so no test asks GitHub (#390). brew makes
   // the fake brew on fh's PATH one that has installed fh's cask (see
   // installFakeBrew); without it, that brew knows no fh. scopeCheck sets
-  // scope_check = true and a fake classifier that answers the Scope check
+  // scope_check = true and a [classifier] table, which the check needs, with
+  // a fake classifier that answers the Scope check
   // per message (see fakeClassifier); turn ends then get verdict, or done.
   static async start({
     dev = false,

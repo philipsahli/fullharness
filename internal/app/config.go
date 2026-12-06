@@ -31,8 +31,9 @@ type config struct {
 	// it shows no Update notice (#390). Unset means it asks.
 	UpdateCheck *bool `toml:"update_check"`
 	// ScopeCheck = true checks each message the user types into a Session
-	// with a Purpose before fh sends it, with the classifier command
-	// (#574, ADR 0027). Unset or false checks nothing.
+	// with a Purpose before fh sends it, with the [classifier] command
+	// (#574, ADR 0028). Unset or false, or no [classifier] table, checks
+	// nothing.
 	ScopeCheck bool `toml:"scope_check"`
 }
 
@@ -43,9 +44,9 @@ type config struct {
 type classifierConfig struct {
 	Name    string   `toml:"name"`
 	Command []string `toml:"command"`
-	// set: config.toml has a [classifier] table. The Scope check's replay
-	// (#572) reports it; in fh, scope_check alone turns the check on (#574)
-	// and every kind of call falls back to the default command.
+	// set: config.toml has a [classifier] table. The Scope check runs only
+	// with it (#572, #574); the Scope check's replay reports it. The
+	// turn-end call falls back to the default command without it.
 	set bool
 }
 

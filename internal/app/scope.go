@@ -10,7 +10,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/session"
 )
 
-// scopes runs the Scope check on the typed-message path (#574, ADR 0027):
+// scopes runs the Scope check on the typed-message path (#574, ADR 0028):
 // a message the user types into a Session with a Purpose is checked before
 // it is sent or queued, and one the check calls out is held back as the
 // Session's refused message. Only POST /api/sessions/{id}/prompt comes
@@ -18,8 +18,8 @@ import (
 // fh builds (Autopilot, Fix with the Agent) take other paths and are never
 // checked.
 type scopes struct {
-	// checker is nil while scope_check is off: then nothing is checked and
-	// no classifier call is made.
+	// checker is nil while scope_check is off or config.toml has no
+	// [classifier]: then nothing is checked and no classifier call is made.
 	checker  *scopecheck.Checker
 	sessions *session.Manager
 	// classifier widens the Purpose after Do it here, in background.
@@ -28,12 +28,12 @@ type scopes struct {
 	log        *slog.Logger
 }
 
-// scopeChecker is the Scope check config.toml asks for: nil with
-// scope_check unset or false. With it on, the check asks the classifier
-// command, which is classify.DefaultCommand when there is no [classifier]
-// table: the key alone turns the check on.
+// scopeChecker is the Scope check config.toml asks for: nil unless
+// scope_check is true and config.toml has a [classifier] table. The key
+// alone does not turn the check on, so it never falls back to the default
+// claude -p (#572, #581).
 func scopeChecker(cfg config, c *classify.Classifier) *scopecheck.Checker {
-	if !cfg.ScopeCheck {
+	if !cfg.ScopeCheck || !cfg.Classifier.set {
 		return nil
 	}
 	return scopecheck.New(c)
