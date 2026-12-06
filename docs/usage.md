@@ -623,6 +623,7 @@ A message the check calls out is not sent and not queued. It shows under the con
 - **Dismiss** removes it and puts its text back in the composer, after anything you have typed there since.
 - It stays until you pick one, also when you reload the tab. A restart of fh drops it.
 - A Session holds one. If a second message is held back, the first one's text goes back to the composer.
+- While fh waits for a handoff note, a second message that the check calls out stays in the composer, and fh says why. Send it again once the new Session has started.
 
 ## Logs
 

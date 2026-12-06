@@ -435,7 +435,7 @@ func writeSessionError(w http.ResponseWriter, err error) {
 		errors.Is(err, session.ErrNotIdea), errors.Is(err, session.ErrIdeaLinked),
 		errors.Is(err, session.ErrHasFeature), errors.Is(err, session.ErrIsIdea),
 		errors.Is(err, session.ErrNotAttached), errors.Is(err, session.ErrStartedFrom), errors.Is(err, session.ErrNoRefused),
-		errors.Is(err, session.ErrNoAddition), errors.Is(err, session.ErrWritingNote):
+		errors.Is(err, session.ErrNoAddition), errors.Is(err, session.ErrWritingNote), errors.Is(err, session.ErrNoteBusy):
 		server.WriteError(w, http.StatusConflict, err.Error())
 	default:
 		server.WriteError(w, http.StatusInternalServerError, err.Error())

@@ -25,23 +25,35 @@ var (
 	// ErrWritingNote: a button was clicked while fh waits for the handoff
 	// note of that refused message.
 	ErrWritingNote = errors.New("fh is waiting for the handoff note of this message")
+	// ErrNoteBusy: a message was held back while fh writes the handoff note
+	// of the one held back before (#577). It is not kept, so the tab keeps
+	// it in the composer.
+	ErrNoteBusy = errors.New("not sent: outside this Session's Purpose, and fh is still writing the handoff note " +
+		"for the message held back before. Send it again once the new Session has started")
 )
 
 // Refuse keeps r as Session id's refused message. A Session holds one: the
 // text of one it replaces goes back to the composer as Unsent, so no typed
-// text is lost. One that waits for its note (HoldRefused) goes to the new
-// Session instead, so its text does not go back.
+// text is lost. One that waits for its note (HoldRefused) is not replaced:
+// it goes to the new Session, and the wait stays on screen; r is refused
+// with ErrNoteBusy.
 func (m *Manager) Refuse(id string, r Refused) error {
 	s, err := m.find(id)
 	if err != nil {
 		return err
 	}
-	s.change(func(sum *Summary) {
-		if old := sum.Refused; old != nil && !old.WritingNote {
-			sum.Unsent = joinMessages(sum.Unsent, old.Text)
-		}
-		sum.Refused = &r
-	})
+	s.mu.Lock()
+	old := s.sum.Refused
+	if old != nil && old.WritingNote {
+		s.mu.Unlock()
+		return ErrNoteBusy
+	}
+	if old != nil {
+		s.sum.Unsent = joinMessages(s.sum.Unsent, old.Text)
+	}
+	s.sum.Refused = &r
+	s.mu.Unlock()
+	s.publish()
 	return nil
 }
 
@@ -81,9 +93,10 @@ func (m *Manager) HoldRefused(id, refusedID string) (Refused, error) {
 }
 
 // TakeHeldRefused removes the refused message HoldRefused held, once the
-// note is written. A newer refused message that replaced it stays.
+// note is written. Refuse does not replace a held message, so it is there
+// unless the Session is gone.
 func (m *Manager) TakeHeldRefused(id, refusedID string) {
-	_, _ = m.takeRefused(id, refusedID, true) // a newer one replaced it, or the Session is gone: nothing to take
+	_, _ = m.takeRefused(id, refusedID, true) // the Session is gone: nothing to take
 }
 
 func (m *Manager) takeRefused(id, refusedID string, held bool) (Refused, error) {

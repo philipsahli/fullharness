@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -176,6 +177,57 @@ func TestWithContextWaitsForTheRunningTurnAndHoldsTheButtons(t *testing.T) {
 	waitTurn(t, tab, newID)
 	if turns := userTexts(f.transcript(c, newID)); !slices.Equal(turns, []string{"the note\n\n[out] fix the billing page"}) {
 		t.Errorf("new Session's user turns %q, want the note, then the message", turns)
+	}
+}
+
+// #577: a second message held back while fh writes the first one's note
+// does not replace it, which would hide the wait and lose track of the
+// second text. It is refused with 409, so the tab keeps it in the composer.
+func TestASecondRefusalWhileTheNoteIsWrittenStaysInTheComposer(t *testing.T) {
+	t.Parallel()
+	gate, openGate := turnGate(t)
+	t.Cleanup(openGate)
+	f, _ := startFhChecking(t, script{"prompts": map[string]any{
+		"long":                []any{map[string]any{"waitFile": gate}, map[string]any{"say": "first"}},
+		app.HandoffNotePrompt: []any{map[string]any{"say": "the note"}},
+	}, "default": []any{map[string]any{"say": "ok"}}}, "scope_check = true")
+	c, tab, id := idleWithPurpose(t, f)
+	f.prompt(c, id, "long")
+	waitState(t, tab, id, "working")
+	first := f.refuse(c, id, "[out] fix the billing page")
+	answer := f.clickWithContext(c, id, first)
+	waitFor(t, tab, id, "the refused message waiting for the note", func(s map[string]any) bool {
+		r, _ := s["refused"].(map[string]any)
+		return r != nil && r["writingNote"] == true
+	})
+
+	status, body := f.prompt(c, id, "[out] and the billing page's footer")
+	if status != http.StatusConflict || !strings.Contains(fmt.Sprint(body["error"]), "handoff note") {
+		t.Errorf("second out message while the note is written: status %d (%v), want 409 naming the note", status, body)
+	}
+	s := summaryOf(t, f, c, id)
+	if r, _ := s["refused"].(map[string]any); r == nil || r["id"] != first || r["writingNote"] != true {
+		t.Errorf("refused = %v, want the first, still waiting for its note", s["refused"])
+	}
+	if s["unsent"] != nil {
+		t.Errorf("unsent = %v, want none: the tab kept the text", s["unsent"])
+	}
+
+	openGate()
+	var got click
+	select {
+	case got = <-answer:
+	case <-time.After(waitBudget):
+		t.Fatal("no answer to the click once the turn ended")
+	}
+	if got.err != nil || got.status != http.StatusCreated {
+		t.Fatalf("start with context: status %d (%v, %v), want 201", got.status, got.body, got.err)
+	}
+	if r := refusedOf(t, f, c, id); r != nil {
+		t.Errorf("old Session's refused = %v after the start, want none", r)
+	}
+	if turns := userTexts(f.transcript(c, id)); !slices.Equal(turns, []string{"long", app.HandoffNotePrompt}) {
+		t.Errorf("old Session's user turns %q, want no second message", turns)
 	}
 }
 
