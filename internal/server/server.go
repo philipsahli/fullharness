@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -31,6 +32,7 @@ type Server struct {
 	ln        net.Listener
 	state     func() map[string]any // extra snapshot fields, e.g. "projects"
 	onConnect func()                // runs when a tab opens its event channel
+	log       *slog.Logger          // one line per request, see logRequests
 
 	mu    sync.Mutex
 	conns map[*websocket.Conn]bool // open event channels → the tab can show notifications
@@ -38,8 +40,11 @@ type Server struct {
 
 // New returns a Server that requires token on every request and serves the
 // UI from ui. state returns the snapshot fields owned by the rest of fh; it
-// may be nil.
-func New(ln net.Listener, token string, ui fs.FS, state func() map[string]any) *Server {
+// may be nil. log gets one line per request; nil logs nothing.
+func New(ln net.Listener, token string, ui fs.FS, state func() map[string]any, log *slog.Logger) *Server {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	s := &Server{
 		token: token,
@@ -57,6 +62,7 @@ func New(ln net.Listener, token string, ui fs.FS, state func() map[string]any) *
 		},
 		conns: map[*websocket.Conn]bool{},
 		state: state,
+		log:   log,
 	}
 	mux := http.NewServeMux()
 	s.mux = mux
@@ -64,7 +70,7 @@ func New(ln net.Listener, token string, ui fs.FS, state func() map[string]any) *
 	mux.HandleFunc("GET /api/state", s.handleState)
 	mux.HandleFunc("GET /ws", s.handleWS)
 	mux.Handle("GET /", uiHandler(ui))
-	s.http = &http.Server{Handler: s.requireToken(mux)}
+	s.http = &http.Server{Handler: s.logRequests(s.requireToken(mux))}
 	return s
 }
 
@@ -247,7 +253,7 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 // WriteError answers an API request with {"error": message}; the UI shows
 // message as is.
 func WriteError(w http.ResponseWriter, status int, message string) {
-	WriteJSON(w, status, map[string]string{"error": message})
+	WriteErrorWith(w, status, message, nil)
 }
 
 func (s *Server) authorised(r *http.Request) bool {

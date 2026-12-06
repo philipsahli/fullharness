@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 var history = []any{map[string]any{"user": "fix the login"}, map[string]any{"agent": "Done, login works."}}
@@ -128,7 +129,7 @@ func TestReopenIsRefusedForAnAgentThatCantLoadSessions(t *testing.T) {
 	}
 }
 
-func TestCloseRemovesTheSessionFreesItsWorktreeAndDeletesItsLog(t *testing.T) {
+func TestCloseRemovesTheSessionFreesItsWorktreeAndKeepsItsLog(t *testing.T) {
 	t.Parallel()
 	f, c, id, repo := sessionAfterRestart(t, script{}, nil)
 
@@ -139,11 +140,15 @@ func TestCloseRemovesTheSessionFreesItsWorktreeAndDeletesItsLog(t *testing.T) {
 	if sessions := objects(t, f.state(c), "sessions"); len(sessions) != 0 {
 		t.Errorf("sessions after close = %v, want none", sessions)
 	}
-	if _, err := os.Stat(filepath.Join(f.opts.Dir, "logs", id+".log")); !os.IsNotExist(err) {
-		t.Errorf("Session log still there: %v", err)
+	log := filepath.Join(f.opts.Dir, "logs", id+".log")
+	if _, err := os.Stat(log); err != nil {
+		t.Errorf("Session log after close: %v, want it kept", err)
 	}
 	f.stop()
 	again := startFhWith(t, f.opts)
+	if _, err := os.Stat(log); err != nil {
+		t.Errorf("Session log after the next start: %v, want it kept for 7 days", err)
+	}
 	if sessions := objects(t, again.state(again.authorisedClient()), "sessions"); len(sessions) != 0 {
 		t.Errorf("closed Session came back after restart: %v", sessions)
 	}
@@ -197,19 +202,66 @@ func TestALoginNeededSessionCanBeReopened(t *testing.T) {
 	waitState(t, tab, id, "idle")
 }
 
-func TestStartupRemovesLogsOfSessionsThatAreGone(t *testing.T) {
+// age sets when the file at path was last written.
+func age(t *testing.T, path string, days int) {
+	t.Helper()
+	at := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStartupRemovesTheLogOfAGoneSessionOnceItIsOlderThanSevenDays(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "logs"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	orphan := filepath.Join(dir, "logs", "gone1234.log")
-	writeFile(t, orphan, "old stderr\n")
+	recent := filepath.Join(dir, "logs", "gone1234.log")
+	old := filepath.Join(dir, "logs", "gone5678.log")
+	writeFile(t, recent, "stderr\n")
+	writeFile(t, old, "old stderr\n")
+	age(t, recent, 6)
+	age(t, old, 8)
 
 	startFhWith(t, appOptions(dir))
 
-	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
-		t.Errorf("orphan log still there: %v", err)
+	if _, err := os.Stat(recent); err != nil {
+		t.Errorf("log written 6 days ago: %v, want it kept", err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("log written 8 days ago still there: %v", err)
+	}
+}
+
+func TestStartupKeepsTheLogOfASessionFhKnowsWhateverItsAge(t *testing.T) {
+	t.Parallel()
+	f, _, id, _ := sessionAfterRestart(t, script{}, nil)
+	log := filepath.Join(f.opts.Dir, "logs", id+".log")
+	f.stop()
+	age(t, log, 30)
+
+	startFhWith(t, f.opts)
+
+	if _, err := os.Stat(log); err != nil {
+		t.Errorf("log of a Session in the list, written 30 days ago: %v, want it kept", err)
+	}
+}
+
+func TestReopenAppendsToTheSessionsLog(t *testing.T) {
+	t.Parallel()
+	f, c, id, _ := sessionAfterRestart(t, script{}, nil)
+	log := filepath.Join(f.opts.Dir, "logs", id+".log")
+	writeFile(t, log, "stderr before reopen\n")
+	tab := f.connectTab(c)
+
+	if status, _ := f.post(c, "/api/sessions/"+id+"/reopen", nil); status != http.StatusAccepted {
+		t.Fatalf("reopen: status %d, want 202", status)
+	}
+	waitState(t, tab, id, "idle")
+
+	if got := readFile(t, log); !strings.HasPrefix(got, "stderr before reopen\n") {
+		t.Errorf("log after reopen = %q, want the earlier stderr still first", got)
 	}
 }
 

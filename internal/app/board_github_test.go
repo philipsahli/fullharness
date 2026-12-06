@@ -78,6 +78,11 @@ type ghFake struct {
 	prListCalls  func() int    // the `pr list` reads
 	unexpected   func() string // other commands, one per line
 	setPRs       func([]map[string]any)
+	// setIssues replaces the issues the GraphQL read answers with.
+	setIssues func([]ghIssue)
+	// failGraphql makes each GraphQL read fail, after it is counted, as a
+	// GitHub outage would, until it is called with false.
+	failGraphql func(bool)
 	// hold makes each `pr list` wait, after it is counted, until release.
 	hold, release func()
 	// edits are the `issue edit` commands, one per line. afterEdit sets the
@@ -113,6 +118,29 @@ type ghFake struct {
 	failMerges      func(msg string)
 	afterMerge      func(issues []ghIssue, prs []map[string]any)
 	setMergeMethods func(squash, merge, rebase bool)
+	// issueCloses are the `issue close` commands, one per line (#291); one
+	// that ran before any `pr merge` starts with "before the merge: ".
+	// unexpected lists them too.
+	// failIssueCloses makes every close fail with msg on stderr.
+	// afterClose sets the issues gh answers with once a close ran.
+	issueCloses     func() string
+	failIssueCloses func(msg string)
+	// failReadsAfterClose makes every issue read fail once a close ran.
+	failReadsAfterClose func()
+	afterClose          func([]ghIssue)
+	// issueReopens are the `issue reopen` commands, one per line (#297).
+	// failIssueReopens makes every reopen fail with msg on stderr;
+	// afterReopen sets the issues gh answers with once a reopen ran.
+	issueReopens     func() string
+	failIssueReopens func(msg string)
+	afterReopen      func([]ghIssue)
+	// branchUpdates are the `pr update-branch` commands, one per line
+	// (#293); unexpected lists them too. failBranchUpdates makes every one
+	// fail with msg on stderr; afterBranchUpdate sets the PRs gh answers
+	// with once one ran.
+	branchUpdates     func() string
+	failBranchUpdates func(msg string)
+	afterBranchUpdate func(prs []map[string]any)
 }
 
 // newFakeGh writes this test's fake gh. gh runs it in the repos linkFakeGh
@@ -140,6 +168,7 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	unexpectedFile := filepath.Join(dir, "unexpected")
 	prCallsFile := filepath.Join(dir, "pr-calls")
 	gate := filepath.Join(dir, "gate")
+	graphqlFails := filepath.Join(dir, "graphql-fails")
 	editsFile := filepath.Join(dir, "edits")
 	failFile := filepath.Join(dir, "edit-fails")
 	after := filepath.Join(dir, "issues-after-edit.json")
@@ -151,10 +180,19 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	issueFails := filepath.Join(dir, "issue-fails")
 	mergesFile := filepath.Join(dir, "merges")
 	mergeFails := filepath.Join(dir, "merge-fails")
+	closesFile := filepath.Join(dir, "issue-closes")
+	closeFails := filepath.Join(dir, "issue-close-fails")
+	readsFailAfterClose := filepath.Join(dir, "reads-fail-after-close")
+	reopensFile := filepath.Join(dir, "issue-reopens")
+	reopenFails := filepath.Join(dir, "issue-reopen-fails")
+	updatesFile := filepath.Join(dir, "branch-updates")
+	updateFails := filepath.Join(dir, "branch-update-fails")
 	write("repo.json", map[string]bool{"squashMergeAllowed": true, "mergeCommitAllowed": true, "rebaseMergeAllowed": true})
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
 		"  *\"auth status\"*) [ " + auth + " = 0 ] || echo 'You are not logged into any GitHub hosts' >&2; exit " + auth + " ;;\n" +
-		"  *graphql*) echo x >> \"" + callsFile + "\"; cat \"" + dir + "/issues.json\" ;;\n" +
+		"  *graphql*) echo x >> \"" + callsFile + "\"\n" +
+		"    if [ -f \"" + graphqlFails + "\" ]; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n" +
+		"    cat \"" + dir + "/issues.json\" ;;\n" +
 		"  \"issue edit \"*) echo \"$*\" >> \"" + editsFile + "\"\n" +
 		"    if [ -f \"" + failFile + "\" ]; then cat \"" + failFile + "\" >&2; exit 1; fi\n" +
 		"    if [ -f \"" + missing + "\" ]; then while read -r l; do case \"$* \" in *\"--add-label $l \"*) echo \"could not add label: '$l' not found\" >&2; exit 1 ;; esac; done < \"" + missing + "\"; fi\n" +
@@ -168,6 +206,16 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		"    if [ -f \"" + mergeFails + "\" ]; then cat \"" + mergeFails + "\" >&2; exit 1; fi\n" +
 		"    if [ -f \"" + dir + "/issues-after-merge.json\" ]; then mv \"" + dir + "/issues-after-merge.json\" \"" + dir + "/issues.json\"; fi\n" +
 		"    if [ -f \"" + dir + "/prs-after-merge.json\" ]; then mv \"" + dir + "/prs-after-merge.json\" \"" + dir + "/prs.json\"; fi ;;\n" +
+		"  \"pr update-branch \"*) echo \"$*\" >> \"" + updatesFile + "\"\n" +
+		"    if [ -f \"" + updateFails + "\" ]; then cat \"" + updateFails + "\" >&2; exit 1; fi\n" +
+		"    if [ -f \"" + dir + "/prs-after-update.json\" ]; then mv \"" + dir + "/prs-after-update.json\" \"" + dir + "/prs.json\"; fi ;;\n" +
+		"  \"issue close \"*) if [ -f \"" + mergesFile + "\" ]; then echo \"$*\" >> \"" + closesFile + "\"; else echo \"before the merge: $*\" >> \"" + closesFile + "\"; fi\n" +
+		"    if [ -f \"" + closeFails + "\" ]; then cat \"" + closeFails + "\" >&2; exit 1; fi\n" +
+		"    if [ -f \"" + readsFailAfterClose + "\" ]; then touch \"" + graphqlFails + "\"; fi\n" +
+		"    if [ -f \"" + dir + "/issues-after-close.json\" ]; then mv \"" + dir + "/issues-after-close.json\" \"" + dir + "/issues.json\"; fi ;;\n" +
+		"  \"issue reopen \"*) echo \"$*\" >> \"" + reopensFile + "\"\n" +
+		"    if [ -f \"" + reopenFails + "\" ]; then cat \"" + reopenFails + "\" >&2; exit 1; fi\n" +
+		"    if [ -f \"" + dir + "/issues-after-reopen.json\" ]; then mv \"" + dir + "/issues-after-reopen.json\" \"" + dir + "/issues.json\"; fi ;;\n" +
 		"  \"issue comment \"*) echo \"$*\" >> \"" + issueCommentsFile + "\" ;;\n" +
 		"  \"api repos/\"*) echo x >> \"" + issueCallsFile + "\"; n=\"${2##*/}\"\n" +
 		"    if [ -f \"" + issueFails + "\" ]; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n" +
@@ -195,13 +243,34 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		unexpected: func() string {
 			b, _ := os.ReadFile(unexpectedFile) // no file yet means none
 			m, _ := os.ReadFile(mergesFile)     // no file yet means none
-			return string(b) + string(m)
+			c, _ := os.ReadFile(closesFile)     // no file yet means none
+			u, _ := os.ReadFile(updatesFile)    // no file yet means none
+			return string(b) + string(m) + string(c) + string(u)
 		},
+		branchUpdates: func() string {
+			b, _ := os.ReadFile(updatesFile) // no file yet means none
+			return string(b)
+		},
+		failBranchUpdates: func(msg string) { writeFile(t, updateFails, msg+"\n") },
+		afterBranchUpdate: func(prs []map[string]any) { write("prs-after-update.json", prs) },
 		merges: func() string {
 			b, _ := os.ReadFile(mergesFile) // no file yet means none
 			return string(b)
 		},
 		failMerges: func(msg string) { writeFile(t, mergeFails, msg+"\n") },
+		issueCloses: func() string {
+			b, _ := os.ReadFile(closesFile) // no file yet means none
+			return string(b)
+		},
+		failIssueCloses:     func(msg string) { writeFile(t, closeFails, msg+"\n") },
+		failReadsAfterClose: func() { writeFile(t, readsFailAfterClose, "") },
+		afterClose:          func(issues []ghIssue) { write("issues-after-close.json", issuesPage(issues)) },
+		issueReopens: func() string {
+			b, _ := os.ReadFile(reopensFile) // no file yet means none
+			return string(b)
+		},
+		failIssueReopens: func(msg string) { writeFile(t, reopenFails, msg+"\n") },
+		afterReopen:      func(issues []ghIssue) { write("issues-after-reopen.json", issuesPage(issues)) },
 		afterMerge: func(issues []ghIssue, prs []map[string]any) {
 			write("issues-after-merge.json", issuesPage(issues))
 			write("prs-after-merge.json", prs)
@@ -209,7 +278,15 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		setMergeMethods: func(squash, merge, rebase bool) {
 			write("repo.json", map[string]bool{"squashMergeAllowed": squash, "mergeCommitAllowed": merge, "rebaseMergeAllowed": rebase})
 		},
-		setPRs: func(prs []map[string]any) { write("prs.json", prs) },
+		setPRs:    func(prs []map[string]any) { write("prs.json", prs) },
+		setIssues: func(issues []ghIssue) { write("issues.json", issuesPage(issues)) },
+		failGraphql: func(fail bool) {
+			if fail {
+				writeFile(t, graphqlFails, "")
+			} else if err := os.Remove(graphqlFails); err != nil && !os.IsNotExist(err) {
+				t.Error(err)
+			}
+		},
 		edits: func() string {
 			b, _ := os.ReadFile(editsFile) // no file yet means no edits
 			return string(b)

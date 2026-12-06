@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -49,6 +50,9 @@ type Options struct {
 	// stamped it, which fh reports as "dev". fh reads its Release channel
 	// from it (ADR 0011).
 	Version string
+	// Build says which fh this is, for the "fh started" log line: "app" for
+	// the macOS app build, else "cli", which "" also means.
+	Build string
 	// OpenBrowser opens a URL in the user's browser.
 	OpenBrowser func(url string)
 	// OpenExternal opens a URL with the system: a web link in the default
@@ -56,6 +60,10 @@ type Options struct {
 	// app) asks for it through POST /api/open-external, because a webview
 	// follows no link that asks for a new tab. nil leaves that route out.
 	OpenExternal func(url string) error
+	// Notify shows a Notification. The macOS app sets it and shows every
+	// Notification itself, under fh's name, where a click can open the
+	// Session. nil keeps the tabs first and osascript after them.
+	Notify func(Notification) error
 	// Quit quits fh once the user confirmed the Quit warning (#386). Only
 	// the macOS app sets it: POST /api/quit calls it, and it must return
 	// without waiting for fh to stop. nil leaves that route out; fh started
@@ -78,6 +86,9 @@ type Options struct {
 	Stderr io.Writer
 	// Verbose logs at debug level.
 	Verbose bool
+	// PreviousCrash is the file that holds the stack of the run before this
+	// one, if that run crashed (KeepCrashes returns it). fh logs it once.
+	PreviousCrash string
 	// AgentStartTimeout bounds an Agent's start-up (initialize and
 	// session/new); zero means DefaultAgentStartTimeout.
 	AgentStartTimeout time.Duration
@@ -91,6 +102,10 @@ type Options struct {
 	// the removal is reserved; tests use it to hold a removal open. nil
 	// means nothing runs.
 	BeforeWorktreeRemove func()
+	// Now is the clock that ages a Project's cached gh read (ADR 0015);
+	// tests set it to make a read 60 s or 6 min old without waiting. nil
+	// means time.Now.
+	Now func() time.Time
 }
 
 // DefaultAgentStartTimeout leaves room for npx to download the Claude Code
@@ -202,6 +217,9 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	}
 	inst.logFile = logFile
 	inst.log = log
+	if opts.PreviousCrash != "" {
+		log.Error("previous run crashed", "file", opts.PreviousCrash)
+	}
 	logDir := filepath.Join(opts.Dir, "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return fail(err)
@@ -212,6 +230,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	}
 	var srv *server.Server
 	statuses := newAutopilotStatuses()
+	prInbox := newPRItems()
 	// sessions doesn't exist yet when Open reads the Projects; a Relabel
 	// once sessions are restored fills in the Session rule.
 	var sessions *session.Manager
@@ -224,6 +243,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return fail(err)
 	}
 	inst.projects = reg
+	var upd *updates            // set before fh serves; no Session changes state before that
 	var notes *notifier         // set once srv exists; nothing enters Waiting before that
 	var pilot *autopilot.Runner // set once srv exists; no turn ends before that
 	startTimeout := opts.AgentStartTimeout
@@ -239,6 +259,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 			// change its Feature's Autopilot status.
 			if m, ok := ev.(map[string]any); ok && (m["type"] == "session" || m["type"] == "closed") {
 				statuses.Kick()
+				upd.kick() // "Update when nothing runs" may have waited for this Session
 			}
 		},
 		// A turn usually changes files; show it without waiting for a tick.
@@ -252,12 +273,12 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		},
 		Persist: func(saved []session.Saved) {
 			if err := st.SetSessions(saved); err != nil {
-				log.Info("save sessions failed", "err", err)
+				log.Error("save sessions failed", "err", err)
 			}
 		},
 		Commands: func(agentID string, names []string) {
 			if err := st.SetCommands(agentID, names); err != nil {
-				log.Info("save agent commands failed", "agent", agentID, "err", err)
+				log.Error("save agent commands failed", "agent", agentID, "err", err)
 			}
 		},
 		EnteredWaiting: func(sum session.Summary, what string, viewed bool) {
@@ -282,14 +303,15 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	sessions.SweepLogs()
 	ver := cmp.Or(opts.Version, "dev")
 	channel := version.ChannelOf(ver)
-	upd := newUpdates(opts.Update, cfg.UpdateCheck == nil || *cfg.UpdateCheck, ver, st, log, func(ev any) { srv.Broadcast(ev) })
+	upd = newUpdates(opts.Update, cfg.UpdateCheck == nil || *cfg.UpdateCheck, ver, st, log, func(ev any) { srv.Broadcast(ev) },
+		upgrader{dir: opts.Dir, holds: func() bool { return holdsUpdate(sessions, statuses) }, background: inst.goBackground, changed: statuses.Kick})
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
 		// channel is the Release channel, "" for a source build.
-		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
-	})
+		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "prItems": prInbox.List(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
+	}, log)
 	reg.Relabel() // broadcasts, so only once srv exists
-	notes = newNotifier(srv, log)
+	notes = newNotifier(srv, log, opts.Notify)
 	registerProjectRoutes(srv, reg, cfg.ScanFolder)
 	if opts.OpenExternal != nil {
 		registerExternalRoute(srv, opts.OpenExternal)
@@ -298,9 +320,14 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		registerWindowRoute(srv, opts.ShowWindow)
 	}
 	registerUpdateRoutes(srv, upd)
-	boards := &boards{cache: map[string]*ghEntry{}}
+	registerUpgradeRoutes(srv, upd)
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	boards := &boards{cache: map[string]*ghEntry{}, now: now, background: inst.goBackground}
 	reg.ReadPRs(boards.prs)
-	registerBoardRoutes(srv, reg, boards, sessions)
+	registerBoardRoutes(srv, reg, boards, sessions, statuses.Kick)
 	registerTrackerWrites(srv, reg, boards, statuses.Kick)
 	registerRoadmapRoutes(srv, reg, boards, sessions)
 	registerSwitcherRoutes(srv, reg, boards)
@@ -315,11 +342,18 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		sessions: sessions,
 		state:    st,
 		start:    &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Log: log},
+		updating: upd.upgrading,
 		log:      log,
 	}
 	registerSessionRoutes(srv, deps)
 	changes := newPRChanges()
-	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick); err != nil {
+	// Autopilot's Update branch is the merger's, which needs pilot: merges
+	// is set below, before Autopilot's first look.
+	var merges merger
+	autopilotUpdate := func(project, feature, ticket string, pr int) (bool, error) {
+		return merges.updateOwn(context.Background(), sessions.List(), project, feature, ticket, pr)
+	}
+	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick, autopilotUpdate); err != nil {
 		return fail(fmt.Errorf("read autopilot from state.json: %w", err))
 	}
 	registerAutopilotRoutes(srv, reg, agents, pilot, inst.goBackground)
@@ -328,7 +362,14 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerScreenshotReviewRoutes(srv, reg, boards, changes, sessions, pilot, inst.goBackground)
 	registerRequestChangesRoute(srv, reg, boards, sessions, pilot, inst.goBackground)
 	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
-	registerMergeRoutes(srv, merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground})
+	merges = merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick}
+	registerMergeRoutes(srv, merges)
+	registerSpecRoutes(srv, specWriter{reg: reg, boards: boards, sessions: sessions, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
+		closed: func(project, feature string) {
+			if left, changed := prInbox.dropCloseSpec(project, feature); changed {
+				srv.Broadcast(map[string]any{"type": "prItems", "items": left})
+			}
+		}})
 	registerAutopilotFlowRoute(srv, reg, boards, sessions, pilot, statuses)
 	titles := &featureTitles{}
 	inst.running = func() Running { return runningNow(reg, sessions, statuses, titles) }
@@ -336,7 +377,8 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	if opts.Quit != nil {
 		registerQuitRoute(srv, opts.Quit, log)
 	}
-	log.Info("fh started", "version", ver, "port", port, "dir", opts.Dir, "dev", opts.Dev)
+	log.Info("fh started", "version", ver, "commit", commit(), "os", runtime.GOOS, "arch", runtime.GOARCH,
+		"build", cmp.Or(opts.Build, "cli"), "port", port, "dir", opts.Dir, "dev", opts.Dev)
 	// Nothing refreshes while no tab is open, so a tab that connects after a
 	// quiet spell gets the last state read, then the current one at once.
 	srv.OnConnect(reg.Refresh)
@@ -354,11 +396,19 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	inst.goBackground(func(ctx context.Context) { pilot.Run(ctx, pilotInterval) })
 	inst.goBackground(func(ctx context.Context) {
 		statuses.run(ctx, pilotInterval, func(prev []status.Status) []status.Status {
-			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, prev)
-		}, srv.Broadcast)
+			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, upd.upgrading(), prev)
+		}, func(ev any) {
+			srv.Broadcast(ev)
+			upd.kick() // "Update when nothing runs" may have waited for this Autopilot turn
+		}, func(ctx context.Context) {
+			if next := merges.items(ctx, sessions.List(), prInbox.List()); prInbox.set(next) {
+				srv.Broadcast(map[string]any{"type": "prItems", "items": next})
+			}
+		})
 	})
 	statuses.Kick()
 	inst.goBackground(upd.run) // in the background: the start never waits for the Releases server
+	inst.goBackground(upd.waitIdle)
 	go func() {
 		inst.serveErr = inst.srv.Serve()
 		close(inst.done)

@@ -2,47 +2,78 @@ import { test, expect, type Page } from "@playwright/test";
 import { Fh } from "./fh";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { tempRepo, tempRepoWith, withOrigin } from "./repo";
+import { shopRepo, tempRepo, tempRepoWith, ticket, withOrigin } from "./repo";
 import { fakeGhPath } from "./gh";
 import { FakeReleases } from "./releases";
-import { reachScreenshotReview, startScreenshotReview, startWithAgentWorktrees } from "./screens";
+import { Reads, boardReads, open, roadmapReads, threePolls } from "./reads";
+import {
+  groupedRailScript,
+  reachScreenshotReview,
+  startGroupedRail,
+  startScreenshotReview,
+  startWithAgentWorktrees,
+} from "./screens";
 
-// Local pixel tests (ADR 0012): fourteen screens in light and dark, compared with
+// Local pixel tests (ADR 0012): twenty-seven screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
 
-const ticket = (n: string, title: string, blockedBy: string) =>
-  `# ${n}: ${title}\n\n**Blocked by:** ${blockedBy}\n\n**Status:** ready-for-agent\n`;
-
-// A Project with a local markdown Feature: one Startable Ticket, one blocked.
-// The repo sits at a fixed path per test: the Session header shows the path,
-// and a random temp name changes its width, which can wrap the header.
-function shopRepo(): string {
+// fixed is a folder at a fixed path per test. A repo made in it shows the
+// same path on every run: the Session header shows the path, and a random
+// temp name changes its width, which can wrap the header.
+function fixed(): { parent: string } {
   const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
-  return tempRepoWith(
-    "shop",
-    {
-      ".scratch/login/spec.md": "# Login\n",
-      ".scratch/login/issues/01-form.md": ticket("01", "Login form", "None"),
-      ".scratch/login/issues/02-cookie.md": ticket("02", "Session cookie", "01"),
-    },
-    path.join(tmpdir(), "fh-visual", slug),
+  return { parent: path.join(tmpdir(), "fh-visual", slug) };
+}
+
+// Text that changes between machines or runs: times, temp paths and the
+// version of a source build, which names the commit (v0.2.2-115-g294be70)
+// and so differed from every baseline after each commit. The beta build's
+// version is fixed (0.3.0-beta.2) and stays in the picture with its tag.
+const dynamic = (page: Page) => [
+  page.locator("time"),
+  page.getByText(/fh-visual/),
+  page.getByLabel("fh version").filter({ hasNot: page.locator(".tag") }),
+];
+
+// greenPRPath is a PATH whose fake gh has Spec #10 with Ticket #11 and its
+// PR #5: Open, opened by hand, with both checks passed (#290, #292). With
+// behind, the PR's branch is behind main, and after `pr update-branch` it
+// has a merge commit whose macos check runs again (#293).
+function greenPRPath(behind = false): string {
+  const check = (name: string) => ({
+    name,
+    status: "COMPLETED" as const,
+    conclusion: "SUCCESS",
+  });
+  const pr = {
+    number: 5,
+    title: "Login form",
+    headRefName: "11-login-form",
+    state: "OPEN" as const,
+    url: "https://github.com/someone/shop/pull/5",
+    headRefOid: "c0ffee5",
+    statusCheckRollup: [check("ubuntu"), check("macos")],
+  };
+  const updated = {
+    ...pr,
+    headRefOid: "e81d4b3",
+    statusCheckRollup: [
+      check("ubuntu"),
+      { name: "macos", status: "IN_PROGRESS" as const, conclusion: "" },
+    ],
+  };
+  return fakeGhPath(
+    [
+      { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
+      { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+    ],
+    behind
+      ? { prs: [{ ...pr, mergeStateStatus: "BEHIND" }], afterUpdate: [updated] }
+      : { prs: [pr] },
   );
 }
-
-async function open(page: Page, fh: Fh, repo: string) {
-  await page.goto(fh.launchURL);
-  await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
-  const projects = page.getByRole("region", { name: "Projects" });
-  await projects.getByRole("button", { name: "+ Add Project" }).click();
-  await projects.getByLabel("Path to a git repository").fill(repo);
-  await projects.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(projects).toContainText("main tree");
-}
-
-// Text that changes between machines or runs: times and temp paths.
-const dynamic = (page: Page) => [page.locator("time"), page.getByText(/fh-visual/)];
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {
@@ -51,7 +82,7 @@ for (const scheme of ["light", "dark"] as const) {
     test("Software factory board", async ({ page }) => {
       const fh = await Fh.start({ ghPRs: [] });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         await page.getByRole("tab", { name: "Software factory" }).click();
         await expect(page.locator('.column[aria-label="Tickets"]')).toContainText("2 tickets");
         await expect(page).toHaveScreenshot(`board-${scheme}.png`, { mask: dynamic(page) });
@@ -60,10 +91,91 @@ for (const scheme of ["light", "dark"] as const) {
       }
     });
 
+    // The last read (ADR 0015, #272): the first visit's loading state on both
+    // tabs, the Refresh button while a read runs, and the note after a failed
+    // read. Animations are off in a pixel test, so the Refresh button shows
+    // its colour here, not its pulse.
+    test("Software factory loading, then Refresh while a read runs", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        await open(page, fh, shopRepo(fixed()));
+        const reads = await Reads.of(page, boardReads);
+        reads.hold();
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        const board = page.getByRole("region", { name: "Software factory" });
+        await expect(board.getByRole("status")).toBeVisible();
+        await expect(page).toHaveScreenshot(`board-loading-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+
+        reads.release();
+        await expect(page.locator('.column[aria-label="Tickets"]')).toContainText("2 tickets");
+        const refresh = board.getByRole("button", { name: "Refresh" });
+        await expect(refresh).toHaveAttribute("aria-busy", "false");
+        reads.hold();
+        await refresh.click();
+        await expect(refresh).toHaveAttribute("aria-busy", "true");
+        await page.mouse.move(0, 0); // off the button: no hover or focus look
+        await refresh.blur();
+        await expect(page).toHaveScreenshot(`board-reading-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+        reads.release();
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    test("Software factory after a failed read", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        await page.clock.install();
+        await open(page, fh, shopRepo(fixed()));
+        const reads = await Reads.of(page, boardReads);
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        await expect(page.locator('.column[aria-label="Tickets"]')).toContainText("2 tickets");
+        reads.failing = true;
+        await threePolls(page);
+        await expect(page.getByRole("region", { name: "Software factory" })).toContainText(
+          "Last read 3 min ago",
+        );
+        await expect(page).toHaveScreenshot(`board-stale-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    test("Roadmap loading, then after a failed read", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        await page.clock.install();
+        await open(page, fh, shopRepo(fixed()));
+        const reads = await Reads.of(page, roadmapReads);
+        reads.hold();
+        await page.getByRole("tab", { name: "Roadmap" }).click();
+        const roadmap = page.getByRole("region", { name: "Roadmap" });
+        await expect(roadmap.getByRole("status")).toBeVisible();
+        await expect(page).toHaveScreenshot(`roadmap-loading-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+
+        reads.release();
+        await expect(roadmap.getByRole("listitem").filter({ hasText: "Login" })).toBeVisible();
+        reads.failing = true;
+        await threePolls(page);
+        await expect(roadmap).toContainText("Last read 3 min ago");
+        await expect(page).toHaveScreenshot(`roadmap-stale-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
     test("Switcher with results by number", async ({ page }) => {
       const fh = await Fh.start({ ghPRs: [] });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         await page.getByRole("tab", { name: "Software factory" }).click();
         await expect(page.locator('.column[aria-label="Tickets"]')).toContainText("2 tickets");
         await page.keyboard.press("ControlOrMeta+k");
@@ -268,10 +380,10 @@ for (const scheme of ["light", "dark"] as const) {
       }
     });
 
-    test("Feature detail", async ({ page }) => {
+    test("Feature page", async ({ page }) => {
       const fh = await Fh.start({ ghPRs: [] });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         await page.getByRole("tab", { name: "Software factory" }).click();
         await page
           .locator('.column[aria-label="Tickets"]')
@@ -345,6 +457,60 @@ for (const scheme of ["light", "dark"] as const) {
       }
     });
 
+    // The Loop view (#114): Login as on the Feature page above, 02 running;
+    // Search waits at Approve spec; the classifier has no calls yet.
+    test("Loop view", async ({ page }) => {
+      const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+      const repo = tempRepoWith(
+        "shop",
+        {
+          ".scratch/login/spec.md": "# Login\n\n**Roadmap:** now\n\n**Status:** ready-for-agent\n",
+          ".scratch/login/issues/01-form.md":
+            "# 01: Login form\n\n**Blocked by:** None\n\n**Status:** done\n",
+          ".scratch/login/issues/02-cookie.md": ticket("02", "Session cookie", "None"),
+          ".scratch/login/issues/03-logout.md": ticket("03", "Logout", "02"),
+          ".scratch/search/spec.md": "# Search\n\n**Roadmap:** now\n\n**Status:** needs-triage\n",
+        },
+        path.join(tmpdir(), "fh-visual", slug),
+      );
+      const at = (n: string, skill: string) => ({
+        project: repo,
+        feature: "login",
+        ticket: n,
+        skill,
+        time: "2026-11-27T10:00:00Z",
+      });
+      const fh = await Fh.start({
+        ghPRs: [],
+        agentScript: { default: [{ sleepMs: 60_000 }] },
+        verdict: "done",
+        autopilotHistory: [
+          { ...at("", "to-tickets"), kind: "skill", session: "gone-0" },
+          { ...at("", "to-tickets"), kind: "classified", session: "gone-0", verdict: "done" },
+          { ...at("01", "implement"), kind: "skill", session: "gone-1" },
+          { ...at("01", "implement"), kind: "classified", session: "gone-1", verdict: "done" },
+          { ...at("01", "code-review"), kind: "stop", reason: "merge" },
+          { ...at("02", "implement"), kind: "failed", error: "the Agent didn't start" },
+        ],
+      });
+      try {
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: "Loop" }).click();
+        const loop = page.getByRole("region", { name: "Loop", exact: true });
+        await loop.getByRole("checkbox", { name: "Autopilot for shop" }).click();
+        await expect(
+          loop.locator('.fl-node[data-ticket="02"][data-state="running"][data-current]'),
+        ).toBeVisible();
+        await expect(
+          loop.locator('.fl-node[data-name="spec-approval"][data-state="waiting"][data-current]'),
+        ).toBeVisible();
+        await expect(loop.getByRole("group", { name: "Turn-end classifier" })).toBeVisible();
+        await expect(page).toHaveScreenshot(`loop-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
     test("Session with a permission card", async ({ page }) => {
       const fh = await Fh.start({
         ghPRs: [],
@@ -363,7 +529,7 @@ for (const scheme of ["light", "dark"] as const) {
         },
       });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         await page.getByRole("button", { name: "+ New Session" }).click();
         const form = page.getByRole("form", { name: "New Session" });
         await form.getByRole("radio", { name: /main/ }).check();
@@ -386,7 +552,7 @@ for (const scheme of ["light", "dark"] as const) {
       try {
         await page.goto(fh.launchURL);
         await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
-        await startWithAgentWorktrees(page, shopRepo());
+        await startWithAgentWorktrees(page, shopRepo(fixed()));
         const sessions = page.getByRole("region", { name: "Sessions" });
         await expect(sessions.locator(".srow .state")).toHaveText("Idle");
         await sessions.getByRole("button", { name: /2 Agent worktrees/ }).click();
@@ -400,10 +566,35 @@ for (const scheme of ["light", "dark"] as const) {
       }
     });
 
+    // The rail's groups (#514): Loose first, because its Session waits on a
+    // permission request, then Spec #12 with two Working Sessions.
+    test("Rail grouped by Feature and Loose", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [], agentScript: groupedRailScript() });
+      try {
+        const repo = tempRepo("shop", fixed().parent);
+        await open(page, fh, repo);
+        await startGroupedRail(page, repo);
+        const sessions = page.getByRole("region", { name: "Sessions" });
+        const loose = sessions.getByRole("group", { name: /^Loose/ });
+        await loose.locator(".srow").click();
+        const conversation = page.getByRole("region", { name: /^Session / });
+        await conversation.getByLabel("Message").fill("tidy up");
+        await conversation.getByRole("button", { name: "Send" }).click();
+        await expect(loose.locator(".rhead")).toContainText("1 waiting");
+        await expect(sessions.getByRole("group").nth(0)).toContainText("Loose");
+        await page.mouse.move(900, 700); // no hover on a row
+        await expect(
+          page.getByRole("navigation", { name: "Sessions and Projects" }),
+        ).toHaveScreenshot(`rail-groups-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
     test("Projects rail with the Add Project form", async ({ page }) => {
       const fh = await Fh.start({ ghPRs: [] });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         const projects = page.getByRole("region", { name: "Projects" });
         await projects.getByRole("button", { name: "+ Add Project" }).click();
         await expect(projects.getByRole("form", { name: "Add Project" })).toBeVisible();
@@ -416,9 +607,14 @@ for (const scheme of ["light", "dark"] as const) {
     // server on 127.0.0.1 that lists v0.3.0.
     test("Update notice", async ({ page }) => {
       const releases = await FakeReleases.start(["v0.3.0"]);
-      const fh = await Fh.start({ ghPRs: [], beta: true, releasesURL: releases.url });
+      const fh = await Fh.start({
+        ghPRs: [],
+        beta: true,
+        releasesURL: releases.url,
+        brew: true, // the banner with its Update button (#391)
+      });
       try {
-        await open(page, fh, shopRepo());
+        await open(page, fh, shopRepo(fixed()));
         await expect(page.getByRole("status", { name: "Update notice" })).toBeVisible();
         await expect(page).toHaveScreenshot(`update-notice-${scheme}.png`, { mask: dynamic(page) });
       } finally {
@@ -427,32 +623,157 @@ for (const scheme of ["light", "dark"] as const) {
       }
     });
 
-    test("Merge dialog", async ({ page }) => {
-      // Ticket #11's PR #5, Open with both checks passed (#290).
-      const check = (name: string) => ({
-        name,
-        status: "COMPLETED" as const,
-        conclusion: "SUCCESS",
-      });
+    // Merge PR #N in the Inbox (#292): Ticket #11's PR #5, opened by hand,
+    // with both checks passed.
+    test("Inbox with Merge PR", async ({ page }) => {
+      const PATH = greenPRPath();
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        await expect(
+          page.getByRole("group", { name: "Merge PR #5: Login form" }).locator(".chk"),
+        ).toHaveCount(2);
+        await expect(page).toHaveScreenshot(`inbox-merge-pr-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // Close Spec #N in the Inbox (#298): Spec #10, whose Tickets #11 and
+    // #12 are closed, each with a merged PR.
+    test("Inbox with Close Spec", async ({ page }) => {
       const PATH = fakeGhPath(
         [
-          { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
-          { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+          { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11, 12] },
+          {
+            number: 11,
+            title: "Login form",
+            state: "CLOSED",
+            labels: ["ready-for-agent"],
+            parent: 10,
+          },
+          {
+            number: 12,
+            title: "Error messages",
+            state: "CLOSED",
+            labels: ["ready-for-agent"],
+            parent: 10,
+          },
         ],
         {
           prs: [
-            {
-              number: 5,
-              title: "Login form",
-              headRefName: "11-login-form",
-              state: "OPEN",
-              url: "https://github.com/someone/shop/pull/5",
-              headRefOid: "c0ffee5",
-              statusCheckRollup: [check("ubuntu"), check("macos")],
-            },
+            { number: 5, headRefName: "11-login-form", state: "MERGED" },
+            { number: 7, headRefName: "12-error-messages", state: "MERGED" },
           ],
         },
       );
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        await expect(
+          page.getByRole("group", { name: "Close Spec #10: Login" }).getByRole("listitem"),
+        ).toHaveCount(2);
+        await expect(page).toHaveScreenshot(`inbox-close-spec-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // Update branch for a PR that is behind main (#293): the Ticket row
+    // with Update branch in place of Merge.
+    test("Ticket row with Update branch", async ({ page }) => {
+      const PATH = greenPRPath(true);
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: "Software factory" }).click();
+        await page.locator(".column").getByRole("button", { name: /Login/ }).click();
+        await expect(page.getByRole("button", { name: "Update branch" })).toBeVisible();
+        await expect(page).toHaveScreenshot(`ticket-row-update-branch-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // The same PR in the Inbox: the Merge PR #N item offers Update branch.
+    test("Inbox with Update branch", async ({ page }) => {
+      const PATH = greenPRPath(true);
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        await expect(
+          page
+            .getByRole("group", { name: "Merge PR #5: Login form" })
+            .getByRole("button", { name: "Update branch" }),
+        ).toBeVisible();
+        await expect(page).toHaveScreenshot(`inbox-update-branch-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // After Update branch: the item stays, in the running colours, while
+    // the checks run again on the merge commit.
+    test("Inbox after Update branch", async ({ page }) => {
+      const PATH = greenPRPath(true);
+      const fh = await Fh.start({ env: { PATH } });
+      try {
+        const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
+        const repo = withOrigin(
+          tempRepo("shop", path.join(tmpdir(), "fh-visual", slug)),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        const item = page.getByRole("group", { name: "Merge PR #5: Login form" });
+        await item.getByRole("button", { name: "Update branch" }).click();
+        await expect(item.locator(".chk.run")).toHaveText("macos");
+        await expect(page).toHaveScreenshot(`inbox-after-update-branch-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    test("Merge dialog", async ({ page }) => {
+      const PATH = greenPRPath();
       const fh = await Fh.start({ env: { PATH } });
       try {
         const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");

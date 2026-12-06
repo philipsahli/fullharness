@@ -60,14 +60,21 @@ func run() error {
 		}
 		*dir = d
 	}
+	previousCrash, err := app.KeepCrashes(*dir)
+	if err != nil {
+		// fh still runs; only a crash of this run would leave no file.
+		fmt.Fprintln(os.Stderr, "fh: crash.log:", err)
+	}
 	opts := app.Options{
-		Dir:          *dir,
-		Version:      version,
-		Dev:          *dev,
-		Verbose:      *verbose,
-		Stderr:       os.Stderr,
-		OpenExternal: openURL,
-		Update:       app.UpdateOptions{ReleasesURL: *releasesURL},
+		Dir:           *dir,
+		Version:       version,
+		Build:         build,
+		Dev:           *dev,
+		Verbose:       *verbose,
+		Stderr:        os.Stderr,
+		PreviousCrash: previousCrash,
+		OpenExternal:  openURL,
+		Update:        app.UpdateOptions{ReleasesURL: *releasesURL},
 	}
 	flag.Visit(func(f *flag.Flag) {
 		if f.Name == "port" {

@@ -1,0 +1,540 @@
+# Using fh
+
+How each part of fh behaves. Install steps, the `config.toml` example and the flags are in the [README](../README.md).
+
+## From idea to shipped
+
+The [README](../README.md#from-idea-to-shipped) shows the flow as a diagram. The skills in it are [Matt Pocock's engineering skills](https://github.com/mattpocock/skills): his work, which fh starts and which you install yourself ([how](#starting-sessions-from-the-board)). Its steps:
+
+1. **Grill the Idea.** `grill-with-docs` asks you questions until the open decisions are settled.
+2. **Write the Spec.** `to-spec` writes the Spec as an issue in your Issue tracker.
+3. **Approve spec.** You approve the Spec in the Inbox, or reject it with a note.
+4. **Cut Tickets.** `to-tickets` splits the Spec into Tickets.
+5. **Implement.** `implement` runs once per Ticket, in its own Session and Worktree, and opens a PR.
+6. **Review.** `code-review` checks the PR. Up to 2 Rework rounds fix what it finds.
+7. **Merge.** You merge the PR, with **Merge** in fh or on GitHub. When the PR's description doesn't close its Ticket, the Merge dialog shows a ticked **Also close #N** box: fh then closes the Ticket after the merge. Untick it when the PR is only one part of the Ticket. A PR that changes a screen shows you its screenshot in the Inbox first.
+8. **Close and retro.** You close the Spec once every Ticket is closed, with **Close Spec** in fh or on GitHub, and `retro` records what to do better next time.
+
+Several Features can be in this flow at once, each at its own Stage, because every Ticket gets its own Session and Worktree. You start each step with a button on the board ([Starting Sessions from the board](#starting-sessions-from-the-board)), or let [Autopilot](#autopilot) start it.
+
+## The macOS app
+
+The binary inside the app is also the `fh` command. **Install command-line tool** in the menu-bar menu links it as `~/.local/bin/fh` and tells you when that folder is not on your `PATH`. It replaces a link that is already there, and leaves a real `fh` file alone.
+
+```bash
+fh             # opens the app window; while the app runs, brings its window to the front and exits
+fh --browser   # opens the UI in a browser tab instead, with the app running or not
+```
+
+An `fh` built without the app (`make install`, the release archives) opens a browser tab for both commands.
+
+Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-bar menu stops them. The app is new ([#382](https://github.com/philipsahli/fullharness/issues/382)): Homebrew and the release archives still install the browser-tab `fh`. A release made after v0.2.2 also holds the app as `fh_<version>.dmg`.
+
+While a Session is Starting, Working or Waiting, or an Autopilot turn runs, **Quit fh** and Cmd+Q first show the window with a list of them; fh quits when you pick **Quit**. With nothing running it quits at once. Ctrl+C in the terminal that started the app never asks.
+
+## Addresses
+
+Each screen of fh has an Address, which the address bar shows. Back and Forward move between the screens you saw, and a reload stays on the same screen.
+
+| Screen | Address |
+|---|---|
+| The Session list | `/` |
+| One Session | `/sessions/<id>` |
+| The Board of one Project | `/board/<project>` |
+| One Feature's page | `/board/<project>/<number>`, with `?ticket=<number>` for a highlighted Ticket |
+| Roadmap, Loop, Inbox | `/roadmap`, `/loop`, `/inbox` |
+
+`<project>` is the Project's folder name. When two Projects have the same folder name, the one added later gets `~` and six characters from its path, such as `shop~3f9a1c`.
+
+You can copy an Address into another tab of the same browser while fh runs. Opening one from outside fh, such as from a terminal, does not work yet. Dialogs, such as ⌘K or Merge, have no Address: Back never opens one again.
+
+When an Address names a Session, Project or Feature that is gone, fh says so and links back to its list.
+
+## Configuration
+
+`scan_folder` suggestions go two levels deep, so both `~/work/<name>` and `~/work/<org>/<name>` show up. fh never adds a Project on its own.
+
+An fh installed from a release asks GitHub at launch and every 24 hours whether a newer release exists. If one does, a banner says "Update to vX"; in the app, the menu-bar menu says it too. The **×** hides both until fh starts again. **Skip this version** hides them until a release newer than that one is out. An fh built from source never asks.
+
+**Update** in the banner runs `brew upgrade --cask fh` (`fh@beta` for a beta) and starts the app again, which stops every Session. If Sessions or Autopilot turns are running, fh lists them first. Pick **Update now**, or **Update when nothing runs**: fh then updates once no Session is working or asking for a permission and no Autopilot turn runs. A finished turn you have not read yet does not hold the update back. While Homebrew installs, fh starts no new Session and takes no new message.
+
+If the upgrade fails, fh keeps running and shows Homebrew's output. If Homebrew does not list the release yet, fh says so and you can try again later. If Homebrew did not install your fh, the button is **Download**, a link to the release's DMG.
+
+fh keeps what it needs across restarts in `~/.config/fullharness/state.json`, which has a `schema_version`. An fh older than the one that wrote the file refuses to start and names both versions: update fh, or start it with `--dir` on another folder.
+
+## Projects
+
+Add the git repositories you work in as Projects with **+ Add Project** in the left rail. Type a path, or pick a suggestion from `scan_folder`.
+
+- A path inside a git repository adds the whole repository.
+- fh refuses a linked worktree.
+- Add the linked worktree's main repository instead; its Project lists all its Worktrees.
+- **Remove** takes a Project out of fh. The folder on disk stays as it is.
+
+fh keeps your Projects in `~/.config/fullharness/projects.toml`. Only fh writes that file.
+
+Each Project lists every git Worktree, with:
+
+- its branch;
+- a **main tree** tag for the Project's own folder, or an **Agent worktree** tag. fh shows an Agent worktree but never starts a Session in it or removes it. That's every Worktree fh didn't create itself;
+- its uncommitted files;
+- its commits ahead of and behind `origin/<default branch>`, or the local `main` (else `master`) when there's no remote.
+
+fh never runs `git fetch`, so ahead/behind is as fresh as your last fetch. A Worktree's tooltip shows when that was. The list refreshes every 10 seconds while a tab is open, or right away with **Refresh**.
+
+A Worktree fh created has a **Remove** button. It runs `git worktree remove` and keeps the branch. The button works only when all of these hold:
+
+- its branch is merged into the default branch, or it has no commits of its own;
+- it has no uncommitted or untracked files;
+- no Session is linked to it, live or Exited. Close the Session first.
+
+fh counts a branch as merged when the default branch has its work in any of these forms:
+
+- the same commits, for example after a fast-forward or a merge commit;
+- copies of each commit, as GitHub's **Rebase and merge** leaves them;
+- one commit with all of the branch's changes, as GitHub's **Squash and merge** leaves it.
+
+When the button doesn't work, it's greyed out and its tooltip says why. Click it to see the reason as text.
+
+Before removing, fh asks you to confirm. The question says whether the branch is merged or has no commits of its own. When fh can't tell those two apart, because the branch has no reflog, it says that everything on the branch is already in the default branch. It also lists the ignored files at the top of the Worktree, such as `.env` or `node_modules`, because `git worktree remove` deletes them with the folder.
+
+fh never removes a Worktree on its own, and never removes the main tree or an Agent worktree.
+
+## Sessions
+
+Start one with **+ New Session** in the left rail. Pick:
+
+- a Project;
+- a Worktree: a new one on a new branch, or a free existing one;
+- the Agent (Claude Code, Copilot CLI or OpenCode);
+- an optional starting prompt;
+- **Auto-approve**, off by default.
+
+A Worktree that already has a Session, or is an Agent worktree, is greyed out with the reason.
+
+A new Worktree goes to `<project>.worktrees/<branch>/`, next to the Project's folder. Its branch starts from `origin/<default branch>`, or the local default branch when there's no remote.
+
+The Session header shows its Worktree's branch, linked to GitHub once pushed, and the branch's PR:
+
+- `PR #n ↗`, then its PR state (Draft, Open, Merged or Closed) and its checks: passed, failed or running.
+- An Unmerged (Open or Draft) PR wins over older ones; without one, the most recent PR shows.
+- **No PR yet** when the branch has none.
+- Nothing about PRs when the remote isn't GitHub or `gh` can't read them.
+
+The conversation shows your messages, the Agent's reply as it streams in, and each tool call as a card you can expand.
+
+While the Agent is starting, working, or waiting on a permission request, you can still write. The button reads **Queue**:
+
+- Your message waits as the Queued message and goes out as the next turn when this one ends.
+- Sending again adds to the Queued message.
+- **Edit** takes it back into the composer, **Remove** drops it, and **Send now** cancels the turn and sends it at once.
+- **Cancel** sits next to **Queue** once the Agent is ready.
+- If you cancel, the turn fails, or the Agent exits, the Queued message comes back into the composer, so it is never lost.
+
+When the Agent wants to edit a file or run a command, it asks first:
+
+- The request shows as a card in its Session, with **Allow**, **Deny** and, when the Agent offers it, **Always allow**.
+- The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session:
+  - Autopilot's Stop points.
+  - A **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
+  - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
+- The Inbox count stays visible in the tab bar.
+- Answering in the Inbox or in the Session is the same answer; the request leaves both.
+- A Session with an open request is **Waiting**.
+- **Cancel** ends the turn, answers its open requests as cancelled, and puts a Queued message back in the composer.
+- If you cancel before your message has gone out to the Agent, the turn ends at once and the Agent never sees that message. The conversation still shows it, followed by "Turn cancelled."
+
+fh starts Claude Code in its asking mode (`default`), even if your own Claude Code setting is `auto`. With **Auto-approve** on, fh starts it in `auto` instead: Claude Code decides by itself what's safe and asks less. Anything it still asks goes to the Inbox. fh never uses the mode that skips asking altogether.
+
+Each Session shows its state:
+
+| State | Meaning |
+| --- | --- |
+| Starting | The Agent is launching. |
+| Working | The Agent is on a turn. |
+| Waiting | The Agent wants you: a permission request is open, or a turn ended and you haven't looked yet. |
+| Idle | Nothing to do: you've seen the last turn, or cancelled it. |
+| Exited | The Agent is gone: Agent crashed, login needed, or fh quit. |
+
+A turn counts as seen once its conversation is open in a visible tab. If a Session exits with **login needed**, it shows the command to run in your terminal (`claude auth login`, `copilot login` or `opencode auth login`).
+
+The Sessions list in the left rail covers all Projects. It groups the Sessions by Feature:
+
+- A Session started from a Ticket or a Spec is in its Feature's group. The header shows the Spec's number and title, such as **#12 Login**. The title shows once fh has read the Project's Issue tracker; until then the header shows the number alone (on a local markdown tracker, the Spec's folder name).
+- Click a Feature's header to open the Feature's page.
+- Every other Session is in the **Loose** group, a Grill new idea Session included until its Idea has a Spec.
+- Each header counts its group, such as "2 Sessions · 1 waiting".
+- A Feature without a Session has no group. Find it on the Software factory tab.
+
+The list puts what needs you first. Inside a group the order is:
+
+1. Waiting, longest waiting first;
+2. Working and Starting;
+3. Idle;
+4. Exited, faded.
+
+The groups follow the same order, each ranked by its first Session: a group with a Waiting Session is above one whose Sessions only work, and that is above one whose Sessions are all Idle.
+
+When a Session starts Waiting and you're not looking at it, fh notifies you:
+
+- Through an fh tab that may show notifications, as a browser notification. Click **Turn on notifications** in the header once to allow it.
+- Clicking a browser notification opens its Session.
+- Otherwise (no fh tab open, or none allowed to notify), as a macOS notification.
+- The app (`fh.app`) shows every notification itself, under fh's name. macOS asks you to allow them at the first one.
+- Clicking a notification from the app shows the window on its Session.
+- A Session in a hidden window counts as not looked at.
+- At most one per Session per minute.
+- None for the Session you're looking at.
+
+Press **⌘K** (Ctrl+K off macOS) to jump to a Session by words from its title, Project or Agent, or to start a New Session.
+
+Quitting fh stops every Agent. When fh starts again, your Sessions are listed as Exited ("fh quit"):
+
+- **Reopen** restarts the Agent in the same Worktree, with the same auto-approve setting.
+- The Agent then replays the conversation (ACP `session/load`).
+- Reopen isn't offered for an Agent that can't reload Sessions, or one no longer configured. Use the Agent's own resume command instead.
+- Reopen is refused while another Session uses that Worktree.
+- **Close** removes a Session from fh and frees its Worktree. For a Session whose Agent still runs, fh asks first and stops the Agent.
+- Close can take a few seconds, because fh waits for the Agent to stop. Until fh answers, the button shows a spinner and **Closing…**, and takes no second click. Start Session and the other buttons that wait for git or GitHub do the same.
+- The Agent keeps its own history; fh keeps the Session's log for 7 days (see [Logs](#logs)).
+
+A Session whose Agent exited also frees its Worktree for a new Session.
+
+## Software factory
+
+The **Software factory** tab shows one Project's Features, each under its Stage: Idea, Spec, Tickets, Implementing, Review, Shipped. Pick the Project at the top.
+
+Click a Feature's card to open its page. A Roadmap card's **Open** and the Feature's header in the left rail open the same page. It shows:
+
+- the Spec, linked to the Issue tracker, and the Feature's Stage among the six;
+- the Feature's Autopilot status, when it has one;
+- the flow graph, also for a Feature that Autopilot never ran on: it then shows the Stages reached by hand;
+- the Tickets with their label, Stage and blockers, each with its Sessions and PRs. Click a Session to open it. **Startable** marks the Tickets an Agent can pick up: labelled `ready-for-agent`, no open blockers, and not started yet (no branch with commits, no open PR).
+
+**← Software factory** goes back to the board of the Project picked there; opening a Feature of another Project doesn't change that pick. **Refresh** reads the Issue tracker again. Back returns to the screen you opened the Feature from. When you close a Session that belongs to a Feature, fh shows that Feature's page.
+
+fh reads the Issue tracker named in the Project's `docs/agents/issue-tracker.md`. Without that file, a `.scratch/` folder means local markdown, and a GitHub remote means GitHub. Local markdown follows the files [Matt Pocock's skills](https://github.com/mattpocock/skills) write:
+
+- `.scratch/<feature>/spec.md` is a Feature's Spec; `.scratch/<feature>/issues/<NN>-<slug>.md` are its Tickets.
+- A Ticket's `**Status:**` line is its label (`ready-for-agent`, `needs-triage`, …).
+- `**Status:** done` (or `closed`) closes a Ticket.
+- No skill writes that line yet: add it yourself when a Ticket is done.
+- A `**Status:** done` line in `spec.md` closes the Spec and ships the Feature.
+- `**Blocked by:** 01, 02` names blocking Tickets in the same folder: the number starting each comma-separated item counts, so `01 (the form), 03` means 01 and 03.
+- A folder without `spec.md` isn't a Feature. Each open issue file in its `issues/` is an Untriaged issue, under **Needs triage**. A closed one is left off the board.
+- Spec and Ticket numbers open their files in VS Code, whatever the Project's remote is. Blocker numbers stay plain text.
+
+A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
+
+### Closing and reopening a Spec
+
+The Feature page of such a Feature shows **Close Spec**, and the Inbox shows a **Close Spec #N** item with the same button. It opens a dialog that lists the Tickets and what fh will run:
+
+- On GitHub, fh closes the Spec issue as completed, with a comment that names the merged PRs of its Tickets, such as "Shipped in PR #5, PR #7."
+- In local markdown, fh sets the `Status:` line of `spec.md` to `closed`.
+- fh reads the tracker again first, and closes nothing when a Ticket is open again.
+- When `gh` fails, the dialog shows its message unchanged.
+
+The Feature is then Shipped. When it is in Roadmap Now and [Autopilot](#autopilot) worked on it, the `retro` is Autopilot's next step: it starts at once, or after the Stop point or turn Autopilot is at. Otherwise the page offers **Start Retro**.
+
+A Spec that was closed while a Ticket is still open counts as Shipped, and its Feature page says so:
+
+- On GitHub the page offers **Reopen Spec** next to that note. It runs `gh issue reopen`, and the Feature reads at the earliest Stage of its open Tickets again.
+- In local markdown, edit the `Status:` line of `spec.md` yourself.
+
+For GitHub, fh reads issues, labels, sub-issues, blocking links and PRs through your own `gh` login (`brew install gh`, then `gh auth login`):
+
+- A Spec is an issue with sub-issues, or one that other issues name with `Part of #N` or a `## Parent` section. An issue without Tickets counts as a Spec only while open and labelled `ready-for-agent` or `spec`. The `spec` label lets an unapproved Spec wait at Approve spec before it has Tickets.
+- An open issue with no parent, no Tickets and neither the `ready-for-agent` nor the `spec` label is an Untriaged issue. It goes under **Needs triage**, described below.
+- An open Ticket whose parent isn't on the board is an Untriaged issue too, whatever its labels. Its parent is a `wayfinder:*` issue, or `Part of #N` names an issue fh didn't read.
+- A closed issue without Tickets is left off the board.
+- Issues labelled `wayfinder:*` are left out.
+- Blockers are GitHub's issue dependencies. Without them, fh reads a `Blocked by: #N` line or a `## Blocked by` section's `- #N` list in the body.
+- Spec, Ticket and blocker numbers link to their GitHub issues. A blocker in another repo, or one fh can't read, shows as plain text.
+- An Unmerged (Open or Draft) PR puts its Ticket in Review. Merged and Closed PRs leave the Stage alone.
+- A PR belongs to a Ticket by its branch `<N>-…`, or by `Closes`, `Fixes` or `Resolves #N` in its body.
+- Each Ticket row lists its PRs, newest first, each with its PR state and checks, or **No PR yet**.
+- fh reads the 500 most recent PRs, so a long-closed Ticket's old PR may not show.
+- fh reuses a Project's GitHub results for 50 seconds, so several tabs share one `gh` call.
+- Results between 50 seconds and 5 minutes old still show at once on the board and the Roadmap.
+- fh then reads GitHub again in the background. The next read of the board shows the new results.
+- Past 5 minutes the board waits for GitHub.
+- fh reads PRs for the Session headers in the background, so a turn end never waits on GitHub.
+- **Refresh** reads GitHub again at once, PRs included.
+- fh keeps the last board of each Project while the page is open ([ADR 0015](adr/0015-board-and-roadmap-show-the-last-read-then-update.md)). When you come back to the tab or to a Project, that board shows at once and fh reads it again in the background.
+- The board can be up to 2 minutes behind GitHub. Press **Refresh** to read now.
+- **Refresh** pulses while a read runs. The board stays as it is until the new one arrives.
+- The first time you open a Project's board after loading the page, placeholders show until the board arrives.
+- When a read fails, the board stays and a note says how old it is: **Last read 3 min ago**. fh reads again every minute.
+
+A local markdown Project with a GitHub remote gets its PRs the same way, matched by branch `<N>-<slug>…`.
+
+A board with no Specs says so, with a hint to run `/to-spec` in a Session. When it has Untriaged issues, the note reads "No Specs yet; N issues need triage" instead.
+
+The **Needs triage** group at the top of the Idea column lists the Project's Untriaged issues:
+
+- On GitHub, each row shows the issue's `#N` link, its title, and its labels as tags (`needs-triage`, `needs-info`, or none).
+- On local markdown, each row shows the file's path, such as `.scratch/x/issues/01-a.md`, its title, and its `**Status:**` as a tag.
+- `Idea: …` issues are listed here too.
+- A Ticket whose parent isn't on the board shows the note "parent #N not on the board".
+- Rows are newest first: by issue number on GitHub, by file name on local markdown.
+- The heading shows how many there are, even while the group is collapsed.
+- The group starts collapsed when it has more than 5 rows. Once you open or close it, it stays that way across board refreshes, until you reload the page.
+- **Triage** on a row opens New Session with the `triage` skill on that issue: `#N`, or the file's path. You start triage yourself: Autopilot never does.
+
+Other trackers (GitLab, Jira, …) show a "not supported in v1" note.
+
+### Starting Sessions from the board
+
+Each button opens New Session, prefilled with a Worktree, an Agent and a starting prompt that runs one of [Matt Pocock's skills](https://github.com/mattpocock/skills). Change anything before you click **Start Session**.
+
+| Button | Where | Skill | Worktree |
+| --- | --- | --- | --- |
+| **Start Session** | a Startable Ticket | `implement` | new, on the Ticket's branch, e.g. `42-login-form` |
+| **Make tickets** | a Feature at Spec | `to-tickets` | the main tree |
+| **Implement spec** | a Feature at Tickets, Implementing or Review with an open Ticket | `implement-spec` | new, on the Spec's branch, which the prompt names as the integration branch |
+| **Start Retro** | a Shipped Feature whose Tickets are all closed, unless Autopilot runs or ran its retro | `retro` | the main tree |
+| **Grill new idea** | the board header | `grill-with-docs` | new, on `idea/<name>`; the dialog asks for the Idea's name |
+| **Write spec** | the board header | `to-spec` | the main tree |
+| **Triage** | a row under Needs triage | `triage` | the main tree |
+| **Set up tracker** | a Project without a tracker | `setup-matt-pocock-skills` | the main tree |
+
+A Session started from a Ticket or Feature shows that link in its header. A Session started from a Ticket makes that Ticket Implementing; an Implement spec Session does the same for every open Ticket of its Feature that isn't in Review. Both hold once the Session has Exited. Closing the Session removes the link, so a start you abandon leaves the Ticket Startable again.
+
+An Idea is a Feature at the Idea Stage. Until it has a Spec, the Idea is the named Session that **Grill new idea** started, and it waits in the Idea column:
+
+- The Session's starting prompt always begins with the Agent's `grill-with-docs` command. An Agent that doesn't have the skill can't start an Idea.
+- Each Idea gets its own Worktree, so two Ideas grilled at once don't overwrite each other's glossary edits.
+- Once a Spec appears that wasn't on the board when the Idea started, and no other Idea has it, the Idea's card offers **Link #N**. One click links them.
+- The linked Spec names its Idea, and fh keeps the link in `state.json` across restarts.
+- Closing the Idea's Session removes the Idea.
+
+Each Agent names skills its own way, so fh looks for the skill among the slash commands the Agent last reported: by its exact name, or as `<plugin>:<name>` (Claude Code lists plugin skills as `mattpocock-skills:implement`).
+
+- An Agent without the skill is greyed out in New Session, with a note such as "`/implement` isn't installed for Copilot CLI".
+- fh learns an Agent's slash commands from its first Session and keeps them across restarts. Until then the Agent can still be picked, with the plain skill name (`/implement`), and the dialog warns once: start any Session of that Agent so fh learns its commands.
+
+For Claude Code, install the skills as a plugin, as [their README](https://github.com/mattpocock/skills#installation-30-second-setup) says:
+
+```bash
+claude plugin install mattpocock-skills@claude-plugins-official
+# then start a new Claude Code Session, so fh learns its commands
+```
+
+Copilot CLI and OpenCode see Matt's skills only once they're installed where each Agent looks for skills:
+
+| Agent | Skills folder |
+| --- | --- |
+| Copilot CLI | `~/.copilot/skills` |
+| OpenCode | `~/.claude/skills` (it reads Claude Code's folder) |
+
+For Copilot CLI:
+
+```bash
+git clone https://github.com/mattpocock/skills.git ~/src/mattpocock-skills
+mkdir -p ~/.copilot/skills
+ln -s ~/src/mattpocock-skills/skills/engineering/* ~/.copilot/skills/
+ls ~/.copilot/skills   # code-review  implement  implement-spec  …  to-spec  to-tickets
+# then start a new Session of that Agent, so fh learns its commands
+```
+
+For OpenCode, link the same folders into `~/.claude/skills`. Claude Code then lists each skill twice, as `implement` and as `mattpocock-skills:implement`.
+
+### Roadmap
+
+The **Roadmap** tab shows the Features of all Projects in three groups, Now, Next and Later, without dates ([ADR 0005](adr/0005-fh-writes-roadmap-group-to-tracker.md)).
+
+- Only a Feature with a Spec is on the Roadmap. A Spec that names no group shows in Later.
+- The ← and → buttons on a card move the Feature to the group before or after.
+- fh writes the group to the Spec: the label `roadmap:now`, `roadmap:next` or `roadmap:later` on GitHub, or the `**Roadmap:**` line in `spec.md` for local markdown.
+- Each card shows the Feature's Autopilot status. Autopilot works only on Features in Now.
+- Like the board, the Roadmap from your last visit shows at once when you come back to the tab, and fh reads it again in the background.
+- The first time you open the Roadmap after loading the page, placeholders show in the three groups until it arrives.
+- When a read fails, the Roadmap stays and a note says how old it is.
+
+### Autopilot
+
+Tick **Autopilot** under a Project in the left rail, and fh moves that Project's Features in Roadmap **Now** on by itself ([ADR 0009](adr/0009-autopilot-starts-skills-and-tracker-writes.md)). The switch stays on across restarts.
+
+- A Feature is in Now when its Spec has the label `roadmap:now` (GitHub), or a `**Roadmap:** now` line in `spec.md` (local markdown).
+- An approved Spec (`ready-for-agent`) without Tickets gets `/to-tickets`.
+- A Startable Ticket gets `/implement` in a new Worktree, as **Start Session** does.
+- A Ticket whose PR is open gets `/code-review` as the next message in its own Autopilot Session, or in a new Session in its Worktree once that one has exited.
+- A review that finds problems gets a Rework round: fh asks the Ticket's Session to fix them, then reviews again. It does this at most 2 times.
+- A Feature Autopilot worked on gets `/retro` once its Spec is closed.
+- On GitHub, `/to-tickets`, `/retro` and the revision of a rejected Spec run in the Feature's own Worktree, on the branch `fh/feature-<N>` from `origin/main`. fh creates it at the Feature's first such turn and reuses it after that. On local markdown they run in the main tree, where the `.scratch` files are.
+- An Untriaged issue gets nothing, even one labelled `roadmap:now`: use its **Triage** button.
+
+fh runs one Autopilot Session per Project at a time. It looks for new work every minute, and again when a turn of its own Session ends. It waits for you at these Stop points:
+
+- The Agent asks you something: answer in the Session.
+- The [turn-end classifier](#turn-end-classifier) can't tell how the turn ended: answer in the Session.
+- The Agent stopped before its turn ended: reopen the Session, or close it.
+- A permission request: Autopilot Sessions never auto-approve.
+- A Spec that isn't approved yet: the Inbox shows **Approve spec**. Approve it, or reject it with a note, and Autopilot revises it with `/to-spec`.
+- A PR that changes a screen: the Inbox shows the Agent's screenshots from `.fh/screenshots/` in the Worktree. Pick **Looks good**, or **Request changes** with a note, which goes to the Ticket's Session.
+- A review that still finds problems after 2 Rework rounds: the Inbox shows **Stuck after rework** with a link to the Session.
+- A PR to merge: the Inbox shows **Merge PR #N**. Autopilot never merges.
+  - Every Open Ticket PR whose checks passed gets the item, also a PR you opened by hand.
+  - A PR that changes a screen gets it after **Looks good**.
+  - A Draft, a PR with a running or failed check, and a PR that belongs to no Ticket get none.
+  - **Merge** opens the Merge dialog. The item goes once the PR is merged.
+  - A PR that is behind `main`, in a repo that merges only up-to-date branches, shows **Update branch** in place of Merge.
+    - You see it on the Ticket row, in the Session header and in the item.
+    - One click runs `gh pr update-branch`. fh asks nothing first.
+    - The update adds a merge commit to the PR's branch.
+    - The item stays while the checks run again. **Merge** shows again once all of them passed.
+    - When `gh` fails, fh shows its message unchanged.
+    - The Worktree's branch is then behind its remote: the Agent pulls before its next push.
+    - Autopilot runs Update branch by itself on a PR from one of its own Sessions that is only behind `main`.
+    - Only behind means: its checks passed and it has no conflict.
+    - Autopilot waits with that while a turn runs in the PR's Session.
+    - Autopilot never updates a PR you opened by hand.
+- A Spec to close: the Inbox shows **Close Spec #N**. Autopilot never closes one.
+  - Every open Spec whose Tickets are all closed gets the item, in every Project, also with Autopilot off.
+  - A Spec with an open Ticket or with no Tickets gets none.
+  - The item lists the Tickets with their merged PRs.
+  - It says whether closing starts Autopilot's retro.
+  - **Close Spec #N** opens the Close Spec dialog.
+  - The item goes once the Spec is closed.
+  - **Close Spec** is also on the Feature page.
+
+A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.
+
+Autopilot starts Claude Code; pick another Agent next to the Autopilot box. fh keeps what it started in `state.json`, so a restart doesn't start a step twice.
+
+fh also keeps a history per Feature in `state.json`: each skill Autopilot started, how each of its turns ended, each Stop point it reached, and each skill that failed to start. An Update branch that Autopilot ran is in it too, as `"kind": "update-branch"` with the PR's number.
+
+To read it, open `/api/autopilot?project=<path>` in the browser where fh runs (shortened here):
+
+```json
+{ "features": [ { "feature": "login", "events": [
+  { "kind": "skill", "ticket": "01", "skill": "implement", "session": "uacsy6t46u" },
+  { "kind": "classified", "ticket": "01", "skill": "implement", "verdict": "asking", "by": "rule:permission" },
+  { "kind": "stop", "ticket": "01", "skill": "implement", "reason": "asking" } ] } ] }
+```
+
+### Loop
+
+The **Loop** tab draws that history: one flow graph per Feature in Roadmap Now, grouped by Project. It is the graph the Feature page shows.
+
+- The Stages are the main line. Each Ticket's Worktree is a branch that merges back once the Ticket is closed.
+- Each dot is a skill Autopilot ran. ◉ marks a Stop point that waits for you, ✖ a skill that failed to start.
+- Click a dot that ran in a Session to open that Session.
+- Each Project has its **Autopilot** box here too. It is the same switch as in the left rail.
+- A Feature you moved out of Now stays on the tab until its running turn ends.
+- The line at the top shows the [turn-end classifier](#turn-end-classifier)'s totals: its calls, how often you decided differently, its mean latency and its cost.
+
+## Agents
+
+fh knows three Agents. Each needs its CLI installed and logged in:
+
+| Agent | Needs | Started as |
+| --- | --- | --- |
+| Claude Code | `claude`, Node (`node`, `npx`) | its ACP adapter, `@agentclientprotocol/claude-agent-acp`, at a version fh has tested |
+| Copilot CLI | `copilot` (`brew install --cask copilot-cli`) | `copilot --acp --stdio` |
+| OpenCode | `opencode` (`brew install opencode`) | `opencode acp` |
+
+If a CLI is missing, New Session greys that Agent out and shows the install command.
+
+fh makes each built-in Agent ask before it acts, whatever your own Agent settings say. With **Auto-approve**, it uses the Agent's own way of asking less:
+
+| Agent | Asks before acting | Auto-approve |
+| --- | --- | --- |
+| Claude Code | mode `default` | mode `auto` |
+| Copilot CLI | `allow_all` off | `allow_all` on |
+| OpenCode | `OPENCODE_PERMISSION={"bash":"ask","edit":"ask"}` | `{"bash":"allow","edit":"allow"}` |
+
+Two exceptions:
+
+- An Agent you add in `config.toml` follows its own settings. fh says so in the conversation, and auto-approve has no effect on it.
+- `env` in `config.toml` comes last, so setting `OPENCODE_PERMISSION` there replaces fh's value, for asking and for auto-approve alike.
+
+fh removes `ANTHROPIC_API_KEY` from Claude Code's environment, so Claude Code uses your Claude login rather than billing an API key.
+
+OpenCode over ACP doesn't use the model `opencode run` picks. Set one in your OpenCode config (`~/.config/opencode/opencode.jsonc`), or a prompt can hang with no reply:
+
+```json
+{ "model": "github-copilot/claude-haiku-5.5" }
+```
+
+To change how an Agent starts, or to add one, use `config.toml`:
+
+```toml
+[agents.claude]
+command = ["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.109.1"]
+env = { ANTHROPIC_API_KEY = "your-api-key" }   # only if you do want API billing
+
+[agents.myagent]                               # any ACP Agent
+command = ["my-agent", "--acp"]
+```
+
+## Turn-end classifier
+
+When a turn of an Autopilot Session ends, fh decides how it ended: when no fixed rule says, fh asks a model whether the Agent is asking you something, is done, or is stuck ([ADR 0010](adr/0010-turn-end-classifier.md)). Only Autopilot Sessions are classified.
+
+- By default fh runs `claude -p --model claude-haiku-5-5` on your Claude login.
+- Any `claude` command runs without `ANTHROPIC_API_KEY`, as fh's Claude Code Agents do.
+- `claude` must be on your `PATH` for that.
+- If the call fails, fh stops and asks you.
+
+To use another model, set a command in `config.toml`. fh sends it the Agent's message on stdin, adds `--system-prompt` with the question, and reads output in the shape `claude -p --output-format json` prints:
+
+```toml
+[classifier]
+name = "claude sonnet"                         # how the measurements record it
+command = ["claude", "-p", "--model", "claude-sonnet-5-5", "--output-format", "json", "--tools", ""]
+```
+
+fh records each call in `classifier.jsonl` next to `state.json`: the message, the verdict, the latency and the cost. The messages come from your repos and go only to the configured command. The [Loop](#loop) tab shows the totals. To read all of them, open `/api/classifier` in the browser where fh runs (shortened here):
+
+```json
+{ "provider": "claude -p claude-haiku-5-5", "calls": 12, "overrides": 1, "meanLatencyMs": 2100, "costUsd": 0.0014 }
+```
+
+## Logs
+
+fh logs to the terminal and to `~/.config/fullharness/fh.log`, which it starts over at 10 MB.
+
+The first line of a run is `fh started`, with the `version`, the `commit` and the `build` (`cli`, or `app` for the macOS app), your `os` and `arch`, and the `port` and `dir` in use. Put it in a bug report.
+
+The `level` of a line says how bad it is, so `grep level=ERROR fh.log` lists the failures:
+
+- `ERROR`: something failed and fh gave up on it. An Agent did not start or crashed, Autopilot could not start a Session, fh could not save its state.
+- `WARN`: something failed and fh goes on without it or tries again. An update check failed, a Notification could not be shown.
+- `INFO`: what happened. A cancelled turn and a closed Session are `INFO`.
+
+Every line about one Session has `session=<id>`, and every line about one Project has `project=<path>`.
+
+Each thing you do in fh is one `action` line with its `route`, the `session` it was about, the `status` of the answer and how long it took in `ms`. When it failed, the line also has the `error` the UI showed, including what `git` or `gh` reported, and a status of 500 or above is logged as `level=ERROR`. For example:
+
+```text
+level=INFO msg=action route="POST /api/sessions/{id}/prompt" session=qvj2zvkuvx status=202 ms=3
+level=ERROR msg=action route="POST /api/prs/merge" status=502 ms=840 error="GraphQL: Head branch was modified."
+```
+
+What the Agent does in a Session is in the log by turn. Each line names the `session`, so `grep session=<id> fh.log` lists them in order:
+
+- `turn started` with the number of the `turn` in this Session.
+- `turn ended` with how the Agent ended it as `stop` (`end_turn`, `cancelled`, `max_tokens`, …), how long it took in `ms` and how many tool calls it made as `tools`. A turn the Agent refused has its `error` in place of `stop`.
+- `permission asked` with the `kind` of the tool call (`execute`, `edit`, …).
+- `permission answered` with the `outcome`: `allow_once`, `reject_once`, `allow_always`, or `cancelled` when the turn was cancelled or the Agent exited first.
+- `tool call` with its `kind` and `status`, for a tool call that failed.
+
+```text
+level=INFO msg="turn started" session=qvj2zvkuvx turn=3
+level=INFO msg="permission asked" session=qvj2zvkuvx kind=execute
+level=INFO msg="permission answered" session=qvj2zvkuvx kind=execute outcome=allow_once
+level=INFO msg="turn ended" session=qvj2zvkuvx turn=3 stop=end_turn ms=41250 tools=6
+```
+
+With `--verbose`, fh also logs each read as a `request` line and every finished tool call as a `tool call` line.
+
+`fh.log` never contains the launch token, the text of your messages or the Agent's replies, or the command or file of a tool call. Error messages can name your repos, branches and files, so read the file before you share it.
+
+If fh itself crashes, the stack is in `~/.config/fullharness/crash.log`. At the next start fh moves it to `crash.prev.log`, in place of an older one, and writes a `previous run crashed` line with that path to `fh.log`.
+
+Each Session's Agent writes its own error output to `~/.config/fullharness/logs/<session-id>.log`, unfiltered. A Session whose Agent crashed shows the last 20 lines of it. After you close a Session its log stays: fh deletes it at a start more than 7 days after the last line was written to it.
+
+Only you can read these files.
+

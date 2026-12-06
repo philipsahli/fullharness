@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/philipsahli/fullharness/internal/app"
 )
 
 // Autopilot (#110, ADR-0009): for Features in Roadmap Now, in Projects with
@@ -39,7 +41,13 @@ func startAutopilotFh(t *testing.T, s script, verdicts ...string) *fh {
 // classifier's shell body after it has read its input.
 func startAutopilotFhClassifying(t *testing.T, s script, body string) *fh {
 	t.Helper()
-	dir := t.TempDir()
+	return startFhWith(t, autopilotOptions(t, t.TempDir(), s, body))
+}
+
+// autopilotOptions are the Options of startAutopilotFhClassifying for an fh
+// in dir, for a test that sets more of them.
+func autopilotOptions(t *testing.T, dir string, s script, body string) app.Options {
+	t.Helper()
 	raw, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +61,7 @@ func startAutopilotFhClassifying(t *testing.T, s script, body string) *fh {
 		"[classifier]\nname = \"fake\"\ncommand = [%q]\n", fakeAgentBin, raw, classifier))
 	opts := appOptions(dir)
 	opts.AutopilotInterval = 50 * time.Millisecond
-	return startFhWith(t, opts)
+	return opts
 }
 
 func (f *fh) setAutopilot(c *http.Client, project string, on bool) {

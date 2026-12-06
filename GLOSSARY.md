@@ -1,6 +1,6 @@
 # fullharness
 
-fullharness is a graphical interface with two halves: a conversational interface to several coding agents running in parallel across a developer's repos, and a graphical interface to the Software factory, the skill flow from idea to shipped code.
+fullharness is a graphical interface with two halves: a conversational interface to several coding agents running in parallel across a developer's repos, and a graphical interface to the Software factory, the flow of Matt Pocock's skills (https://github.com/mattpocock/skills) from idea to shipped code.
 
 ## Workspace
 
@@ -15,6 +15,10 @@ _Avoid_: repo (in UI and docs), workspace
 **Worktree**:
 A git worktree of a Project; the working directory a Session runs in. An **Agent worktree** is one an Agent created itself (for example `/implement-spec`'s subagents); fullharness shows it but never starts a Session in it, stops anything in it or removes it. An Agent worktree whose folder lies inside a Session's Worktree (such as `.claude/worktrees/agent-*`) shows under that Session in the rail, collapsed. A Worktree's branch is **merged** when its PR is Merged (while the branch's head is still the PR's head commit) or when its commits are in `origin/main` as of the last fetch; fullharness runs `git fetch --prune` in each Project every 5 minutes (ADR 0017).
 _Avoid_: checkout, branch (a Worktree has a branch, but is not one)
+
+**Project docs**:
+The Markdown files of a Project as fullharness shows them, starting at its `README.md`. They are the text on the Project's default branch as of the last fetch, never a Worktree's files. Collapsed, Project docs show the start of the README beside the conversation; expanded, the whole document scrolls in a panel on the right. A relative link to another Markdown file of the Project opens it in the same panel.
+_Avoid_: README viewer, file viewer, preview, repo docs
 
 ## Sessions
 
@@ -33,6 +37,14 @@ _Avoid_: spawn request, Child approval
 **Loose Session**:
 A Session that belongs to no Feature, because it was started outside the Software factory. The user can attach it to a Feature or turn it into a new Idea; until then it stays Loose.
 _Avoid_: orphan, ad-hoc session, scratch session
+
+**Permission request**:
+A call that an Agent asks the user about before it runs it. It waits in the Inbox, and the Session is Waiting until the user answers. A call that the Project's Allow list covers is not a Permission request: the Agent runs it without asking.
+_Avoid_: approval, permission prompt, confirmation
+
+**Allow list**:
+The calls that a Project lets an Agent run without a Permission request. The Project keeps it in its repository, so it holds for every Session in that Project, Autopilot's Sessions included. It is not auto-approve: fullharness answers nothing for the user, the Agent only asks about fewer calls.
+_Avoid_: allowlist, whitelist, auto-approve list
 
 **Inbox**:
 The single list of everything waiting for the user's answer across all Sessions: permission requests, Child Session requests, the Autopilot Stop points Approve spec, Screenshot review and Stuck after rework, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, **Close Spec #N** once every Ticket of a Spec is closed, and **#N has a branch but no Session** (with Resume and Discard branch) for a Ticket whose Feature is outside Now or whose Project has Autopilot off. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's, and also offers Review. A finished Review adds no item of its own.
@@ -55,7 +67,7 @@ The button in the Session composer that ends the running turn. If the prompt has
 _Avoid_: stop, abort, kill
 
 **Notification**:
-A desktop alert that a Session started Waiting while nobody was looking at it: shown by an fh tab, or natively by the OS when no tab can (macOS today; a Windows toast per ADR 0021). It points to the Session; answering happens there or in the Inbox.
+A desktop alert that a Session started Waiting while nobody was looking at it: shown by an fh tab, or natively by the OS when no tab can (macOS today; a Windows toast per ADR 0021). The macOS app shows every Notification itself, under fh's name, and a click shows the window on the Session (ADR 0011). A Session in a hidden window counts as not looked at. It points to the Session; answering happens there or in the Inbox.
 _Avoid_: alert, ping; and never "notifications" for the Inbox
 
 **Waiting indicator**:
@@ -66,10 +78,24 @@ _Avoid_: badge, unread count, notification dot
 Remove a Session from fullharness and free its Worktree; a live Session's Agent is stopped first. The Agent keeps its own history. Closing a Parent Session with open Child Sessions lists them in the Close dialog with **Also close them**, unticked; the Children the user keeps go on running in the Parent's Feature.
 _Avoid_: delete, kill, end
 
+## Navigation
+
+**Reference**:
+A name or number that fullharness shows for a thing, such as Spec #82, a Session's title or a branch. Every Reference leads somewhere: to the thing's screen in fullharness when it has one, and otherwise as a Link out (ADR 0023). From any Reference the user can walk the chain Spec ↔ Ticket ↔ Session ↔ PR ↔ Worktree in both directions.
+_Avoid_: link (say Reference or Link out), mention, ref (in UI and docs)
+
+**Address**:
+The location of one screen of fullharness, such as one Session or one Feature, shown in the browser's or app window's address bar. Following a Reference changes the Address, so Back returns to the screen before, and a reload stays on the same screen. A dialog has no Address.
+_Avoid_: URL (in UI and docs), route, deep link, permalink
+
+**Link out**:
+A Reference that leaves fullharness: to an issue, PR, branch or commit on GitHub, or to a file in VS Code. It carries a ↗ mark. A thing that has a screen in fullharness shows its Link out as a separate ↗ next to its Reference.
+_Avoid_: external link
+
 ## Software factory
 
 **Software factory**:
-The flow of skills (grilling, prototype, spec, tickets, implement, review, retro) that takes work from idea to shipped, recorded in a Project's Issue tracker.
+The flow of skills (grilling, prototype, spec, tickets, implement, review, retro) that takes work from idea to shipped, recorded in a Project's Issue tracker. The term and the skills are Matt Pocock's (https://github.com/mattpocock/skills); fullharness starts the skills and shows the flow, and contains neither.
 _Avoid_: pipeline, backlog, workflow
 
 **Spec**:
@@ -129,11 +155,11 @@ A follow-up turn that Autopilot sends to a Ticket's Session after its `/code-rev
 _Avoid_: retry, fix loop, iteration
 
 **Autopilot history**:
-What Autopilot did for one Feature, in order: each skill it started, each Rework round, how each turn ended, each Stop point it reached, each skill that failed to start. It is kept across restarts.
+What Autopilot did for one Feature, in order: each skill it started, each Rework round, how each turn ended, each Stop point it reached, each skill that failed to start, each Update branch it ran on one of its own PRs. An Update branch is no step: a Stop point recorded before it still waits. It is kept across restarts.
 _Avoid_: log (fh.log is fh's own log), audit trail, timeline
 
 **Autopilot status**:
-What Autopilot is doing with one Feature right now, worked out by fullharness from the Autopilot history, the Issue tracker and the Sessions: **off** (Autopilot is off for the Project, or the Feature is not in Now and no Autopilot turn of it is still running), **idle** (in Now, nothing to start yet), **running** a skill (also just after the Feature left Now, until that turn ends), **waiting** at a Stop point, **failed** to start a skill, or **done** (the Spec is closed and the retro turn ended done). A Feature has exactly one. Idle always carries one **idle reason**, the first that applies of: "PR #N waits for your merge", "Ticket #N blocked by #M", "#N has a branch but no Session", "Project busy with #N, #M" (the Project's Autopilot turns are all taken, by the Features listed), "Machine busy" (the cap on Autopilot turns across all Projects is reached), and "Nothing to start" (which reads "All Tickets closed: close the Spec" when every Ticket is closed and the Spec is open). The Feature page lists every reason that applies. Idle and waiting are not the Session states Idle and Waiting: a Feature can wait at Approve spec while no Session is Waiting.
+What Autopilot is doing with one Feature right now, worked out by fullharness from the Autopilot history, the Issue tracker and the Sessions: **off** (Autopilot is off for the Project, or the Feature is not in Now and no Autopilot turn of it is still running), **idle** (in Now, nothing to start yet), **running** a skill (also just after the Feature left Now, until that turn ends), **waiting** at a Stop point, **failed** to start a skill, or **done** (the Spec is closed and the retro turn ended done). A Feature has exactly one. Idle always carries one **idle reason**, the first that applies of: "fh is updating" (an update installs, so Autopilot starts no turn), "PR #N waits for your merge", "Ticket #N blocked by #M", "#N has a branch but no Session", "Project busy with #N, #M" (the Project's Autopilot turns are all taken, by the Features listed), "Machine busy" (the cap on Autopilot turns across all Projects is reached), and "Nothing to start" (which reads "All Tickets closed: close the Spec" when every Ticket is closed and the Spec is open). The Feature page lists every reason that applies. Idle and waiting are not the Session states Idle and Waiting: a Feature can wait at Approve spec while no Session is Waiting.
 _Avoid_: status alone (say Autopilot status), state (that is a Session state), stage (that is a Stage), progress
 
 **Branch with no Session**:
@@ -166,6 +192,10 @@ _Avoid_: timeline, backlog, plan
 One of Now, Next or Later. For a Feature with a Spec it is recorded on the Spec in the Issue tracker; an Idea's group exists only in fullharness.
 _Avoid_: bucket, column, priority, lane
 
+**Last read**:
+The board of a Project, or the Roadmap, as fullharness last got it from the Issue tracker, together with the time that answer arrived.
+_Avoid_: stale board, cached board, snapshot (Stale is for an Assessment)
+
 **Readiness**:
 Whether a Spec and its Tickets can be handed to `/implement-spec` and left to run: either Ready or Not ready, decided by fixed checks.
 _Avoid_: score, quality, health, "plan" (say Spec and its Tickets)
@@ -173,6 +203,26 @@ _Avoid_: score, quality, health, "plan" (say Spec and its Tickets)
 **Assessment**:
 An Agent's written verdict on a Spec's Readiness, posted to the Issue tracker by the `plan-readiness` skill. It is Stale once the Spec or one of its Tickets changes after it was posted.
 _Avoid_: review (that is `/code-review`), audit, evaluation
+
+**Table**:
+The second view of a Project's board: one row for each open Idea, Untriaged issue, Spec and Ticket and each Unmerged Pull request, which the user filters by Stage and by Kind and sorts by any heading. It shows what can be picked next, so nothing closed, Merged or Shipped is a row.
+_Avoid_: list view, backlog, grid
+
+**Kind**:
+What sort of work an item is, such as `bug` or `enhancement`, read from its labels and never guessed. An item with no such label is unlabelled; an item with several has each of them, and counts as a bug when `bug` is among them. Kind is not Stage: a bug can be an Idea, a Spec or a Ticket.
+_Avoid_: type, category, class
+
+**Estimate**:
+A model's judgement of one item in the Issue tracker: its Size, its Value and one line of reason, and nothing else. fullharness asks for Estimates only when the user starts a run. An Estimate is **Stale** once the item's title or body differs from the text the model saw; it stays on the row until the next run. A Size or Value the user **sets by hand** replaces the model's and a counted Size, never goes Stale, and stays until the user clears it. A Pull request has no Estimate of its own; it shows its Ticket's.
+_Avoid_: score, rating, priority, effort
+
+**Size**:
+How much work an item is for an Agent, by the shape the work will take: **S** is one Pull request, **M** is a few Tickets, **L** needs a Spec with many Tickets. A Ticket that is not S is too big and should be split. The Size of a Spec that has Tickets is **counted** from its open Tickets, not estimated: one is S, two to four are M, five or more are L. So a Spec gets smaller as its Tickets close.
+_Avoid_: effort (that is wayfinder's term), story points, complexity
+
+**Value**:
+How much an item moves the Project for its users, from 1 to 3; 3 is the most. A Ticket has no Value of its own; it shows its Spec's.
+_Avoid_: priority (a Roadmap group is the user's ordering), impact, importance, score
 
 ## Distribution
 
@@ -185,5 +235,5 @@ The dialog the macOS app shows in its window when the user picks Quit fh or pres
 _Avoid_: quit confirmation, exit dialog, shutdown prompt
 
 **Update notice**:
-The menu-bar item and the UI banner saying that a newer release exists on the user's Release channel. The user can dismiss the banner, which hides both until the next launch, or pick "Skip this version", which fh saves in its state: no Update notice shows for that release again, and a newer one gets one. The update itself runs through Homebrew (through winget on Windows, ADR 0021); fullharness never replaces itself.
-_Avoid_: notification (that is a Session's Notification), auto-update, updater
+The menu-bar item and the UI banner saying that a newer release exists on the user's Release channel. The user can dismiss the banner, which hides both until the next launch, or pick "Skip this version", which fh saves in its state: no Update notice shows for that release again, and a newer one gets one. The banner's Update button runs the update through Homebrew (through winget on Windows, ADR 0021) and starts fullharness again; fullharness never replaces itself. While Sessions or Autopilot turns run, the button first lists them and offers **Update when nothing runs**: fullharness then updates once no Session is Starting or Working, no permission request is open, and no Feature's Autopilot status is running. A Session that is Waiting only because the user has not read its finished turn does not hold the update back. While the update installs, fullharness takes no new Session and no new message, and Autopilot starts no turn. If Homebrew does not have the release yet, fullharness keeps running and says so. An fh that Homebrew did not install gets a link to the release's DMG instead of the button.
+_Avoid_: notification (that is a Session's Notification), auto-update, updater, "update when idle" (Idle is a Session state and idle is an Autopilot status; the update waits on neither)

@@ -62,7 +62,7 @@ test("the Roadmap shows every Project's Features in their groups, and a chip fil
     await roadmap.getByRole("button", { name: "All Projects" }).click();
     await expect(cards("Now")).toHaveCount(2);
 
-    // Open takes you to the Feature on the Software factory board.
+    // Open takes you to the Feature's page, under the Software factory tab.
     await cards("Now").filter({ hasText: "Themes" }).getByRole("button", { name: "Open" }).click();
     await expect(page.getByRole("tab", { name: "Software factory" })).toHaveAttribute(
       "aria-selected",

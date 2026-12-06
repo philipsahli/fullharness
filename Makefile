@@ -13,29 +13,34 @@
 #             open tabs reload by themselves.
 # make lint:  Go and UI linters, including the UI typecheck (ADR 0007). Versions
 #             are pinned in tools/go.mod (Go) and web/package.json (UI).
-# make test:  Go tests with the race detector (the API tests in internal/app).
+# make test:  Go tests with the race detector (the API tests in internal/app),
+#             and the UI's unit tests (vitest, web/src/*.test.ts).
 # make load:  the 10-Session load test, without the race detector (ADR 0007).
 #             make check runs it only in CI: it adds a second build and about
 #             20 s, and a latency test means little on a busy dev Mac.
 # make e2e:   Playwright smoke tests in Chromium against a fresh bin/fh. The
 #             first run downloads Chromium; CI sets PLAYWRIGHT_INSTALL_FLAGS=--with-deps
 #             to also install its system libraries on Linux.
-# make e2e-visual: local pixel tests (ADR 0012) of ten screens in light and
-#             dark against your own last baseline. Mac only, never in CI.
+# make e2e-visual: local pixel tests (ADR 0012): twenty-seven screenshots each in light
+#             and dark, against your own last baseline. Mac only, never in CI.
 # make e2e-visual-update: take new baselines after a deliberate look change.
 # make check: everything CI runs, but make load only in CI. Run it before
-#             opening a PR.
+#             opening a PR. Its parts (Go lint, UI lint, test, e2e) run at
+#             the same time; each prints its output whole when it ends, and
+#             the last line names the ones that failed
+#             (scripts/side-by-side.sh, ADR 0024). CHECK_JOBS=1 runs them one
+#             after another.
 #             make check and make stress take one lock for all Worktrees of
 #             this repo, so only one of them runs at a time; the other prints
 #             "waiting for another make check (pid N)" (scripts/one-at-a-time.sh).
 #             CI skips the lock.
-# make stress: the Go tests that depend on what you changed against
-#             origin/main, under -race -count=5 -cpu 1,2, to catch tests that
-#             fail on timing (#134, #153). Run it before pushing a change to
-#             Session, cancel, Worktree or server code. Not part of make check;
-#             CI runs it nightly on main with STRESS_COUNT=20, which catches the
-#             rarer failures 5 runs miss (.github/workflows/stress.yml).
-#             STRESS_PKGS=./... runs everything.
+# make stress: the Go tests you added or changed against origin/main, under
+#             -race -count=5 -cpu 1,2, to catch tests that fail on timing
+#             (#134, #153). Run it before pushing a PR that adds or changes a
+#             Go test. A change to other code runs nothing: CI stresses every
+#             test nightly on main with STRESS_COUNT=20
+#             (.github/workflows/stress.yml, ADR 0024). Not part of make
+#             check. STRESS_PKGS=./... runs everything.
 # make smoke: the release smoke test against the real Claude Code, Copilot CLI
 #             and OpenCode (scripts/smoke). Needs them installed and logged in,
 #             spends real tokens, never runs in CI (ADR 0007). Run before tagging.
@@ -55,6 +60,8 @@ TOOLS      := bin/tools/$(TOOLS_HASH)
 PLAYWRIGHT_INSTALL_FLAGS ?=
 STRESS_COUNT ?= 5
 STRESS_CPU   ?= 1,2
+# 1 runs the parts of make check one after another.
+CHECK_JOBS   ?= 4
 
 # VERSION is what a source build reports; GoReleaser sets its own at release.
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -73,7 +80,7 @@ APP_TAGS  := app,production
 # the last tag's.
 APP_VERSION := $(shell echo "$(VERSION)" | grep -oE '^v?[0-9]+\.[0-9]+\.[0-9]+' | tr -d v || true)
 
-.PHONY: ui build app dev lint test load stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke web-deps install site
+.PHONY: ui build app dev lint lint-go lint-web check-prep test load stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke web-deps install site
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci
@@ -159,7 +166,9 @@ $(TOOLS)/golangci-lint $(TOOLS)/govulncheck:
 		github.com/golangci/golangci-lint/v2/cmd/golangci-lint \
 		golang.org/x/vuln/cmd/govulncheck
 
-lint: web-deps $(TOOLS)/golangci-lint $(TOOLS)/govulncheck
+lint: lint-go lint-web
+
+lint-go: $(TOOLS)/golangci-lint $(TOOLS)/govulncheck
 	$(TOOLS)/golangci-lint run ./...
 	$(TOOLS)/golangci-lint fmt --diff ./...
 	$(TOOLS)/govulncheck ./...
@@ -168,11 +177,18 @@ ifeq ($(UNAME),Darwin)
 	$(TOOLS)/golangci-lint run --build-tags $(APP_TAGS) ./cmd/fh/... ./internal/desktop/...
 	$(TOOLS)/govulncheck -tags $(APP_TAGS) ./cmd/fh
 endif
-	cd web && npm run typecheck && npm run lint && npm run format:check
 
-test:
+lint-web: web-deps
+	cd web && npm run typecheck && npm run lint && npm run format:check
+	# The app's colours and animations follow the mockup (ADR 0012).
+	sh scripts/mockup-drift.sh
+
+test: web-deps
+	cd web && npm test
 	sh scripts/one-at-a-time_test.sh
+	sh scripts/side-by-side_test.sh
 	sh scripts/wait-ci_test.sh
+	sh scripts/mockup-drift_test.sh
 	go test -race ./...
 ifeq ($(UNAME),Darwin)
 	# Nothing tests the window build, so at least prove that it compiles.
@@ -186,11 +202,21 @@ load:
 stress:
 	@scripts/one-at-a-time.sh "make stress" $(MAKE) --no-print-directory stress-unlocked
 
+# STRESS_PKGS names packages to stress whole (the nightly job: ./...).
+# Without it, scripts/stresstests picks the tests this branch added or
+# changed, one "package pattern" line per package.
 stress-unlocked:
-	@pkgs="$${STRESS_PKGS:-$$(scripts/stress-packages.sh)}"; \
-	if [ -z "$$pkgs" ]; then echo "stress: no Go package changed against origin/main"; exit 0; fi; \
-	echo "stress:" $$pkgs; \
-	go test -race -count=$(STRESS_COUNT) -cpu $(STRESS_CPU) -timeout 3h $$pkgs
+	@if [ -n "$(STRESS_PKGS)" ]; then \
+		echo "stress:" $(STRESS_PKGS); \
+		go test -race -count=$(STRESS_COUNT) -cpu $(STRESS_CPU) -timeout 3h $(STRESS_PKGS); \
+	else \
+		picked=$$(go run ./scripts/stresstests) || exit 1; \
+		if [ -z "$$picked" ]; then echo "stress: no Go test added or changed against $${STRESS_BASE:-origin/main}"; exit 0; fi; \
+		echo "$$picked" | while read -r pkg pattern; do \
+			echo "stress: $$pkg $$pattern"; \
+			go test -race -count=$(STRESS_COUNT) -cpu $(STRESS_CPU) -timeout 3h -run "$$pattern" "$$pkg" || exit 1; \
+		done; \
+	fi
 
 e2e-bins: build
 	go build -o bin/fakeagent ./internal/acp/fakeagent  # the Agent the e2e Sessions talk to
@@ -209,7 +235,28 @@ e2e-visual-update: e2e-bins
 check:
 	@scripts/one-at-a-time.sh "make check" $(MAKE) --no-print-directory check-unlocked
 
+# check-prep builds what more than one part needs, before the parts start:
+# two of them building the UI or the lint tools at once would write the same
+# files.
+check-prep: web-deps $(TOOLS)/golangci-lint $(TOOLS)/govulncheck e2e-bins
+
+# PART_MAKE is $(MAKE) read once, here: a recipe line that names $(MAKE)
+# itself runs under make -n too, which would start the e2e part for real.
+PART_MAKE := $(MAKE) --no-print-directory
+
+ifeq ($(CHECK_JOBS),1)
 check-unlocked: lint test e2e $(if $(CI),load)
+else
+check-unlocked: check-prep
+	@scripts/side-by-side.sh \
+		"lint-go=$(PART_MAKE) lint-go" \
+		"lint-web=$(PART_MAKE) lint-web" \
+		"test=$(PART_MAKE) test" \
+		"e2e=cd web && npm run e2e"
+ifdef CI
+	@$(PART_MAKE) load
+endif
+endif
 
 smoke:
 	go run ./scripts/smoke

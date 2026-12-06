@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [
+      "Edit(**)",
+      "Bash(make check)",
+      "Bash(make check *)",
+      "Bash(make lint*)",
+      "Bash(make test*)",
+      "Bash(make stress*)",
+      "Bash(make e2e*)",
+      "Bash(make web-deps)",
+      "Bash(go test *)",
+      "Bash(go build *)",
+      "Bash(go vet *)",
+      "Bash(npm run *)",
+      "Bash(scripts/wait-ci.sh *)",
+      "Bash(cat *)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(sed -n *)",
+      "Bash(jq *)",
+      "Bash(grep *)",
+      "Bash(ls *)",
+      "Bash(wc *)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git add *)",
+      "Bash(git commit *)"
+    ],
+    "ask": [
+      "Edit(.claude/**)"
+    ]
+  }
+}
