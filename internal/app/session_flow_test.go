@@ -516,7 +516,7 @@ func TestTwoPromptsAtOnceStartOnlyOneTurn(t *testing.T) {
 	// The started turn adds its user item from its own goroutine.
 	var d map[string]any
 	var users []string
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		d = f.sessionDetail(c, id)
 		if users = userTexts(objects(t, d, "transcript")); len(users) > 0 {
 			break
@@ -586,7 +586,7 @@ func TestQuittingWhileAnAgentStartsLeavesNoProcessBehind(t *testing.T) {
 	f.addProject(c, repo)
 	f.startSession(c, map[string]any{"project": repo, "worktree": repo, "agent": "claude"})
 	var pid []byte
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		if b, err := os.ReadFile(pidFile); err == nil && len(b) > 0 {
 			pid = b
 			break

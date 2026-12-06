@@ -5,7 +5,7 @@ status: accepted, amends spec #1 (Testing Decisions)
 # Quality gates: one `make check` that CI runs, plus one browser smoke test
 
 Every change passes the same gate locally and in CI. `make check` runs three targets:
-- `make lint`: golangci-lint (default linters, pinned version), a gofmt check, govulncheck, `tsc --noEmit`, ESLint (typescript-eslint and react-hooks rules) and a Prettier check;
+- `make lint`: golangci-lint (default linters, plus forbidigo to reject `time.Sleep` in tests, pinned version), a gofmt check, govulncheck, `tsc --noEmit`, ESLint (typescript-eslint and react-hooks rules) and a Prettier check;
 - `make test`: `go test -race ./...`, and since #514 `vitest run` for the UI's pure functions;
 - `make e2e`: a Playwright smoke test in Chromium against the built binary.
 

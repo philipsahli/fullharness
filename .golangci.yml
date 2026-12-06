@@ -1,9 +1,26 @@
 # ADR 0007: golangci-lint's default linters (errcheck, govet, ineffassign,
-# staticcheck, unused) plus a gofmt check. The version is pinned in
+# staticcheck, unused), forbidigo for time.Sleep in tests, plus a gofmt check. The version is pinned in
 # tools/go.mod; run it through `make lint`.
 version: "2"
 linters:
   default: standard
+  enable:
+    - forbidigo
+  settings:
+    forbidigo:
+      # Setting `forbid` replaces forbidigo's default list (fmt.Print*,
+      # print, println); cmd/fh prints on purpose.
+      forbid:
+        - pattern: ^time\.Sleep$
+          msg: >-
+            a test waits for an event, not for a time (CODING_STANDARDS.md):
+            wait on a channel, a state change or a file a fake writes
+  exclusions:
+    rules:
+      # Only tests: production code may sleep (backoff, poll intervals).
+      - path-except: _test\.go$
+        linters:
+          - forbidigo
 formatters:
   enable:
     - gofmt

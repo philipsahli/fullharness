@@ -132,6 +132,6 @@ func (f *fh) waitLooks(c *http.Client, project string, calls func() int, n int) 
 		if time.Now().After(deadline) {
 			f.t.Fatalf("%d board reads after %d looks, want one each", calls()-from, n+1)
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 }

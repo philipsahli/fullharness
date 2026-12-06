@@ -62,7 +62,7 @@ func (f *fh) waitEvents(c *http.Client, project, id string, n int) []map[string]
 				return features
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 	f.t.Fatalf("Feature %s never had %d events: %v", id, n, features)
 	return nil
@@ -104,7 +104,7 @@ func TestASpecWaitingForApprovalIsOneStopPoint(t *testing.T) {
 	scratch(t, repo, "search/spec.md", "# Search\n\n**Roadmap:** now\n\n**Status:** needs-triage\n")
 	f.addProject(c, repo)
 	f.setAutopilot(c, repo, true)
-	time.Sleep(300 * time.Millisecond) // Autopilot looks every 50 ms; the stop is recorded once
+	time.Sleep(300 * time.Millisecond) //nolint:forbidigo // #533: Autopilot looks every 50 ms; the stop is recorded once
 
 	keys := []string{"kind", "skill", "reason"}
 	want := []map[string]any{{"kind": "stop", "skill": "to-tickets", "reason": "spec-approval"}}
@@ -149,7 +149,7 @@ func TestAReviewedTicketWaitsForTheMergeAsOneStopPoint(t *testing.T) {
 		{"kind": "stop", "ticket": "11", "skill": "code-review", "reason": "merge"},
 	}
 	f.waitEvents(c, repo, "10", len(want))
-	time.Sleep(300 * time.Millisecond) // more looks add no second merge stop
+	time.Sleep(300 * time.Millisecond) //nolint:forbidigo // #533: more looks add no second merge stop
 	if got := eventsOf(t, f.autopilotFeatures(c, repo), "10", keys...); !reflect.DeepEqual(got, want) {
 		t.Errorf("events\n%v\nwant\n%v", got, want)
 	}
@@ -166,7 +166,7 @@ func TestAStartThatFailsIsOneEventWhileAutopilotRetries(t *testing.T) {
 	repo := twoTicketRepo(t)
 	f.addProject(c, repo)
 	f.setAutopilot(c, repo, true)
-	time.Sleep(300 * time.Millisecond) // Autopilot retries every 50 ms
+	time.Sleep(300 * time.Millisecond) //nolint:forbidigo // #533: Autopilot retries every 50 ms
 
 	features := f.waitEvents(c, repo, "login", 2)
 	// Each Ticket's start fails, once each however often Autopilot retries.
@@ -207,7 +207,7 @@ func TestAReviewThatEndedStuckIsNoMergeWaitOnceItsSessionIsClosed(t *testing.T) 
 	if status, body := f.post(c, "/api/sessions/"+id+"/close", map[string]any{"confirm": true}); status >= 300 {
 		t.Fatalf("close: status %d (%v)", status, body)
 	}
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(300 * time.Millisecond) //nolint:forbidigo // #533
 	events := eventsOf(t, f.autopilotFeatures(c, repo), "10", "kind", "skill", "verdict", "reason")
 	want := map[string]any{"kind": "stop", "skill": "code-review", "reason": "stuck"}
 	if last := events[len(events)-1]; !reflect.DeepEqual(last, want) {
@@ -232,7 +232,7 @@ func TestASessionThatExitsMidTurnIsOneExitedStop(t *testing.T) {
 		{"kind": "stop", "ticket": "01", "skill": "implement", "session": id, "reason": "exited"},
 	}
 	f.waitEvents(c, repo, "login", len(want))
-	time.Sleep(300 * time.Millisecond) // more looks add no second exited stop
+	time.Sleep(300 * time.Millisecond) //nolint:forbidigo // #533: more looks add no second exited stop
 	if got := eventsOf(t, f.autopilotFeatures(c, repo), "login", keys...); !reflect.DeepEqual(got, want) {
 		t.Errorf("events\n%v\nwant\n%v", got, want)
 	}

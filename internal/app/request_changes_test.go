@@ -70,7 +70,7 @@ func TestRequestChangesCommentsOnThePRAndSendsTheNoteToItsSession(t *testing.T) 
 			}
 		}
 		if fix == "" {
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(50 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 		}
 	}
 	if firstLine(fix) != "/implement #11" || !strings.Contains(fix, ".fh/screenshots/") {
@@ -95,7 +95,7 @@ func TestRequestChangesCommentsOnThePRAndSendsTheNoteToItsSession(t *testing.T) 
 	}
 
 	// A screenshot saved after the request is new; the old one isn't.
-	time.Sleep(20 * time.Millisecond) // a later modification time on every file system
+	time.Sleep(20 * time.Millisecond) //nolint:forbidigo // a later modification time on every file system
 	writeFile(t, filepath.Join(shots, "after.png"), "\x89PNG after")
 	list := f.shotsOf(c, repo)
 	if got := list["new"]; !reflect.DeepEqual(got, []any{"after.png"}) {
@@ -127,7 +127,7 @@ func TestRequestChangesStartsANewSessionWhenTheTicketsSessionIsGone(t *testing.T
 	for len(prompts) == 0 && time.Now().Before(deadline) {
 		prompts = userTexts(f.transcript(c, fresh["id"].(string)))
 		if len(prompts) == 0 {
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(50 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 		}
 	}
 	if len(prompts) == 0 || firstLine(prompts[0]) != "/implement #11" || !strings.Contains(prompts[0], note) {
