@@ -267,8 +267,14 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 			server.WriteError(w, http.StatusBadGateway, "fh can't read the Features of "+p.Name+": "+board.Note)
 			return
 		}
-		if !slices.ContainsFunc(board.Features, func(f tracker.Feature) bool { return f.ID == req.Feature }) {
+		fi := slices.IndexFunc(board.Features, func(f tracker.Feature) bool { return f.ID == req.Feature })
+		if fi < 0 {
 			server.WriteError(w, http.StatusBadRequest, featureRef(req.Feature)+" is not a Feature of "+p.Name+". Pick one of the Project's Features.")
+			return
+		}
+		// A Shipped Feature takes no more work; the picker leaves it out.
+		if feature := board.Features[fi]; feature.Closed {
+			server.WriteError(w, http.StatusConflict, featureRef(req.Feature)+" "+feature.Title+" is closed, so it takes no more work. Pick an open Feature.")
 			return
 		}
 		if err := d.sessions.Attach(id, req.Feature); err != nil {

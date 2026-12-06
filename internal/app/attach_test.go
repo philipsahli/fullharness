@@ -158,6 +158,31 @@ func TestOnlyASessionTheUserAttachedCanBeDetached(t *testing.T) {
 	}
 }
 
+// A Shipped Feature takes no more work: Attach refuses it, as the picker
+// leaves it out.
+func TestAttachRefusesAClosedFeature(t *testing.T) {
+	t.Parallel()
+	repo := attachRepo(t, "shop")
+	scratch(t, repo, "search/spec.md", "# Search\n\n**Status:** done\n")
+	f := startFhWithAgent(t, script{})
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+	tab := f.connectTab(c)
+	loose := f.startSession(c, map[string]any{"project": repo, "branch": "tidy", "agent": "claude"})
+	waitState(t, tab, loose, "idle")
+	if closed := featureByID(t, f.board(c, repo), "search"); closed["closed"] != true {
+		t.Fatalf("Feature search = %v, want it closed", closed)
+	}
+
+	status, body := f.post(c, "/api/sessions/"+loose+"/attach", map[string]any{"feature": "search"})
+	if msg := fmt.Sprint(body["error"]); status != http.StatusConflict || !strings.Contains(msg, "Search is closed") {
+		t.Errorf("attach to a closed Feature: status %d (%v), want 409 saying Search is closed", status, body)
+	}
+	if s := objects(t, f.state(c), "sessions"); len(s) != 1 || !noLink(s[0]) {
+		t.Errorf("sessions = %v, want the Session still Loose", s)
+	}
+}
+
 func TestAttachRefusesWhatIsNoFeatureOfTheSessionsProject(t *testing.T) {
 	t.Parallel()
 	shop := attachRepo(t, "shop")
