@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -50,22 +51,48 @@ func eventsOf(t *testing.T, features []map[string]any, id string, keys ...string
 	return nil
 }
 
-// waitEvents waits until Feature id has n events.
+// waitEvents waits until Feature id has n events. The wait budget is for
+// each next event, not for all n: a chain of Agent turns and classifier
+// calls on a busy machine takes longer than one budget without any step
+// hanging (#266).
 func (f *fh) waitEvents(c *http.Client, project, id string, n int) []map[string]any {
 	f.t.Helper()
 	deadline := time.Now().Add(waitBudget)
 	var features []map[string]any
+	seen := 0
 	for time.Now().Before(deadline) {
 		features = f.autopilotFeatures(c, project)
 		for _, feat := range features {
-			if raw, _ := feat["events"].([]any); feat["feature"] == id && len(raw) >= n {
+			if feat["feature"] != id {
+				continue
+			}
+			raw, _ := feat["events"].([]any)
+			if len(raw) >= n {
 				return features
+			}
+			if len(raw) > seen {
+				seen, deadline = len(raw), time.Now().Add(waitBudget)
 			}
 		}
 		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
-	f.t.Fatalf("Feature %s never had %d events: %v", id, n, features)
+	// The events name who classified a turn (by); the classifier's record
+	// has the error behind an unsure verdict, and the board's Note has
+	// gh's error when Autopilot couldn't read the tracker.
+	f.t.Fatalf("Feature %s never had %d events: %v\nclassifier calls:\n%s\nboard note: %v",
+		id, n, features, f.classifierCalls(), f.board(c, project)["note"])
 	return nil
+}
+
+// classifierCalls is the record of this fh's classifier calls, one JSON
+// object per line, each with its verdict and its error.
+func (f *fh) classifierCalls() string {
+	f.t.Helper()
+	raw, err := os.ReadFile(filepath.Join(f.opts.Dir, "classifier.jsonl"))
+	if err != nil {
+		return err.Error()
+	}
+	return string(raw)
 }
 
 func TestAutopilotActionsAppearInOrderAndSurviveARestart(t *testing.T) {
@@ -124,7 +151,7 @@ func TestASpecWaitingForApprovalIsOneStopPoint(t *testing.T) {
 
 func TestAReviewedTicketWaitsForTheMergeAsOneStopPoint(t *testing.T) {
 	t.Parallel()
-	_, _, setPRs := fakeGhLogged(t, []ghIssue{
+	calls, _, setPRs := fakeGhLogged(t, []ghIssue{
 		{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"roadmap:now", "ready-for-agent"}, SubIssues: []int{11}},
 		{Number: 11, Title: "Form", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
 	}, nil, true)
@@ -149,7 +176,8 @@ func TestAReviewedTicketWaitsForTheMergeAsOneStopPoint(t *testing.T) {
 		{"kind": "stop", "ticket": "11", "skill": "code-review", "reason": "merge"},
 	}
 	f.waitEvents(c, repo, "10", len(want))
-	time.Sleep(300 * time.Millisecond) //nolint:forbidigo // #533: more looks add no second merge stop
+	// Two more looks add no second merge stop.
+	f.waitLooks(c, repo, calls, 2)
 	if got := eventsOf(t, f.autopilotFeatures(c, repo), "10", keys...); !reflect.DeepEqual(got, want) {
 		t.Errorf("events\n%v\nwant\n%v", got, want)
 	}

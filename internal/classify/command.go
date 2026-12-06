@@ -1,7 +1,6 @@
 package classify
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,9 +10,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/philipsahli/fullharness/internal/agent"
+	"github.com/philipsahli/fullharness/internal/proc"
 )
 
 // Instruction tells the model what to answer. The Agent's message goes on
@@ -87,25 +86,22 @@ func (c *Command) Classify(ctx context.Context, message string) (Answer, error) 
 	if filepath.Base(c.args[0]) == "claude" {
 		cmd.Env = agent.WithoutAPIKey(os.Environ())
 	}
-	// A child that keeps stdout open (an MCP server claude started) would
-	// hold Run after the context ends; stop waiting for it.
-	cmd.WaitDelay = 2 * time.Second
-	cmd.Stdin = strings.NewReader(message)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	// proc.Run doesn't wait for a child that keeps stdout open (an MCP
+	// server claude started), whether the command exited or its context
+	// ended.
+	stdout, stderr, runErr := proc.Run(cmd, message)
 
 	var r claudeResult
-	if err := json.Unmarshal(stdout.Bytes(), &r); err != nil {
+	if err := json.Unmarshal(stdout, &r); err != nil {
 		if runErr != nil {
-			return Answer{}, fmt.Errorf("%s: %w: %s", c.name, runErr, strings.TrimSpace(stderr.String()))
+			return Answer{}, fmt.Errorf("%s: %w: %s", c.name, runErr, strings.TrimSpace(string(stderr)))
 		}
 		return Answer{}, fmt.Errorf("%s: read its output: %w", c.name, err)
 	}
 	if r.IsError || runErr != nil {
 		why := r.Result
 		if !r.IsError || why == "" {
-			why = fmt.Sprintf("%v: %s", runErr, strings.TrimSpace(stderr.String()))
+			why = fmt.Sprintf("%v: %s", runErr, strings.TrimSpace(string(stderr)))
 		}
 		return Answer{}, fmt.Errorf("%s: %s", c.name, why)
 	}
