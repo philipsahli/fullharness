@@ -27,7 +27,8 @@ export type GhPR = {
   url?: string;
   isDraft?: boolean;
   headRefOid?: string; // the head commit fh merges (#290)
-  mergeStateStatus?: "BEHIND" | "BLOCKED" | "CLEAN"; // BEHIND shows Update branch (#293)
+  // BEHIND shows Update branch (#293), DIRTY Ask the Agent to fix (#295).
+  mergeStateStatus?: "BEHIND" | "BLOCKED" | "CLEAN" | "DIRTY";
   statusCheckRollup?: GhCheck[];
 };
 

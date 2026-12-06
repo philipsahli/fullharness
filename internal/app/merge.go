@@ -22,6 +22,11 @@ const (
 	holdHead   = "head"              // the PR moved since the dialog read it
 	holdMethod = "method"            // the repo's merge methods changed since the dialog read them
 	holdBehind = "behind"            // behind main: Update branch shows in place of Merge
+	holdDirty  = "conflicts"         // conflicts with main: Ask the Agent to fix shows
+	// holdNoConflict: Ask the Agent to fix, for a PR that doesn't conflict.
+	holdNoConflict = "no-conflict"
+	// holdFixing: Ask the Agent to fix, while the Agent works on an earlier ask.
+	holdFixing = "fixing"
 	// holdUpToDate: Update branch, for a PR that is not behind main.
 	holdUpToDate = "up-to-date"
 	// holdUnknown: fh can't tell yet whether the gates hold (gh or the
@@ -39,6 +44,9 @@ type merger struct {
 	background func(func(context.Context))
 	// changed runs after a merge: the PR's Inbox item goes at once.
 	changed func()
+	// sessions and fixes are for Ask the Agent to fix (conflict_fix.go).
+	sessions sessionDeps
+	fixes    *conflictFixes
 }
 
 // hold says why fh won't merge pr in p, with a message for the user;
@@ -61,7 +69,7 @@ func (m merger) hold(ctx context.Context, p project.Project, pr tracker.PR, fres
 }
 
 // holdPR holds back a PR that is not Open, is a Draft, whose checks
-// didn't all pass, or that is behind main.
+// didn't all pass, or that conflicts with main or is behind it.
 func holdPR(pr tracker.PR) (reason, msg string) {
 	name := "PR #" + strconv.Itoa(pr.Number)
 	rec := pr.Record()
@@ -70,6 +78,9 @@ func holdPR(pr tracker.PR) (reason, msg string) {
 		return holdState, name + " is a Draft"
 	case rec.State != tracker.PROpen:
 		return holdState, name + " is " + rec.State
+	case rec.Merge == tracker.MergeDirty:
+		// Before the checks: GitHub starts none on a branch that conflicts.
+		return holdDirty, name + " conflicts with main"
 	case rec.Merge == tracker.MergeUpdated:
 		// Also while GitHub still shows the old head with its passed checks.
 		return holdChecks, name + "'s branch was updated: Merge shows again once the new checks pass"
