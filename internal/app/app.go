@@ -347,7 +347,13 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	}
 	registerSessionRoutes(srv, deps)
 	changes := newPRChanges()
-	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick); err != nil {
+	// Autopilot's Update branch is the merger's, which needs pilot: merges
+	// is set below, before Autopilot's first look.
+	var merges merger
+	autopilotUpdate := func(project, feature, ticket string, pr int) (bool, error) {
+		return merges.updateOwn(context.Background(), sessions.List(), project, feature, ticket, pr)
+	}
+	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick, autopilotUpdate); err != nil {
 		return fail(fmt.Errorf("read autopilot from state.json: %w", err))
 	}
 	registerAutopilotRoutes(srv, reg, agents, pilot, inst.goBackground)
@@ -356,7 +362,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerScreenshotReviewRoutes(srv, reg, boards, changes, sessions, pilot, inst.goBackground)
 	registerRequestChangesRoute(srv, reg, boards, sessions, pilot, inst.goBackground)
 	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
-	merges := merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick}
+	merges = merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick}
 	registerMergeRoutes(srv, merges)
 	registerSpecRoutes(srv, specWriter{reg: reg, boards: boards, sessions: sessions, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
 		closed: func(project, feature string) {
