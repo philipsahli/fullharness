@@ -179,7 +179,10 @@ export type AutopilotReason =
   | "stuck-after-rework"
   | "autopilot-off"
   | "not-in-now"
-  | "updating"; // idle: fh is updating, so Autopilot starts no turn
+  | "updating" // idle: fh is updating, so Autopilot starts no turn
+  // Close Spec #N is a Stop point (GLOSSARY.md), but one only the Inbox
+  // item names (PRItems.tsx): fh's status.Reason has no value for it.
+  | "close-spec";
 export type AutopilotStatus = {
   project: string;
   feature: string;
@@ -195,9 +198,12 @@ export type AutopilotStatus = {
 };
 
 // PRItem matches internal/app prItem: an Inbox item fh works out for a
-// Ticket's PR (ADR-0016). Merge PR #N is there for every Open, non-Draft
-// Ticket PR whose checks passed, after Looks good when it changes a screen.
-export type PRItem = {
+// Ticket's PR or for a Spec (ADR-0016).
+export type PRItem = MergeItem | CloseSpecItem;
+
+// Merge PR #N is there for every Open, non-Draft Ticket PR whose checks
+// passed, after Looks good when it changes a screen.
+export type MergeItem = {
   kind: "merge";
   project: string;
   feature: string;
@@ -212,6 +218,19 @@ export type PRItem = {
   looksGood?: boolean; // the user said Looks good at Screenshot review
   session?: string; // the Session in the Worktree on the PR's branch
   autopilot?: boolean; // Autopilot's PR, not one opened by hand
+};
+
+// Close Spec #N is there for every open Spec whose Tickets are all closed
+// (#298).
+export type CloseSpecItem = {
+  kind: "closeSpec";
+  project: string;
+  feature: string;
+  featureTitle: string;
+  ref: string; // "#87", or a local markdown spec.md's path
+  url?: string; // opens the Spec in its tracker
+  tickets: { number: string; title: string; merged: number[] }[]; // merged: its merged PRs
+  retro?: boolean; // once the Spec is closed, the retro is Autopilot's next step
 };
 
 // UpdateNotice says that fh's Release channel has a newer release (#390),
@@ -248,7 +267,7 @@ export type Snapshot = {
   inbox: InboxItem[]; // open items, oldest first
   projects: Project[];
   autopilot: AutopilotStatus[]; // the Autopilot status of every Feature fh could read
-  prItems: PRItem[]; // the Inbox items fh works out from the tracker's PRs
+  prItems: PRItem[]; // the Inbox items fh works out from the tracker's PRs and Specs
   transcripts: Record<string, Item[]>;
   seqs: Record<string, number>; // the last event in each open conversation
   held: Record<string, ConversationEvent[]>; // events not applied yet: the fetch or an earlier event is still to come

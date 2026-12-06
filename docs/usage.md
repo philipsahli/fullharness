@@ -41,7 +41,7 @@ Each screen of fh has an Address, which the address bar shows. Back and Forward 
 | The Session list | `/` |
 | One Session | `/sessions/<id>` |
 | The Board of one Project | `/board/<project>` |
-| One Feature on the Board | `/board/<project>/<number>`, with `?ticket=<number>` for a highlighted Ticket |
+| One Feature's page | `/board/<project>/<number>`, with `?ticket=<number>` for a highlighted Ticket |
 | Roadmap, Loop, Inbox | `/roadmap`, `/loop`, `/inbox` |
 
 `<project>` is the Project's folder name. When two Projects have the same folder name, the one added later gets `~` and six characters from its path, such as `shop~3f9a1c`.
@@ -134,7 +134,10 @@ While the Agent is starting, working, or waiting on a permission request, you ca
 When the Agent wants to edit a file or run a command, it asks first:
 
 - The request shows as a card in its Session, with **Allow**, **Deny** and, when the Agent offers it, **Always allow**.
-- The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session: Autopilot's Stop points and a **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
+- The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session:
+  - Autopilot's Stop points.
+  - A **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
+  - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
 - The Inbox count stays visible in the tab bar.
 - Answering in the Inbox or in the Session is the same answer; the request leaves both.
 - A Session with an open request is **Waiting**.
@@ -157,7 +160,8 @@ A turn counts as seen once its conversation is open in a visible tab. If a Sessi
 
 The Sessions list in the left rail covers all Projects. It groups the Sessions by Feature:
 
-- A Session started from a Ticket or a Spec is in its Feature's group. The header shows the Spec's number, such as **#12** (on a local markdown tracker, the Spec's folder name).
+- A Session started from a Ticket or a Spec is in its Feature's group. The header shows the Spec's number and title, such as **#12 Login**. The title shows once fh has read the Project's Issue tracker; until then the header shows the number alone (on a local markdown tracker, the Spec's folder name).
+- Click a Feature's header to open the Feature's page.
 - Every other Session is in the **Loose** group, a Grill new idea Session included until its Idea has a Spec.
 - Each header counts its group, such as "2 Sessions · 1 waiting".
 - A Feature without a Session has no group. Find it on the Software factory tab.
@@ -198,7 +202,16 @@ A Session whose Agent exited also frees its Worktree for a new Session.
 
 ## Software factory
 
-The **Software factory** tab shows one Project's Features, each under its Stage: Idea, Spec, Tickets, Implementing, Review, Shipped. Pick the Project at the top. Open a Feature to see its Tickets with their label, Stage and blockers; **Startable** marks the ones an Agent can pick up: labelled `ready-for-agent`, no open blockers, and not started yet (no branch with commits, no open PR).
+The **Software factory** tab shows one Project's Features, each under its Stage: Idea, Spec, Tickets, Implementing, Review, Shipped. Pick the Project at the top.
+
+Click a Feature's card to open its page. A Roadmap card's **Open** and the Feature's header in the left rail open the same page. It shows:
+
+- the Spec, linked to the Issue tracker, and the Feature's Stage among the six;
+- the Feature's Autopilot status, when it has one;
+- the flow graph, also for a Feature that Autopilot never ran on: it then shows the Stages reached by hand;
+- the Tickets with their label, Stage and blockers, each with its Sessions and PRs. Click a Session to open it. **Startable** marks the Tickets an Agent can pick up: labelled `ready-for-agent`, no open blockers, and not started yet (no branch with commits, no open PR).
+
+**← Software factory** goes back to the board of the Project picked there; opening a Feature of another Project doesn't change that pick. **Refresh** reads the Issue tracker again. Back returns to the screen you opened the Feature from. When you close a Session that belongs to a Feature, fh shows that Feature's page.
 
 fh reads the Issue tracker named in the Project's `docs/agents/issue-tracker.md`. Without that file, a `.scratch/` folder means local markdown, and a GitHub remote means GitHub. Local markdown follows the files [Matt Pocock's skills](https://github.com/mattpocock/skills) write:
 
@@ -215,7 +228,7 @@ A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Impleme
 
 ### Closing and reopening a Spec
 
-The Feature page of such a Feature shows **Close Spec**. It opens a dialog that lists the Tickets and what fh will run:
+The Feature page of such a Feature shows **Close Spec**, and the Inbox shows a **Close Spec #N** item with the same button. It opens a dialog that lists the Tickets and what fh will run:
 
 - On GitHub, fh closes the Spec issue as completed, with a comment that names the merged PRs of its Tickets, such as "Shipped in PR #5, PR #7."
 - In local markdown, fh sets the `Status:` line of `spec.md` to `closed`.
@@ -377,7 +390,14 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
     - Only behind means: its checks passed and it has no conflict.
     - Autopilot waits with that while a turn runs in the PR's Session.
     - Autopilot never updates a PR you opened by hand.
-- A Spec to close: you close it with **Close Spec** on the Feature page. Autopilot never closes one.
+- A Spec to close: the Inbox shows **Close Spec #N**. Autopilot never closes one.
+  - Every open Spec whose Tickets are all closed gets the item, in every Project, also with Autopilot off.
+  - A Spec with an open Ticket or with no Tickets gets none.
+  - The item lists the Tickets with their merged PRs.
+  - It says whether closing starts Autopilot's retro.
+  - **Close Spec #N** opens the Close Spec dialog.
+  - The item goes once the Spec is closed.
+  - **Close Spec** is also on the Feature page.
 
 A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.
 

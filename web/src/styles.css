@@ -154,14 +154,12 @@ h2,
 h3 {
   margin: 0;
 }
-/* Titles use the display face at the mockup's sizes (.mhead h2,
-   .fdetail header h3). */
+/* Titles use the display face at the mockup's sizes (.mhead h2). */
 .brand b,
 .mhead h2,
 .mhead-empty h2,
 .board-head h2,
 .panel h2,
-.fdetail h3,
 .msg.agent :is(h1, h2, h3, h4) {
   font-family: var(--f-display);
 }
@@ -169,9 +167,6 @@ h3 {
 .panel h2 {
   font-size: 19px;
   letter-spacing: -0.01em;
-}
-.fdetail h3 {
-  font-size: 17px;
 }
 
 .app {
@@ -1270,6 +1265,23 @@ span.agent i {
   font-weight: 600;
   font-size: 13px;
 }
+/* A Feature's header opens its page; Loose's is text. */
+button.rhead {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  text-align: left;
+  color: inherit;
+  font-family: inherit;
+}
+button.rhead:hover {
+  background: var(--sunken);
+}
+button.rhead[aria-current="true"] {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
 .rhead .n {
   white-space: nowrap;
   overflow: hidden;
@@ -2173,9 +2185,82 @@ span.agent i {
     animation: none !important;
   }
 }
-.fdetail {
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
+/* The Feature page (#509), after .fpage, .fphead and .stepper in
+   docs/design/fh-mockup.html. .fdetail is its content, as it was while the
+   Feature showed in a panel under the board. */
+.fpage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow: auto;
+}
+.fpage > * {
+  margin: 0;
+  flex: none;
+}
+.fpage h2 {
+  font-family: var(--f-display);
+  font-size: 21px;
+  letter-spacing: -0.01em;
+}
+.stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+}
+.stepper li {
+  flex: 1 1 110px;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--sunken);
+  color: var(--muted);
+}
+.stepper li.done {
+  color: var(--good);
+}
+.stepper li.cur {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.fp-ap,
+.fp-sessions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  font-size: 12.5px;
+}
+.fp-sessions {
+  color: var(--muted);
+}
+/* A Reference to a Session: on the Feature page and in its Ticket rows. */
+.sref {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 28ch;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  border-radius: 999px;
+  padding: 1px 9px 1px 7px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sref:hover {
+  background: var(--sunken);
+}
+.sref .dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
 }
 /* What the Feature waits for from the user (#297): Close Spec, Reopen Spec
    or Start Retro. warn is a Spec closed with a Ticket open; live is
@@ -3769,6 +3854,10 @@ svg.burst {
   .actd-kv dd {
     margin-bottom: 6px;
   }
+  .prstrip,
+  .spec-done {
+    max-width: none;
+  }
 }
 
 /* fh's version, as the mockup's .version: the last line of the rail, pushed
@@ -4006,8 +4095,70 @@ svg.gg {
   fill: var(--c);
   font-weight: 500;
 }
+/* Close Spec #N (#298): a ring of the closed Tickets beside their list. */
+.spec-done {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 70%, var(--surface));
+  max-width: 680px;
+}
+.spec-done ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 13px;
+  min-width: 0;
+}
+.spec-done li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.spec-done li i {
+  font-style: normal;
+  color: var(--ap-done);
+  font-weight: 700;
+}
+svg.ring {
+  width: 46px;
+  height: 46px;
+  flex: none;
+}
+svg.ring .ring-bg {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 4;
+}
+svg.ring .ring-fg {
+  fill: none;
+  stroke: var(--ap-done);
+  stroke-width: 4;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px var(--ap-done-glow));
+  animation: ring-draw 1.1s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+svg.ring text {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 500;
+  fill: var(--ap-done);
+}
+@keyframes ring-draw {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   svg.gg *,
+  svg.ring *,
   .chk.run i,
   .ibox.stop.flip {
     animation: none !important;

@@ -6,13 +6,13 @@
        renderSession, renderMsgs ....... Sessions.tsx (Session view, transcript, composer)
        openNew, openStart, openTriage .. Sessions.tsx (New Session panel), Board.tsx (fills it)
        renderFactory ................... Board.tsx
-       renderFeature ................... Board.tsx (FeatureDetail, inline under the board; #446)
+       renderFeature ................... Feature.tsx (FeaturePage: its own screen, #509)
        mergeAct ........................ Board.tsx (Ticket row actions)
        apBadge, apStatus, apLegend ..... Autopilot.tsx
        flowGraph, flowNodes, apPanel ... Flow.tsx
        renderRoadmap ................... Roadmap.tsx
        renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
-       prItem, checkChips, gitGraph .... PRItems.tsx (Merge PR #N, with Update branch while the PR is behind)
+       prItem, checkChips, gitGraph, ring PRItems.tsx (Merge PR #N, with Update branch while the PR is behind; Close Spec #N)
        mergeAct, mState, updateBranch .. Merge.tsx (MergeButton, UpdateBranch), PR.tsx (the behind main chip)
        openShot ........................ ScreenshotReview.tsx (lightbox)
        openMerge ....................... Merge.tsx
@@ -26,11 +26,11 @@
        showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
        renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
        busyThen ........................ Busy.tsx (a button while its command runs: Start Session, Close Session)
-     Not built in web/src yet: openReview (#331), the Open Feature button of openCloseSpec and openReopenSpec (#298),
+     Not built in web/src yet: openReview (#331),
      openCloseParent (#346), the Review of the Merge PR #N item (#331),
      in the Merge PR #N item of a behind PR the sentence "Autopilot updates only its own PRs" (#294),
      updateBranch's two toasts and mState's "updating" chip (the button says Updating… instead),
-     the Conflicts with main item (#295), the Close Spec #N item (#298),
+     the Conflicts with main item (#295),
      the Worktree panel in renderSession (#45, #452).
      Colours and @keyframes in <style> are checked against web/src/styles.css by
      scripts/mockup-drift.sh (make lint). -->
@@ -1816,7 +1816,7 @@ function renderFeature() {
   const doc = body ? `<section class="card"><h3><span>${f.spec ? "Spec" : "Idea"} · ${f.ref}</span><a class="ext" href="#">Open in ${p.tracker === "GitHub" ? "GitHub" : "editor"} ↗</a></h3><div style="padding:12px 14px">${md(body)}</div></section>` : "";
   const fups = f.followups ? `<section class="card"><h3><span>Retro follow-ups · ${f.followups.length}</span></h3><ul class="fups">${f.followups.map((x, i) => `<li><span>${esc(x.t)}</span>${x.filed ? `<span class="tag">Filed as ${x.filed}</span>` : `<button class="btn small" data-fileup="${f.id}:${i}">File as Idea</button>`}</li>`).join("")}</ul></section>` : "";
   $("#main").innerHTML = `<div class="fpage">
-    <span class="crumb"><button class="btn small" data-tabgo="factory">← Software factory</button> ${p.name}</span>
+    <span class="crumb"><button class="btn small" data-tabgo="factory">← Software factory</button> ${p.name} <button class="btn small" data-toast="Read the Issue tracker again">Refresh</button></span>
     <div class="fphead"><h2>${esc(f.name)}</h2>${f.file ? fileLink(pid, f.file, f.ref, "ext") : issueLink(pid, (f.ref.match(/#(\d+)/) || [])[1], f.ref, "ext")}<span class="stage ${f.stage.toLowerCase()}">${f.stage}</span>${rdBadge(f.id)}<div class="acts">${f.unapproved ? `<span class="lbl">${f.unapproved}</span><button class="btn small" data-readyspec="${f.id}">Mark ready-for-agent</button>` : ""}${mainBtn}</div>${f.stage === "Review" && f.tickets ? rvWhyLine(rvFeatKey(pid, f)) : ""}</div>
     ${stepper}${apPanel(pid, f)}${callout}${tickets}${rvSection(pid, f)}${fups}${checks}${doc}</div>`;
 }
