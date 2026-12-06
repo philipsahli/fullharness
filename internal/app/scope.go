@@ -109,7 +109,7 @@ func featureScope(sum session.Summary, board func(repo string) (tracker.Board, b
 	var s strings.Builder
 	s.WriteString("Spec: " + f.Title)
 	for _, t := range f.Tickets {
-		s.WriteString("\nTicket #" + t.Number + ": " + t.Title)
+		s.WriteString("\n" + ticketLine(t))
 		if t.Closed {
 			s.WriteString(" (closed)")
 		}

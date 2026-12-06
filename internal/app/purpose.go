@@ -19,11 +19,18 @@ func linkPurpose(board tracker.Board, l tracker.Link) (text, source string) {
 		}
 		for _, t := range f.Tickets {
 			if t.Number == l.Ticket {
-				return "Ticket #" + t.Number + ": " + t.Title, session.PurposeTicket
+				return ticketLine(t), session.PurposeTicket
 			}
 		}
 	}
 	return "", ""
+}
+
+// ticketLine names Ticket t as "Ticket #N: <title>", in a Ticket's
+// Session's Purpose and in a Feature's scope (featureScope), so a Ticket
+// reads the same in the header and in what the Scope check reads.
+func ticketLine(t tracker.Ticket) string {
+	return "Ticket #" + t.Number + ": " + t.Title
 }
 
 // startPurpose is linkPurpose for a Session about to start in repo
