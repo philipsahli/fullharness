@@ -28,10 +28,12 @@ import (
 // on such a machine one Autopilot step took 3-4 s (#220).
 const waitBudget = 60 * time.Second
 
-// turnGate returns a path for the fake Agent's waitFile step and a function
-// that opens it. A turn that waits on the gate holds still until the test
-// has done what must happen during the turn, however slow the machine is,
-// where a sleepMs step only gives the test a window it can miss (#220).
+// turnGate returns a path for the fake Agent's waitFile or exitOnFile step
+// and a function that opens it. A turn that waits on the gate holds still
+// until the test has done what must happen during the turn, however slow
+// the machine is, where a sleepMs step only gives the test a window it can
+// miss (#220). An Agent that exits on the gate exits only once the test
+// has seen what must come first (#267).
 func turnGate(t *testing.T) (path string, open func()) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "gate")

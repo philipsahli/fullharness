@@ -31,7 +31,7 @@
      in the Merge PR #N item of a behind PR the sentence "Autopilot updates only its own PRs" (#294),
      updateBranch's two toasts and mState's "updating" chip (the button says Updating… instead),
      in the Conflicts with main item the conflicting files and "in N files" (gh doesn't name them)
-     and Autopilot's fix turns (#296), askFix's toasts and its "Just now" entry,
+     and Autopilot's fix turns (#296), askFix's toasts,
      the Worktree panel in renderSession (#45, #452).
      Colours and @keyframes in <style> are checked against web/src/styles.css by
      scripts/mockup-drift.sh (make lint). -->
@@ -555,7 +555,6 @@ button.kin-card:hover { border-color: var(--accent); box-shadow: 0 6px 16px -10p
 .ibox.creq.stop { border-color: color-mix(in srgb, var(--ap-waiting) 45%, var(--line)); background: linear-gradient(100deg, color-mix(in srgb, var(--ap-waiting-tint) 70%, var(--surface)) 0%, var(--surface) 46%); box-shadow: 0 10px 28px -20px var(--ap-waiting-glow); }
 .ibox.creq.stop::before { background: var(--ap-waiting); box-shadow: 0 0 10px var(--ap-waiting-glow); }
 .ibox.creq.still { animation: none; }
-.ibox.creq.leaving { animation: stop-out .42s ease-in forwards; }
 .ibox.creq .acts { align-self: start; padding-top: 4px; }
 .ibox.creq .kind { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .ibox.creq .kind strong { font-family: var(--f-display); font-size: 15px; letter-spacing: -.01em; }
@@ -627,7 +626,7 @@ svg.spawn { width: 250px; max-width: 100%; height: auto; flex: none; overflow: v
 @keyframes pip-breathe { 50% { box-shadow: inset 0 0 0 1.5px var(--ap-waiting), 0 0 8px var(--ap-waiting-glow); } }
 @keyframes awt-in { from { opacity: 0; transform: translateY(-4px); } }
 @media (prefers-reduced-motion: reduce) {
-  .kids > li::after, .srow.landed, .pips i, .kin-ring, .awt-list, .awt-note, .awt-tog .caret, .kin, .kin-card, .ibox.creq, .ibox.creq.leaving, .spawn *, .creq-code li, .kc-node, .kc-node *, .kc-list li { animation: none !important; transition: none !important; }
+  .kids > li::after, .srow.landed, .pips i, .kin-ring, .awt-list, .awt-note, .awt-tog .caret, .kin, .kin-card, .ibox.creq, .spawn *, .creq-code li, .kc-node, .kc-node *, .kc-list li { animation: none !important; transition: none !important; }
 }
 @media (max-width: 720px) { .creq-top { padding: 10px; } svg.spawn { width: 100%; } .kin { padding: 10px 12px; } }
 
@@ -835,7 +834,6 @@ svg.flow text.glyph { font-size: 12px; font-weight: 700; fill: var(--c); }
   background: linear-gradient(100deg, color-mix(in srgb, var(--ap-waiting-tint) 70%, var(--surface)) 0%, var(--surface) 46%);
   box-shadow: 0 10px 28px -20px var(--ap-waiting-glow); padding-left: 18px; animation: stop-in .45s cubic-bezier(.2,.8,.3,1.1); }
 .ibox.stop::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--ap-waiting); box-shadow: 0 0 10px var(--ap-waiting-glow); }
-.ibox.stop.leaving { animation: stop-out .42s ease-in forwards; }
 .ibox.stop .kind { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .ibox.stop .kind strong { font-family: var(--f-display); font-size: 15px; letter-spacing: -.01em; }
 .ibox.stop .why { margin-top: 4px; font-size: 13px; color: var(--fg); }
@@ -877,16 +875,18 @@ svg.flow text.glyph { font-size: 12px; font-weight: 700; fill: var(--c); }
 .lightbox .lbimg { background: var(--bg); padding: 14px; }
 .lightbox .lbimg svg { display: block; width: 100%; height: auto; border-radius: 8px; box-shadow: 0 12px 40px -18px rgba(0,0,0,.45); }
 @keyframes stop-in { from { transform: translateY(8px); opacity: 0; } }
-@keyframes stop-out { to { transform: translateX(40px); opacity: 0; height: 0; padding-top: 0; padding-bottom: 0; margin: 0; } }
 @keyframes lb-in { from { transform: scale(.96); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .ibox.stop, .ibox.stop.leaving, .note-box, .jn, .shot, .lightbox { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .ibox.stop, .note-box, .jn, .shot, .lightbox { animation: none !important; transition: none !important; } }
 @media (max-width: 720px) { .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ibox.stop .acts { justify-content: flex-start; } }
 
 /* Merge PR #N, Conflicts with main and Close Spec #N (#289, Spec #286, ADR 0016).
    Same frame as the other Stop point items. Inside, the checks and the branch graph take the Autopilot status colours:
    done for passed, running while the checks run again after Update branch, waiting for the commits the branch is behind, failed for a conflict. */
 .ibox.stop.still { animation: none; } /* drawn again (a check finished, say): no second entrance */
-.ibox.stop.still.leaving { animation: stop-out .42s ease-in forwards; }
+/* #426: an answered Inbox item stays where it was until the user leaves the Inbox. Its answer shows over its buttons, which keep their room, so the next item never moves up under the pointer. */
+[data-answered] { position: relative; }
+[data-answered] > :not(.resolved) { visibility: hidden; }
+[data-answered] > .resolved { position: absolute; inset: 0; display: flex; align-items: center; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .ibox.stop.is-run { border-color: color-mix(in srgb, var(--ap-running) 45%, var(--line));
   background: linear-gradient(100deg, color-mix(in srgb, var(--ap-running-tint) 70%, var(--surface)) 0%, var(--surface) 46%); box-shadow: 0 10px 28px -20px var(--ap-running-glow); }
 .ibox.stop.is-run::before { background: var(--ap-running); box-shadow: 0 0 10px var(--ap-running-glow); }
@@ -1925,7 +1925,10 @@ function renderInbox() {
 function render() {
   const banner = { lost: ["Connection to fh lost. Reconnecting…", ""], restarted: ["fh restarted. This tab shows old data.", `<button class="btn small" data-demo-clear="1">Reload</button>`] }[ui.demo];
   $("#banner").innerHTML = banner ? `<div class="banner" role="status">${banner[0]}${banner[1]}</div>` : ui.demo.startsWith("app-update") ? updateBanner() : "";
+  if (ui.view === "inbox" && !inboxWas) { inboxVisit++; kept = []; }
+  inboxWas = ui.view === "inbox";
   ({ factory: renderFactory, feature: renderFeature, sessions: renderSession, roadmap: renderRoadmap, loop: renderLoop, inbox: renderInbox, missing: renderMissing })[ui.view]();
+  if (ui.view === "inbox") placeKept();
   $("#shell").dataset.view = ui.view;
   const tab = ui.view === "feature" ? "factory" : ui.view === "missing" ? ui.missing.tab : ui.view;
   document.querySelectorAll(".tab").forEach(t => { t.setAttribute("aria-selected", t.dataset.view === tab); t.tabIndex = t.dataset.view === tab ? 0 : -1; });
@@ -2154,6 +2157,20 @@ const STOPS = () => [
   { id: "sp3", kind: "stuck", pid: "io", fid: "f-io5", t: 97, pr: 98, sid: "s15", since: "26 min ago" },
 ];
 let stops = STOPS(), justNow = [];
+/* #426: kept holds the answered items of this visit of the Inbox, each where it was. Leaving the Inbox starts a new visit: the answers of earlier visits are lines under Just now. */
+let inboxVisit = 0, inboxWas = false, kept = [];
+function keepAnswered(el, label) {
+  if (!el || ui.view !== "inbox") return;
+  const c = el.cloneNode(true), acts = c.querySelector(".acts");
+  c.classList.add("still");
+  c.querySelectorAll(".note-box textarea, .note-box button").forEach(x => { x.disabled = true; });
+  if (acts) { acts.dataset.answered = ""; acts.insertAdjacentHTML("afterbegin", `<span class="resolved">${esc(label)}</span>`); }
+  kept.push({ html: c.outerHTML, at: [...el.parentNode.children].indexOf(el) });
+}
+function placeKept() {
+  const box = $("#main .inbox"); if (!box) return;
+  kept.forEach(k => { const ref = box.children[k.at]; if (ref) ref.insertAdjacentHTML("beforebegin", k.html); else box.insertAdjacentHTML("beforeend", k.html); });
+}
 const stopNote = {}; // a Stop point item's open note box (Reject, Request changes): id -> text
 let shotsBack = false; // #227: PR #21 is back at Screenshot review after Request changes; its first screenshot is new
 const AP_IO4 = AP["f-io4"], T10 = () => feat("f-acp").f.tickets.find(t => t.n === 10);
@@ -2218,8 +2235,9 @@ function stuckItem(sp, f, p) {
 }
 
 function justNowList() {
-  if (!justNow.length) return "";
-  return `<div class="justnow"><h3>Just now</h3>${justNow.map(j => { const { pid, f } = feat(j.fid);
+  const shown = justNow.filter(j => j.visit !== inboxVisit).slice(0, 10);
+  if (!shown.length) return "";
+  return `<div class="justnow"><h3>Just now</h3>${shown.map(j => { const { pid, f } = feat(j.fid);
     return `<div class="jn"><span class="ok" aria-hidden="true">${j.mark}</span><strong>${j.text}</strong><span class="what">${j.what}</span>${apBadge(apStatus(pid, f), { key: "jn:" + j.id, fid: f.id })}${apLive(f.id, apStatus(pid, f))}</div>`; }).join("")}</div>`;
 }
 
@@ -2233,27 +2251,27 @@ function stopAct(id, ok) {
   if (sp.kind === "approve" && ok) {
     f.unapproved = null;
     AP[sp.fid] = { st: "running", skill: "/to-tickets", on: `Spec #${sp.spec}`, tools: [`Read Spec #${sp.spec}`, "Write .scratch/drift-alerts/issues/01-watch-crds.md", "Run gh issue create"] };
-    justNow.unshift({ id, fid: sp.fid, mark: "✓", text: `Approved Spec #${sp.spec}`, what: "ready-for-agent set · Autopilot stepped inventory-operator now" });
+    justNow.unshift({ visit: inboxVisit, id, fid: sp.fid, mark: "✓", text: `Approved Spec #${sp.spec}`, what: "ready-for-agent set · Autopilot stepped inventory-operator now" });
     toast(`ready-for-agent set on Spec #${sp.spec} · /to-tickets started`);
   } else if (sp.kind === "approve") {
     AP[sp.fid] = { st: "running", skill: "/to-spec", on: "revision", tools: [`Read the note on Spec #${sp.spec}`, `Edit Spec #${sp.spec}: Solution`, `Run gh issue edit ${sp.spec}`] };
     sessions.push({ id: "s12", title: `/to-spec Spec #${sp.spec} (revision)`, project: sp.pid, wt: "inventory-operator", agent: "claude", state: "working", fid: sp.fid, acp: "sess_9c1…e07", started: "just now",
       git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: `/to-spec Spec #${sp.spec}. Rejected: ${note}` }] });
-    justNow.unshift({ id, fid: sp.fid, mark: "↩", text: `Rejected Spec #${sp.spec}`, what: `note posted on Spec #${sp.spec} · a new Autopilot Session revises it with /to-spec` });
+    justNow.unshift({ visit: inboxVisit, id, fid: sp.fid, mark: "↩", text: `Rejected Spec #${sp.spec}`, what: `note posted on Spec #${sp.spec} · a new Autopilot Session revises it with /to-spec` });
     toast(`Note posted on Spec #${sp.spec} · /to-spec Session started`);
   } else if (ok) {
     T10().pr.screens = "ok";
-    justNow.unshift({ id, fid: sp.fid, mark: "✓", text: `Looks good on PR #${sp.pr}`, what: `“Screen reviewed in fh” posted · Merge PR #${sp.pr} is in the Inbox now` });
+    justNow.unshift({ visit: inboxVisit, id, fid: sp.fid, mark: "✓", text: `Looks good on PR #${sp.pr}`, what: `“Screen reviewed in fh” posted · Merge PR #${sp.pr} is in the Inbox now` });
     toast(`“Screen reviewed in fh” posted on PR #${sp.pr}`);
   } else {
     T10().pr.screens = "changes";
     const s = sess(sp.sid); s.state = "working"; s.turnDone = false; s.msgs.push({ r: "user", t: `Screenshot review of PR #${sp.pr}: ${note}` });
-    justNow.unshift({ id, fid: sp.fid, mark: "↩", text: `Changes requested on PR #${sp.pr}`, what: `note posted on PR #${sp.pr} · sent to #${sp.t}'s Session as its next turn` });
+    justNow.unshift({ visit: inboxVisit, id, fid: sp.fid, mark: "↩", text: `Changes requested on PR #${sp.pr}`, what: `note posted on PR #${sp.pr} · sent to #${sp.t}'s Session as its next turn` });
     toast(`Note posted on PR #${sp.pr} · sent to #${sp.t}'s Session`);
   }
 }
 function stopReset() {
-  stops = STOPS(); justNow = []; shotsBack = false; for (const k in stopNote) delete stopNote[k];
+  stops = STOPS(); justNow = []; kept = []; inboxWas = false; shotsBack = false; for (const k in stopNote) delete stopNote[k];
   AP["f-io4"] = AP_IO4; feat("f-io4").f.unapproved = "needs-triage"; T10().pr.screens = "wait";
   sessions = sessions.filter(s => s.id !== "s12"); const s10 = sess("s10"); if (s10) s10.state = "idle";
   mgReset(); // #289: the Merge, Update branch and Close Spec example data too
@@ -2287,8 +2305,9 @@ document.addEventListener("click", e => {
   if (d.notecancel) { delete stopNote[d.notecancel]; return render(); }
   const id = d.spok || d.notesend, ok = !!d.spok;
   if (!ok && !(stopNote[id] || "").trim()) return stopAct(id, false);
-  const el = $(`.ibox[data-stop="${id}"]`); if (el) el.classList.add("leaving");
-  setTimeout(() => { stopAct(id, ok); render(); }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400);
+  const sp = stops.find(x => x.id === id);
+  if (sp) keepAnswered($(`.ibox[data-stop="${id}"]`), sp.kind === "approve" ? (ok ? "Approved" : "Rejected") : ok ? "Looks good" : "Changes requested");
+  stopAct(id, ok); render();
 });
 // Show state: each Stop point state, reached the same way a click would.
 $("#demo").addEventListener("change", e => {
@@ -2422,8 +2441,9 @@ function creqItem(r) {
   return `<div class="ibox creq${r.ap ? " stop" : ""}${entered("creq:" + r.id) ? " still" : ""}" data-creq="${r.id}"${r.ap ? ' data-ap="waiting"' : ""} style="--kp:${agentOf(par.agent).color};--kc:${agentOf(r.agent).color}"><div>${meta}${kind}${top}${code}${note}</div><div class="acts">${acts}</div></div>`;
 }
 function creqDoneList() {
-  if (!creqDone.length) return "";
-  return `<div class="justnow">${creqDone.map(d => { const fx = d.fid && feat(d.fid);
+  const shown = creqDone.filter(d => d.visit !== inboxVisit);
+  if (!shown.length) return "";
+  return `<div class="justnow">${shown.map(d => { const fx = d.fid && feat(d.fid);
     return `<div class="jn"><span class="ok" aria-hidden="true"${d.ok ? "" : ' style="color:var(--muted)"'}>${d.ok ? "✓" : "↩"}</span><strong>${d.text}</strong><span class="what">${d.what}</span>${d.sid && sess(d.sid) ? `<button class="btn small" data-open="${d.sid}">Open Child Session</button>` : ""}${d.ap && fx ? apBadge(apStatus(fx.pid, fx.f), { key: "creqjn:" + d.id, fid: d.fid }) + apLive(d.fid, apStatus(fx.pid, fx.f)) : ""}</div>`; }).join("")}</div>`;
 }
 /* Approve starts the Child through the same path as a new Session; Deny answers get_session. Either way fh steps that Project's Autopilot at once. */
@@ -2438,12 +2458,12 @@ function creqAnswer(id, ok) {
       acp: "sess_" + r.req.slice(4) + "a…e19", started: "just now", git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: r.prompt }], landed: true });
     if (call) Object.assign(call, { st: "Approved", s: "ok", out: `id: ${r.req}\nstatus: approved · Child Session started in ${r.branch}` });
     par.msgs.push({ r: "tool", k: "fh", d: `get_session(${r.req})`, s: "ok", out: "state: Working\nlast reply: (none yet)" });
-    creqDone.unshift({ id, ok, sid: kid, fid: par.fid, ap: r.ap, text: `Approved: ${agentOf(r.agent).name} in ${esc(r.branch)}`, what: `Child Session of “${esc(par.title)}” started` });
+    creqDone.unshift({ visit: inboxVisit, id, ok, sid: kid, fid: par.fid, ap: r.ap, text: `Approved: ${agentOf(r.agent).name} in ${esc(r.branch)}`, what: `Child Session of “${esc(par.title)}” started` });
     toast(`Child Session started: ${agentOf(r.agent).name} in ${r.branch}`);
   } else {
     if (call) Object.assign(call, { st: "Denied", s: "ok", out: `id: ${r.req}\nstatus: denied` });
     par.msgs.push({ r: "tool", k: "fh", d: `get_session(${r.req})`, s: "ok", out: `status: denied${note ? `\nnote: ${note}` : ""}` });
-    creqDone.unshift({ id, ok, fid: par.fid, ap: r.ap, text: `Denied ${r.req}`, what: note ? `${esc(pa(par))} reads your note through get_session` : `${esc(pa(par))} reads “denied” through get_session` });
+    creqDone.unshift({ visit: inboxVisit, id, ok, fid: par.fid, ap: r.ap, text: `Denied ${r.req}`, what: note ? `${esc(pa(par))} reads your note through get_session` : `${esc(pa(par))} reads “denied” through get_session` });
     toast(`Denied · ${agentOf(par.agent).name} gets it through get_session`);
   }
   if (r.ap) AP[par.fid] = { st: "running", skill: "/implement", t: par.ticket, on: `#${par.ticket}`, tools: [`Run get_session(${r.req})`, "Edit internal/acp/load.go (+12 −2)", "Run go test ./internal/acp/"] };
@@ -2480,7 +2500,7 @@ function drawCloseParent() {
 function closeParent(o = {}) {
   const s = sess(kclose.sid), kids = kidsOf(s.id), also = kclose.also;
   reqsOf(s.id).forEach(r => {
-    creqDone.unshift({ id: r.id, ok: false, fid: s.fid, text: `Denied ${r.req}`, what: `“Parent closed”: “${esc(s.title)}” was closed while its request waited` }); });
+    creqDone.unshift({ visit: inboxVisit, id: r.id, ok: false, fid: s.fid, text: `Denied ${r.req}`, what: `“Parent closed”: “${esc(s.title)}” was closed while its request waited` }); });
   spawns = spawns.filter(r => r.parent !== s.id);
   if (also) sessions = sessions.filter(x => x.parent !== s.id);
   else kids.forEach(k => { k.parentGone = s.title; k.landed = true; });
@@ -2513,9 +2533,9 @@ document.addEventListener("click", e => {
   if (d.creqall) { creqAll[d.creqall] = !creqAll[d.creqall]; return render(); }
   if (d.creqno) { creqNote[d.creqno] = creqNote[d.creqno] ?? ""; render(); return $(`#creq-note-${d.creqno}`)?.focus(); }
   if (d.creqcancel) { delete creqNote[d.creqcancel]; return render(); }
-  const id = d.creqok || d.creqdeny, el = $(`.ibox[data-creq="${id}"]`);
-  if (el) el.classList.add("leaving");
-  setTimeout(() => { creqAnswer(id, !!d.creqok); render(); }, REDUCED() ? 0 : 400);
+  const id = d.creqok || d.creqdeny;
+  keepAnswered($(`.ibox[data-creq="${id}"]`), d.creqok ? "Approved" : "Denied");
+  creqAnswer(id, !!d.creqok); render();
 });
 // Show state: each Child Session state, reached the same way a click would. The options sit in their own group.
 $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Child Sessions (#339)">${[
@@ -2663,7 +2683,7 @@ function askFix(fid, n, now) {
     pr.fixing = true;
     if (s && s.state !== "exited") {
       s.msgs.push({ r: "user", t: prompt });
-      justNow.unshift({ id: "j" + Date.now(), fid, mark: "↻", text: `Asked the Agent to fix PR #${pr.n}`, what: `queued as the next turn of #${n}'s Session` });
+      justNow.unshift({ visit: inboxVisit, id: "j" + Date.now(), fid, mark: "↻", text: `Asked the Agent to fix PR #${pr.n}`, what: `queued as the next turn of #${n}'s Session` });
       return toast(`Queued for ${s.title}`);
     }
     const id = "fx" + Date.now();
@@ -2671,11 +2691,11 @@ function askFix(fid, n, now) {
     sessions.push({ id, title: `#${n} Rebase onto main`, project: pid, wt: pr.branch, agent: "claude", state: "working", fid, ticket: n, acp: "sess_e3f7…19c", started: "just now",
       git: { ahead: 3, behind: 4, files: [], pr: null }, msgs: [{ r: "user", t: prompt }, { r: "tool", k: "Run", d: "git rebase origin/main", s: "run", out: "Rebasing 3 commits onto origin/main…" }] });
     t.sid = id;
-    justNow.unshift({ id, fid, mark: "↻", text: `Asked the Agent to fix PR #${pr.n}`, what: `#${n}'s Session had exited, so a new Session started in ${pr.branch} with Claude Code` });
+    justNow.unshift({ visit: inboxVisit, id, fid, mark: "↻", text: `Asked the Agent to fix PR #${pr.n}`, what: `#${n}'s Session had exited, so a new Session started in ${pr.branch} with Claude Code` });
     toast(`Session started in ${pr.branch}: ${prompt}`);
   };
-  const el = !now && ui.view === "inbox" && $(`.ibox[data-stop="cf${pr.n}"]`);
-  if (el && !REDUCED()) { el.classList.add("leaving"); setTimeout(() => { act(); render(); }, 420); } else { act(); render(); }
+  if (!now) keepAnswered($(`.ibox[data-stop="cf${pr.n}"]`), "Asked the Agent to fix");
+  act(); render();
 }
 
 /* ---------- The one dialog for Merge, Close Spec and Reopen Spec (#289) ----------
@@ -2717,9 +2737,9 @@ function actRun() {
   }, 1300);
 }
 function actFinish(c) {
+  if (c.item) keepAnswered($(`.ibox[data-stop="${c.item}"]`), { Merge: "Merged", "Close Spec": "Closed" }[c.kind] ?? "Done");
   c.apply(); c.phase = "ok";
-  const el = c.item && ui.view === "inbox" && $(`.ibox[data-stop="${c.item}"]`);
-  if (el && !REDUCED()) { el.classList.add("leaving"); setTimeout(render, 420); } else render();
+  render();
 }
 
 const METHOD_WORD = { squash: "Squash", merge: "Merge commit", rebase: "Rebase" };
@@ -2756,7 +2776,7 @@ function openMerge(fid, n, o = {}) {
       pr.state = "merged"; pr.fresh = false;
       if (closed) { t.stage = "Shipped"; blocks.forEach(b => { b.blockedBy = b.blockedBy.filter(x => x !== n); if (!b.blockedBy.length) delete b.blockedBy; }); }
       if (f.tickets.every(x => x.stage === "Shipped")) { f.allClosed = true; f.stage = "Review"; }
-      justNow.unshift({ id: "j" + Date.now(), fid, mark: "✓", text: `Merged PR #${pr.n}`, what: `${closed ? `#${t.n} closed` : `#${t.n} stays open`} · Autopilot stepped ${p.name} now` });
+      justNow.unshift({ visit: inboxVisit, id: "j" + Date.now(), fid, mark: "✓", text: `Merged PR #${pr.n}`, what: `${closed ? `#${t.n} closed` : `#${t.n} stays open`} · Autopilot stepped ${p.name} now` });
       toast(`PR #${pr.n} merged${closed ? ` · #${t.n} closed` : ""}`);
     },
     ok() {
@@ -2797,7 +2817,7 @@ function openCloseSpec(fid, o = {}) {
     apply() {
       f.allClosed = false; f.stage = "Shipped"; f.retroDone = false;
       if (now) AP[fid] = { st: "running", skill: "/retro", on: f.ref, tools: [`Read ${f.ref} and ${prs.join(", ")}`, `Read the Autopilot history of ${f.name}`, "Write the retro notes", "Run gh issue create --label idea"] };
-      justNow.unshift({ id: "j" + Date.now(), fid, mark: "✓", text: `Closed ${f.ref}`, what: `${f.name} is Shipped${now ? " · Autopilot started the retro now" : ""}` });
+      justNow.unshift({ visit: inboxVisit, id: "j" + Date.now(), fid, mark: "✓", text: `Closed ${f.ref}`, what: `${f.name} is Shipped${now ? " · Autopilot started the retro now" : ""}` });
       toast(`${f.ref} closed · ${f.name} Shipped${now ? " · /retro started" : ""}`);
     },
     ok: () => ({ head: `Closed ${f.ref}`, steps: [{ t: `Closed ${f.ref} as completed` }, { t: `Commented “${comment}”` }, { t: `${esc(f.name)} is Shipped` },
@@ -2816,7 +2836,7 @@ function openReopenSpec(fid) {
       <div class="actd-note caution"><span>Reopening moves ${esc(f.name)} back to ${to}, the earliest Stage of its open Tickets.${inNow(fid) ? "" : " It isn't in Now, so Autopilot starts nothing."}</span></div>`,
     apply() {
       f.closedEarly = null; f.stage = to;
-      justNow.unshift({ id: "j" + Date.now(), fid, mark: "↺", text: `Reopened ${f.ref}`, what: `${f.name} is at ${to} again` });
+      justNow.unshift({ visit: inboxVisit, id: "j" + Date.now(), fid, mark: "↺", text: `Reopened ${f.ref}`, what: `${f.name} is at ${to} again` });
       toast(`${f.ref} reopened`);
     },
     ok: () => ({ head: `Reopened ${f.ref}`, steps: [{ t: `Reopened ${f.ref}` }, { t: `${esc(f.name)} is at ${to} again` }, ...open.map(t => ({ t: `#${t.n} ${esc(t.t)} is open and part of ${f.ref}`, keep: true }))],
@@ -3128,7 +3148,7 @@ function rvFix(key) {
     sessions.push(s); r.sid = id; if (x.kind === "pr") x.t.sid = id;
   }
   r.fixSent = true;
-  justNow.unshift({ id: "j" + Date.now(), fid: x.f.id, mark: "↻", text: `Asked the Agent to fix ${x.label}`, what: `${plural(r.standards.length + r.spec.length, "finding")} sent to ${sessName(s)} · Autopilot steps ${x.p.name} when the turn ends` });
+  justNow.unshift({ visit: inboxVisit, id: "j" + Date.now(), fid: x.f.id, mark: "↻", text: `Asked the Agent to fix ${x.label}`, what: `${plural(r.standards.length + r.spec.length, "finding")} sent to ${sessName(s)} · Autopilot steps ${x.p.name} when the turn ends` });
   toast(`Findings sent to ${s.title} as its next turn`);
   render();
 }

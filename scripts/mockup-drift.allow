@@ -15,7 +15,6 @@ app-only keyframes fl-in #462 draw it in the mockup
 mockup-only keyframes ap-flash #487 Feature card flashes on an Autopilot change
 mockup-only keyframes btn-spring #487 Merge button springs in
 mockup-only keyframes row-flash #487 Ticket row flashes when its PR turns green
-mockup-only keyframes stop-out #487 answered Inbox item leaves
 
 # Motion of screens that are not built yet.
 mockup-only keyframes rv-land #331 findings card

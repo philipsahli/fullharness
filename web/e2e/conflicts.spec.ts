@@ -79,8 +79,9 @@ test("the Conflicts with main item starts the rebase turn, goes while the Agent 
 
     await item.getByRole("button", { name: "Ask the Agent to fix" }).click();
 
-    // The item goes while the Agent works; the Ticket row says so.
-    await expect(item).toHaveCount(0);
+    // The item stays, marked, until the user leaves the Inbox (#426); the
+    // Ticket row says the Agent works.
+    await expect(item.locator(".resolved")).toHaveText("Asked the Agent to fix");
     await page.getByRole("tab", { name: "Software factory" }).click();
     await page.locator(".column").getByRole("button", { name: /Login/ }).click();
     const row = ticketRow(page);

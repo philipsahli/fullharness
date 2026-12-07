@@ -26,15 +26,21 @@ func revisionPrompt(note string) string {
 		"The user rejected this Spec at Approve spec. Revise it with their note:\n\n" + note
 }
 
-// waitBackAtApproveSpec waits until Feature id's history has a new wait
-// at Approve spec after its from-th event.
+// waitBackAtApproveSpec waits until Feature id's history has a wait at
+// Approve spec after the revision that started after its from-th event.
+// A wait between the Reject and the revision's start doesn't count: a look
+// that began before the Reject can record it, while the revision hasn't
+// run yet (#267). Once the revision started, the Project is held until its
+// turn ends.
 func (f *fh) waitBackAtApproveSpec(c *http.Client, repo, id string, from int) []map[string]any {
 	f.t.Helper()
 	deadline := time.Now().Add(waitBudget)
 	for time.Now().Before(deadline) {
 		events := historyOf(f.t, f.autopilotFeatures(c, repo), id)
+		revised := false
 		for _, e := range events[min(from, len(events)):] {
-			if e["kind"] == "stop" && e["reason"] == "spec-approval" {
+			revised = revised || e["kind"] == "skill"
+			if revised && e["kind"] == "stop" && e["reason"] == "spec-approval" {
 				return events
 			}
 		}
@@ -149,9 +155,13 @@ func TestASecondRejectIsTheNextTurnOfTheSessionThatRevisedTheSpec(t *testing.T) 
 
 func TestARejectAfterTheWritingSessionExitedStartsANewOne(t *testing.T) {
 	t.Parallel()
-	exitLater := []any{map[string]any{"say": "Revised the Spec."}, map[string]any{"exitAfter": 300}}
+	// The writing Session exits only once its turn end was seen: an exit on
+	// a timer could come before end_turn under load, and then no turn end
+	// is recorded (#267).
+	exit, openExit := turnGate(t)
+	reviseThenExit := []any{map[string]any{"say": "Revised the Spec."}, map[string]any{"exitOnFile": exit}}
 	f := startSlowAutopilotFh(t, script{
-		"prompts": map[string]any{revisionPrompt("Name the index."): exitLater},
+		"prompts": map[string]any{revisionPrompt("Name the index."): reviseThenExit},
 		"default": []any{map[string]any{"say": "Revised again."}},
 	}, "done")
 	c := f.authorisedClient()
@@ -166,6 +176,7 @@ func TestARejectAfterTheWritingSessionExitedStartsANewOne(t *testing.T) {
 	}
 	first, _ := f.waitAutopilotSessions(c, 1)[0]["id"].(string)
 	events := f.waitBackAtApproveSpec(c, repo, "search", before)
+	openExit()
 	f.waitAutopilotState(c, first, "exited")
 
 	if status, body := f.rejectSpec(c, repo, "search", "Drop the ranking story."); status != http.StatusNoContent {
