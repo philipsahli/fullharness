@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { command, get } from "./api";
 import { BusyButton, useBusy } from "./Busy";
+import { Acts, type Answering } from "./Answered";
 import { AutopilotBadge } from "./Autopilot";
 import type { AutopilotStatus } from "./events";
 
@@ -33,8 +34,8 @@ export function ScreenshotReview(props: {
   status: AutopilotStatus;
   title: string;
   project: string;
-  onLooksGood: (pr?: number) => void;
-  onRequestedChanges: (pr?: number) => void;
+  live: AutopilotStatus; // the Feature's Autopilot status now
+  answering: Answering; // keeps the item in place once answered (#426)
 }) {
   const s = props.status;
   const [shots, setShots] = useState<Shots>();
@@ -53,47 +54,64 @@ export function ScreenshotReview(props: {
 
   const src = (name: string) => `/api/autopilot/screenshot?${query(s, { name }).toString()}`;
   const names = shots?.screenshots ?? [];
+  const ref = shots?.pr ? `PR #${shots.pr.number}` : `#${s.ticket ?? ""}`;
   const looksGood = async () => {
     const r = await run("good", () =>
-      command("/api/autopilot/looks-good", {
-        project: s.project,
-        feature: s.feature,
-        ticket: s.ticket,
-      }),
+      props.answering.send(
+        "Looks good",
+        {
+          mark: "✓",
+          text: `Looks good: ${ref}`,
+          what: "Screen reviewed in fh, posted on the PR · now at merge",
+          project: s.project,
+          feature: s.feature,
+        },
+        () =>
+          command("/api/autopilot/looks-good", {
+            project: s.project,
+            feature: s.feature,
+            ticket: s.ticket,
+          }),
+      ),
     );
-    if (!r) return;
-    setError(r.ok ? "" : r.error);
-    // The item goes away by itself once fh's Autopilot status moves on.
-    if (r.ok) props.onLooksGood(shots?.pr?.number);
+    if (r) setError(r.ok ? "" : r.error);
   };
   const requestChanges = async () => {
     const r = await run("changes", () =>
-      command("/api/autopilot/request-changes", {
-        project: s.project,
-        feature: s.feature,
-        ticket: s.ticket,
-        note: note ?? "",
-      }),
+      props.answering.send(
+        "Changes requested",
+        {
+          mark: "↩",
+          text: `Changes requested on ${ref}`,
+          what: `note posted on the PR · sent to #${s.ticket ?? ""}'s Session as its next turn`,
+          project: s.project,
+          feature: s.feature,
+        },
+        () =>
+          command("/api/autopilot/request-changes", {
+            project: s.project,
+            feature: s.feature,
+            ticket: s.ticket,
+            note: note ?? "",
+          }),
+      ),
     );
-    if (!r) return;
-    setError(r.ok ? "" : r.error);
-    if (r.ok) {
-      setNote(undefined);
-      props.onRequestedChanges(shots?.pr?.number);
-    }
+    // The note stays, read-only, with the answered item: closing it would
+    // shrink the item and move the next one up under the pointer (#426).
+    if (r) setError(r.ok ? "" : r.error);
   };
   const pr = shots?.pr;
   const fresh = new Set(shots?.new ?? []);
   return (
     <div
       className="ibox stop"
-      data-ap="waiting"
+      data-ap={props.live.kind}
       role="group"
       aria-label={`Screenshot review: ${props.title}`}
     >
       <div>
         <div className="meta">
-          <AutopilotBadge status={s} />
+          <AutopilotBadge status={props.live} />
           <span>
             {props.project} · {props.title} · #{s.ticket}
           </span>
@@ -162,6 +180,7 @@ export function ScreenshotReview(props: {
               value={note}
               placeholder="What to change on the screen"
               onChange={(e) => setNote(e.target.value)}
+              readOnly={!!props.answering.label}
               autoFocus
             />
             <span className="goes">
@@ -170,14 +189,19 @@ export function ScreenshotReview(props: {
               ends, a new Screenshot review item comes back here.
             </span>
             <div className="row">
-              <button type="button" className="btn" onClick={() => setNote(undefined)}>
+              <button
+                type="button"
+                className="btn"
+                disabled={!!props.answering.label}
+                onClick={() => setNote(undefined)}
+              >
                 Cancel
               </button>
               <BusyButton
                 className="btn primary"
                 busy={busy === "changes"}
                 during="Posting…"
-                disabled={busy !== "" || note.trim() === ""}
+                disabled={busy !== "" || note.trim() === "" || !!props.answering.label}
                 onClick={() => void requestChanges()}
               >
                 Post and send
@@ -191,7 +215,7 @@ export function ScreenshotReview(props: {
           </p>
         )}
       </div>
-      <div className="acts">
+      <Acts label={props.answering.label}>
         <BusyButton
           className="btn primary"
           busy={busy === "good"}
@@ -210,7 +234,7 @@ export function ScreenshotReview(props: {
         >
           Request changes
         </button>
-      </div>
+      </Acts>
       {open !== undefined && names[open] && (
         <Lightbox
           names={names}
