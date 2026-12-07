@@ -87,7 +87,7 @@ export type CloseFeature = Pick<SpecFeature, "id" | "ref" | "title" | "projectNa
 export async function openCloseSpec(
   project: string,
   feature: CloseFeature,
-  on: { written?: () => void; openFeature?: () => void } = {},
+  on: { written?: () => void; openFeature?: () => void; closed?: () => void } = {},
 ): Promise<string> {
   let view: CloseView | undefined;
   let why = "fh is not reachable";
@@ -109,7 +109,10 @@ export async function openCloseSpec(
       project={project}
       feature={feature}
       view={v}
-      onClose={close}
+      onClose={() => {
+        close();
+        on.closed?.();
+      }}
       onWritten={on.written}
       onOpenFeature={on.openFeature}
     />
