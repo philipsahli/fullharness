@@ -55,10 +55,11 @@ type Options struct {
 	Build string
 	// OpenBrowser opens a URL in the user's browser.
 	OpenBrowser func(url string)
-	// Osascript runs osascript with args, to show a native notification
-	// when no tab can show it. nil runs the osascript on PATH with a time
-	// limit (osascriptLimit). Tests set it to see the call without running a
-	// program, which a loaded machine can delay past that limit (#269).
+	// Osascript replaces the osascript call that shows a native
+	// notification when no tab can show it: it gets osascript's arguments
+	// at the moment fh decides to notify, and no program runs. nil runs the
+	// osascript on PATH and kills it after osascriptLimit, a limit a loaded
+	// machine can delay a program past (#269).
 	Osascript func(args ...string) error
 	// OpenExternal opens a URL with the system: a web link in the default
 	// browser, a vscode://file/ link in VS Code. fh's own window (the macOS

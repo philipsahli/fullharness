@@ -3,6 +3,7 @@ package app_test
 import (
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -43,31 +44,32 @@ func notifyOnWaiting(t *testing.T, tab *websocket.Conn, id string) map[string]an
 	}
 }
 
-// nativeNotes starts fh outside the macOS app with a hook in place of
-// osascript. It returns the arguments of each osascript call, sent at the
+// fhWithOsascriptHook starts fh outside the macOS app with a hook in place
+// of osascript. It returns the arguments of each osascript call, sent at the
 // moment fh decides to show a native notification. The real osascript, which
 // fh kills after a time limit, never runs, so a loaded machine can't lose the
 // call (#269).
-func nativeNotes(t *testing.T, s script) (*fh, <-chan []string) {
+func fhWithOsascriptHook(t *testing.T, s script) (*fh, <-chan []string) {
 	t.Helper()
-	got := make(chan []string, 8)
+	calls := make(chan []string, 8)
 	opts := appOptions(agentDir(t, s))
 	opts.Osascript = func(args ...string) error {
-		got <- args
+		calls <- args
 		return nil
 	}
-	return startFhWith(t, opts), got
+	return startFhWith(t, opts), calls
 }
 
 // nextOsascript waits for fh's next osascript call and returns its arguments
-// as one line.
-func nextOsascript(t *testing.T, got <-chan []string) string {
+// as one line. Without a call it fails with fh's log, which says why fh did
+// not notify.
+func nextOsascript(t *testing.T, f *fh, calls <-chan []string) string {
 	t.Helper()
 	select {
-	case args := <-got:
+	case args := <-calls:
 		return strings.Join(args, " ")
 	case <-time.After(waitBudget):
-		t.Fatal("fh ran no osascript")
+		t.Fatalf("fh ran no osascript; fh.log:\n%s", readFile(t, filepath.Join(f.opts.Dir, "fh.log")))
 		return ""
 	}
 }
@@ -134,11 +136,11 @@ func TestNoNotificationForTheSessionInView(t *testing.T) {
 
 func TestATabThatCantNotifyFallsBackToNative(t *testing.T) {
 	t.Parallel()
-	f, osascript := nativeNotes(t, script{"default": []any{map[string]any{"say": "done"}}})
+	f, calls := fhWithOsascriptHook(t, script{"default": []any{map[string]any{"say": "done"}}})
 	c, _, id, _ := newSessionIn(t, f, "") // a tab without notification permission
 	f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "go"})
 
-	got := nextOsascript(t, osascript)
+	got := nextOsascript(t, f, calls)
 
 	if !strings.Contains(got, "display notification") || !strings.Contains(got, "finished") {
 		t.Fatalf("osascript got %q, want a display notification about the finished turn", got)
@@ -147,11 +149,11 @@ func TestATabThatCantNotifyFallsBackToNative(t *testing.T) {
 
 func TestANativeNotificationQuotesTheTitle(t *testing.T) {
 	t.Parallel()
-	f, osascript := nativeNotes(t, script{"default": []any{map[string]any{"title": `Fix "login" \ page`}}})
+	f, calls := fhWithOsascriptHook(t, script{"default": []any{map[string]any{"title": `Fix "login" \ page`}}})
 	c, _, id, _ := newSessionIn(t, f, "")
 	f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "go"})
 
-	if got, want := nextOsascript(t, osascript), `with title "fh: Fix \"login\" \\ page"`; !strings.Contains(got, want) {
+	if got, want := nextOsascript(t, f, calls), `with title "fh: Fix \"login\" \\ page"`; !strings.Contains(got, want) {
 		t.Fatalf("osascript got %q, want it to contain %q", got, want)
 	}
 }
