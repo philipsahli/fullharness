@@ -725,6 +725,9 @@ svg.spawn { width: 250px; max-width: 100%; height: auto; flex: none; overflow: v
 .rcard.bounced { animation: rm-shake .45s cubic-bezier(.3,.7,.4,1); }
 @keyframes rm-land { 0% { box-shadow: 0 0 0 2px var(--c, var(--accent)), 0 0 24px 3px var(--g, transparent); } 100% { box-shadow: none; } }
 @keyframes rm-shake { 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
+/* a badge waiting on a permission request links to its Inbox item (#561) */
+.ap-link { display: inline-flex; max-width: 100%; min-width: 0; border-radius: 999px; text-decoration: none; }
+.ap-link:hover .ap { box-shadow: inset 0 0 0 1.5px var(--c), 0 2px 12px -4px var(--g); }
 .fcard-wrap:has(.ap-offlink) .fcard { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .ap-offlink { border: 1px solid var(--line); border-top: 1px dashed var(--line); background: var(--ap-off-tint); color: var(--ap-off); border-radius: 0 0 8px 8px; padding: 5px 10px; font-size: 11.5px; font-weight: 600; text-align: left; }
 .ap-offlink u { text-underline-offset: 2px; }
@@ -1849,7 +1852,7 @@ function renderRoadmap() {
   rmFlip();
 }
 function rCard(pid, fid, g, gi, nogroup) {
-  const f = factory[pid].find(x => x.id === fid), ap = apStatus(pid, f), err = rmErr[fid], block = apCardBlock(pid, f, ap), off = apOffLink(pid, f, ap);
+  const f = factory[pid].find(x => x.id === fid), ap = apStatus(pid, f), err = rmErr[fid], block = apCardBlock(pid, f, ap, true), off = apOffLink(pid, f, ap);
   return `<li class="rcard${err ? " rfail" : ""}" data-rm="${pid}:${fid}"${ap.st !== "off" || ap.why === "project" ? ` data-ap="${ap.st}"` : ""}>
     <div class="rtop"><span class="n">${esc(f.name)}</span><span class="stage ${f.stage.toLowerCase()}">${f.stage}</span></div>
     <span class="ref">${proj(pid).name} · ${f.ref}${nogroup ? ` · <span class="rnog" title="The Spec has no roadmap:* label">no Roadmap group</span>` : ""}</span>
@@ -1900,7 +1903,7 @@ function renderLoop() {
     const fs = factory[p.id].map(f => [f, apStatus(p.id, f)]).filter(([f, ap]) => inNow(f.id) || ap.st === "running");
     return `<section class="loop-project" aria-label="Project ${p.name}"><h3><span>${p.name}</span>${apSwitch(p)}</h3>
       ${fs.map(([f, ap]) => `<section class="loop-feature" aria-label="Feature ${esc(f.name)}">
-        <header><b>${esc(f.name)}</b><span class="ref">${f.ref}</span><span class="stage ${f.stage.toLowerCase()}">${f.stage}</span>${apBadge(ap, { key: f.id + ":loop", fid: f.id })}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}</header>
+        <header><b>${esc(f.name)}</b><span class="ref">${f.ref}</span><span class="stage ${f.stage.toLowerCase()}">${f.stage}</span>${apLink(ap, apBadge(ap, { key: f.id + ":loop", fid: f.id }))}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}</header>
         <div class="flow-wrap">${flowGraph(p.id, f, ap)}</div></section>`).join("") || `<p class="rempty">No Features in Now</p>`}</section>`;
   }).join("");
   $("#main").innerHTML = `<div class="mhead"><h2>Loop</h2><span class="crumb">What Autopilot does with every Feature in Roadmap Now. The Stages are the main line, each Ticket's Worktree is a branch that merges back, and each dot is a skill run. A dot that ran in a Session opens it.</span></div>
@@ -1913,7 +1916,7 @@ function renderInbox() {
   const items = inboxItems();
   $("#main").innerHTML = `<div class="mhead"><h2>Inbox</h2><span class="crumb">Every Stop point that waits for you, every Ticket PR you can merge and every Spec you can close, then every pending permission request and Child Session request, oldest first.</span></div>
     <div class="inbox">${items.map(x => x.stop ? stopItem(x) : prItem(x)).join("")}${spawns.map(creqItem).join("")}${creqDoneList()}${pend.map(s => { const fx = s.fid && feat(s.fid); return `
-      <div class="ibox"><div>
+      <div class="ibox" data-perm="${s.id}"><div>
         <div class="meta">${agentTag(s.agent)}<span>${fx ? esc(fx.f.name) : "Loose"}${s.ticket ? ` · #${s.ticket}` : ""}</span><button class="btn small" data-open="${s.id}">Open Session</button></div>
         <div style="margin-top:6px"><strong>${s.perm.kind}</strong> — ${inline(s.perm.why)}</div><code>${esc(s.perm.cmd)}</code></div>
         <div class="acts">${s.perm.answer ? `<span class="resolved">${s.perm.answer}</span>` : `<button class="btn primary" data-allow="${s.id}">Allow</button><button class="btn" data-deny="${s.id}">Deny</button>`}</div>
@@ -1943,7 +1946,8 @@ const AP = {
   "f-acp":   { st: "running", skill: "/implement", t: 11, on: "#11",
                tools: ["Read internal/acp/client.go", "Edit internal/acp/load.go (+42 −3)", "Run go test ./internal/acp/", "Edit web/src/Board.tsx (+12 −1)", "Run make check"] },
   "f-board": { st: "running", skill: "/to-tickets", on: "Spec #15", tools: ["Read Spec #15", "Write .scratch/tickets/01-board-columns.md", "Run gh issue create"] },
-  "f-wt":    { st: "waiting", stop: "Agent asking", t: 14, on: "#14", note: "OpenCode asks to edit internal/worktree/list.go. Answer it in the Inbox or the Session." },
+  // A permission request is a Stop point while the turn runs (#561): Session s3 asks to edit list.go.
+  "f-wt":    { st: "waiting", stop: "Permission", perm: "Edit internal/worktree/list.go", sid: "s3", skill: "/implement", t: 14, on: "#14", note: "OpenCode asks to edit internal/worktree/list.go. The turn still runs and holds the Project; answer it in the Inbox." },
   "f-clean": { st: "failed", skill: "/mattpocock-skills:code-review", t: 19, on: "PR #20", note: "Copilot CLI exited before its first turn: session/new not supported." },
   "f-io1":   { st: "idle", note: "Nothing to start: every Ticket is closed. Closing Spec #87 is yours." },
   "f-io4":   { st: "waiting", stop: "Approve spec", on: "Spec #96", note: "Autopilot wrote Spec #96. Approve or Reject it in the Inbox." },
@@ -1955,8 +1959,10 @@ const AP_GLYPH = { waiting: "◉", failed: "✖", done: "✓" };
 const inNow = fid => roadmap.now.some(([, y]) => y === fid);
 const groupOf = fid => GROUPS.find(g => roadmap[g].some(([, y]) => y === fid));
 function apStatus(pid, f) {
-  const a = AP[f.id];
+  let a = AP[f.id];
   if (a && a.st === "done") return a;
+  // Once the user answers the permission request, the turn runs on (#561).
+  if (a && a.perm && sess(a.sid)?.perm?.answer) a = { st: "running", skill: a.skill, t: a.t, on: a.on };
   // Leaving Now doesn't stop a running turn; it ends, and Step starts nothing new for this Feature.
   if (a && a.st === "running" && !inNow(f.id)) return { ...a, outside: true };
   if (!inNow(f.id)) return { st: "off", why: "group" };
@@ -1969,7 +1975,7 @@ function apChanged(key, ap) { const was = apPrev[key]; apPrev[key] = ap.st; retu
 function apText(ap, fid) {
   if (ap.st === "running") return `Running <b class="mono">${ap.skill}</b>${ap.on ? ` · ${ap.on}` : ""}`;
   if (ap.st === "failed") return `Failed to start <b class="mono">${ap.skill}</b>`;
-  if (ap.st === "waiting") return `Waiting · <b>${esc(ap.stop)}</b>`;
+  if (ap.st === "waiting") return ap.perm ? `Waiting · allow <b>${esc(ap.perm)}</b>` : `Waiting · <b>${esc(ap.stop)}</b>`;
   if (ap.st === "off") return ap.why === "project" ? "Autopilot off" : `Off · ${GROUP_LABEL[groupOf(fid)] || "no Roadmap group"}`;
   return AP_WORD[ap.st];
 }
@@ -1982,9 +1988,12 @@ function apBadge(ap, o = {}) {
 }
 let apTick = 0;
 const apLive = (fid, ap) => ap.st === "running" && ap.tools ? `<span class="ap-live" data-ap="running"><span class="ap-eq" aria-hidden="true"><span></span><span></span><span></span></span><span class="ap-tool" data-aptool="${fid}">${esc(ap.tools[apTick % ap.tools.length])}</span></span>` : "";
-function apCardBlock(pid, f, ap) {
+// A badge waiting on a permission request links to its Inbox item (#561). Not on the Board's card: that is a button.
+const apLink = (ap, badge) => ap.perm && ap.sid ? `<a class="ap-link" href="#inbox" data-apperm="${ap.sid}" title="Answer in the Inbox">${badge}</a>` : badge;
+function apCardBlock(pid, f, ap, link = false) {
   if (ap.st === "off" && ap.why === "group") return ""; // the Roadmap group already says why; keep the card quiet
-  return `${apBadge(ap, { key: f.id + ":badge", fid: f.id })}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}`;
+  const badge = apBadge(ap, { key: f.id + ":badge", fid: f.id });
+  return `${link ? apLink(ap, badge) : badge}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}`;
 }
 // A Feature in Now whose Project has Autopilot off: a link to the switch, outside the card's button.
 const apOffLink = (pid, f, ap) => ap.st === "off" && ap.why === "project" ? `<button class="ap-offlink" data-apgo="${pid}">Autopilot off for ${proj(pid).name} · <u>Turn on</u></button>` : "";
@@ -1992,7 +2001,7 @@ const apSwitch = p => p.tracker ? `<button class="apsw" role="switch" aria-check
 function apLegend() {
   const ex = [
     [{ st: "off", why: "group" }, "f-diff"], [{ st: "off", why: "project" }], [{ st: "idle" }], [{ st: "running", skill: "/implement", on: "#11" }],
-    [{ st: "waiting", stop: "Approve spec" }], [{ st: "failed", skill: "/code-review" }], [{ st: "done" }],
+    [{ st: "waiting", stop: "Approve spec" }], [{ st: "waiting", stop: "Permission", perm: "Edit list.go" }], [{ st: "failed", skill: "/code-review" }], [{ st: "done" }],
   ];
   return `<div class="ap-legend" aria-label="Autopilot statuses"><span class="bd">Autopilot</span>${ex.map(([a, fid]) => apBadge(a, { fid })).join("")}<span class="warn ap-outside">Session running outside Now</span></div>`;
 }
@@ -2102,7 +2111,7 @@ function apPanel(pid, f) {
   const ch = apChanged(f.id + ":panel", ap);
   return `<section class="card ap-panel${ch ? " changed" : ""}" data-ap="${ap.st}"><div class="ap-panel-glow"></div>
     <h3><span>Autopilot</span>${sw}</h3>
-    <div class="ap-head">${apBadge(ap, { lg: true, key: f.id + ":lg", fid: f.id })}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}
+    <div class="ap-head">${apLink(ap, apBadge(ap, { lg: true, key: f.id + ":lg", fid: f.id }))}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}
       ${ap.st === "off" && ap.why === "project" ? `<span class="ap-offcta"><button class="btn primary small" data-apswitch="${pid}">Turn on Autopilot for ${p.name}</button></span>` : ""}
       ${note ? `<span class="ap-note">${esc(note)}</span>` : ""}</div>${apReasons(ap)}
     <div class="flow-wrap">${flowGraph(pid, f, ap)}</div>${FLOW_LEGEND}</section>`;
@@ -2132,7 +2141,9 @@ $("#demo").addEventListener("change", e => {
   apDemoTimer = setInterval(() => { apDemoStep = (apDemoStep + 1) % AP_DEMO.length; AP["f-acp"] = AP_DEMO[apDemoStep]; render(); }, 2400);
 });
 document.addEventListener("click", e => {
-  const b = e.target.closest("[data-apswitch], [data-apgo]"); if (!b) return;
+  const b = e.target.closest("[data-apswitch], [data-apgo], [data-apperm]"); if (!b) return;
+  // The badge of a permission wait opens its Inbox item, marked (/inbox?item=R in the app).
+  if (b.dataset.apperm) { e.preventDefault(); closeOverlay(); ui.view = "inbox"; render(); swFlash(`.ibox[data-perm="${b.dataset.apperm}"]`); return; }
   if (b.dataset.apgo) { const sw = $(`.apsw[data-apswitch="${b.dataset.apgo}"]`); sw.scrollIntoView({ block: "nearest" }); sw.focus(); sw.classList.remove("flash"); void sw.offsetWidth; sw.classList.add("flash"); return; }
   const pid = b.dataset.apswitch; AP_ON[pid] = !AP_ON[pid];
   toast(AP_ON[pid] ? `Autopilot on for ${proj(pid).name} · stepped the Project now` : `Autopilot off for ${proj(pid).name} · a running turn finishes first`);

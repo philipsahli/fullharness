@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { command } from "./api";
-import { AutopilotBadge, AutopilotLive, OutsideNow, goToSwitch, showsBadge } from "./Autopilot";
+import { AutopilotLink, AutopilotLive, OutsideNow, goToSwitch, showsBadge } from "./Autopilot";
 import type { AutopilotStatus } from "./events";
 import { LinkOrText } from "./LinkOrText";
 import { failedNote, lastRead, type LastReads } from "./lastRead";
@@ -336,7 +336,7 @@ function RoadmapBadge({ status }: { status: AutopilotStatus | undefined }) {
   if (!status) return null;
   return (
     <div className="rap">
-      <AutopilotBadge status={status} />
+      <AutopilotLink status={status} />
       <AutopilotLive status={status} />
       {status.outsideNow && <OutsideNow />}
     </div>

@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import type { AutopilotKind, AutopilotReason, AutopilotStatus } from "./events";
+import { navigate, toAddress } from "./navigation";
 
 // The Autopilot status badge (#203), as the mockup draws it (ADR-0012,
 // ADR-0013). fh works the Autopilot status out; this only words and
@@ -20,6 +21,7 @@ export const reasonName: Record<AutopilotReason, string> = {
   "autopilot-off": "Autopilot off",
   "not-in-now": "Not in Now",
   updating: "fh is updating",
+  permission: "Permission",
   "close-spec": "Close Spec",
   conflicts: "Conflicts with main",
 };
@@ -45,14 +47,24 @@ const words: Record<AutopilotKind, Words> = {
     ),
     read: (s) => `Running /${s.skill ?? ""}${s.ticket ? ` on #${s.ticket}` : ""}`,
   },
+  // A permission wait names the tool it asks for, as its Inbox item does
+  // (#561): "Waiting · allow Edit web/src/Board.tsx".
   waiting: {
     glyph: "◉",
-    shown: (s) => (
-      <>
-        Waiting · <b>{reason(s)}</b>
-      </>
-    ),
-    read: (s) => `Waiting at ${reason(s)}`,
+    shown: (s) =>
+      s.reason === "permission" && s.tool ? (
+        <>
+          Waiting · allow <b>{s.tool}</b>
+        </>
+      ) : (
+        <>
+          Waiting · <b>{reason(s)}</b>
+        </>
+      ),
+    read: (s) =>
+      s.reason === "permission" && s.tool
+        ? `Waiting at Permission: allow ${s.tool}`
+        : `Waiting at ${reason(s)}`,
   },
   failed: {
     glyph: "✖",
@@ -100,6 +112,27 @@ export function AutopilotBadge({ status }: { status: AutopilotStatus }) {
       </i>
       <span>{w.shown(status)}</span>
     </span>
+  );
+}
+
+// AutopilotLink is the badge, as a link to the Inbox item when the
+// Feature waits on a permission request (#561): the user answers it there.
+// Every other Autopilot status draws the plain badge. Not for a card that
+// is itself a button (Board.tsx): a link can't sit inside one.
+export function AutopilotLink({ status }: { status: AutopilotStatus }) {
+  const item = status.kind === "waiting" && status.reason === "permission" ? status.request : "";
+  if (!item) return <AutopilotBadge status={status} />;
+  const to = { view: "inbox", item } as const;
+  const open = (e: MouseEvent) => {
+    // A plain click stays in the app; a modified one opens a new tab.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    navigate(to);
+  };
+  return (
+    <a className="ap-link" href={toAddress(to)} onClick={open} title="Answer in the Inbox">
+      <AutopilotBadge status={status} />
+    </a>
   );
 }
 

@@ -16,6 +16,7 @@ import type { Project } from "./events";
 //   /board/<project>/<id>     one Feature's page (Feature.tsx)
 //   /board/<project>/<id>?ticket=N  that page with Ticket N highlighted
 //   /roadmap, /loop, /inbox   those tabs
+//   /inbox?item=R             the Inbox with item R marked
 //
 // None starts with /api/, /auth or /ws, the server's own paths; the
 // server's SPA fallback (internal/server/ui.go) serves the app for all.
@@ -36,7 +37,7 @@ export type Route =
     }
   | { view: "roadmap" }
   | { view: "loop" }
-  | { view: "inbox" };
+  | { view: "inbox"; item?: string };
 
 const seg = encodeURIComponent;
 
@@ -55,6 +56,10 @@ export function toAddress(route: Route): string {
       const qs = q.toString();
       return qs ? `${p}?${qs}` : p;
     }
+    case "inbox":
+      return route.item
+        ? `/inbox?${new URLSearchParams({ item: route.item }).toString()}`
+        : "/inbox";
     default:
       return `/${route.view}`;
   }
@@ -91,9 +96,12 @@ export function fromAddress(pathname: string, search = ""): Route {
       }
       return r;
     }
+    case "inbox": {
+      const item = q.get("item");
+      return item ? { view: "inbox", item } : { view: "inbox" };
+    }
     case "roadmap":
     case "loop":
-    case "inbox":
       return { view: head };
     default:
       return { view: "sessions" };

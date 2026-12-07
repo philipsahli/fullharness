@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { Fh } from "./fh";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { shopRepo, tempRepo, tempRepoWith, ticket, withOrigin } from "./repo";
@@ -14,7 +15,7 @@ import {
   startWithAgentWorktrees,
 } from "./screens";
 
-// Local pixel tests (ADR 0012): twenty-nine screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): thirty screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -324,6 +325,50 @@ for (const scheme of ["light", "dark"] as const) {
           /Approve spec/,
         ]);
         await expect(page).toHaveScreenshot(`roadmap-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // A Roadmap card whose Autopilot turn waits on a permission request
+    // (#561): the badge names the tool and links to the Inbox item. The
+    // turn holds on a gate the test never opens.
+    test("Roadmap card waiting on a permission", async ({ page }) => {
+      const gate = path.join(mkdtempSync(path.join(tmpdir(), "fh-gate-")), "gate");
+      const fh = await Fh.start({
+        ghPRs: [],
+        agentScript: {
+          default: [
+            { permission: { id: "t1", title: "Edit web/src/Board.tsx", kind: "edit" } },
+            { waitFile: gate },
+          ],
+        },
+        verdict: "asking",
+      });
+      try {
+        const shop = tempRepoWith(
+          "shop",
+          {
+            ".scratch/login/spec.md":
+              "# Login\n\n**Roadmap:** now\n\n**Status:** ready-for-agent\n",
+            ".scratch/login/issues/01-form.md": ticket("01", "Login form", "None"),
+          },
+          fixed().parent,
+        );
+        await open(page, fh, shop);
+        await page
+          .getByRole("region", { name: "Projects" })
+          .getByRole("checkbox", { name: "Autopilot" })
+          .click();
+        await page.getByRole("tab", { name: "Roadmap" }).click();
+        const card = page.getByRole("region", { name: "Now", exact: true }).getByRole("listitem");
+        await expect(card.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(
+          "Autopilot status: Waiting at Permission: allow Edit web/src/Board.tsx",
+          { timeout: 30_000 },
+        );
+        await expect(card).toHaveScreenshot(`roadmap-card-permission-${scheme}.png`, {
+          mask: dynamic(page),
+        });
       } finally {
         await fh.dispose();
       }
