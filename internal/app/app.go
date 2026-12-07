@@ -55,6 +55,11 @@ type Options struct {
 	Build string
 	// OpenBrowser opens a URL in the user's browser.
 	OpenBrowser func(url string)
+	// Osascript runs osascript with args, to show a native notification
+	// when no tab can show it. nil runs the osascript on PATH with a time
+	// limit (osascriptLimit). Tests set it to see the call without running a
+	// program, which a loaded machine can delay past that limit (#269).
+	Osascript func(args ...string) error
 	// OpenExternal opens a URL with the system: a web link in the default
 	// browser, a vscode://file/ link in VS Code. fh's own window (the macOS
 	// app) asks for it through POST /api/open-external, because a webview
@@ -311,7 +316,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "prItems": prInbox.List(), "prFixing": prInbox.Fixing(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
 	}, log)
 	reg.Relabel() // broadcasts, so only once srv exists
-	notes = newNotifier(srv, log, opts.Notify)
+	notes = newNotifier(srv, log, opts.Notify, opts.Osascript)
 	registerProjectRoutes(srv, reg, cfg.ScanFolder)
 	if opts.OpenExternal != nil {
 		registerExternalRoute(srv, opts.OpenExternal)
