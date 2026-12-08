@@ -180,11 +180,12 @@ export type AutopilotReason =
   | "autopilot-off"
   | "not-in-now"
   // The idle reasons, in the order fh picks the first (GLOSSARY.md,
-  // Autopilot status; #560): updating, merge-waits, blocked, then
-  // nothing-to-start or all-tickets-closed.
+  // Autopilot status; #560): updating, merge-waits, blocked, project-busy,
+  // then nothing-to-start or all-tickets-closed.
   | "updating" // fh is updating, so Autopilot starts no turn
   | "merge-waits" // PR #N waits for your merge
   | "blocked" // Ticket #N blocked by #M
+  | "project-busy" // Project busy with #N: another Feature's Autopilot step holds it (#562)
   | "nothing-to-start"
   | "all-tickets-closed" // nothing to start, and the Spec waits for its close
   // waiting: the turn's Session waits on a permission request (#561)
@@ -223,6 +224,9 @@ export type IdleWhy = {
   ticket?: string; // the Ticket whose PR waits, or that is blocked
   blocker?: string; // blocked: the open Ticket it waits for
   pr?: number; // merge-waits: the PR
+  // project-busy: the Features whose Autopilot step holds the Project; one
+  // today, several once more than one runs (#349).
+  features?: string[];
 };
 
 // PRItem matches internal/app prItem: an Inbox item fh works out for a

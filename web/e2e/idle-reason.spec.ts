@@ -1,10 +1,11 @@
-import { mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { Fh } from "./fh";
 import { fakeGhPath, type GhIssue, type GhPR } from "./gh";
 import { open } from "./reads";
-import { tempRepo, withOrigin } from "./repo";
+import { gitEnv, tempRepo, withOrigin } from "./repo";
 
 // Idle says why (#560, ADR 0017): an idle Feature in Now says why in its
 // badge's tooltip and on its Roadmap card, and its Feature page lists every
@@ -131,6 +132,103 @@ test("with every Ticket closed and the Spec open, the Roadmap card says close th
     );
     await card.getByRole("button", { name: "All Tickets closed: close the Spec" }).click();
     await expect(page.getByRole("group", { name: "Close Spec #10: Login" })).toBeFocused();
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// Project busy with #N (#562): Spec #10 Login and Spec #20 Search are both
+// in Now, each with a Startable Ticket. Autopilot runs one turn per
+// Project at a time, so while Login's /implement #11 runs, Search waits
+// and says why. Each turn holds on a gate file in its own Worktree (the
+// fake agent's folder) until the test opens it, so the wait lasts as long
+// as the test looks.
+const twoInNow: GhIssue[] = [
+  { number: 10, title: "Login", labels: ["ready-for-agent", "roadmap:now"], subIssues: [11] },
+  { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+  { number: 20, title: "Search", labels: ["ready-for-agent", "roadmap:now"], subIssues: [21] },
+  { number: 21, title: "Search box", labels: ["ready-for-agent"], parent: 20 },
+];
+
+const gate = "fh-e2e-gate";
+
+// openGate ends the turn that runs in repo's Worktree on Ticket n's branch.
+function openGate(repo: string, n: number) {
+  const list = execFileSync("git", ["worktree", "list", "--porcelain"], {
+    cwd: repo,
+    env: gitEnv,
+    encoding: "utf8",
+  });
+  const wt = list
+    .split("\n\n")
+    .find((block) => block.includes(`branch refs/heads/${n}-`))
+    ?.match(/^worktree (.+)$/m)?.[1];
+  if (!wt) throw new Error(`no Worktree on Ticket #${n}'s branch in:\n${list}`);
+  writeFileSync(path.join(wt, gate), "");
+}
+
+function cardIn(page: Page, title: string) {
+  return page
+    .getByRole("region", { name: "Roadmap" })
+    .getByRole("region", { name: "Now", exact: true })
+    .getByRole("listitem")
+    .filter({ hasText: title });
+}
+
+test("while one Feature's Autopilot turn runs, the other Feature in Now says Project busy with #N until that turn ends", async ({
+  page,
+}) => {
+  const PATH = fakeGhPath(twoInNow);
+  const fh = await Fh.start({
+    env: { PATH },
+    agentScript: { default: [{ waitFile: gate }, { say: "Done." }] },
+    verdict: "done",
+  });
+  const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
+  // Every wait on Autopilot gets 30 s: that only bounds a wait on a busy
+  // machine (#220), it isn't what the test checks.
+  const autopilotWait = { timeout: 30_000 };
+  try {
+    await open(page, fh, repo);
+    const autopilot = page
+      .getByRole("region", { name: "Projects" })
+      .getByRole("checkbox", { name: "Autopilot" });
+    await autopilot.click();
+    await expect(autopilot).toBeChecked();
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+
+    const login = cardIn(page, "Login").getByRole("img", { name: /^Autopilot status/ });
+    const search = cardIn(page, "Search");
+    const searchBadge = search.getByRole("img", { name: /^Autopilot status/ });
+    await expect(login).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #11",
+      autopilotWait,
+    );
+    // The badge stays idle, in the idle colour; the tooltip and the line
+    // under it say why.
+    await expect(searchBadge).toHaveAccessibleName("Autopilot status: Idle");
+    await expect(searchBadge).toHaveAttribute("data-ap", "idle");
+    await expect(searchBadge).toHaveAccessibleDescription("Project busy with #10");
+    await expect(search.locator(".ap-why")).toHaveText("Project busy with #10");
+    await shot(page, "roadmap-project-busy");
+
+    await search.getByRole("button", { name: "Open" }).click();
+    await expect(
+      page
+        .getByRole("region", { name: "Feature Search" })
+        .getByRole("list", { name: "Why Autopilot is idle" })
+        .getByRole("listitem"),
+    ).toHaveText([/Project busy with #10/]);
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+
+    // Login's turn ends done: the Project goes to Search, whose reason goes.
+    openGate(repo, 11);
+    await expect(searchBadge).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #21",
+      autopilotWait,
+    );
+    await expect(search.getByText("Project busy with #10")).toHaveCount(0);
+    openGate(repo, 21);
   } finally {
     await fh.dispose();
   }
