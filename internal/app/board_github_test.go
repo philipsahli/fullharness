@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/philipsahli/fullharness/internal/app"
 )
 
 // ghIssue is one issue as fh's GraphQL query returns it.
@@ -504,7 +507,11 @@ func TestGitHubReadsAreCachedUntilRefresh(t *testing.T) {
 	t.Parallel()
 	repo := githubRepo(t)
 	calls := fakeGh(t, []ghIssue{{Number: 1, Title: "Spec", State: "OPEN", Labels: []string{"ready-for-agent"}}}, nil, true)
-	f := startFh(t, t.TempDir())
+	// The clock that ages the cache stands still, so the two reads are
+	// within the cache time however long gh takes on a busy machine; past
+	// it, fh would read gh again by itself and the count would be 3 (#266).
+	port := 0
+	f := startFhWith(t, app.Options{Dir: t.TempDir(), Port: &port, Now: (&testClock{t: time.Now()}).now})
 	c := f.authorisedClient()
 	f.addProject(c, repo)
 
@@ -818,5 +825,28 @@ func TestAClosedSpecWithAnOpenTicketSaysWhichTicketIsLeft(t *testing.T) {
 	}
 	if note, ok := featureByID(t, b, "5")["note"]; ok {
 		t.Errorf("#5 note = %v, want none (every Ticket closed)", note)
+	}
+}
+
+func TestAGhThatExitedCleanlyIsReadThoughAChildHoldsItsOutput(t *testing.T) {
+	t.Parallel()
+	repo := githubRepo(t)
+	fakeGh(t, []ghIssue{{Number: 1, Title: "Spec", State: "OPEN", Labels: []string{"ready-for-agent"}}}, nil, true)
+	// gh starts a child that keeps gh's stdout and stderr open after gh
+	// answered and exited, as a credential helper or a pager might (#266).
+	lingering := filepath.Join(t.TempDir(), "gh")
+	writeFile(t, lingering, "#!/bin/sh\nsleep 4 &\nexec \""+filepath.Join(fakeGhDir(t), "bin", "gh")+"\" \"$@\"\n")
+	if err := os.Chmod(lingering, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "config", "fhtest.gh", lingering)
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+
+	b := f.board(c, repo)
+
+	if got := featureByID(t, b, "1")["title"]; got != "Spec" {
+		t.Errorf("feature #1 = %v, want Spec (note %v)", got, b["note"])
 	}
 }
