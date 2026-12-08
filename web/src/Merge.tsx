@@ -147,6 +147,7 @@ export function useAskFix(project: string, number: number, onAsked?: () => void)
   // fh's word is there: the button is live again the moment the fix ends.
   // The bridge timer may still fire later; it sets the same value.
   if (fixing && asking) setAsking(false);
+  // ask resolves to whether fh took the request.
   const ask = async () => {
     clearTimeout(bridge.current);
     setAsking(true);
@@ -154,12 +155,14 @@ export function useAskFix(project: string, number: number, onAsked?: () => void)
     const r = await command("/api/prs/fix-conflicts", { project, number });
     if (!r.ok) {
       setAsking(false);
-      return setError(r.error);
+      setError(r.error);
+      return false;
     }
     bridge.current = setTimeout(() => setAsking(false), askBridgeMs);
     onAsked?.();
+    return true;
   };
-  return { asking, fixing, error, ask: () => void ask() };
+  return { asking, fixing, error, ask: () => void ask(), send: ask };
 }
 
 // AskFix is the button itself, as the mockup draws it: small and plain on
@@ -297,12 +300,27 @@ export function MergeButton({
 // openMerge opens the Merge dialog for PR number, as the Inbox item Merge
 // PR #N does (#292): fh has already said the PR can merge, so the button
 // is there before the dialog's own read. It answers why no dialog opened,
-// or "" when one did.
-export async function openMerge(project: string, number: number): Promise<string> {
+// or "" when one did. on.merged runs once the merge went through, on.closed
+// when the dialog closes.
+export async function openMerge(
+  project: string,
+  number: number,
+  on: { merged?: () => void; closed?: () => void } = {},
+): Promise<string> {
   const view = await readView(project, number);
   if (!view) return "fh is not reachable";
   if ("reason" in view) return view.error;
-  showAct((close) => <MergeDialog project={project} view={view} onClose={close} />);
+  showAct((close) => (
+    <MergeDialog
+      project={project}
+      view={view}
+      onClose={() => {
+        close();
+        on.closed?.();
+      }}
+      onMerged={on.merged}
+    />
+  ));
   return "";
 }
 

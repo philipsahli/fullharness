@@ -139,8 +139,9 @@ When the Agent wants to edit a file or run a command, it asks first:
   - A **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
   - A **Conflicts with main** item for each Ticket PR that conflicts with `main`.
   - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
-- The Inbox count stays visible in the tab bar.
-- Answering in the Inbox or in the Session is the same answer; the request leaves both.
+- The Inbox count stays visible in the tab bar. It drops as soon as you answer an item.
+- Answering in the Inbox or in the Session is the same answer.
+- An item you answer in the Inbox stays where it is, marked with your answer ("Allowed", "Approved", "Merged" and so on), until you leave the Inbox. The next item never moves up under the pointer, so a double click answers one item only. When you come back, your answers are lines under **Just now**, at the bottom; fh keeps the newest 10 until you reload the page.
 - A Session with an open request is **Waiting**.
 - **Cancel** ends the turn, answers its open requests as cancelled, and puts a Queued message back in the composer.
 - If you cancel before your message has gone out to the Agent, the turn ends at once and the Agent never sees that message. The conversation still shows it, followed by "Turn cancelled."
