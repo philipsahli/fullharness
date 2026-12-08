@@ -43,6 +43,7 @@ Each screen of fh has an Address, which the address bar shows. Back and Forward 
 | The Board of one Project | `/board/<project>` |
 | One Feature's page | `/board/<project>/<number>`, with `?ticket=<number>` for a highlighted Ticket |
 | Roadmap, Loop, Inbox | `/roadmap`, `/loop`, `/inbox` |
+| The Inbox with one permission request highlighted | `/inbox?item=<id>` |
 
 `<project>` is the Project's folder name. When two Projects have the same folder name, the one added later gets `~` and six characters from its path, such as `shop~3f9a1c`.
 
@@ -373,6 +374,10 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
 - The [turn-end classifier](#turn-end-classifier) can't tell how the turn ended: answer in the Session.
 - The Agent stopped before its turn ended: reopen the Session, or close it.
 - A permission request: Autopilot Sessions never auto-approve.
+  - While the request is open, the Feature's Autopilot status reads **Waiting · allow** and the tool, such as "Waiting · allow Edit web/src/Board.tsx", in place of Running.
+  - On the Roadmap card, the Feature page and the Loop view, the badge links to the request in the Inbox.
+  - Once you answer, it reads Running again.
+  - The turn still runs, so the Project stays held: Autopilot starts nothing else there meanwhile.
 - A Spec that isn't approved yet: the Inbox shows **Approve spec**. Approve it, or reject it with a note, and Autopilot revises it with `/to-spec`.
 - A PR that changes a screen: the Inbox shows the Agent's screenshots from `.fh/screenshots/` in the Worktree. Pick **Looks good**, or **Request changes** with a note, which goes to the Ticket's Session.
 - A review that still finds problems after 2 Rework rounds: the Inbox shows **Stuck after rework** with a link to the Session.

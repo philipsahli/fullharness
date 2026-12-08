@@ -83,12 +83,12 @@ func (a *autopilotStatuses) run(ctx context.Context, interval time.Duration, com
 // Autopilot starts no turn (upgrade.go).
 func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *session.Manager, pilot *autopilot.Runner, titles *featureTitles, updating bool, prev []status.Status) []status.Status {
 	out := []status.Status{}
-	all := sessions.List()
+	all, inbox := sessions.List(), sessions.Inbox()
 	for _, p := range reg.List() {
 		if p.Missing {
 			continue
 		}
-		in := status.Input{Project: p.Path, On: p.Autopilot, Sessions: all, Updating: updating}
+		in := status.Input{Project: p.Path, On: p.Autopilot, Sessions: all, Inbox: inbox, Updating: updating}
 		for _, h := range pilot.History(p.Path) {
 			in.History = append(in.History, h.Events...)
 		}

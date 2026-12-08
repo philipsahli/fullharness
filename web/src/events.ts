@@ -180,6 +180,8 @@ export type AutopilotReason =
   | "autopilot-off"
   | "not-in-now"
   | "updating" // idle: fh is updating, so Autopilot starts no turn
+  // waiting: the turn's Session waits on a permission request (#561)
+  | "permission"
   // Close Spec #N is a Stop point (GLOSSARY.md), but one only the Inbox
   // item names (PRItems.tsx): fh's status.Reason has no value for it.
   | "close-spec"
@@ -194,7 +196,10 @@ export type AutopilotStatus = {
   ticket?: string;
   reason?: AutopilotReason;
   session?: string; // the Session the step ran in, or waits in
-  tool?: string; // running only: the tool call the turn is on (#205)
+  // tool: the tool call a running turn is on (#205), or the one a
+  // permission wait asks to run (#561).
+  tool?: string;
+  request?: string; // a permission wait's Inbox item, which the badge links to
   // outsideNow marks a running turn of a Feature that left Roadmap Now
   // (#204): "Session running outside Now" until the turn ends.
   outsideNow?: boolean;

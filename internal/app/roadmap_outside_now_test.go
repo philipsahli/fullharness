@@ -17,7 +17,8 @@ import (
 // outside Now" straight away, not on Autopilot's next look at the tracker.
 // Autopilot looks once an hour here and the turn waits on a permission
 // request, so nothing else makes fh work the statuses out again: only the
-// move can.
+// move can. A permission wait is a turn that still runs, so it is marked
+// too (#561).
 func TestARoadmapMoveOutOfNowMarksTheRunningTurnAtOnce(t *testing.T) {
 	t.Parallel()
 	s := script{"default": []any{
@@ -48,9 +49,6 @@ func TestARoadmapMoveOutOfNowMarksTheRunningTurnAtOnce(t *testing.T) {
 	inbox := f.connectTab(c)
 
 	f.setAutopilot(c, repo, true)
-	if s := waitStatus(t, tab, "search", "running"); s["outsideNow"] == true {
-		t.Fatalf("running status %v, want it in Now", s)
-	}
 	req := waitInbox(t, inbox, 1)[0] // the turn now waits for the user
 	// The Session's change to Waiting kicks a recompute of its own; let it
 	// land before the move, so only the move can bring the next one. A
@@ -58,8 +56,8 @@ func TestARoadmapMoveOutOfNowMarksTheRunningTurnAtOnce(t *testing.T) {
 	for nextEvent(t, tab, time.Second) != nil {
 	}
 	tab = f.connectTab(c)
-	if s := statusIn(t, snapshotOf(tab), "autopilot", "search"); s == nil || s["kind"] != "running" || s["outsideNow"] == true {
-		t.Fatalf("status before the move %v, want running in Now", s)
+	if s := statusIn(t, snapshotOf(tab), "autopilot", "search"); s == nil || s["kind"] != "waiting" || s["reason"] != "permission" || s["outsideNow"] == true {
+		t.Fatalf("status before the move %v, want waiting on the permission, in Now", s)
 	}
 
 	if status, body := f.post(c, "/api/tracker/roadmap", map[string]any{
@@ -68,7 +66,7 @@ func TestARoadmapMoveOutOfNowMarksTheRunningTurnAtOnce(t *testing.T) {
 		t.Fatalf("move: status %d (%v), want 204", status, body)
 	}
 	if !waitOutsideNow(t, tab, "search", 5*time.Second) {
-		t.Fatal("no running status outside Now within 5 s of the move")
+		t.Fatal("no status outside Now within 5 s of the move")
 	}
 
 	// The turn ends: outside Now and nothing runs, so the Feature is off.
@@ -81,7 +79,8 @@ func TestARoadmapMoveOutOfNowMarksTheRunningTurnAtOnce(t *testing.T) {
 }
 
 // waitOutsideNow reads events from tab for up to d, and reports whether an
-// "autopilot" event gave Feature id a running status outside Now.
+// "autopilot" event marked Feature id's turn, running or waiting on a
+// permission, as outside Now.
 func waitOutsideNow(t *testing.T, tab *websocket.Conn, id string, d time.Duration) bool {
 	t.Helper()
 	deadline := time.Now().Add(d)
@@ -93,7 +92,7 @@ func waitOutsideNow(t *testing.T, tab *websocket.Conn, id string, d time.Duratio
 		if ev["type"] != "autopilot" {
 			continue
 		}
-		if s := statusIn(t, ev, "statuses", id); s != nil && s["kind"] == "running" && s["outsideNow"] == true {
+		if s := statusIn(t, ev, "statuses", id); s != nil && s["outsideNow"] == true {
 			return true
 		}
 	}
