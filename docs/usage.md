@@ -373,7 +373,8 @@ An idle Feature in Now says why. Hover its Autopilot badge, or read the line und
 1. **fh is updating**: Autopilot starts nothing until fh restarts.
 2. **PR #N waits for your merge**: an Open Ticket PR whose checks passed, also one you opened by hand. Click it to open the **Merge PR #N** item in the Inbox.
 3. **Ticket #N blocked by #M**: a Ticket nobody has started waits for an open blocker.
-4. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
+4. **Project busy with #N**: Spec #N's Autopilot turn runs, or waits for you at a Stop point, and holds the Project. This Feature goes on once that Project is free. The badge stays idle.
+5. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
 
 The Feature page lists every reason that applies, in that order.
 

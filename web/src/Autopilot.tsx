@@ -24,6 +24,7 @@ export const reasonName: Record<AutopilotReason, string> = {
   permission: "Permission",
   "merge-waits": "A PR waits for your merge",
   blocked: "A Ticket is blocked",
+  "project-busy": "Project busy",
   "nothing-to-start": "Nothing to start",
   "all-tickets-closed": "All Tickets closed: close the Spec",
   "close-spec": "Close Spec",
@@ -37,6 +38,9 @@ export function whyText(w: IdleWhy): string {
       return `PR #${w.pr ?? ""} waits for your merge`;
     case "blocked":
       return `Ticket #${w.ticket ?? ""} blocked by #${w.blocker ?? ""}`;
+    case "project-busy":
+      // One Feature today; "#N, #M" once several run at once (#353).
+      return `Project busy with ${(w.features ?? []).map((f) => `#${f}`).join(", ")}`;
     default:
       return reasonName[w.reason];
   }
