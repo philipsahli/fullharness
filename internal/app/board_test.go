@@ -49,7 +49,8 @@ func featureByID(t *testing.T, board map[string]any, id string) map[string]any {
 			return f
 		}
 	}
-	t.Fatalf("no feature %q in %v", id, board["features"])
+	// The Note says why a board is empty, such as gh's error (#266).
+	t.Fatalf("no feature %q in %v (note %v)", id, board["features"], board["note"])
 	return nil
 }
 

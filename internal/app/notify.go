@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os/exec"
 	"strings"
@@ -35,6 +36,8 @@ type notifier struct {
 	srv  *server.Server
 	log  *slog.Logger
 	show func(Notification) error // Options.Notify; nil outside the macOS app
+	// osascript runs osascript for a native notification (Options.Osascript).
+	osascript func(args ...string) error
 
 	showFailed sync.Once // logs the first Notification the app did not show
 
@@ -42,8 +45,11 @@ type notifier struct {
 	last map[string]time.Time // Session ID → last notification
 }
 
-func newNotifier(srv *server.Server, log *slog.Logger, show func(Notification) error) *notifier {
-	return &notifier{srv: srv, log: log, show: show, last: map[string]time.Time{}}
+func newNotifier(srv *server.Server, log *slog.Logger, show func(Notification) error, osascript func(args ...string) error) *notifier {
+	if osascript == nil {
+		osascript = runOsascript
+	}
+	return &notifier{srv: srv, log: log, show: show, osascript: osascript, last: map[string]time.Time{}}
 }
 
 func (n *notifier) enteredWaiting(sum session.Summary, what string, viewed bool) {
@@ -95,11 +101,28 @@ func (n *notifier) throughApp(note Notification) {
 // native shows a macOS notification with osascript.
 func (n *notifier) native(session, title, body string) {
 	script := "display notification " + appleString(body) + " with title " + appleString(title)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if out, err := exec.CommandContext(ctx, "osascript", "-e", script).CombinedOutput(); err != nil {
-		n.log.Warn("native notification failed", "session", session, "err", err, "output", strings.TrimSpace(string(out)))
+	if err := n.osascript("-e", script); err != nil {
+		n.log.Warn("native notification failed", "session", session, "err", err)
 	}
+}
+
+// osascriptLimit is how long fh lets osascript run: a hung osascript would
+// otherwise keep its goroutine forever.
+const osascriptLimit = 10 * time.Second
+
+// runOsascript runs the osascript on PATH and kills it after osascriptLimit.
+// Its error carries what osascript printed.
+func runOsascript(args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), osascriptLimit)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "osascript", args...).CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	if out := strings.TrimSpace(string(out)); out != "" {
+		return fmt.Errorf("%w: %s", err, out)
+	}
+	return err
 }
 
 // appleString quotes s as an AppleScript string literal.

@@ -47,7 +47,7 @@ The calls that a Project lets an Agent run without a Permission request. The Pro
 _Avoid_: allowlist, whitelist, auto-approve list
 
 **Inbox**:
-The single list of everything waiting for the user's answer across all Sessions: permission requests, Child Session requests, the Autopilot Stop points Approve spec, Screenshot review and Stuck after rework, and these items for every Project: **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, **Close Spec #N** once every Ticket of a Spec is closed, and **#N has a branch but no Session** (with Resume and Discard branch) for a Ticket whose Feature is outside Now or whose Project has Autopilot off. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's, and also offers Review. A finished Review adds no item of its own.
+The single list of everything waiting for the user's answer across all Sessions: permission requests, Child Session requests, the Autopilot Stop points Approve spec and Stuck after rework, and these items for every Project: **Screenshot review** for each open Ticket PR that changes a screen, **Merge PR #N** for each Open, non-Draft Ticket PR whose checks passed (after Looks good, if it changes a screen; with Update branch in place of Merge while it is behind `main`; after Update branch the item stays, in the running colour and without Merge, until the new checks pass), **Conflicts with main** for a Ticket PR that conflicts with `main`, **Close Spec #N** once every Ticket of a Spec is closed, and **#N has a branch but no Session** (with Resume and Discard branch) for a Ticket whose Feature is outside Now or whose Project has Autopilot off. A Merge PR #N item is there for PRs opened by hand too, not only for Autopilot's, and also offers Review. A finished Review adds no item of its own. An item the user answered stays where it is, marked with the answer, until the user leaves the Inbox; after that it is a line under Just now. The Inbox count drops at the moment of the answer.
 _Avoid_: queue (that is a Queued message), notifications, approvals
 
 **Switcher**:
@@ -151,11 +151,15 @@ A place where Autopilot waits for the user instead of going on: an answer to a g
 _Avoid_: gate, checkpoint, pause
 
 **Rework round**:
-A follow-up turn that Autopilot sends to a Ticket's Session after its `/code-review` turn found problems to fix, followed by another review. After 2 Rework rounds, a review that still finds problems is the Stop point **Stuck after rework**: Autopilot starts nothing more for that Ticket, and the Inbox links to its Session.
+A follow-up turn that Autopilot sends to a Ticket's Session after its `/code-review` turn found problems to fix, followed by another review. After 2 Rework rounds, a review that still finds problems is the Stop point **Stuck after rework**: Autopilot sends no more Rework rounds for that Ticket, and the Inbox links to its Session for a Take-over.
 _Avoid_: retry, fix loop, iteration
 
+**Take-over**:
+The user sending a message in a Session Autopilot started, or pushing a commit to that Session's PR. Autopilot does not read the end of a Take-over turn as the result of its own step. It reviews the PR's newest commit once before Screenshot review or Merge PR #N is offered; after Stuck after rework, a review that still finds problems is Stuck after rework again, with no Rework round. A Ticket whose Session the user started is not a Take-over: Autopilot leaves that Ticket to the user (ADR 0027).
+_Avoid_: intervention, override, manual mode
+
 **Autopilot history**:
-What Autopilot did for one Feature, in order: each skill it started, each Rework round, how each turn ended, each Stop point it reached, each skill that failed to start, each Update branch it ran on one of its own PRs. An Update branch is no step: a Stop point recorded before it still waits. It is kept across restarts.
+What Autopilot did for one Feature, in order: each skill it started, each Rework round, how each turn ended, each Stop point it reached, each skill that failed to start, each Update branch it ran on one of its own PRs, each rebase turn it sent for one of its own PRs that conflicts with `main`. An Update branch is no step: a Stop point recorded before it still waits. It is kept across restarts.
 _Avoid_: log (fh.log is fh's own log), audit trail, timeline
 
 **Autopilot status**:
@@ -175,7 +179,7 @@ Remove the Worktree of a Branch with no Session and delete the local branch, aft
 _Avoid_: delete branch (it never touches GitHub), abandon, reset
 
 **Screenshot review**:
-The Stop point for a PR that changes a screen, which fullharness tells from the PR's changed files: a file under one of the Project's UI paths (by default `web/src/**`), unless its description says "No visible UI change". The user sees the Agent's screenshot of the changed screen in the Inbox and picks Looks good or Request changes; merging waits until then.
+The Inbox item for an open Ticket PR that changes a screen, which fullharness tells from the PR's changed files: a file under one of the Project's UI paths (by default `web/src/**`), unless its description says "No visible UI change". The user sees the Agent's screenshot of the changed screen in the Inbox, or reads that none was saved, and picks Looks good or Request changes; merging waits until then. It is there with Autopilot on or off; for a Ticket Autopilot started, it shows once the PR's newest commit passed review, and it is a Stop point. **Looks good** belongs to the commit it was given on: a later commit that changes a file under the UI paths asks again (ADR 0027).
 _Avoid_: UI review, visual check, design review
 
 **Review**:

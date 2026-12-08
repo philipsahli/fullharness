@@ -5,6 +5,7 @@
 package status
 
 import (
+	"reflect"
 	"slices"
 	"time"
 
@@ -27,7 +28,7 @@ const (
 )
 
 // Reason says why an Autopilot status is waiting (the Stop point), off, or
-// idle while fh is updating.
+// idle (the idle reason).
 type Reason string
 
 const (
@@ -36,13 +37,38 @@ const (
 	Screenshot   Reason = autopilot.ReasonScreenshot // Screenshot review
 	Exited       Reason = autopilot.ReasonExited     // the Session exited before its turn ended
 	Rework       Reason = autopilot.ReasonRework     // Stuck after rework (#113)
+	Conflicts    Reason = autopilot.ReasonConflicts  // a PR still conflicts with main after Autopilot's rebase turns
 	Asking       Reason = Reason(classify.Asking)
 	Stuck        Reason = Reason(classify.Stuck)
 	Unsure       Reason = Reason(classify.Unsure)
 	AutopilotOff Reason = "autopilot-off" // off: the Project has Autopilot off
 	NotInNow     Reason = "not-in-now"    // off: the Feature is not in Roadmap Now
-	Updating     Reason = "updating"      // idle: fh is updating, so Autopilot starts no turn
+	// The idle reasons, in the order the first that applies is picked
+	// (GLOSSARY.md, Autopilot status; ADR-0017).
+	Updating         Reason = "updating"           // fh is updating, so Autopilot starts no turn
+	MergeWaits       Reason = "merge-waits"        // PR #N waits for your merge
+	Blocked          Reason = "blocked"            // Ticket #N blocked by #M
+	ProjectBusy      Reason = "project-busy"       // Project busy with #N: another Feature's Autopilot step holds the Project
+	NothingToStart   Reason = "nothing-to-start"   // none of the above
+	AllTicketsClosed Reason = "all-tickets-closed" // nothing to start, and the Spec waits for its close
+	// Permission: the turn's Session waits on a permission request; the
+	// turn still runs (#561).
+	Permission Reason = "permission"
 )
+
+// Why is one idle reason with the numbers it names.
+type Why struct {
+	Reason Reason `json:"reason"`
+	// Ticket is the Ticket whose PR waits for the merge, or the one that
+	// is blocked; Blocker is the open Ticket it waits for.
+	Ticket  string `json:"ticket,omitempty"`
+	Blocker string `json:"blocker,omitempty"`
+	PR      int    `json:"pr,omitempty"` // the PR that waits for the merge
+	// Features are the Features whose Autopilot step holds the Project
+	// (project-busy). One today; a list so that several running Features
+	// fit in later (#349, #353).
+	Features []string `json:"features,omitempty"`
+}
 
 // Status is one Feature's Autopilot status. Fields that don't apply to its
 // Kind are empty.
@@ -58,12 +84,22 @@ type Status struct {
 	Session string `json:"session,omitempty"`
 	Error   string `json:"error,omitempty"` // why the skill didn't start
 	// Tool is the tool call a running turn's Session is on (the live
-	// pulse, #205); empty for every other Kind.
+	// pulse, #205), or the one a permission wait asks to run; empty for
+	// every other Autopilot status.
 	Tool string `json:"tool,omitempty"`
+	// Request is the Inbox item of a permission wait: the open request
+	// the badge links to.
+	Request string `json:"request,omitempty"`
 	// OutsideNow marks a running turn of a Feature that left Roadmap Now:
 	// the UI says "Session running outside Now" until the turn ends
 	// (ADR-0013).
 	OutsideNow bool `json:"outsideNow,omitempty"`
+	// Why is an idle Feature's idle reason, the one the badge and the
+	// Roadmap card show; Reason is its Reason. Reasons are every idle
+	// reason that applies, in order, for the Feature page; Why is the
+	// first. Both are empty for every other Kind.
+	Why     Why   `json:"why,omitzero"`
+	Reasons []Why `json:"reasons,omitempty"`
 	// Since is when this Autopilot status began; Stamp sets it.
 	Since time.Time `json:"since,omitzero"`
 }
@@ -79,9 +115,17 @@ type Input struct {
 	// Projects are skipped.
 	History  []autopilot.Event
 	Sessions []session.Summary
+	// Inbox is the open Inbox items, oldest first: a permission wait names
+	// its Session's oldest request.
+	Inbox []session.InboxItem
 	// Updating: fh is updating and restarts in a moment, so Autopilot
 	// starts no turn; an idle Feature says so.
 	Updating bool
+	// Holding is the Features whose Autopilot step holds the Project, from
+	// the check the runner makes before it starts a turn
+	// (autopilot.Runner.Holding), so the two can't disagree. At most one
+	// today.
+	Holding []string
 }
 
 // Of returns the Autopilot status of each Feature in in.Features, in their
@@ -118,7 +162,7 @@ func Of(in Input) []Status {
 		if listed[id] {
 			continue
 		}
-		if st := of(in, id, nil, last[id], true, sessions); st.Kind == Running {
+		if st := of(in, id, nil, last[id], true, sessions); st.Kind == Running || st.Reason == Permission {
 			out = append(out, st)
 		}
 	}
@@ -143,6 +187,14 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 		st = fromEvent(Running, "")
 		st.Tool = s.Tool
 		st.OutsideNow = f != nil && f.Roadmap != tracker.RoadmapNow
+		if s.Waiting == session.WaitingPermission {
+			// A Stop point while the turn runs (GLOSSARY.md): it waits
+			// for the user, named by the request the Inbox lists first.
+			st.Kind, st.Reason, st.Tool = Waiting, Permission, ""
+			if r := oldestRequest(in.Inbox, s.ID); r != nil {
+				st.Tool, st.Request = r.Title, r.ID
+			}
+		}
 		return st
 	}
 	if f == nil {
@@ -187,20 +239,69 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 		}
 	}
 	st.Kind = Idle
-	if in.Updating {
-		st.Reason = Updating
-	}
+	st.Reasons = idleReasons(f, in.Updating, in.Holding)
+	st.Why = st.Reasons[0]
+	st.Reason = st.Why.Reason
 	return st
+}
+
+// idleReasons are the idle reasons of f that apply, in order; never
+// empty. They say why nothing runs; they don't decide what Autopilot
+// starts.
+func idleReasons(f *tracker.Feature, updating bool, holding []string) []Why {
+	var out []Why
+	if updating {
+		out = append(out, Why{Reason: Updating})
+	}
+	// An Open PR whose checks passed, also one opened by hand: the same
+	// PRs that get a Merge PR #N Inbox item, less one that conflicts,
+	// which gets Conflicts with main instead.
+	for _, t := range f.Tickets {
+		for _, pr := range t.PRs {
+			if pr.State == tracker.PROpen && pr.Checks == tracker.ChecksPassed && pr.Merge != tracker.MergeDirty {
+				out = append(out, Why{Reason: MergeWaits, Ticket: t.Number, PR: pr.Number})
+			}
+		}
+	}
+	// A Ticket nobody has started that waits for an open blocker; the
+	// first open one is named.
+	for _, t := range f.Tickets {
+		if t.Closed || t.Stage != tracker.StageTickets {
+			continue
+		}
+		if i := slices.IndexFunc(t.Blockers, func(b tracker.Blocker) bool { return b.Open }); i >= 0 {
+			out = append(out, Why{Reason: Blocked, Ticket: t.Number, Blocker: t.Blockers[i].Number})
+		}
+	}
+	// Another Feature's Autopilot step holds the Project; a Feature isn't
+	// busy with itself.
+	var others []string
+	for _, id := range holding {
+		if id != f.ID {
+			others = append(others, id)
+		}
+	}
+	if len(others) > 0 {
+		out = append(out, Why{Reason: ProjectBusy, Features: others})
+	}
+	if len(out) > 0 {
+		return out
+	}
+	allClosed := len(f.Tickets) > 0 && !slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool { return !t.Closed })
+	if allClosed && !f.Closed {
+		return []Why{{Reason: AllTicketsClosed}}
+	}
+	return []Why{{Reason: NothingToStart}}
 }
 
 // WaitsAtReview reports whether a Stop point with reason r waits while
 // its Ticket is open at Review, whatever Autopilot does on the Feature's
-// other Tickets meanwhile: Screenshot review, merge and Stuck after
-// rework. Every other Stop point but Approve spec waits only until
+// other Tickets meanwhile: Screenshot review, merge, Stuck after rework
+// and a PR that still conflicts with main. Every other Stop point but Approve spec waits only until
 // something happens after it, since Autopilot holds the Project there
 // (ADR-0009).
 func (r Reason) WaitsAtReview() bool {
-	return r == Screenshot || r == Merge || r == Rework
+	return r == Screenshot || r == Merge || r == Rework || r == Conflicts
 }
 
 // stopHolds reports whether the recorded Stop point e still waits: the
@@ -217,6 +318,17 @@ func stopHolds(f *tracker.Feature, e autopilot.Event, open bool) bool {
 	default:
 		return open
 	}
+}
+
+// oldestRequest is Session id's first open permission request in inbox,
+// which lists the oldest first; nil when it has none yet.
+func oldestRequest(inbox []session.InboxItem, id string) *session.Request {
+	for _, it := range inbox {
+		if it.Type == session.InboxPermission && it.Request != nil && it.Session == id {
+			return it.Request
+		}
+	}
+	return nil
 }
 
 func retroSkill() string {
@@ -242,7 +354,8 @@ func Stamp(prev, next []Status, now time.Time) []Status {
 		if p, ok := before[key{s.Project, s.Feature}]; ok {
 			same := p
 			same.Since, same.Tool = now, s.Tool
-			if same == s {
+			// Reasons is a slice, so Status has no ==.
+			if reflect.DeepEqual(same, s) {
 				s.Since = p.Since
 			}
 		}

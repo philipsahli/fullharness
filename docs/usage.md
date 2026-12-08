@@ -43,6 +43,7 @@ Each screen of fh has an Address, which the address bar shows. Back and Forward 
 | The Board of one Project | `/board/<project>` |
 | One Feature's page | `/board/<project>/<number>`, with `?ticket=<number>` for a highlighted Ticket |
 | Roadmap, Loop, Inbox | `/roadmap`, `/loop`, `/inbox` |
+| The Inbox with one permission request highlighted | `/inbox?item=<id>` |
 
 `<project>` is the Project's folder name. When two Projects have the same folder name, the one added later gets `~` and six characters from its path, such as `shop~3f9a1c`.
 
@@ -139,8 +140,9 @@ When the Agent wants to edit a file or run a command, it asks first:
   - A **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
   - A **Conflicts with main** item for each Ticket PR that conflicts with `main`.
   - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
-- The Inbox count stays visible in the tab bar.
-- Answering in the Inbox or in the Session is the same answer; the request leaves both.
+- The Inbox count stays visible in the tab bar. It drops as soon as you answer an item.
+- Answering in the Inbox or in the Session is the same answer.
+- An item you answer in the Inbox stays where it is, marked with your answer ("Allowed", "Approved", "Merged" and so on), until you leave the Inbox. The next item never moves up under the pointer, so a double click answers one item only. When you come back, your answers are lines under **Just now**, at the bottom; fh keeps the newest 10 until you reload the page.
 - A Session with an open request is **Waiting**.
 - **Cancel** ends the turn, answers its open requests as cancelled, and puts a Queued message back in the composer.
 - If you cancel before your message has gone out to the Agent, the turn ends at once and the Agent never sees that message. The conversation still shows it, followed by "Turn cancelled."
@@ -366,12 +368,26 @@ Tick **Autopilot** under a Project in the left rail, and fh moves that Project's
 - On GitHub, `/to-tickets`, `/retro` and the revision of a rejected Spec run in the Feature's own Worktree, on the branch `fh/feature-<N>` from `origin/main`. fh creates it at the Feature's first such turn and reuses it after that. On local markdown they run in the main tree, where the `.scratch` files are.
 - An Untriaged issue gets nothing, even one labelled `roadmap:now`: use its **Triage** button.
 
+An idle Feature in Now says why. Hover its Autopilot badge, or read the line under the badge on its Roadmap card, for the first reason that applies:
+
+1. **fh is updating**: Autopilot starts nothing until fh restarts.
+2. **PR #N waits for your merge**: an Open Ticket PR whose checks passed, also one you opened by hand. Click it to open the **Merge PR #N** item in the Inbox.
+3. **Ticket #N blocked by #M**: a Ticket nobody has started waits for an open blocker.
+4. **Project busy with #N**: Spec #N's Autopilot turn runs, or waits for you at a Stop point, and holds the Project. This Feature goes on once that Project is free. The badge stays idle.
+5. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
+
+The Feature page lists every reason that applies, in that order.
+
 fh runs one Autopilot Session per Project at a time. It looks for new work every minute, and again when a turn of its own Session ends. It waits for you at these Stop points:
 
 - The Agent asks you something: answer in the Session.
 - The [turn-end classifier](#turn-end-classifier) can't tell how the turn ended: answer in the Session.
 - The Agent stopped before its turn ended: reopen the Session, or close it.
 - A permission request: Autopilot Sessions never auto-approve.
+  - While the request is open, the Feature's Autopilot status reads **Waiting · allow** and the tool, such as "Waiting · allow Edit web/src/Board.tsx", in place of Running.
+  - On the Roadmap card, the Feature page and the Loop view, the badge links to the request in the Inbox.
+  - Once you answer, it reads Running again.
+  - The turn still runs, so the Project stays held: Autopilot starts nothing else there meanwhile.
 - A Spec that isn't approved yet: the Inbox shows **Approve spec**. Approve it, or reject it with a note, and Autopilot revises it with `/to-spec`.
 - A PR that changes a screen: the Inbox shows the Agent's screenshots from `.fh/screenshots/` in the Worktree. Pick **Looks good**, or **Request changes** with a note, which goes to the Ticket's Session.
 - A review that still finds problems after 2 Rework rounds: the Inbox shows **Stuck after rework** with a link to the Session.
@@ -403,6 +419,14 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - While the Agent works, the item is gone and the Ticket row says **Agent fixing**.
   - When the turn ends, fh reads the PR again. If it still conflicts, the item and the button are back.
   - After a restart of fh, the item shows again, also for a PR you asked about before.
+  - For a PR from one of its own Sessions, Autopilot sends that turn by itself, in a Feature in Now.
+    - It does so after the Ticket's review, when no turn of the Ticket runs.
+    - A turn that ends with the PR still conflicting is a failed try.
+    - After 2 failed tries Autopilot stops: the Feature waits at **Conflicts with main**, and the item shows.
+    - The item also shows when Autopilot can't send its next try: another Ticket holds the Project, the Session exited mid-turn, or the turn failed to start.
+    - **Ask the Agent to fix** there is your turn. If the PR still conflicts after it, the item is back.
+    - Once the PR no longer conflicts, it is back at Merge PR #N. A later conflict gets 2 new tries.
+    - Autopilot sends no such turn for a PR you opened by hand.
 - A Spec to close: the Inbox shows **Close Spec #N**. Autopilot never closes one.
   - Every open Spec whose Tickets are all closed gets the item, in every Project, also with Autopilot off.
   - A Spec with an open Ticket or with no Tickets gets none.

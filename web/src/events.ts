@@ -179,11 +179,22 @@ export type AutopilotReason =
   | "stuck-after-rework"
   | "autopilot-off"
   | "not-in-now"
-  | "updating" // idle: fh is updating, so Autopilot starts no turn
+  // The idle reasons, in the order fh picks the first (GLOSSARY.md,
+  // Autopilot status; #560): updating, merge-waits, blocked, project-busy,
+  // then nothing-to-start or all-tickets-closed.
+  | "updating" // fh is updating, so Autopilot starts no turn
+  | "merge-waits" // PR #N waits for your merge
+  | "blocked" // Ticket #N blocked by #M
+  | "project-busy" // Project busy with #N: another Feature's Autopilot step holds it (#562)
+  | "nothing-to-start"
+  | "all-tickets-closed" // nothing to start, and the Spec waits for its close
+  // waiting: the turn's Session waits on a permission request (#561)
+  | "permission"
   // Close Spec #N is a Stop point (GLOSSARY.md), but one only the Inbox
   // item names (PRItems.tsx): fh's status.Reason has no value for it.
   | "close-spec"
-  // Conflicts with main: the same, for the item of a PR that conflicts.
+  // Conflicts with main: Autopilot's own PR still conflicts after its
+  // rebase turns (#296). The item of a PR opened by hand names it too.
   | "conflicts";
 export type AutopilotStatus = {
   project: string;
@@ -193,10 +204,29 @@ export type AutopilotStatus = {
   ticket?: string;
   reason?: AutopilotReason;
   session?: string; // the Session the step ran in, or waits in
-  tool?: string; // running only: the tool call the turn is on (#205)
+  // tool: the tool call a running turn is on (#205), or the one a
+  // permission wait asks to run (#561).
+  tool?: string;
+  request?: string; // a permission wait's Inbox item, which the badge links to
   // outsideNow marks a running turn of a Feature that left Roadmap Now
   // (#204): "Session running outside Now" until the turn ends.
   outsideNow?: boolean;
+  // why is an idle Feature's idle reason, the one the badge's tooltip and
+  // the Roadmap card show; reasons are every idle reason that applies, in
+  // order, for the Feature page. why is reasons[0].
+  why?: IdleWhy;
+  reasons?: IdleWhy[];
+};
+
+// IdleWhy matches status.Why: one idle reason with the numbers it names.
+export type IdleWhy = {
+  reason: AutopilotReason;
+  ticket?: string; // the Ticket whose PR waits, or that is blocked
+  blocker?: string; // blocked: the open Ticket it waits for
+  pr?: number; // merge-waits: the PR
+  // project-busy: the Features whose Autopilot step holds the Project; one
+  // today, several once more than one runs (#349).
+  features?: string[];
 };
 
 // PRItem matches internal/app prItem: an Inbox item fh works out for a
@@ -239,6 +269,8 @@ export type ConflictItem = {
   // No Session runs there: Ask the Agent to fix starts one with the Agent
   // of this name. Unset: the turn goes to session.
   starts?: string;
+  // Autopilot sent its rebase turns and the PR still conflicts (#296).
+  tried?: boolean;
 };
 
 // Close Spec #N is there for every open Spec whose Tickets are all closed

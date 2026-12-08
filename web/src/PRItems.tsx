@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { AutopilotBadge } from "./Autopilot";
+import { Acts, useAnswered, type Answering } from "./Answered";
+import { AutopilotBadge, closeSpecItemId, mergeItemId } from "./Autopilot";
 import type {
   CloseSpecItem,
   ConflictItem,
@@ -42,37 +43,47 @@ export function PRItems({
   // A Session the user closed can't be opened any more.
   const opens = (id?: string) =>
     id && sessions.some((s) => s.id === id) ? () => onOpen(id) : undefined;
+  // An answered item stays in place until the user leaves the Inbox (#426).
+  const { shown, answering } = useAnswered(items, itemKey);
   return (
     <>
-      {items.map((it) =>
+      {shown.map(({ key, item: it }) =>
         it.kind === "closeSpec" ? (
           <CloseSpec
-            key={`${it.project}\nspec ${it.feature}`}
+            key={key}
             item={it}
             project={projectName(it.project)}
             onOpenFeature={() => onOpenFeature(it.project, it.feature)}
+            answering={answering(key)}
           />
         ) : it.kind === "conflict" ? (
           <ConflictPR
-            key={`${it.project}\n${it.pr.number}`}
+            key={key}
             item={it}
             project={projectName(it.project)}
             onOpen={opens(it.session)}
             onOpenFeature={() => onOpenFeature(it.project, it.feature)}
+            answering={answering(key)}
           />
         ) : (
           <MergePR
-            key={`${it.project}\n${it.pr.number}`}
+            key={key}
             item={it}
             project={projectName(it.project)}
             onOpen={opens(it.session)}
             onOpenFeature={() => onOpenFeature(it.project, it.feature)}
+            answering={answering(key)}
           />
         ),
       )}
     </>
   );
 }
+
+// itemKey tells the items apart. A PR's Conflicts with main and Merge PR #N
+// items share it: the second is the same PR, after its conflict was fixed.
+const itemKey = (it: PRItem) =>
+  it.kind === "closeSpec" ? `${it.project}\nspec ${it.feature}` : `${it.project}\n${it.pr.number}`;
 
 // ConflictPR is one "Conflicts with main" item: the PR can't merge until
 // its branch is rebased. Ask the Agent to fix sends that turn to the PR's
@@ -83,14 +94,30 @@ function ConflictPR({
   project,
   onOpen,
   onOpenFeature,
+  answering,
 }: {
   item: ConflictItem;
   project: string;
   onOpen?: () => void;
   onOpenFeature: () => void;
+  answering: Answering;
 }) {
   const n = item.pr.number;
-  const { asking, error, ask } = useAskFix(item.project, n);
+  const { asking, error, send } = useAskFix(item.project, n);
+  const ask = async () => {
+    if (!answering.begin()) return;
+    if (await send())
+      answering.finish("Asked the Agent to fix", {
+        mark: "↻",
+        text: `Asked the Agent to fix PR #${n}`,
+        what: item.starts
+          ? `a new Session started in ${item.branch} with ${item.starts}`
+          : `queued as the next turn of #${item.ticket}'s Session`,
+        project: item.project,
+        feature: item.feature,
+      });
+    else answering.cancel();
+  };
   return (
     <div
       className="ibox stop"
@@ -136,7 +163,11 @@ function ConflictPR({
           </span>
           <span className="crumb">{item.ticketTitle}</span>
         </div>
-        <div className="why">PR #{n} can&apos;t merge: it conflicts with main.</div>
+        <div className="why">
+          PR #{n} can&apos;t merge: it conflicts with main.
+          {item.tried &&
+            " Autopilot asked its Agent twice to rebase. Both turns ended with the PR still conflicting, so it stops here."}
+        </div>
         <div className="prstrip">
           <span className="goes2">
             {item.starts ? (
@@ -158,9 +189,9 @@ function ConflictPR({
           </p>
         )}
       </div>
-      <div className="acts">
-        <AskFix number={n} asking={asking} onClick={ask} />
-      </div>
+      <Acts label={answering.label}>
+        <AskFix number={n} asking={asking} onClick={() => void ask()} />
+      </Acts>
     </div>
   );
 }
@@ -179,19 +210,36 @@ function MergePR({
   project,
   onOpen,
   onOpenFeature,
+  answering,
 }: {
   item: MergeItem;
   project: string;
   onOpen?: () => void;
   onOpenFeature: () => void;
+  answering: Answering;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const n = item.pr.number;
+  // The item is kept from the click: fh drops it as soon as it reads the
+  // PR as Merged, which can come before the dialog's own answer.
   const merge = async () => {
+    if (!answering.begin()) return;
     setBusy(true);
-    setError(await openMerge(item.project, n));
+    const why = await openMerge(item.project, n, {
+      merged: () =>
+        answering.finish("Merged", {
+          mark: "✓",
+          text: `Merged PR #${n}`,
+          what: `${project} · ${item.ticketTitle}`,
+          project: item.project,
+          feature: item.feature,
+        }),
+      closed: answering.cancel,
+    });
     setBusy(false);
+    setError(why);
+    if (why) answering.cancel();
   };
   const upd = useUpdateBranch(item.project, item.pr);
   const state: ItemState =
@@ -220,6 +268,9 @@ function MergePR({
       className={`ibox stop${state === "run" || state === "upd" ? " is-run" : ""}${flip ? " flip" : ""}`}
       data-kind="merge"
       data-ap="waiting"
+      // The idle reason "PR #N waits for your merge" opens this item (#560).
+      id={mergeItemId(item.project, n)}
+      tabIndex={-1}
       role="group"
       aria-label={`Merge PR #${n}: ${item.ticketTitle}`}
     >
@@ -318,7 +369,7 @@ function MergePR({
           </p>
         )}
       </div>
-      <div className="acts">
+      <Acts label={answering.label}>
         {state === "ready" && (
           <button
             type="button"
@@ -333,7 +384,7 @@ function MergePR({
           <UpdateBranch number={n} updating={state === "upd"} onClick={upd.update} />
         )}
         {state === "run" && <span className="chain">Checks running…</span>}
-      </div>
+      </Acts>
     </div>
   );
 }
@@ -345,36 +396,54 @@ function CloseSpec({
   item,
   project,
   onOpenFeature,
+  answering,
 }: {
   item: CloseSpecItem;
   project: string;
   onOpenFeature: () => void;
+  answering: Answering;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const name = specName({ id: item.feature, ref: item.ref });
+  // Kept from the click, as Merge PR #N is.
   const close = async () => {
+    if (!answering.begin()) return;
     setBusy(true);
-    setError(
-      await openCloseSpec(
-        item.project,
-        {
-          id: item.feature,
-          ref: item.ref,
-          title: item.featureTitle,
-          projectName: project,
-          tickets: item.tickets,
-        },
-        { openFeature: onOpenFeature },
-      ),
+    const why = await openCloseSpec(
+      item.project,
+      {
+        id: item.feature,
+        ref: item.ref,
+        title: item.featureTitle,
+        projectName: project,
+        tickets: item.tickets,
+      },
+      {
+        openFeature: onOpenFeature,
+        written: () =>
+          answering.finish("Closed", {
+            mark: "✓",
+            text: `Closed ${name}`,
+            what: `${item.featureTitle} is Shipped${item.retro ? " · Autopilot started the retro now" : ""}`,
+            project: item.project,
+            feature: item.feature,
+          }),
+        closed: answering.cancel,
+      },
     );
     setBusy(false);
+    setError(why);
+    if (why) answering.cancel();
   };
   return (
     <div
       className="ibox stop"
       data-kind="closespec"
       data-ap="waiting"
+      // The idle reason "All Tickets closed: close the Spec" opens it (#560).
+      id={closeSpecItemId(item.project, item.feature)}
+      tabIndex={-1}
       role="group"
       aria-label={`Close ${name}: ${item.featureTitle}`}
     >
@@ -440,11 +509,11 @@ function CloseSpec({
           </p>
         )}
       </div>
-      <div className="acts">
+      <Acts label={answering.label}>
         <button type="button" className="btn primary" disabled={busy} onClick={() => void close()}>
           Close {name}
         </button>
-      </div>
+      </Acts>
     </div>
   );
 }
