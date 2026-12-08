@@ -405,6 +405,9 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - When that Session has exited, fh starts a new Session in the same Worktree with the Project's Agent, then closes the old one.
   - A Project that names no Agent gets Claude Code.
   - When the PR's branch has no Worktree in fh, fh makes one first.
+  - When the branch is checked out in a Worktree fh didn't create (an Agent made it), fh starts no Session there on its own.
+    - The item names that Worktree, and its button is **Fix in that Worktree**: it starts the Session there.
+    - On the Ticket row and in the Session header, **Ask the Agent to fix** shows fh's reason and starts nothing.
   - fh runs no `git fetch`: a branch your repo doesn't have yet starts from the default base.
   - While the Agent works, the item is gone and the Ticket row says **Agent fixing**.
   - When the turn ends, fh reads the PR again. If it still conflicts, the item and the button are back.

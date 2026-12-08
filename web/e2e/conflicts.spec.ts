@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { Fh } from "./fh";
 import { fakeGhPath, setFakeGhPRs, type GhPR } from "./gh";
-import { tempFolder, tempRepo, withOrigin } from "./repo";
+import { gitEnv, tempFolder, tempRepo, withOrigin } from "./repo";
 
 // Conflicts with main and Ask the Agent to fix (#295, ADR-0016): the Inbox
 // item and the Ticket row of a PR that conflicts with main, and what the
@@ -146,6 +147,40 @@ test("a failed Ask the Agent to fix shows fh's message on the item", async ({ pa
     setFakeGhPRs(PATH, [green]);
     await item.getByRole("button", { name: "Ask the Agent to fix" }).click();
     await expect(item.getByRole("alert")).toHaveText("PR #5 doesn't conflict with main");
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("a branch checked out in a Worktree fh didn't create: the item names it, and Fix in that Worktree starts the Session there (#645)", async ({
+  page,
+}) => {
+  const { fh, gate } = await start();
+  try {
+    const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
+    const held = path.join(tempFolder(), "other-name");
+    execFileSync("git", ["worktree", "add", "-q", "-b", "11-login-form", held], {
+      cwd: repo,
+      env: gitEnv,
+    });
+    await page.goto(fh.launchURL);
+    const projects = page.getByRole("region", { name: "Projects" });
+    await projects.getByRole("button", { name: "+ Add Project" }).click();
+    await projects.getByLabel("Path to a git repository").fill(repo);
+    await projects.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(projects).toContainText("main tree");
+
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+    const item = page.getByRole("group", { name: "Conflicts with main: PR #5, Login form" });
+    await expect(item).toContainText(
+      `11-login-form is checked out in ${held}, a Worktree fh didn't create. Fix in that Worktree starts a Session there with the Project's Agent and the prompt ${rebase}.`,
+    );
+    await expect(item.getByRole("button", { name: "Ask the Agent to fix" })).toHaveCount(0);
+
+    await item.getByRole("button", { name: "Fix in that Worktree" }).click();
+    await expect(item.locator(".resolved")).toHaveText("Asked the Agent to fix");
+    await expect(item.getByRole("alert")).toHaveCount(0);
+    writeFileSync(gate, "");
   } finally {
     await fh.dispose();
   }

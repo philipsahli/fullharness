@@ -59,6 +59,8 @@ type newSession struct {
 	Idea string `json:"idea"`
 	// Autopilot starts it; a tab can't ask for that.
 	Autopilot bool `json:"-"`
+	// Only Ask the Agent to fix starts a Session in an Agent worktree (#645).
+	InAgentWorktree bool `json:"-"`
 }
 
 func registerSessionRoutes(srv *server.Server, d sessionDeps) {
