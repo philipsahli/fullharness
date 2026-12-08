@@ -1,5 +1,5 @@
-import { useState, type MouseEvent, type ReactNode } from "react";
-import type { AutopilotKind, AutopilotReason, AutopilotStatus } from "./events";
+import { useId, useState, type MouseEvent, type ReactNode } from "react";
+import type { AutopilotKind, AutopilotReason, AutopilotStatus, IdleWhy } from "./events";
 import { navigate, toAddress } from "./navigation";
 
 // The Autopilot status badge (#203), as the mockup draws it (ADR-0012,
@@ -22,9 +22,101 @@ export const reasonName: Record<AutopilotReason, string> = {
   "not-in-now": "Not in Now",
   updating: "fh is updating",
   permission: "Permission",
+  "merge-waits": "A PR waits for your merge",
+  blocked: "A Ticket is blocked",
+  "nothing-to-start": "Nothing to start",
+  "all-tickets-closed": "All Tickets closed: close the Spec",
   "close-spec": "Close Spec",
   conflicts: "Conflicts with main",
 };
+
+// whyText is one idle reason as the user reads it, with its numbers.
+export function whyText(w: IdleWhy): string {
+  switch (w.reason) {
+    case "merge-waits":
+      return `PR #${w.pr ?? ""} waits for your merge`;
+    case "blocked":
+      return `Ticket #${w.ticket ?? ""} blocked by #${w.blocker ?? ""}`;
+    default:
+      return reasonName[w.reason];
+  }
+}
+
+// The ids of the Inbox items an idle reason opens (PRItems.tsx): Merge
+// PR #N and Close Spec #N.
+export const mergeItemId = (project: string, pr: number) => `inbox-merge:${project}:${pr}`;
+export const closeSpecItemId = (project: string, feature: string) =>
+  `inbox-closespec:${project}:${feature}`;
+
+// whyItem is the id of the Inbox item idle reason w of project's Feature
+// leads to, or undefined when it has none (ADR 0023: a Reference leads
+// into fh).
+function whyItem(project: string, feature: string, w: IdleWhy): string | undefined {
+  if (w.reason === "merge-waits" && w.pr) return mergeItemId(project, w.pr);
+  if (w.reason === "all-tickets-closed") return closeSpecItemId(project, feature);
+  return undefined;
+}
+
+// openInboxItem shows the Inbox and moves to the item with id once the
+// Inbox has drawn it.
+function openInboxItem(id: string) {
+  navigate({ view: "inbox" });
+  let frames = 0;
+  const find = () => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ block: "center" });
+      el.focus({ preventScroll: true });
+    } else if (++frames < 30) {
+      requestAnimationFrame(find);
+    }
+  };
+  requestAnimationFrame(find);
+}
+
+// IdleWhyLine is the idle reason under the badge on a Roadmap card: a
+// button to its Inbox item when it has one, else plain text.
+export function IdleWhyLine({ status }: { status: AutopilotStatus }) {
+  if (status.kind !== "idle" || !status.why) return null;
+  const item = whyItem(status.project, status.feature, status.why);
+  const text = whyText(status.why);
+  if (!item) return <span className="ap-why">{text}</span>;
+  return (
+    <button type="button" className="ap-why" onClick={() => openInboxItem(item)}>
+      {text}
+    </button>
+  );
+}
+
+// IdleReasons lists every idle reason that applies, on the Feature page;
+// the first is the one the badge shows.
+export function IdleReasons({ status }: { status: AutopilotStatus }) {
+  if (status.kind !== "idle" || !status.reasons?.length) return null;
+  return (
+    <ul className="ap-reasons" aria-label="Why Autopilot is idle">
+      {status.reasons.map((w) => {
+        const item = whyItem(status.project, status.feature, w);
+        const text = whyText(w);
+        return (
+          <li key={`${w.reason}:${w.ticket ?? ""}:${w.pr ?? ""}`} data-ap="idle">
+            <i aria-hidden="true" />
+            <span>{text}</span>
+            {item && (
+              <button
+                type="button"
+                className="btn small"
+                aria-label={`${text}: open in Inbox`}
+                onClick={() => openInboxItem(item)}
+              >
+                Open in Inbox
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 type Words = {
   glyph: string;
@@ -72,12 +164,13 @@ const words: Record<AutopilotKind, Words> = {
     read: (s) => `Failed to start /${s.skill ?? ""}`,
   },
   off: { glyph: "", shown: (s) => reason(s) || "Off", read: (s) => reason(s) || "Off" },
-  // Idle has a reason only while fh is updating: Autopilot starts no turn
-  // then, though one may be Startable.
+  // Idle always has a reason (#560); the badge has room for one only
+  // while fh is updating, when Autopilot starts no turn though one may be
+  // Startable. The tooltip says every other reason.
   idle: {
     glyph: "",
-    shown: (s) => (s.reason ? `Idle · ${reason(s)}` : "Idle"),
-    read: (s) => (s.reason ? `Idle, ${reason(s)}` : "Idle"),
+    shown: (s) => (s.reason === "updating" ? `Idle · ${reason(s)}` : "Idle"),
+    read: (s) => (s.reason === "updating" ? `Idle, ${reason(s)}` : "Idle"),
   },
   done: { glyph: "✓", shown: () => "Done", read: () => "Done" },
 };
@@ -94,10 +187,16 @@ export function AutopilotBadge({ status }: { status: AutopilotStatus }) {
     setPrev(key);
     setChanged(true);
   }
+  const tipId = useId();
   const w = words[status.kind];
   const cls = ["ap", status.reason === "autopilot-off" ? "in-now" : "", changed ? "changed" : ""]
     .filter(Boolean)
     .join(" ");
+  // An idle badge says why in its tooltip, on hover; a screen reader reads
+  // it as the badge's description. The badge takes no focus: on the Board
+  // it sits inside the card's button, and the Roadmap card and the Feature
+  // page show the reason as text.
+  const tip = status.kind === "idle" && status.why ? whyText(status.why) : "";
   return (
     // Keyed on the Autopilot status, so the spring-in plays again on every change.
     <span
@@ -106,11 +205,17 @@ export function AutopilotBadge({ status }: { status: AutopilotStatus }) {
       data-ap={status.kind}
       role="img"
       aria-label={`Autopilot status: ${w.read(status)}`}
+      aria-describedby={tip ? tipId : undefined}
     >
       <i className="ap-mark" aria-hidden="true">
         {w.glyph}
       </i>
       <span>{w.shown(status)}</span>
+      {tip && (
+        <span className="ap-tip" id={tipId} role="tooltip">
+          {tip}
+        </span>
+      )}
     </span>
   );
 }

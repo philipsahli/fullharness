@@ -368,6 +368,15 @@ Tick **Autopilot** under a Project in the left rail, and fh moves that Project's
 - On GitHub, `/to-tickets`, `/retro` and the revision of a rejected Spec run in the Feature's own Worktree, on the branch `fh/feature-<N>` from `origin/main`. fh creates it at the Feature's first such turn and reuses it after that. On local markdown they run in the main tree, where the `.scratch` files are.
 - An Untriaged issue gets nothing, even one labelled `roadmap:now`: use its **Triage** button.
 
+An idle Feature in Now says why. Hover its Autopilot badge, or read the line under the badge on its Roadmap card, for the first reason that applies:
+
+1. **fh is updating**: Autopilot starts nothing until fh restarts.
+2. **PR #N waits for your merge**: an Open Ticket PR whose checks passed, also one you opened by hand. Click it to open the **Merge PR #N** item in the Inbox.
+3. **Ticket #N blocked by #M**: a Ticket nobody has started waits for an open blocker.
+4. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
+
+The Feature page lists every reason that applies, in that order.
+
 fh runs one Autopilot Session per Project at a time. It looks for new work every minute, and again when a turn of its own Session ends. It waits for you at these Stop points:
 
 - The Agent asks you something: answer in the Session.

@@ -5,6 +5,7 @@
 package status
 
 import (
+	"reflect"
 	"slices"
 	"time"
 
@@ -27,7 +28,7 @@ const (
 )
 
 // Reason says why an Autopilot status is waiting (the Stop point), off, or
-// idle while fh is updating.
+// idle (the idle reason).
 type Reason string
 
 const (
@@ -42,11 +43,27 @@ const (
 	Unsure       Reason = Reason(classify.Unsure)
 	AutopilotOff Reason = "autopilot-off" // off: the Project has Autopilot off
 	NotInNow     Reason = "not-in-now"    // off: the Feature is not in Roadmap Now
-	Updating     Reason = "updating"      // idle: fh is updating, so Autopilot starts no turn
+	// The idle reasons, in the order the first that applies is picked
+	// (GLOSSARY.md, Autopilot status; ADR-0017).
+	Updating         Reason = "updating"           // fh is updating, so Autopilot starts no turn
+	MergeWaits       Reason = "merge-waits"        // PR #N waits for your merge
+	Blocked          Reason = "blocked"            // Ticket #N blocked by #M
+	NothingToStart   Reason = "nothing-to-start"   // none of the above
+	AllTicketsClosed Reason = "all-tickets-closed" // nothing to start, and the Spec waits for its close
 	// Permission: the turn's Session waits on a permission request; the
 	// turn still runs (#561).
 	Permission Reason = "permission"
 )
+
+// Why is one idle reason with the numbers it names.
+type Why struct {
+	Reason Reason `json:"reason"`
+	// Ticket is the Ticket whose PR waits for the merge, or the one that
+	// is blocked; Blocker is the open Ticket it waits for.
+	Ticket  string `json:"ticket,omitempty"`
+	Blocker string `json:"blocker,omitempty"`
+	PR      int    `json:"pr,omitempty"` // the PR that waits for the merge
+}
 
 // Status is one Feature's Autopilot status. Fields that don't apply to its
 // Kind are empty.
@@ -72,6 +89,12 @@ type Status struct {
 	// the UI says "Session running outside Now" until the turn ends
 	// (ADR-0013).
 	OutsideNow bool `json:"outsideNow,omitempty"`
+	// Why is an idle Feature's idle reason, the one the badge and the
+	// Roadmap card show; Reason is its Reason. Reasons are every idle
+	// reason that applies, in order, for the Feature page; Why is the
+	// first. Both are empty for every other Kind.
+	Why     Why   `json:"why,omitzero"`
+	Reasons []Why `json:"reasons,omitempty"`
 	// Since is when this Autopilot status began; Stamp sets it.
 	Since time.Time `json:"since,omitzero"`
 }
@@ -206,10 +229,48 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 		}
 	}
 	st.Kind = Idle
-	if in.Updating {
-		st.Reason = Updating
-	}
+	st.Reasons = idleReasons(f, in.Updating)
+	st.Why = st.Reasons[0]
+	st.Reason = st.Why.Reason
 	return st
+}
+
+// idleReasons are the idle reasons of f that apply, in order; never
+// empty. They say why nothing runs; they don't decide what Autopilot
+// starts.
+func idleReasons(f *tracker.Feature, updating bool) []Why {
+	var out []Why
+	if updating {
+		out = append(out, Why{Reason: Updating})
+	}
+	// An Open PR whose checks passed, also one opened by hand: the same
+	// PRs that get a Merge PR #N Inbox item, less one that conflicts,
+	// which gets Conflicts with main instead.
+	for _, t := range f.Tickets {
+		for _, pr := range t.PRs {
+			if pr.State == tracker.PROpen && pr.Checks == tracker.ChecksPassed && pr.Merge != tracker.MergeDirty {
+				out = append(out, Why{Reason: MergeWaits, Ticket: t.Number, PR: pr.Number})
+			}
+		}
+	}
+	// A Ticket nobody has started that waits for an open blocker; the
+	// first open one is named.
+	for _, t := range f.Tickets {
+		if t.Closed || t.Stage != tracker.StageTickets {
+			continue
+		}
+		if i := slices.IndexFunc(t.Blockers, func(b tracker.Blocker) bool { return b.Open }); i >= 0 {
+			out = append(out, Why{Reason: Blocked, Ticket: t.Number, Blocker: t.Blockers[i].Number})
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	allClosed := len(f.Tickets) > 0 && !slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool { return !t.Closed })
+	if allClosed && !f.Closed {
+		return []Why{{Reason: AllTicketsClosed}}
+	}
+	return []Why{{Reason: NothingToStart}}
 }
 
 // WaitsAtReview reports whether a Stop point with reason r waits while
@@ -272,7 +333,8 @@ func Stamp(prev, next []Status, now time.Time) []Status {
 		if p, ok := before[key{s.Project, s.Feature}]; ok {
 			same := p
 			same.Since, same.Tool = now, s.Tool
-			if same == s {
+			// Reasons is a slice, so Status has no ==.
+			if reflect.DeepEqual(same, s) {
 				s.Since = p.Since
 			}
 		}
