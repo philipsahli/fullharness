@@ -48,6 +48,7 @@ const (
 	Updating         Reason = "updating"           // fh is updating, so Autopilot starts no turn
 	MergeWaits       Reason = "merge-waits"        // PR #N waits for your merge
 	Blocked          Reason = "blocked"            // Ticket #N blocked by #M
+	ProjectBusy      Reason = "project-busy"       // Project busy with #N: another Feature's Autopilot step holds the Project
 	NothingToStart   Reason = "nothing-to-start"   // none of the above
 	AllTicketsClosed Reason = "all-tickets-closed" // nothing to start, and the Spec waits for its close
 	// Permission: the turn's Session waits on a permission request; the
@@ -63,6 +64,10 @@ type Why struct {
 	Ticket  string `json:"ticket,omitempty"`
 	Blocker string `json:"blocker,omitempty"`
 	PR      int    `json:"pr,omitempty"` // the PR that waits for the merge
+	// Features are the Features whose Autopilot step holds the Project
+	// (project-busy). One today; a list so that several running Features
+	// fit in later (#349, #353).
+	Features []string `json:"features,omitempty"`
 }
 
 // Status is one Feature's Autopilot status. Fields that don't apply to its
@@ -116,6 +121,11 @@ type Input struct {
 	// Updating: fh is updating and restarts in a moment, so Autopilot
 	// starts no turn; an idle Feature says so.
 	Updating bool
+	// Holding is the Features whose Autopilot step holds the Project, from
+	// the check the runner makes before it starts a turn
+	// (autopilot.Runner.Holding), so the two can't disagree. At most one
+	// today.
+	Holding []string
 }
 
 // Of returns the Autopilot status of each Feature in in.Features, in their
@@ -229,7 +239,7 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 		}
 	}
 	st.Kind = Idle
-	st.Reasons = idleReasons(f, in.Updating)
+	st.Reasons = idleReasons(f, in.Updating, in.Holding)
 	st.Why = st.Reasons[0]
 	st.Reason = st.Why.Reason
 	return st
@@ -238,7 +248,7 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 // idleReasons are the idle reasons of f that apply, in order; never
 // empty. They say why nothing runs; they don't decide what Autopilot
 // starts.
-func idleReasons(f *tracker.Feature, updating bool) []Why {
+func idleReasons(f *tracker.Feature, updating bool, holding []string) []Why {
 	var out []Why
 	if updating {
 		out = append(out, Why{Reason: Updating})
@@ -262,6 +272,17 @@ func idleReasons(f *tracker.Feature, updating bool) []Why {
 		if i := slices.IndexFunc(t.Blockers, func(b tracker.Blocker) bool { return b.Open }); i >= 0 {
 			out = append(out, Why{Reason: Blocked, Ticket: t.Number, Blocker: t.Blockers[i].Number})
 		}
+	}
+	// Another Feature's Autopilot step holds the Project; a Feature isn't
+	// busy with itself.
+	var others []string
+	for _, id := range holding {
+		if id != f.ID {
+			others = append(others, id)
+		}
+	}
+	if len(others) > 0 {
+		out = append(out, Why{Reason: ProjectBusy, Features: others})
 	}
 	if len(out) > 0 {
 		return out

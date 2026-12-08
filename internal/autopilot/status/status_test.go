@@ -508,6 +508,8 @@ var (
 	mergeWaits  = status.Why{Reason: status.MergeWaits, Ticket: "11", PR: 5}
 	blockedBy11 = status.Why{Reason: status.Blocked, Ticket: "12", Blocker: "11"}
 	allClosed   = status.Why{Reason: status.AllTicketsClosed}
+	// busyWithSearch: Feature search's Autopilot step holds the Project.
+	busyWithSearch = status.Why{Reason: status.ProjectBusy, Features: []string{"search"}}
 )
 
 // prOpenedByHand puts Ticket 11 at Review with an Open PR #5 whose checks
@@ -572,7 +574,7 @@ func TestIdleSaysNothingToStartWhenNoOtherReasonApplies(t *testing.T) {
 }
 
 // One sub-test per pair pins the order: updating > merge waits > blocked
-// > nothing to start.
+// > Project busy > nothing to start.
 func TestTheIdleReasonIsTheFirstThatApplies(t *testing.T) {
 	reasons := []struct {
 		why status.Why
@@ -581,6 +583,7 @@ func TestTheIdleReasonIsTheFirstThatApplies(t *testing.T) {
 		{updating, func(in *status.Input) { in.Updating = true }},
 		{mergeWaits, func(in *status.Input) { prOpenedByHand(&in.Features[0]) }},
 		{blockedBy11, func(in *status.Input) { ticket12BlockedBy11(&in.Features[0]) }},
+		{busyWithSearch, func(in *status.Input) { in.Holding = []string{"search"} }},
 		{nothingToStart, func(*status.Input) {}},
 	}
 	for i, first := range reasons {
@@ -590,7 +593,7 @@ func TestTheIdleReasonIsTheFirstThatApplies(t *testing.T) {
 				later.set(&in)
 				first.set(&in)
 				got := statusOf(t, "login", in)
-				if got.Kind != status.Idle || got.Reason != first.why.Reason || got.Why != first.why {
+				if got.Kind != status.Idle || got.Reason != first.why.Reason || !reflect.DeepEqual(got.Why, first.why) {
 					t.Errorf("got %+v, want idle with reason %+v", got, first.why)
 				}
 			})
@@ -599,10 +602,10 @@ func TestTheIdleReasonIsTheFirstThatApplies(t *testing.T) {
 }
 
 func TestTheReasonsListEveryIdleReasonThatAppliesInOrder(t *testing.T) {
-	got := statusOf(t, "login", status.Input{On: true, Updating: true,
+	got := statusOf(t, "login", status.Input{On: true, Updating: true, Holding: []string{"search"},
 		Features: []tracker.Feature{feature("login", prOpenedByHand, ticket12BlockedBy11)}})
-	check(t, got, idle(updating, mergeWaits, blockedBy11))
-	if len(got.Reasons) == 0 || got.Reasons[0] != got.Why {
+	check(t, got, idle(updating, mergeWaits, blockedBy11, busyWithSearch))
+	if len(got.Reasons) == 0 || !reflect.DeepEqual(got.Reasons[0], got.Why) {
 		t.Errorf("first of the reasons %+v, want the idle reason %+v", got.Reasons, got.Why)
 	}
 }
@@ -612,7 +615,7 @@ func TestTheReasonsListEveryIdleReasonThatAppliesInOrder(t *testing.T) {
 func TestAWaitingFeatureHasNoIdleReasons(t *testing.T) {
 	got := statusOf(t, "login", status.Input{On: true,
 		Features: []tracker.Feature{feature("login", atSpec(false))}})
-	if got.Kind != status.Waiting || got.Why != (status.Why{}) || got.Reasons != nil {
+	if got.Kind != status.Waiting || !reflect.DeepEqual(got.Why, status.Why{}) || got.Reasons != nil {
 		t.Errorf("got %+v, want waiting with no idle reasons", got)
 	}
 }
@@ -631,5 +634,32 @@ func TestStampSetsANewTimeWhenTheIdleReasonsChange(t *testing.T) {
 	got := status.Stamp(prev, []status.Status{idle(mergeWaits)}, t2)
 	if !got[0].Since.Equal(t2) {
 		t.Errorf("since %v, want %v", got[0].Since, t2)
+	}
+}
+
+// Project busy with #N (#562): another Feature's Autopilot step holds the
+// Project, so this one waits. Input.Holding comes from the check the
+// runner makes before it starts a turn (autopilot.Runner.Holding).
+
+func TestIdleSaysTheProjectIsBusyWithTheFeatureThatHoldsIt(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true, Holding: []string{"search"},
+		Features: []tracker.Feature{feature("login"), feature("search")}})
+	check(t, got, idle(busyWithSearch))
+}
+
+// The Feature that holds the Project isn't busy with itself.
+func TestTheFeatureThatHoldsTheProjectIsNotBusyWithItself(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true, Holding: []string{"login"},
+		Features: []tracker.Feature{feature("login")}})
+	check(t, got, idle(nothingToStart))
+}
+
+// Only an idle Feature says the Project is busy: a Stop point stays as it
+// is.
+func TestProjectBusyIsOnlyAnIdleReason(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true, Holding: []string{"search"},
+		Features: []tracker.Feature{feature("login", atSpec(false)), feature("search")}})
+	if got.Kind != status.Waiting || got.Reasons != nil {
+		t.Errorf("got %+v, want waiting at Approve spec with no idle reasons", got)
 	}
 }

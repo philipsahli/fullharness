@@ -15,7 +15,7 @@ import {
   startWithAgentWorktrees,
 } from "./screens";
 
-// Local pixel tests (ADR 0012): thirty-three screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): thirty-four screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -809,6 +809,53 @@ for (const scheme of ["light", "dark"] as const) {
           `feature-idle-reasons-${scheme}.png`,
           { mask: dynamic(page) },
         );
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // Project busy with #N (#562): Specs #10 Login and #20 Search are in
+    // Now, each with a Startable Ticket. Login's /implement #11 holds on a
+    // gate file nobody opens, so Search stays idle, busy with #10.
+    test("Roadmap card with Project busy with #N", async ({ page }) => {
+      const PATH = fakeGhPath([
+        { number: 10, title: "Login", labels: ["ready-for-agent", "roadmap:now"], subIssues: [11] },
+        { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+        {
+          number: 20,
+          title: "Search",
+          labels: ["ready-for-agent", "roadmap:now"],
+          subIssues: [21],
+        },
+        { number: 21, title: "Search box", labels: ["ready-for-agent"], parent: 20 },
+      ]);
+      const gate = path.join(mkdtempSync(path.join(tmpdir(), "fh-gate-")), "gate");
+      const fh = await Fh.start({
+        env: { PATH },
+        agentScript: { default: [{ waitFile: gate }, { say: "Done." }] },
+        verdict: "done",
+      });
+      try {
+        const repo = withOrigin(
+          tempRepo("shop", fixed().parent),
+          "git@github.com:someone/shop.git",
+        );
+        await open(page, fh, repo);
+        await page
+          .getByRole("region", { name: "Projects" })
+          .getByRole("checkbox", { name: "Autopilot" })
+          .click();
+        await page.getByRole("tab", { name: "Roadmap" }).click();
+        const card = page
+          .getByRole("region", { name: "Now", exact: true })
+          .getByRole("listitem")
+          .filter({ hasText: "Search" });
+        await expect(card.locator(".ap-why")).toHaveText("Project busy with #10", {
+          timeout: 30_000,
+        });
+        await expect(card).toHaveScreenshot(`roadmap-card-project-busy-${scheme}.png`, {
+          mask: dynamic(page),
+        });
       } finally {
         await fh.dispose();
       }

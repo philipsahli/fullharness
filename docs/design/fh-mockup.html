@@ -1995,7 +1995,8 @@ function apBadge(ap, o = {}) {
 let apTick = 0;
 const apLive = (fid, ap) => ap.st === "running" && ap.tools ? `<span class="ap-live" data-ap="running"><span class="ap-eq" aria-hidden="true"><span></span><span></span><span></span></span><span class="ap-tool" data-aptool="${fid}">${esc(ap.tools[apTick % ap.tools.length])}</span></span>` : "";
 /* Idle says why (#560, ADR 0017). fh works out every idle reason that applies, in order: fh is updating, PR #N waits for your merge,
-   Ticket #N blocked by #M, then Nothing to start (or All Tickets closed: close the Spec). The badge's tooltip and the Roadmap card
+   Ticket #N blocked by #M, Project busy with #N (another Feature's Autopilot turn holds the Project, #562), then Nothing to start
+   (or All Tickets closed: close the Spec). The badge stays idle, in the idle colour, whichever applies. The badge's tooltip and the Roadmap card
    show the first; the Feature page lists them all. Merge and close-the-Spec open their Inbox item. */
 const apTip = ap => ap.st === "idle" && ap.idle ? `<span class="ap-tip" role="tooltip">${esc(ap.idle[0].t)}</span>` : "";
 const apWhy = ap => {
@@ -2566,12 +2567,16 @@ document.addEventListener("click", e => {
 // Show state: an idle Feature in Now with two idle reasons (#560): the badge's tooltip and the Roadmap card show the first, the Feature page both.
 $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Idle says why (#560)">${[
   ["idle-road", "Roadmap: idle, PR #31 waits for your merge"], ["idle-feat", "Feature page: idle with two reasons"],
+  ["idle-busy", "Roadmap: idle, Project busy with #7 (#562)"],
 ].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`);
 const AP_WT = AP["f-wt"];
 $("#demo").addEventListener("change", e => {
   const v = e.target.value;
-  AP["f-wt"] = v.startsWith("idle-") ? { st: "idle", idle: [{ t: "PR #31 waits for your merge", inbox: true }, { t: "Ticket #15 blocked by #16" }] } : AP_WT;
-  if (v === "idle-road") { ui.view = "roadmap"; render(); }
+  AP["f-wt"] = v === "idle-busy"
+    // ACP session view (Spec #7) runs /implement #11 and holds the fh Project, so Worktree view waits for it.
+    ? { st: "idle", idle: [{ t: "Project busy with #7" }] }
+    : v.startsWith("idle-") ? { st: "idle", idle: [{ t: "PR #31 waits for your merge", inbox: true }, { t: "Ticket #15 blocked by #16" }] } : AP_WT;
+  if (v === "idle-road" || v === "idle-busy") { ui.view = "roadmap"; render(); }
   if (v === "idle-feat") openFeature("f-wt");
 });
 // Show state: each Child Session state, reached the same way a click would. The options sit in their own group.

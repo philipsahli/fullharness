@@ -878,6 +878,27 @@ func reviewFailed(a Action) bool {
 // stays held.
 // by is the step of the turn that holds it.
 func (r *Runner) holding(project string, board func() ([]tracker.Feature, bool)) (held bool, by Step) {
+	held, by, exited := r.hold(project, board)
+	if exited != nil {
+		// No turn end will come for this Session, so the history shows the
+		// wait here.
+		r.recordUnlessRepeated(Event{Step: exited.Step, Kind: KindStop, Session: exited.Session, Reason: ReasonExited})
+	}
+	return held, by
+}
+
+// Holding reports the step that holds project, if one does, by the same
+// check Step makes before it starts a turn (holding), so the Autopilot
+// status and the runner can't disagree on who holds it (#562). It reads
+// only: the exited wait holding records is left to Step.
+func (r *Runner) Holding(project string, board func() ([]tracker.Feature, bool)) (by Step, held bool) {
+	held, by, _ = r.hold(project, board)
+	return by, held
+}
+
+// hold is holding without its write: exited is the latest Action when its
+// Session exited before its turn ended, for the caller to record.
+func (r *Runner) hold(project string, board func() ([]tracker.Feature, bool)) (held bool, by Step, exited *Action) {
 	r.mu.Lock()
 	var last *Action
 	for i := len(r.rec.Actions) - 1; i >= 0; i-- {
@@ -888,22 +909,20 @@ func (r *Runner) holding(project string, board func() ([]tracker.Feature, bool))
 	}
 	r.mu.Unlock()
 	if last == nil || last.Verdict == classify.Done || reviewFailed(*last) {
-		return false, Step{}
+		return false, Step{}, nil
 	}
 	d, err := r.d.Sessions.Get(last.Session)
 	if err != nil {
-		return false, Step{} // gone: the user closed it and took the step over
+		return false, Step{}, nil // gone: the user closed it and took the step over
 	}
 	if last.Verdict == "" && d.State == session.Exited {
-		// No turn end will come for this Session, so the history shows the
-		// wait here.
-		r.recordUnlessRepeated(Event{Step: last.Step, Kind: KindStop, Session: last.Session, Reason: ReasonExited})
+		exited = last
 	}
 	if last.Verdict == "" && d.State != session.Exited {
-		return true, last.Step // the turn still runs
+		return true, last.Step, nil // the turn still runs
 	}
 	features, ok := board()
-	return !ok || inNow(features, last.Feature), last.Step
+	return !ok || inNow(features, last.Feature), last.Step, exited
 }
 
 // inNow reports whether Feature id is in Roadmap Now on the board.
