@@ -574,7 +574,7 @@ func TestIdleSaysNothingToStartWhenNoOtherReasonApplies(t *testing.T) {
 }
 
 // One sub-test per pair pins the order: updating > merge waits > blocked
-// > Project busy > nothing to start.
+// > branch with no Session > Project busy > nothing to start.
 func TestTheIdleReasonIsTheFirstThatApplies(t *testing.T) {
 	reasons := []struct {
 		why status.Why
@@ -583,6 +583,9 @@ func TestTheIdleReasonIsTheFirstThatApplies(t *testing.T) {
 		{updating, func(in *status.Input) { in.Updating = true }},
 		{mergeWaits, func(in *status.Input) { prOpenedByHand(&in.Features[0]) }},
 		{blockedBy11, func(in *status.Input) { ticket12BlockedBy11(&in.Features[0]) }},
+		{noSession11, func(in *status.Input) {
+			in.NoSession = append(in.NoSession, branchWithNoSession("login", "11", false))
+		}},
 		{busyWithSearch, func(in *status.Input) { in.Holding = []string{"search"} }},
 		{nothingToStart, func(*status.Input) {}},
 	}
@@ -661,5 +664,86 @@ func TestProjectBusyIsOnlyAnIdleReason(t *testing.T) {
 		Features: []tracker.Feature{feature("login", atSpec(false)), feature("search")}})
 	if got.Kind != status.Waiting || got.Reasons != nil {
 		t.Errorf("got %+v, want waiting at Approve spec with no idle reasons", got)
+	}
+}
+
+// A Branch with no Session (#563, ADR-0017): a Ticket whose branch has
+// commits that are not merged, with no live Session in its Worktree and no
+// open PR. Input.NoSession comes from the check the runner makes before it
+// resumes one (autopilot.Runner.NoSessions), so the two can't disagree.
+
+var (
+	noSession11 = status.Why{Reason: status.NoSession, Ticket: "11"}
+	// inAgentWorktree13: Ticket 13's branch is checked out in an Agent
+	// worktree, which Autopilot never resumes.
+	inAgentWorktree13 = status.Why{Reason: status.AgentWorktree, Ticket: "13"}
+)
+
+func branchWithNoSession(feature, ticket string, agent bool) autopilot.NoSession {
+	return autopilot.NoSession{Feature: feature, Ticket: ticket, Branch: ticket + "-form", Head: "c0ffee", Agent: agent}
+}
+
+func TestIdleSaysATicketHasABranchButNoSession(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{feature("login")},
+		NoSession: []autopilot.NoSession{branchWithNoSession("login", "11", false)}})
+	check(t, got, idle(noSession11))
+}
+
+func TestIdleSaysATicketsBranchIsInAnAgentWorktree(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{feature("login")},
+		NoSession: []autopilot.NoSession{branchWithNoSession("login", "13", true)}})
+	check(t, got, idle(inAgentWorktree13))
+}
+
+// Another Feature's branch is that Feature's reason, not this one's.
+func TestABranchWithNoSessionOfAnotherFeatureIsNotThisOnesReason(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{feature("login"), feature("search")},
+		NoSession: []autopilot.NoSession{branchWithNoSession("search", "11", false)}})
+	check(t, got, idle(nothingToStart))
+}
+
+// After a resume that made no progress, the runner records the Stop point
+// with no Session: the Feature is idle, and says why.
+func TestAResumeThatMadeNoProgressLeavesTheFeatureIdleWithTheNoSessionReason(t *testing.T) {
+	resume := skill("login", "11", "implement", "s1", t0)
+	resume.Resume = "c0ffee"
+	got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{feature("login")},
+		History: []autopilot.Event{resume, classified(resume, classify.Done, t1),
+			{Step: resume.Step, Kind: autopilot.KindStop, Reason: autopilot.ReasonNoSession, Time: t2}},
+		NoSession: []autopilot.NoSession{branchWithNoSession("login", "11", false)}})
+	check(t, got, idle(noSession11))
+}
+
+// One sub-test per pair pins the order: blocked > no Session > Project
+// busy, with the Agent worktree reason right after no Session.
+func TestABranchWithNoSessionComesAfterBlockedAndBeforeProjectBusy(t *testing.T) {
+	reasons := []struct {
+		why status.Why
+		set func(*status.Input)
+	}{
+		{blockedBy11, func(in *status.Input) { ticket12BlockedBy11(&in.Features[0]) }},
+		{noSession11, func(in *status.Input) {
+			in.NoSession = append(in.NoSession, branchWithNoSession("login", "11", false))
+		}},
+		{inAgentWorktree13, func(in *status.Input) {
+			in.NoSession = append(in.NoSession, branchWithNoSession("login", "13", true))
+		}},
+		{busyWithSearch, func(in *status.Input) { in.Holding = []string{"search"} }},
+	}
+	for i, first := range reasons {
+		for _, later := range reasons[i+1:] {
+			t.Run(string(first.why.Reason)+" before "+string(later.why.Reason), func(t *testing.T) {
+				in := status.Input{On: true, Features: []tracker.Feature{feature("login")}}
+				later.set(&in)
+				first.set(&in)
+				got := statusOf(t, "login", in)
+				if got.Kind != status.Idle || !reflect.DeepEqual(got.Why, first.why) {
+					t.Errorf("got %+v, want idle with reason %+v", got, first.why)
+				}
+				if len(got.Reasons) != 2 || !reflect.DeepEqual(got.Reasons[1], later.why) {
+					t.Errorf("reasons %+v, want %+v then %+v", got.Reasons, first.why, later.why)
+				}
+			})
+		}
 	}
 }

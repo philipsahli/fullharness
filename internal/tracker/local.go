@@ -60,7 +60,8 @@ func ReadLocal(repo string, aheadBranches []string, prs []PR) Board {
 			t.Ref = filepath.ToSlash(filepath.Join(".scratch", d.Name(), "issues", filepath.Base(file)))
 			t.URL = vscodeURL(file)
 			mine := func(br string) bool { return localBranchFor(br, filepath.Base(file)) }
-			t.BranchAhead = slices.ContainsFunc(aheadBranches, mine)
+			t.AheadBranch = aheadBranchOf(t.Branch, aheadBranches, mine)
+			t.BranchAhead = t.AheadBranch != ""
 			t.linkPRs(prs, func(p PR) bool { return mine(p.HeadRefName) })
 			f.Tickets = append(f.Tickets, t)
 		}

@@ -209,7 +209,8 @@ func githubTicket(i Issue, byNum map[int]Issue, prs []PR, aheadBranches []string
 			t.Blockers = append(t.Blockers, Blocker{Number: strconv.Itoa(n), Known: known, Open: !known || other.State != "CLOSED"})
 		}
 	}
-	t.BranchAhead = slices.ContainsFunc(aheadBranches, func(b string) bool { n, ok := numberOf(b); return ok && n == i.Number })
+	t.AheadBranch = aheadBranchOf(t.Branch, aheadBranches, func(b string) bool { n, ok := numberOf(b); return ok && n == i.Number })
+	t.BranchAhead = t.AheadBranch != ""
 	t.linkPRs(prs, func(p PR) bool { return p.linksTo(i.Number) })
 	return t
 }

@@ -24,6 +24,8 @@ export const reasonName: Record<AutopilotReason, string> = {
   permission: "Permission",
   "merge-waits": "A PR waits for your merge",
   blocked: "A Ticket is blocked",
+  "no-session": "Branch with no Session",
+  "agent-worktree": "Branch in an Agent worktree",
   "project-busy": "Project busy",
   "nothing-to-start": "Nothing to start",
   "all-tickets-closed": "All Tickets closed: close the Spec",
@@ -38,6 +40,10 @@ export function whyText(w: IdleWhy): string {
       return `PR #${w.pr ?? ""} waits for your merge`;
     case "blocked":
       return `Ticket #${w.ticket ?? ""} blocked by #${w.blocker ?? ""}`;
+    case "no-session":
+      return `#${w.ticket ?? ""} has a branch but no Session`;
+    case "agent-worktree":
+      return `#${w.ticket ?? ""}'s branch is in an Agent worktree`;
     case "project-busy":
       // One Feature today; "#N, #M" once several run at once (#353).
       return `Project busy with ${(w.features ?? []).map((f) => `#${f}`).join(", ")}`;

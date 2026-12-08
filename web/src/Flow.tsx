@@ -21,8 +21,12 @@ type FlowNode = {
   reason?: string;
   session?: string;
   error?: string;
+  resume?: boolean; // the skill resumed a Branch with no Session (#563)
   current?: boolean;
 };
+
+// skillText names a skill node, and says when it was a resume.
+const skillText = (n: FlowNode) => `/${n.skill ?? n.name}${n.resume ? " (resume)" : ""}`;
 type FlowLane = {
   ticket: string;
   title: string;
@@ -113,7 +117,7 @@ function nodeWords(n: FlowNode, ticket?: string): string {
       ? `Stop point ${stopLabel(n)}`
       : n.kind === "stage" && !n.skill
         ? stageCaps[n.name]
-        : `/${n.skill ?? n.name}`;
+        : skillText(n);
   const state = n.state === "waiting" && n.kind !== "stop" ? `waiting at ${stopLabel(n)}` : n.state;
   return `${ticket ? `#${ticket} ` : ""}${what}: ${state}${n.current ? ", Autopilot is here" : ""}${n.error ? ` (${n.error})` : ""}`;
 }
@@ -173,7 +177,7 @@ function Clickable({
 // Keyed on its state by the caller, so a change springs it in again.
 function Mark({ n, x, y, label }: { n: FlowNode; x: number; y: number; label: boolean }) {
   const ap = n.state === "passed" || n.state === "todo" ? undefined : n.state;
-  const text = n.state === "waiting" ? stopLabel(n) : `/${n.skill ?? n.name}`;
+  const text = n.state === "waiting" ? stopLabel(n) : skillText(n);
   return (
     <g data-ap={ap} className={n.current ? "fl-here" : undefined}>
       {n.current && <circle className="fl-halo" cx={x} cy={y} r={11} />}

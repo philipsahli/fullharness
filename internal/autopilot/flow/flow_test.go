@@ -200,6 +200,29 @@ func TestALaneHasADotPerSkillColouredByOutcome(t *testing.T) {
 	}
 }
 
+// A resume of a Branch with no Session is a dot of its own, marked as a
+// resume; one that made no progress ends at the no-session Stop point
+// (#563, ADR-0017).
+func TestAResumeIsADotMarkedAsAResume(t *testing.T) {
+	first, resume := ran("10", "implement", "s1"), ran("10", "implement", "s2")
+	resume.Resume = "c0ffee"
+	noProgress := stopped("10", "implement", "", autopilot.ReasonNoSession)
+	noProgress.Resume = "c0ffee"
+	h := []autopilot.Event{first, ended("10", "implement", "s1", classify.Done),
+		resume, ended("10", "implement", "s2", classify.Done), noProgress}
+	f := feature(tracker.StageImplementing, true, ticket("10"))
+
+	l := flow.Of(flow.Input{Project: proj, Feature: f, History: h, Status: status.Status{Kind: status.Idle}}).Lanes[0]
+
+	want := []string{"implement:passed", "implement:passed", "no-session:waiting"}
+	if got := lane(l); !reflect.DeepEqual(got, want) {
+		t.Errorf("lane = %v\nwant %v", got, want)
+	}
+	if l.Nodes[0].Resume || !l.Nodes[1].Resume {
+		t.Errorf("nodes = %+v, want only the second dot marked as a resume", l.Nodes)
+	}
+}
+
 // Each Rework round is a dot; Stuck after rework waits while the Ticket
 // is open at Review, as merge does, whatever Autopilot did on other
 // Tickets meanwhile (#113).

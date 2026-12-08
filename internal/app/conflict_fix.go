@@ -208,19 +208,32 @@ func branchSessions(p project.Project, branch string, sessions []session.Summary
 	return live, exited, auto
 }
 
-// askFix sends conflictPrompt to the Session in the Worktree on pr's
+// askFix sends conflictPrompt to the Session on pr's branch, or starts one
+// there (startOnBranch, ADR-0016). byAutopilot: Autopilot asks, so a new
+// Session is its own.
+func (m merger) askFix(p project.Project, pr tracker.PR, byAutopilot bool) (id string, started bool, err error) {
+	var link *tracker.Link
+	if feature, t, ok, _ := m.ticketOf(p.Path, pr.Number); ok {
+		link = &tracker.Link{Feature: feature, Ticket: t.Number}
+	}
+	return m.sessions.startOnBranch(p, pr.HeadRefName, conflictPrompt, link, byAutopilot)
+}
+
+// startOnBranch is the one path that runs prompt on branch, for Ask the
+// Agent to fix (ADR-0016) and the resume of a Branch with no Session
+// (ADR-0017). It sends prompt to the live Session in the Worktree on
 // branch as a Queued message (#93). With only an Exited Session there, a
 // new one starts in the same Worktree with the Project's Agent and that
 // prompt, and fh then closes the Exited one, so the Worktree keeps one
 // Session. With no Worktree on the branch, the new Session gets a new
-// Worktree on it (ADR-0016). started is true when a new Session started.
-// byAutopilot: Autopilot asks, so a new Session is its own.
-func (m merger) askFix(p project.Project, pr tracker.PR, byAutopilot bool) (id string, started bool, err error) {
-	d := m.sessions
-	live, exited, auto := branchSessions(p, pr.HeadRefName, d.sessions.List())
+// Worktree on it. started is true when a new Session started; link is
+// its link, if any. byAutopilot: Autopilot asks, so a new Session is its
+// own.
+func (d sessionDeps) startOnBranch(p project.Project, branch, prompt string, link *tracker.Link, byAutopilot bool) (id string, started bool, err error) {
+	live, exited, auto := branchSessions(p, branch, d.sessions.List())
 	auto = auto || byAutopilot
 	if live != "" {
-		switch err := d.sessions.Prompt(live, conflictPrompt); {
+		switch err := d.sessions.Prompt(live, prompt); {
 		case err == nil:
 			return live, false, nil
 		case !errors.Is(err, session.ErrNotRunning):
@@ -231,20 +244,17 @@ func (m merger) askFix(p project.Project, pr tracker.PR, byAutopilot bool) (id s
 	if d.updating() {
 		return "", false, errUpdating
 	}
-	// A new Session for Autopilot's PR is Autopilot's too, so the PR stays
-	// Autopilot's and its next steps find the Session.
-	req := starter.Request{Project: p.Path, Agent: projectAgent(p), Prompt: conflictPrompt, Autopilot: auto}
-	if feature, t, ok, _ := m.ticketOf(p.Path, pr.Number); ok {
-		req.Link = &tracker.Link{Feature: feature, Ticket: t.Number}
-	}
-	req.Worktree, req.Branch = d.worktreeFor(p.Path, pr.HeadRefName)
+	// A new Session on a branch of Autopilot's is Autopilot's too, so the
+	// branch stays Autopilot's and its next steps find the Session.
+	req := starter.Request{Project: p.Path, Agent: projectAgent(p), Prompt: prompt, Autopilot: auto, Link: link}
+	req.Worktree, req.Branch = d.worktreeFor(p.Path, branch)
 	sum, err := d.start.Start(req)
 	if err != nil {
 		return "", false, err // the Exited Session stays, with its conversation
 	}
 	for _, old := range exited {
 		if err := d.sessions.Close(old, false); err != nil {
-			d.log.Warn("close the Exited Session of a conflict fix failed", "session", old, "err", err)
+			d.log.Warn("close the Exited Session on a branch failed", "session", old, "branch", branch, "err", err)
 		}
 	}
 	return sum.ID, true, nil

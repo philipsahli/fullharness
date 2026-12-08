@@ -364,6 +364,9 @@ Tick **Autopilot** under a Project in the left rail, and fh moves that Project's
 - A Feature is in Now when its Spec has the label `roadmap:now` (GitHub), or a `**Roadmap:** now` line in `spec.md` (local markdown).
 - An approved Spec (`ready-for-agent`) without Tickets gets `/to-tickets`.
 - A Startable Ticket gets `/implement` in a new Worktree, as **Start Session** does.
+- A Ticket whose branch has commits that aren't merged, with no open PR and no live Session in its Worktree or on the Ticket, is resumed first, before any Startable Ticket of the Feature. fh starts `/implement #N` with "continue from the commits already on this branch" in the branch's Worktree, and creates a Worktree on the branch when it has none. The resume is an Autopilot turn like any other: it waits while the Project is busy, and the flow graph on the Feature page marks its dot as a resume.
+  - fh resumes a branch once per commit. If the resume ends with the branch where it started, Autopilot doesn't resume it again until a new commit lands on it.
+  - A branch checked out in an Agent worktree is never resumed.
 - A Ticket whose PR is open gets `/code-review` as the next message in its own Autopilot Session, or in a new Session in its Worktree once that one has exited.
 - A review that finds problems gets a Rework round: fh asks the Ticket's Session to fix them, then reviews again. It does this at most 2 times.
 - A Feature Autopilot worked on gets `/retro` once its Spec is closed.
@@ -375,8 +378,9 @@ An idle Feature in Now says why. Hover its Autopilot badge, or read the line und
 1. **fh is updating**: Autopilot starts nothing until fh restarts.
 2. **PR #N waits for your merge**: an Open Ticket PR whose checks passed, also one you opened by hand. Click it to open the **Merge PR #N** item in the Inbox.
 3. **Ticket #N blocked by #M**: a Ticket nobody has started waits for an open blocker.
-4. **Project busy with #N**: Spec #N's Autopilot turn runs, or waits for you at a Stop point, and holds the Project. This Feature goes on once that Project is free. The badge stays idle.
-5. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
+4. **#N has a branch but no Session**: the Ticket's branch has work nobody is on. Autopilot resumes it once the Project is free, or waits for a new commit after a resume that made none. **#N's branch is in an Agent worktree** comes right after it: Autopilot leaves that branch alone.
+5. **Project busy with #N**: Spec #N's Autopilot turn runs, or waits for you at a Stop point, and holds the Project. This Feature goes on once that Project is free. The badge stays idle.
+6. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
 
 The Feature page lists every reason that applies, in that order.
 

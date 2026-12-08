@@ -108,6 +108,15 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 		if by, held := pilot.Holding(p.Path, func() ([]tracker.Feature, bool) { return board.Features, true }); held {
 			in.Holding = []string{by.Feature}
 		}
+		// The runner's own check too, for the Features whose idle reason
+		// it can be (#563).
+		if p.Autopilot {
+			for _, f := range board.Features {
+				if f.Roadmap == tracker.RoadmapNow {
+					in.NoSession = append(in.NoSession, pilot.NoSessions(p.Path, f, all)...)
+				}
+			}
+		}
 		titles.set(p.Path, board.Features)
 		out = append(out, status.Of(in)...)
 	}

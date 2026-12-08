@@ -38,6 +38,34 @@ type Start struct {
 	// Note is the user's review note, sent with the skill's prompt: a
 	// Spec's revision after Reject (ADR-0014). Empty for every other step.
 	Note string
+	// Resume: the step resumes a Branch with no Session (ADR-0017). The
+	// prompt asks the Agent to continue from the commits already on
+	// Branch, and the Session starts through the one path that takes a
+	// branch and a prompt, as Ask the Agent to fix does (#563).
+	Resume bool
+}
+
+// BranchState is how a local branch stands, read just now.
+type BranchState struct {
+	Head string // the commit the branch points at
+	// Worktree is the folder of the Worktree it is checked out in, "" when
+	// it has none; Agent marks an Agent worktree.
+	Worktree string
+	Agent    bool
+}
+
+// NoSession is a Ticket's Branch with no Session (GLOSSARY.md, ADR-0017):
+// its branch has commits that are not merged, no open PR uses it, and no
+// live Session runs in its Worktree or on the Ticket.
+type NoSession struct {
+	Feature string
+	Ticket  string
+	Ref     string // how the skill's prompt names the Ticket
+	Branch  string
+	Head    string
+	// Agent: the branch is checked out in an Agent worktree, where fh never
+	// starts a Session, so Autopilot never resumes it.
+	Agent bool
 }
 
 // Sessions is what Autopilot reads of fh's Sessions.
@@ -78,6 +106,10 @@ type Deps struct {
 	// a new one in its Worktree, and returns the Session. It takes what
 	// Conflict takes, though fh's needs only the Project and the PR.
 	FixConflict func(project, feature, ticket string, pr int) (session string, err error)
+	// Branch reads a local branch of project: its head and the Worktree it
+	// is checked out in. ok is false when it can't be read. Nil means
+	// Autopilot resumes no branch.
+	Branch func(project, branch string) (st BranchState, ok bool)
 	// Paused, if set, reports whether Autopilot must start no turn right
 	// now: fh is updating and restarts in a moment, which would cut the
 	// turn. Turn ends are still classified and recorded; the next look
@@ -102,6 +134,10 @@ type Step struct {
 	// Round is the Rework round a review or rework turn belongs to: 0 for
 	// a Ticket's first review, then 1 to MaxReworkRounds (#113).
 	Round int `json:"round,omitempty"`
+	// Resume is the head commit of the Branch with no Session a resume
+	// started from (ADR-0017); empty for every other step. Each head is a
+	// step of its own, so Autopilot resumes once per head commit.
+	Resume string `json:"resume,omitempty"`
 }
 
 // ConflictState is how one of Autopilot's own PRs stands to main, read
@@ -226,6 +262,10 @@ const (
 	// ReasonConflicts: Autopilot's own PR still conflicts with main after
 	// MaxConflictFixes rebase turns (ADR-0016).
 	ReasonConflicts = "conflicts"
+	// ReasonNoSession: a resume of a Branch with no Session ended with the
+	// branch's head where it started, so Autopilot doesn't resume it again
+	// until the head moves (ADR-0017, #563).
+	ReasonNoSession = "no-session"
 )
 
 // SkillRework is the step of a Rework round: not a skill the Agent has,
@@ -483,6 +523,17 @@ func (r *Runner) stepFeature(p Project, f tracker.Feature, sessions []session.Su
 		}
 		return false
 	}
+	// A Branch with no Session is resumed before any Startable Ticket
+	// starts: Autopilot finishes started work before it starts new work
+	// (ADR-0017). Everything else keeps its order.
+	looked := false
+	resume := func() bool {
+		if looked {
+			return false
+		}
+		looked = true
+		return r.resume(p, f, sessions)
+	}
 	for _, t := range f.Tickets {
 		if t.Next == nil {
 			continue
@@ -490,7 +541,7 @@ func (r *Runner) stepFeature(p Project, f tracker.Feature, sessions []session.Su
 		step := Step{Project: p.Path, Feature: f.ID, Ticket: t.Number, Skill: t.Next.Skill}
 		switch {
 		case t.Startable:
-			if r.start(p, step, t.Ref, t.Branch) {
+			if resume() || r.start(p, step, t.Ref, t.Branch) {
 				return true
 			}
 		case t.Stage == tracker.StageReview:
@@ -499,7 +550,80 @@ func (r *Runner) stepFeature(p Project, f tracker.Feature, sessions []session.Su
 			}
 		}
 	}
+	return resume()
+}
+
+// resume starts the resume of f's first Branch with no Session, unless it
+// is in an Agent worktree, and reports whether it did. A branch resumed at
+// its head already is not resumed again: that resume made no progress, so
+// the Ticket waits at a Stop point until a new commit moves the head.
+func (r *Runner) resume(p Project, f tracker.Feature, sessions []session.Summary) bool {
+	for _, b := range r.NoSessions(p.Path, f, sessions) {
+		if b.Agent {
+			continue
+		}
+		step := Step{Project: p.Path, Feature: f.ID, Ticket: b.Ticket, Skill: resumeSkill(), Resume: b.Head}
+		if r.took(step) {
+			r.recordUnlessRepeated(Event{Step: step, Kind: KindStop, Reason: ReasonNoSession})
+			continue
+		}
+		id, err := r.d.Start(Start{Project: p.Path, Agent: p.Agent, Skill: step.Skill, Ref: b.Ref, Branch: b.Branch,
+			Link: tracker.Link{Feature: f.ID, Ticket: b.Ticket}, Resume: true})
+		if err != nil {
+			// The next look tries again.
+			r.d.Log.Error("autopilot resume failed", "project", p.Path, "feature", f.ID, "ticket", b.Ticket, "branch", b.Branch, "err", err)
+			r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Error: err.Error()})
+			continue
+		}
+		r.record(step, id)
+		return true
+	}
 	return false
+}
+
+// resumeSkill is the skill a resume runs: the one that implements a
+// Ticket at Implementing.
+func resumeSkill() string {
+	if s := tracker.TicketStep(tracker.StageImplementing); s != nil {
+		return s.Skill
+	}
+	return ""
+}
+
+// NoSessions are the Branches with no Session of Feature f, in its Ticket
+// order: an open Ticket at Implementing with a branch that is ahead and
+// not merged (tracker.Ticket.AheadBranch, by worktree.IsMerged), so no
+// open PR uses it, and no live Session in the branch's Worktree or linked
+// to the Ticket. Step resumes them and the Autopilot status names them
+// from this one check, so the two can't disagree. It reads git, not the
+// network.
+func (r *Runner) NoSessions(project string, f tracker.Feature, sessions []session.Summary) []NoSession {
+	if r.d.Branch == nil || f.Closed {
+		return nil
+	}
+	var out []NoSession
+	for _, t := range f.Tickets {
+		if t.Closed || t.Stage != tracker.StageImplementing || t.AheadBranch == "" {
+			continue
+		}
+		if slices.ContainsFunc(sessions, func(s session.Summary) bool {
+			return s.Project == project && s.State != session.Exited && s.Link != nil && s.Link.Feature == f.ID &&
+				(s.Link.AllTickets || s.Link.Ticket == t.Number)
+		}) {
+			continue // someone works on the Ticket
+		}
+		st, ok := r.d.Branch(project, t.AheadBranch)
+		if !ok {
+			continue
+		}
+		if st.Worktree != "" && slices.ContainsFunc(sessions, func(s session.Summary) bool {
+			return s.Worktree == st.Worktree && s.State != session.Exited
+		}) {
+			continue
+		}
+		out = append(out, NoSession{Feature: f.ID, Ticket: t.Number, Ref: t.Ref, Branch: t.AheadBranch, Head: st.Head, Agent: st.Agent})
+	}
+	return out
 }
 
 // start starts step in a new Session unless Autopilot took it already.
