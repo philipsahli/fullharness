@@ -12,7 +12,8 @@ import (
 
 // ReadLocal reads a local markdown board's Features from .scratch/<feature>/spec.md and
 // .scratch/<feature>/issues/<NN>-<slug>.md, as Matt's skills write them.
-// aheadBranches are the Project's branches with commits ahead of its base,
+// aheadBranches are the Project's branches with commits ahead of its base
+// that aren't merged (worktree.BranchesAhead),
 // prs its PRs in every state (when it has a GitHub remote and gh). Stages
 // are left to Derive.
 //
