@@ -36,6 +36,7 @@ const (
 	Screenshot   Reason = autopilot.ReasonScreenshot // Screenshot review
 	Exited       Reason = autopilot.ReasonExited     // the Session exited before its turn ended
 	Rework       Reason = autopilot.ReasonRework     // Stuck after rework (#113)
+	Conflicts    Reason = autopilot.ReasonConflicts  // a PR still conflicts with main after Autopilot's rebase turns
 	Asking       Reason = Reason(classify.Asking)
 	Stuck        Reason = Reason(classify.Stuck)
 	Unsure       Reason = Reason(classify.Unsure)
@@ -213,12 +214,12 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 
 // WaitsAtReview reports whether a Stop point with reason r waits while
 // its Ticket is open at Review, whatever Autopilot does on the Feature's
-// other Tickets meanwhile: Screenshot review, merge and Stuck after
-// rework. Every other Stop point but Approve spec waits only until
+// other Tickets meanwhile: Screenshot review, merge, Stuck after rework
+// and a PR that still conflicts with main. Every other Stop point but Approve spec waits only until
 // something happens after it, since Autopilot holds the Project there
 // (ADR-0009).
 func (r Reason) WaitsAtReview() bool {
-	return r == Screenshot || r == Merge || r == Rework
+	return r == Screenshot || r == Merge || r == Rework || r == Conflicts
 }
 
 // stopHolds reports whether the recorded Stop point e still waits: the

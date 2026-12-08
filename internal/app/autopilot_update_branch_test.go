@@ -215,9 +215,8 @@ func TestAutopilotUpdatesNoPRThatIsNotOnlyBehind(t *testing.T) {
 		"failed check": with(func(p map[string]any) {
 			p["statusCheckRollup"] = []map[string]any{namedCheck("ubuntu", "COMPLETED", "FAILURE")}
 		}),
-		"conflicts with main": with(func(p map[string]any) { p["mergeStateStatus"] = "DIRTY" }),
-		"up to date":          mergeablePR(),
-		"Draft":               with(func(p map[string]any) { p["isDraft"] = true }),
+		"up to date": mergeablePR(),
+		"Draft":      with(func(p map[string]any) { p["isDraft"] = true }),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

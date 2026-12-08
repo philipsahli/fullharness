@@ -163,7 +163,11 @@ function ConflictPR({
           </span>
           <span className="crumb">{item.ticketTitle}</span>
         </div>
-        <div className="why">PR #{n} can&apos;t merge: it conflicts with main.</div>
+        <div className="why">
+          PR #{n} can&apos;t merge: it conflicts with main.
+          {item.tried &&
+            " Autopilot asked its Agent twice to rebase. Both turns ended with the PR still conflicting, so it stops here."}
+        </div>
         <div className="prstrip">
           <span className="goes2">
             {item.starts ? (
