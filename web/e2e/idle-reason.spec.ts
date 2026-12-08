@@ -1,0 +1,137 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { Fh } from "./fh";
+import { fakeGhPath, type GhIssue, type GhPR } from "./gh";
+import { open } from "./reads";
+import { tempRepo, withOrigin } from "./repo";
+
+// Idle says why (#560, ADR 0017): an idle Feature in Now says why in its
+// badge's tooltip and on its Roadmap card, and its Feature page lists every
+// reason that applies. The merge reason and the close-the-Spec reason open
+// their Inbox items. Autopilot is on, but nothing here is Startable, so it
+// starts no Agent; the fake agent stands in should it try.
+
+// A test that sets FH_SCREENSHOTS to a folder also saves the changed
+// screens there, for the PR's Screenshot review (AGENTS.md, UI changes).
+async function shot(page: Page, name: string) {
+  const dir = process.env.FH_SCREENSHOTS;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: path.join(dir, `${name}.png`), animations: "disabled" });
+}
+
+// Spec #10, Login, in Now. Ticket #11 has PR #5, opened by hand, with its
+// checks passed; Ticket #12 waits for #11.
+const loginInNow: GhIssue[] = [
+  {
+    number: 10,
+    title: "Login",
+    labels: ["ready-for-agent", "roadmap:now"],
+    subIssues: [11, 12],
+  },
+  { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+  {
+    number: 12,
+    title: "Error messages",
+    labels: ["ready-for-agent"],
+    parent: 10,
+    blockedBy: { 11: "OPEN" },
+  },
+];
+
+const greenPR: GhPR = {
+  number: 5,
+  title: "Login form",
+  headRefName: "11-login-form",
+  state: "OPEN",
+  url: "https://github.com/someone/shop/pull/5",
+  headRefOid: "c0ffee5",
+  statusCheckRollup: [{ name: "ubuntu", status: "COMPLETED", conclusion: "SUCCESS" }],
+};
+
+// start opens fh with the fake gh, adds shop with a GitHub origin and turns
+// Autopilot on.
+async function start(page: Page, issues: GhIssue[], prs: GhPR[]): Promise<Fh> {
+  const PATH = fakeGhPath(issues, { prs });
+  const fh = await Fh.start({ env: { PATH }, agentScript: {} });
+  await open(page, fh, withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git"));
+  const autopilot = page
+    .getByRole("region", { name: "Projects" })
+    .getByRole("checkbox", { name: "Autopilot" });
+  await autopilot.click();
+  await expect(autopilot).toBeChecked();
+  return fh;
+}
+
+function loginCard(page: Page) {
+  return page
+    .getByRole("region", { name: "Roadmap" })
+    .getByRole("region", { name: "Now", exact: true })
+    .getByRole("listitem")
+    .filter({ hasText: "Login" });
+}
+
+test("an idle Feature says why: the first reason on the badge and the Roadmap card, every reason on the Feature page", async ({
+  page,
+}) => {
+  const fh = await start(page, loginInNow, [greenPR]);
+  try {
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+    const card = loginCard(page);
+    const badge = card.getByRole("img", { name: /^Autopilot status/ });
+    await expect(badge).toHaveAccessibleName("Autopilot status: Idle");
+    await expect(badge).toHaveAccessibleDescription("PR #5 waits for your merge");
+    await badge.hover();
+    await expect(card.getByRole("tooltip")).toBeVisible();
+    await expect(card.getByRole("tooltip")).toHaveText("PR #5 waits for your merge");
+    await expect(card.getByRole("button", { name: "PR #5 waits for your merge" })).toBeVisible();
+    await shot(page, "roadmap-idle-reason");
+
+    await card.getByRole("button", { name: "Open" }).click();
+    const feature = page.getByRole("region", { name: "Feature Login" });
+    await expect(
+      feature.getByRole("list", { name: "Why Autopilot is idle" }).getByRole("listitem"),
+    ).toHaveText([/PR #5 waits for your merge/, /Ticket #12 blocked by #11/]);
+    await shot(page, "feature-idle-reasons");
+
+    // The merge reason opens its Merge PR #5 item in the Inbox.
+    await feature
+      .getByRole("button", { name: "PR #5 waits for your merge: open in Inbox" })
+      .click();
+    await expect(page.getByRole("tab", { name: /^Inbox/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.getByRole("group", { name: "Merge PR #5: Login form" })).toBeFocused();
+
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+    await loginCard(page).getByRole("button", { name: "PR #5 waits for your merge" }).click();
+    await expect(page.getByRole("group", { name: "Merge PR #5: Login form" })).toBeFocused();
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("with every Ticket closed and the Spec open, the Roadmap card says close the Spec and opens its Inbox item", async ({
+  page,
+}) => {
+  const closed: GhIssue[] = [
+    { number: 10, title: "Login", labels: ["ready-for-agent", "roadmap:now"], subIssues: [11] },
+    { number: 11, title: "Login form", state: "CLOSED", labels: ["ready-for-agent"], parent: 10 },
+  ];
+  const fh = await start(page, closed, [
+    { number: 5, headRefName: "11-login-form", state: "MERGED" },
+  ]);
+  try {
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+    const card = loginCard(page);
+    await expect(card.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleDescription(
+      "All Tickets closed: close the Spec",
+    );
+    await card.getByRole("button", { name: "All Tickets closed: close the Spec" }).click();
+    await expect(page.getByRole("group", { name: "Close Spec #10: Login" })).toBeFocused();
+  } finally {
+    await fh.dispose();
+  }
+});

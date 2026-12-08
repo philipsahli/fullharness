@@ -179,7 +179,14 @@ export type AutopilotReason =
   | "stuck-after-rework"
   | "autopilot-off"
   | "not-in-now"
-  | "updating" // idle: fh is updating, so Autopilot starts no turn
+  // The idle reasons, in the order fh picks the first (GLOSSARY.md,
+  // Autopilot status; #560): updating, merge-waits, blocked, then
+  // nothing-to-start or all-tickets-closed.
+  | "updating" // fh is updating, so Autopilot starts no turn
+  | "merge-waits" // PR #N waits for your merge
+  | "blocked" // Ticket #N blocked by #M
+  | "nothing-to-start"
+  | "all-tickets-closed" // nothing to start, and the Spec waits for its close
   // waiting: the turn's Session waits on a permission request (#561)
   | "permission"
   // Close Spec #N is a Stop point (GLOSSARY.md), but one only the Inbox
@@ -203,6 +210,19 @@ export type AutopilotStatus = {
   // outsideNow marks a running turn of a Feature that left Roadmap Now
   // (#204): "Session running outside Now" until the turn ends.
   outsideNow?: boolean;
+  // why is an idle Feature's idle reason, the one the badge's tooltip and
+  // the Roadmap card show; reasons are every idle reason that applies, in
+  // order, for the Feature page. why is reasons[0].
+  why?: IdleWhy;
+  reasons?: IdleWhy[];
+};
+
+// IdleWhy matches status.Why: one idle reason with the numbers it names.
+export type IdleWhy = {
+  reason: AutopilotReason;
+  ticket?: string; // the Ticket whose PR waits, or that is blocked
+  blocker?: string; // blocked: the open Ticket it waits for
+  pr?: number; // merge-waits: the PR
 };
 
 // PRItem matches internal/app prItem: an Inbox item fh works out for a

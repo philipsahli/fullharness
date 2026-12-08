@@ -621,6 +621,12 @@ svg.spawn { width: 250px; max-width: 100%; height: auto; flex: none; overflow: v
 .ap-reasons li[data-ap="idle"] > i::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--c); }
 .ap-reasons li .btn { margin-left: auto; }
 .ap-reasons li:first-child { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent), 0 6px 18px -12px var(--g); }
+/* Idle says why (#560, ADR 0017): the idle reason in the badge's tooltip, and as a line under the badge on the Roadmap card */
+.ap > .ap-tip { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; width: max-content; max-width: 260px; overflow: visible; white-space: normal; padding: 5px 9px; border-radius: 7px; background: var(--fg); color: var(--bg); font-size: 11.5px; font-weight: 500; line-height: 1.4; box-shadow: 0 6px 18px -8px rgba(0,0,0,.45); opacity: 0; pointer-events: none; transform: translateY(-2px); transition: opacity .12s, transform .12s; }
+.ap:hover > .ap-tip { opacity: 1; transform: none; }
+.ap-why { font-size: 11.5px; color: var(--muted); }
+button.ap-why { border: 0; padding: 0; background: none; font: inherit; font-size: 11.5px; color: var(--ap-idle); cursor: pointer; text-align: left; }
+button.ap-why:hover, button.ap-why:focus-visible { text-decoration: underline; }
 @keyframes kid-glow { 50% { filter: drop-shadow(0 0 5px var(--working)); opacity: .7; } }
 @keyframes kid-land { 0%, 25% { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 18px -4px var(--accent); } 100% { background: transparent; box-shadow: none; } }
 @keyframes pip-breathe { 50% { box-shadow: inset 0 0 0 1.5px var(--ap-waiting), 0 0 8px var(--ap-waiting-glow); } }
@@ -1949,7 +1955,7 @@ const AP = {
   // A permission request is a Stop point while the turn runs (#561): Session s3 asks to edit list.go.
   "f-wt":    { st: "waiting", stop: "Permission", perm: "Edit internal/worktree/list.go", sid: "s3", skill: "/implement", t: 14, on: "#14", note: "OpenCode asks to edit internal/worktree/list.go. The turn still runs and holds the Project; answer it in the Inbox." },
   "f-clean": { st: "failed", skill: "/mattpocock-skills:code-review", t: 19, on: "PR #20", note: "Copilot CLI exited before its first turn: session/new not supported." },
-  "f-io1":   { st: "idle", note: "Nothing to start: every Ticket is closed. Closing Spec #87 is yours." },
+  "f-io1":   { st: "idle", note: "Every Ticket is closed. Closing Spec #87 is yours.", idle: [{ t: "All Tickets closed: close the Spec", inbox: true }] },
   "f-io4":   { st: "waiting", stop: "Approve spec", on: "Spec #96", note: "Autopilot wrote Spec #96. Approve or Reject it in the Inbox." },
   "f-io5":   { st: "waiting", stop: "Stuck after rework", t: 97, on: "PR #98", note: "The review of #97 still found problems after 2 Rework rounds. Take it over in its Session." },
   "f-rel":   { st: "done", note: "Spec #1 is closed and the retro turn ended done." },
@@ -1967,7 +1973,7 @@ function apStatus(pid, f) {
   if (a && a.st === "running" && !inNow(f.id)) return { ...a, outside: true };
   if (!inNow(f.id)) return { st: "off", why: "group" };
   if (!AP_ON[pid]) return { st: "off", why: "project" };
-  return a || { st: "idle" };
+  return a || { st: "idle", idle: [{ t: "Nothing to start" }] };
 }
 const apPrev = {};
 // True when this badge's status differs from the one drawn last time, so the new one animates in.
@@ -1983,17 +1989,26 @@ function apBadge(ap, o = {}) {
   const ch = o.key && apChanged(o.key, ap);
   const glyph = AP_GLYPH[ap.st] || "";
   const plain = apText(ap, o.fid).replace(/<[^>]+>/g, "");
-  return `<span class="ap${o.lg ? " lg" : ""}${ap.st === "off" && ap.why === "project" ? " in-now" : ""}${ch ? " changed" : ""}" data-ap="${ap.st}" role="img" aria-label="Autopilot status: ${plain}">
-    <i class="ap-mark" aria-hidden="true">${glyph}</i>${o.lg ? `<span class="ap-k">Autopilot</span>` : ""}<span>${apText(ap, o.fid)}</span></span>`;
+  return `<span class="ap${o.lg ? " lg" : ""}${ap.st === "off" && ap.why === "project" ? " in-now" : ""}${ch ? " changed" : ""}" data-ap="${ap.st}" role="img" aria-label="Autopilot status: ${plain}"${apTip(ap) ? ` aria-description="${esc(ap.idle[0].t)}"` : ""}>
+    <i class="ap-mark" aria-hidden="true">${glyph}</i>${o.lg ? `<span class="ap-k">Autopilot</span>` : ""}<span>${apText(ap, o.fid)}</span>${apTip(ap)}</span>`;
 }
 let apTick = 0;
 const apLive = (fid, ap) => ap.st === "running" && ap.tools ? `<span class="ap-live" data-ap="running"><span class="ap-eq" aria-hidden="true"><span></span><span></span><span></span></span><span class="ap-tool" data-aptool="${fid}">${esc(ap.tools[apTick % ap.tools.length])}</span></span>` : "";
+/* Idle says why (#560, ADR 0017). fh works out every idle reason that applies, in order: fh is updating, PR #N waits for your merge,
+   Ticket #N blocked by #M, then Nothing to start (or All Tickets closed: close the Spec). The badge's tooltip and the Roadmap card
+   show the first; the Feature page lists them all. Merge and close-the-Spec open their Inbox item. */
+const apTip = ap => ap.st === "idle" && ap.idle ? `<span class="ap-tip" role="tooltip">${esc(ap.idle[0].t)}</span>` : "";
+const apWhy = ap => {
+  if (ap.st !== "idle" || !ap.idle) return "";
+  const x = ap.idle[0];
+  return x.inbox ? `<button class="ap-why" data-tabgo="inbox">${esc(x.t)}</button>` : `<span class="ap-why">${esc(x.t)}</span>`;
+};
 // A badge waiting on a permission request links to its Inbox item (#561). Not on the Board's card: that is a button.
 const apLink = (ap, badge) => ap.perm && ap.sid ? `<a class="ap-link" href="#inbox" data-apperm="${ap.sid}" title="Answer in the Inbox">${badge}</a>` : badge;
 function apCardBlock(pid, f, ap, link = false) {
   if (ap.st === "off" && ap.why === "group") return ""; // the Roadmap group already says why; keep the card quiet
   const badge = apBadge(ap, { key: f.id + ":badge", fid: f.id });
-  return `${link ? apLink(ap, badge) : badge}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}`;
+  return `${link ? apLink(ap, badge) : badge}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}${apWhy(ap)}`;
 }
 // A Feature in Now whose Project has Autopilot off: a link to the switch, outside the card's button.
 const apOffLink = (pid, f, ap) => ap.st === "off" && ap.why === "project" ? `<button class="ap-offlink" data-apgo="${pid}">Autopilot off for ${proj(pid).name} · <u>Turn on</u></button>` : "";
@@ -2113,7 +2128,7 @@ function apPanel(pid, f) {
     <h3><span>Autopilot</span>${sw}</h3>
     <div class="ap-head">${apLink(ap, apBadge(ap, { lg: true, key: f.id + ":lg", fid: f.id }))}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}
       ${ap.st === "off" && ap.why === "project" ? `<span class="ap-offcta"><button class="btn primary small" data-apswitch="${pid}">Turn on Autopilot for ${p.name}</button></span>` : ""}
-      ${note ? `<span class="ap-note">${esc(note)}</span>` : ""}</div>${apReasons(ap)}
+      ${note ? `<span class="ap-note">${esc(note)}</span>` : ""}</div>${apReasons(ap.idle ? { reasons: ap.idle.map(x => ({ st: "idle", t: esc(x.t), act: x.inbox ? `<button class="btn small" data-tabgo="inbox">Open in Inbox</button>` : "" })), label: "Why Autopilot is idle" } : ap)}
     <div class="flow-wrap">${flowGraph(pid, f, ap)}</div>${FLOW_LEGEND}</section>`;
 }
 // The live pulse: the current tool call changes as the turn goes on; fh pushes each one over the WebSocket.
@@ -2522,7 +2537,7 @@ function closeParent(o = {}) {
   render(); setTimeout(() => sessions.forEach(x => delete x.landed), 1600);
 }
 /* The Feature page lists every reason Autopilot gives (ADR 0017); a Child Session request is a Stop point (ADR 0019). */
-const apReasons = ap => ap.reasons ? `<ul class="ap-reasons" aria-label="Why Autopilot waits">${ap.reasons.map(x => `<li data-ap="${x.st}"><i aria-hidden="true">${AP_GLYPH[x.st] || ""}</i><span>${x.t}</span>${x.act || ""}</li>`).join("")}</ul>` : "";
+const apReasons = ap => ap.reasons ? `<ul class="ap-reasons" aria-label="${ap.label || "Why Autopilot waits"}">${ap.reasons.map(x => `<li data-ap="${x.st}"><i aria-hidden="true">${AP_GLYPH[x.st] || ""}</i><span>${x.t}</span>${x.act || ""}</li>`).join("")}</ul>` : "";
 function kidApSetup() {
   proj("fh").worktrees.push({ path: "11-session-load", branch: "11-session-load" });
   sessions.push({ id: "s16", title: "#11 Reopen a Session via session/load", project: "fh", wt: "11-session-load", agent: "claude", state: "working", fid: "f-acp", ticket: 11,
@@ -2547,6 +2562,17 @@ document.addEventListener("click", e => {
   const id = d.creqok || d.creqdeny;
   keepAnswered($(`.ibox[data-creq="${id}"]`), d.creqok ? "Approved" : "Denied");
   creqAnswer(id, !!d.creqok); render();
+});
+// Show state: an idle Feature in Now with two idle reasons (#560): the badge's tooltip and the Roadmap card show the first, the Feature page both.
+$("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Idle says why (#560)">${[
+  ["idle-road", "Roadmap: idle, PR #31 waits for your merge"], ["idle-feat", "Feature page: idle with two reasons"],
+].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`);
+const AP_WT = AP["f-wt"];
+$("#demo").addEventListener("change", e => {
+  const v = e.target.value;
+  AP["f-wt"] = v.startsWith("idle-") ? { st: "idle", idle: [{ t: "PR #31 waits for your merge", inbox: true }, { t: "Ticket #15 blocked by #16" }] } : AP_WT;
+  if (v === "idle-road") { ui.view = "roadmap"; render(); }
+  if (v === "idle-feat") openFeature("f-wt");
 });
 // Show state: each Child Session state, reached the same way a click would. The options sit in their own group.
 $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Child Sessions (#339)">${[

@@ -92,6 +92,16 @@ func want(kind status.Kind, mod ...func(*status.Status)) status.Status {
 	return s
 }
 
+// idle is login's idle Autopilot status with these idle reasons, in
+// order; the first is the one the badge shows.
+func idle(reasons ...status.Why) status.Status {
+	return want(status.Idle, func(s *status.Status) {
+		s.Reason, s.Why, s.Reasons = reasons[0].Reason, reasons[0], reasons
+	})
+}
+
+var nothingToStart = status.Why{Reason: status.NothingToStart}
+
 func check(t *testing.T, got, want status.Status) {
 	t.Helper()
 	if !reflect.DeepEqual(got, want) {
@@ -113,7 +123,7 @@ func TestOffWhenTheFeatureIsNotInNow(t *testing.T) {
 
 func TestIdleInNowWithNothingDoneYet(t *testing.T) {
 	got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{feature("login")}})
-	check(t, got, want(status.Idle))
+	check(t, got, idle(nothingToStart))
 }
 
 func TestRunningWhileTheSkillsSessionWorks(t *testing.T) {
@@ -189,7 +199,7 @@ func TestIdleOnceTheTurnEndedDone(t *testing.T) {
 		History:  []autopilot.Event{s, classified(s, classify.Done, t1)},
 		Sessions: []session.Summary{sess("s1", session.Idle)},
 	})
-	check(t, got, want(status.Idle))
+	check(t, got, idle(nothingToStart))
 }
 
 func TestWaitingWhenTheTurnEndedAsking(t *testing.T) {
@@ -211,7 +221,7 @@ func TestAVerdictStopEndsWhenItsSessionIsClosed(t *testing.T) {
 		Features: []tracker.Feature{feature("login")},
 		History:  []autopilot.Event{s, classified(s, classify.Stuck, t1), stop(s, "stuck", t1)},
 	})
-	check(t, got, want(status.Idle))
+	check(t, got, idle(nothingToStart))
 }
 
 // An unapproved Spec in Now is the Approve spec Stop point, whether or not
@@ -231,7 +241,7 @@ func TestARecordedSpecApprovalEndsOnceTheSpecIsApproved(t *testing.T) {
 		Features: []tracker.Feature{feature("login", atSpec(true))},
 		History:  []autopilot.Event{st},
 	})
-	check(t, got, want(status.Idle))
+	check(t, got, idle(nothingToStart))
 }
 
 func TestWaitingAtMergeUntilTheTicketLeavesReview(t *testing.T) {
@@ -309,7 +319,7 @@ func TestIdleOnceTheExitedSessionIsClosed(t *testing.T) {
 		Features: []tracker.Feature{feature("login")},
 		History:  []autopilot.Event{s, stop(s, autopilot.ReasonExited, t1)},
 	})
-	check(t, got, want(status.Idle))
+	check(t, got, idle(nothingToStart))
 }
 
 func TestFailedWhenASkillDidNotStart(t *testing.T) {
@@ -486,5 +496,140 @@ func TestStampKeepsTheTimeWhenOnlyTheToolCallChanges(t *testing.T) {
 	got := status.Stamp(prev, []status.Status{running}, t2)
 	if !got[0].Since.Equal(t1) || got[0].Tool != "Edit web/src/Board.tsx" {
 		t.Errorf("got %+v, want the new tool call since %v", got[0], t1)
+	}
+}
+
+// Idle says why (#560, ADR-0017): an idle Feature carries one idle
+// reason, the first that applies, and every reason that applies, in the
+// order of GLOSSARY.md, Autopilot status.
+
+var (
+	updating    = status.Why{Reason: status.Updating}
+	mergeWaits  = status.Why{Reason: status.MergeWaits, Ticket: "11", PR: 5}
+	blockedBy11 = status.Why{Reason: status.Blocked, Ticket: "12", Blocker: "11"}
+	allClosed   = status.Why{Reason: status.AllTicketsClosed}
+)
+
+// prOpenedByHand puts Ticket 11 at Review with an Open PR #5 whose checks
+// passed. No Autopilot turn ran on it, so no Stop point holds it: the
+// user opened it by hand.
+func prOpenedByHand(f *tracker.Feature) {
+	f.Tickets[0].Stage = tracker.StageReview
+	f.Tickets[0].PRs = []tracker.PRRecord{{Number: 5, State: tracker.PROpen, Checks: tracker.ChecksPassed}}
+}
+
+// ticket12BlockedBy11 adds Ticket 12, not started, which waits for the
+// open Ticket 11.
+func ticket12BlockedBy11(f *tracker.Feature) {
+	f.Tickets = append(f.Tickets, tracker.Ticket{Number: "12", Stage: tracker.StageTickets, Label: tracker.ReadyLabel,
+		Blockers: []tracker.Blocker{{Number: "11", Known: true, Open: true}}})
+}
+
+func allTicketsClosed(f *tracker.Feature) {
+	f.Tickets[0].Closed, f.Tickets[0].Stage = true, tracker.StageShipped
+}
+
+func TestIdleSaysAPROpenedByHandWaitsForYourMerge(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{feature("login", prOpenedByHand)}})
+	check(t, got, idle(mergeWaits))
+}
+
+// A PR whose checks still run, or that is a Draft, is not the user's to
+// merge yet.
+func TestAPRThatIsNotReadyDoesNotWaitForYourMerge(t *testing.T) {
+	for name, mod := range map[string]func(*tracker.PRRecord){
+		"checks running": func(p *tracker.PRRecord) { p.Checks = tracker.ChecksRunning },
+		"draft":          func(p *tracker.PRRecord) { p.State = tracker.PRDraft },
+		"conflicts":      func(p *tracker.PRRecord) { p.Merge = tracker.MergeDirty },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := feature("login", prOpenedByHand)
+			mod(&f.Tickets[0].PRs[0])
+			check(t, statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{f}}), idle(nothingToStart))
+		})
+	}
+}
+
+func TestIdleSaysATicketIsBlockedByAnOpenBlocker(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{feature("login", ticket12BlockedBy11)}})
+	check(t, got, idle(blockedBy11))
+}
+
+func TestAClosedBlockerBlocksNothing(t *testing.T) {
+	f := feature("login", ticket12BlockedBy11)
+	f.Tickets[1].Blockers[0].Open = false
+	check(t, statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{f}}), idle(nothingToStart))
+}
+
+func TestIdleSaysAllTicketsClosedWhileTheSpecIsOpen(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{feature("login", allTicketsClosed)}})
+	check(t, got, idle(allClosed))
+}
+
+func TestIdleSaysNothingToStartWhenNoOtherReasonApplies(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{feature("login")}})
+	check(t, got, idle(nothingToStart))
+}
+
+// One sub-test per pair pins the order: updating > merge waits > blocked
+// > nothing to start.
+func TestTheIdleReasonIsTheFirstThatApplies(t *testing.T) {
+	reasons := []struct {
+		why status.Why
+		set func(*status.Input)
+	}{
+		{updating, func(in *status.Input) { in.Updating = true }},
+		{mergeWaits, func(in *status.Input) { prOpenedByHand(&in.Features[0]) }},
+		{blockedBy11, func(in *status.Input) { ticket12BlockedBy11(&in.Features[0]) }},
+		{nothingToStart, func(*status.Input) {}},
+	}
+	for i, first := range reasons {
+		for _, later := range reasons[i+1:] {
+			t.Run(string(first.why.Reason)+" before "+string(later.why.Reason), func(t *testing.T) {
+				in := status.Input{On: true, Features: []tracker.Feature{feature("login")}}
+				later.set(&in)
+				first.set(&in)
+				got := statusOf(t, "login", in)
+				if got.Kind != status.Idle || got.Reason != first.why.Reason || got.Why != first.why {
+					t.Errorf("got %+v, want idle with reason %+v", got, first.why)
+				}
+			})
+		}
+	}
+}
+
+func TestTheReasonsListEveryIdleReasonThatAppliesInOrder(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true, Updating: true,
+		Features: []tracker.Feature{feature("login", prOpenedByHand, ticket12BlockedBy11)}})
+	check(t, got, idle(updating, mergeWaits, blockedBy11))
+	if len(got.Reasons) == 0 || got.Reasons[0] != got.Why {
+		t.Errorf("first of the reasons %+v, want the idle reason %+v", got.Reasons, got.Why)
+	}
+}
+
+// A Feature that waits at a Stop point is not idle: it has no idle
+// reasons, even when one would apply.
+func TestAWaitingFeatureHasNoIdleReasons(t *testing.T) {
+	got := statusOf(t, "login", status.Input{On: true,
+		Features: []tracker.Feature{feature("login", atSpec(false))}})
+	if got.Kind != status.Waiting || got.Why != (status.Why{}) || got.Reasons != nil {
+		t.Errorf("got %+v, want waiting with no idle reasons", got)
+	}
+}
+
+func TestStampKeepsTheTimeWhileTheIdleReasonsStayTheSame(t *testing.T) {
+	prev := status.Stamp(nil, []status.Status{idle(mergeWaits, blockedBy11)}, t1)
+	// A new read gives new slices with the same reasons.
+	got := status.Stamp(prev, []status.Status{idle(mergeWaits, blockedBy11)}, t2)
+	if !got[0].Since.Equal(t1) {
+		t.Errorf("since %v, want it kept at %v", got[0].Since, t1)
+	}
+}
+
+func TestStampSetsANewTimeWhenTheIdleReasonsChange(t *testing.T) {
+	prev := status.Stamp(nil, []status.Status{idle(mergeWaits, blockedBy11)}, t1)
+	got := status.Stamp(prev, []status.Status{idle(mergeWaits)}, t2)
+	if !got[0].Since.Equal(t2) {
+		t.Errorf("since %v, want %v", got[0].Since, t2)
 	}
 }
