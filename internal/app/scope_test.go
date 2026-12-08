@@ -86,7 +86,7 @@ func fakeClassifier(t *testing.T, dir string) (command, calls string) {
 }
 
 // fakeClassifierWith is fakeClassifier with arm as the Scope check's case
-// arm.
+// arm; the widening still answers as widenArm says.
 func fakeClassifierWith(t *testing.T, dir, arm string) (command string) {
 	t.Helper()
 	command = filepath.Join(dir, "fake-classifier")

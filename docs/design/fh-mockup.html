@@ -3721,6 +3721,15 @@ document.addEventListener("click", e => {
   if (d.allowAlways) return answer(d.allowAlways, true, true);
   if (d.deny) return answer(d.deny, false);
   if (d.diff) { ui.open[d.diff] = !ui.open[d.diff]; return render(); }
+  if (d.refusedhere) {
+    const s = sess(d.refusedhere), r = s.refused;
+    s.msgs.push({ r: "user", t: r.text }); s.refused = null; s.state = "working"; s.turnDone = false;
+    // #575: the widened line arrives a moment later; the message did not wait for it. A Ticket's Session gets it as an addition.
+    const line = r.widened || `${purposeOf(s)} and ${r.text.charAt(0).toLowerCase()}${r.text.slice(1)}`;
+    setTimeout(() => { if (s.fid) s.addition = r.widened || r.text; else s.purpose = line; render(); }, 1200);
+    return render();
+  }
+  if (d.addition) { ui.additionEdit = d.addition; render(); const inp = $("#addition-input"); inp.focus(); return inp.select(); }
   if (d.refusednew) {
     const s = sess(d.refusednew), text = s.refused.text, id = "r" + Date.now();
     const start = (note) => {
@@ -3739,15 +3748,6 @@ document.addEventListener("click", e => {
     render();
     return setTimeout(() => { s.msgs.push({ r: "agent", t: note }); start(note); }, 2400);
   }
-  if (d.refusedhere) {
-    const s = sess(d.refusedhere), r = s.refused;
-    s.msgs.push({ r: "user", t: r.text }); s.refused = null; s.state = "working"; s.turnDone = false;
-    // #575: the widened line arrives a moment later; the message did not wait for it. A Ticket's Session gets it as an addition.
-    const line = r.widened || `${purposeOf(s)} and ${r.text.charAt(0).toLowerCase()}${r.text.slice(1)}`;
-    setTimeout(() => { if (s.fid) s.addition = r.widened || r.text; else s.purpose = line; render(); }, 1200);
-    return render();
-  }
-  if (d.addition) { ui.additionEdit = d.addition; render(); const inp = $("#addition-input"); inp.focus(); return inp.select(); }
   if (d.refuseddismiss) { const s = sess(d.refuseddismiss), back = s.refused.text; s.refused = null; render(); const inp = $("#composer-input"); inp.value = inp.value.trim() ? `${inp.value} ${back}` : back; return inp.focus(); }
   if (d.attach) { ui.attach = d.attach; return render(); }
   if (d.attachcancel) { ui.attach = ""; return render(); }
