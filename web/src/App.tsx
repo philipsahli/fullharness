@@ -316,6 +316,7 @@ export function App() {
           {view === "inbox" && snapshot && (
             <Inbox
               inbox={snapshot.inbox}
+              marked={route.view === "inbox" ? route.item : undefined}
               autopilot={snapshot.autopilot}
               prItems={snapshot.prItems}
               projects={snapshot.projects}

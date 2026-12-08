@@ -1999,6 +1999,19 @@ button.rhead[aria-current="true"] {
   content: "↗";
   font-weight: 700;
 }
+/* a badge waiting on a permission request links to its Inbox item (#561) */
+.ap-link {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: 999px;
+  text-decoration: none;
+}
+.ap-link:hover .ap {
+  box-shadow:
+    inset 0 0 0 1.5px var(--c),
+    0 2px 12px -4px var(--g);
+}
 .fcard-wrap:has(.ap-offlink) .fcard {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;

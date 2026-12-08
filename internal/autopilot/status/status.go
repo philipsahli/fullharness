@@ -42,6 +42,9 @@ const (
 	AutopilotOff Reason = "autopilot-off" // off: the Project has Autopilot off
 	NotInNow     Reason = "not-in-now"    // off: the Feature is not in Roadmap Now
 	Updating     Reason = "updating"      // idle: fh is updating, so Autopilot starts no turn
+	// Permission: the turn's Session waits on a permission request; the
+	// turn still runs (#561).
+	Permission Reason = "permission"
 )
 
 // Status is one Feature's Autopilot status. Fields that don't apply to its
@@ -58,8 +61,12 @@ type Status struct {
 	Session string `json:"session,omitempty"`
 	Error   string `json:"error,omitempty"` // why the skill didn't start
 	// Tool is the tool call a running turn's Session is on (the live
-	// pulse, #205); empty for every other Kind.
+	// pulse, #205), or the one a permission wait asks to run; empty for
+	// every other Autopilot status.
 	Tool string `json:"tool,omitempty"`
+	// Request is the Inbox item of a permission wait: the open request
+	// the badge links to.
+	Request string `json:"request,omitempty"`
 	// OutsideNow marks a running turn of a Feature that left Roadmap Now:
 	// the UI says "Session running outside Now" until the turn ends
 	// (ADR-0013).
@@ -79,6 +86,9 @@ type Input struct {
 	// Projects are skipped.
 	History  []autopilot.Event
 	Sessions []session.Summary
+	// Inbox is the open Inbox items, oldest first: a permission wait names
+	// its Session's oldest request.
+	Inbox []session.InboxItem
 	// Updating: fh is updating and restarts in a moment, so Autopilot
 	// starts no turn; an idle Feature says so.
 	Updating bool
@@ -118,7 +128,7 @@ func Of(in Input) []Status {
 		if listed[id] {
 			continue
 		}
-		if st := of(in, id, nil, last[id], true, sessions); st.Kind == Running {
+		if st := of(in, id, nil, last[id], true, sessions); st.Kind == Running || st.Reason == Permission {
 			out = append(out, st)
 		}
 	}
@@ -143,6 +153,14 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 		st = fromEvent(Running, "")
 		st.Tool = s.Tool
 		st.OutsideNow = f != nil && f.Roadmap != tracker.RoadmapNow
+		if s.Waiting == session.WaitingPermission {
+			// A Stop point while the turn runs (GLOSSARY.md): it waits
+			// for the user, named by the request the Inbox lists first.
+			st.Kind, st.Reason, st.Tool = Waiting, Permission, ""
+			if r := oldestRequest(in.Inbox, s.ID); r != nil {
+				st.Tool, st.Request = r.Title, r.ID
+			}
+		}
 		return st
 	}
 	if f == nil {
@@ -217,6 +235,17 @@ func stopHolds(f *tracker.Feature, e autopilot.Event, open bool) bool {
 	default:
 		return open
 	}
+}
+
+// oldestRequest is Session id's first open permission request in inbox,
+// which lists the oldest first; nil when it has none yet.
+func oldestRequest(inbox []session.InboxItem, id string) *session.Request {
+	for _, it := range inbox {
+		if it.Type == session.InboxPermission && it.Request != nil && it.Session == id {
+			return it.Request
+		}
+	}
+	return nil
 }
 
 func retroSkill() string {
