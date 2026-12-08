@@ -122,8 +122,16 @@ func TestAutopilotAsksItsSessionTwiceToFixAConflictThenStops(t *testing.T) {
 	}
 
 	// The Feature waits at the Stop point, and the item shows the button.
+	// fh works out the statuses before the items, in the same pass: an
+	// item shown before the second try can still lack tried when the
+	// status already waits. So poll the item, not read it once.
 	f.waitStatus(c, "waiting", "conflicts")
-	it := f.waitConflictItems(c, 5)[5]
+	var it map[string]any
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
+		if it = f.waitConflictItems(c, 5)[5]; it["tried"] == true {
+			break
+		}
+	}
 	if it["tried"] != true || it["autopilot"] != true || it["session"] != o.session {
 		t.Errorf("item %v, want Autopilot's PR after its tries, with its Session", it)
 	}
