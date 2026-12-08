@@ -55,6 +55,9 @@ type prItem struct {
 	// new Session with the Agent of this name, because no Session runs in
 	// the Worktree on the PR's branch. Empty: the turn goes to Session.
 	Starts string `json:"starts,omitempty"`
+	// Tried, on a Conflicts with main item: Autopilot sent its rebase
+	// turns, the PR still conflicts, and Autopilot stops here.
+	Tried bool `json:"tried,omitempty"`
 
 	// A Close Spec #N item names its Spec: Ref as the Feature has it, and
 	// URL to open it in its tracker, if it has one.
@@ -138,7 +141,8 @@ func (s *prItems) dropCloseSpec(project, feature string) (left []prItem, changed
 // for each Spec fh would close now (whyNotClosable), after the Feature's
 // Merge items. Conflicts with main: one for each Open, non-Draft Ticket PR
 // that conflicts with main, whatever its checks say, in place of its Merge
-// item. While the Agent works on Ask the Agent to fix, the PR has no item
+// item. Autopilot's own PR gets it only once Autopilot's rebase turns
+// left it conflicting (autopilotAsksFirst). While the Agent works on Ask the Agent to fix, the PR has no item
 // and is in fixing instead; so is a conflicting PR of no Ticket then.
 //
 // It reads the board the Autopilot statuses read just before (boards.kept)
@@ -174,9 +178,12 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 					}
 					seen[rec.Number] = true
 					if reason, _ := holdFix(pr); reason == "" {
-						if m.fixing(p.Path, pr, sessions) {
+						switch {
+						case m.fixing(p.Path, pr, sessions):
 							fixing = append(fixing, prFix{Project: p.Path, Number: pr.Number})
-						} else {
+						case m.autopilotAsksFirst(p, f, t, pr, sessions):
+							// The item comes at Autopilot's Stop point.
+						default:
 							out = append(out, m.conflictItem(p, f, t, pr, sessions))
 						}
 						continue
@@ -230,6 +237,7 @@ func (m merger) conflictItem(p project.Project, f tracker.Feature, t tracker.Tic
 	it := prItem{Kind: itemConflict, Project: p.Path, Feature: f.ID, FeatureTitle: f.Title,
 		Ticket: t.Number, TicketTitle: t.Title, PR: pr.Record(), Branch: pr.HeadRefName}
 	it.Session, it.Autopilot = m.sessionOf(p.Path, f.ID, t.Number, pr.HeadRefName, sessions)
+	_, it.Tried = m.pilot.ConflictStop(p.Path, f.ID, t.Number)
 	if live, _, _ := branchSessions(p, pr.HeadRefName, sessions); live == "" {
 		it.Starts = projectAgent(p)
 		if a, ok := m.sessions.start.Agent(it.Starts); ok {

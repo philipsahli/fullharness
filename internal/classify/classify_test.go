@@ -362,3 +362,25 @@ echo "{\"is_error\":false,\"result\":\"$answer\",\"usage\":{}}"
 		t.Errorf("answer %q: a configured claude got ANTHROPIC_API_KEY", a.Text)
 	}
 }
+
+func TestACommandThatAnsweredIsNotFailedByAChildHoldingItsOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake command is a shell script")
+	}
+	dir := t.TempDir()
+	script := filepath.Join(dir, "answers")
+	// A child that keeps stdout and stderr open after the command answered
+	// and exited, as an MCP server started by claude might (#266).
+	body := "#!/bin/sh\ncat >/dev/null\nsleep 4 &\n" +
+		`echo '{"is_error":false,"result":"done","usage":{}}'` + "\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a, err := classify.NewCommand("answers", []string{script}).Classify(context.Background(), "All done.")
+	if err != nil {
+		t.Fatalf("a command that exited cleanly failed: %v", err)
+	}
+	if a.Text != "done" {
+		t.Errorf("answer %q, want done", a.Text)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/philipsahli/fullharness/internal/gitcache"
+	"github.com/philipsahli/fullharness/internal/proc"
 )
 
 // ghTimeout bounds one gh call, so a hung gh can't hold a board forever.
@@ -181,14 +182,11 @@ func gh(ctx context.Context, repo string, args ...string) ([]byte, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", args...)
 	cmd.Dir = repo
-	// A child gh started keeps its output open after gh is killed; don't
-	// wait for it.
-	cmd.WaitDelay = time.Second
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	// proc.Run doesn't wait for a child gh started that keeps its output
+	// open, whether gh exited or was killed at the timeout.
+	out, stderr, err := proc.Run(cmd, "")
 	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+		if msg := strings.TrimSpace(string(stderr)); msg != "" {
 			return nil, &GhError{Command: args[0], Stderr: msg}
 		}
 		return nil, fmt.Errorf("gh %s: %w", args[0], err)

@@ -421,6 +421,19 @@ func (m merger) updateBranch(ctx context.Context, p project.Project, pr tracker.
 	return nil
 }
 
+// ownPR reports whether pr, as fh has it, is Autopilot's PR of feature's
+// Ticket ticket: a PR on the Ticket's own branch, where Autopilot starts
+// the Ticket's Sessions, unless the Session there now is one the user
+// started (sessionOf). A PR someone opened for the Ticket from another
+// branch is theirs.
+func (m merger) ownPR(repo, feature, ticket string, pr tracker.PR, sessions []session.Summary) bool {
+	if _, t, ok, _ := m.ticketOf(repo, pr.Number); !ok || t.Number != ticket || t.Branch != pr.HeadRefName {
+		return false
+	}
+	_, auto := m.sessionOf(repo, feature, ticket, pr.HeadRefName, sessions)
+	return auto
+}
+
 // updateOwn is Autopilot's Update branch (autopilot.Deps.UpdateBranch) on
 // PR n of feature's Ticket ticket in repo. It updates only a PR that is
 // Autopilot's and that, read again from gh, is still only behind main:
@@ -443,10 +456,7 @@ func (m merger) updateOwn(ctx context.Context, sessions []session.Summary, repo,
 	if !ok {
 		return false, nil
 	}
-	if _, t, ok, _ := m.ticketOf(p.Path, n); !ok || t.Number != ticket || t.Branch != pr.HeadRefName {
-		return false, nil
-	}
-	if _, auto := m.sessionOf(p.Path, feature, ticket, pr.HeadRefName, sessions); !auto {
+	if !m.ownPR(p.Path, feature, ticket, pr, sessions) {
 		return false, nil
 	}
 	prs, err := tracker.FetchPRs(ctx, p.Path)
