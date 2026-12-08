@@ -1,5 +1,6 @@
 # ADR 0007: golangci-lint's default linters (errcheck, govet, ineffassign,
-# staticcheck, unused), forbidigo for time.Sleep in tests, plus a gofmt check. The version is pinned in
+# staticcheck, unused), forbidigo for time.Sleep in tests and for
+# exec.Cmd.WaitDelay, plus a gofmt check. The version is pinned in
 # tools/go.mod; run it through `make lint`.
 version: "2"
 linters:
@@ -15,10 +16,18 @@ linters:
           msg: >-
             a test waits for an event, not for a time (CODING_STANDARDS.md):
             wait on a channel, a state change or a file a fake writes
+        # A command whose output fh reads runs through internal/proc: with
+        # WaitDelay, a clean exit reads as failed when the output copy is
+        # slow (#266).
+        - pattern: \.WaitDelay$
+          msg: >-
+            run the command through proc.Run (internal/proc): WaitDelay
+            reports a clean exit as failed on a busy machine (#266)
   exclusions:
     rules:
       # Only tests: production code may sleep (backoff, poll intervals).
       - path-except: _test\.go$
+        text: time\.Sleep
         linters:
           - forbidigo
 formatters:

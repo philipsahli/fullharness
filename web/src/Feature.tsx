@@ -14,7 +14,14 @@ import {
 } from "./Board";
 import { stateNames } from "./Chips";
 import { byListOrder, type AutopilotStatus, type Project, type SessionSummary } from "./events";
-import { AutopilotBadge, AutopilotLive, goToSwitch, OutsideNow, showsBadge } from "./Autopilot";
+import {
+  AutopilotLink,
+  AutopilotLive,
+  goToSwitch,
+  IdleReasons,
+  OutsideNow,
+  showsBadge,
+} from "./Autopilot";
 import { FeatureFlow } from "./Flow";
 import { PRPart, useFixing } from "./PR";
 import { MergeButton } from "./Merge";
@@ -339,7 +346,7 @@ function FeatureDetail({
       </ol>
       {ap && (
         <p className="fp-ap">
-          <AutopilotBadge status={ap} />
+          <AutopilotLink status={ap} />
           <AutopilotLive status={ap} />
           {ap.outsideNow && <OutsideNow />}
           {ap.reason === "autopilot-off" && (
@@ -349,6 +356,7 @@ function FeatureDetail({
           )}
         </p>
       )}
+      {ap && <IdleReasons status={ap} />}
       {own.length > 0 && (
         <p className="fp-sessions">
           Sessions:{" "}

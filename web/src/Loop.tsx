@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { command, get } from "./api";
-import { AutopilotBadge, AutopilotLive, OutsideNow, showsBadge } from "./Autopilot";
+import { AutopilotLink, AutopilotLive, OutsideNow, showsBadge } from "./Autopilot";
 import type { AutopilotStatus, Project } from "./events";
 import { FlowLegend, FlowSvg, useFlowGraph } from "./Flow";
 import { LinkOrText } from "./LinkOrText";
@@ -184,7 +184,7 @@ function FeatureLoop({
         </span>
         {showsBadge(status) && (
           <>
-            <AutopilotBadge status={status} />
+            <AutopilotLink status={status} />
             <AutopilotLive status={status} />
             {status.outsideNow && <OutsideNow />}
           </>

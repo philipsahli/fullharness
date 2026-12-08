@@ -117,6 +117,27 @@ func TestTheRoadmapListsTheOpenFeaturesOfEveryProjectInTheirGroups(t *testing.T)
 	}
 }
 
+// #432: a label typed by hand on GitHub as roadmap:Now is the group Now.
+// GitHub itself treats label names without regard to case.
+func TestARoadmapLabelInAnyCaseNamesItsGroup(t *testing.T) {
+	t.Parallel()
+	gh := githubRepo(t)
+	fakeGh(t, []ghIssue{
+		{Number: 50, Title: "Payments", State: "OPEN", Labels: []string{"spec", "roadmap:Now"}},
+		{Number: 60, Title: "Search", State: "OPEN", Labels: []string{"spec", "Roadmap:NEXT"}},
+	}, nil, true)
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	f.addProject(c, gh)
+
+	r := f.roadmap(c)
+
+	want := map[string]string{"shop/50": "now", "shop/60": "next"}
+	if got := r.groups(); asJSON(got) != asJSON(want) {
+		t.Errorf("groups = %s\nwant %s", asJSON(got), asJSON(want))
+	}
+}
+
 func TestARoadmapWithNoProjectsIsEmptyLists(t *testing.T) {
 	t.Parallel()
 	f := startFh(t, t.TempDir())

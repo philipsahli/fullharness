@@ -1,7 +1,6 @@
 package app_test
 
 import (
-	"net/http"
 	"testing"
 	"time"
 
@@ -114,37 +113,32 @@ func waitTool(t *testing.T, tab *websocket.Conn, id, tool string) {
 
 // The live pulse (#205): a running Autopilot status carries the tool call
 // its Session is on, the next tool call replaces it, and it is gone once
-// the turn ends. After each tool call the Agent asks a permission and
-// waits, so the test, not a sleep, says when the turn moves on: fh may
-// merge status updates that come close together (#153).
+// the turn ends. After each tool call the Agent holds on a gate file, so
+// the test, not a sleep, says when the turn moves on: fh may merge status
+// updates that come close together (#153). Not a permission request: that
+// makes the Autopilot status waiting (#561).
 func TestARunningAutopilotStatusFollowsTheToolCalls(t *testing.T) {
 	t.Parallel()
-	ask := func(id string) map[string]any {
-		return map[string]any{"permission": map[string]any{"id": id, "title": "go test ./...", "kind": "execute", "command": "go test ./..."}}
-	}
+	gate1, open1 := turnGate(t)
+	gate2, open2 := turnGate(t)
 	f := startAutopilotFh(t, script{"default": []any{
 		map[string]any{"tool": map[string]any{"id": "t1", "title": "Read internal/acp/client.go", "kind": "read", "status": "in_progress"}},
-		ask("p1"),
+		map[string]any{"waitFile": gate1},
 		map[string]any{"tool": map[string]any{"id": "t2", "title": "Edit web/src/Board.tsx", "kind": "edit", "status": "in_progress"}},
-		ask("p2"),
+		map[string]any{"waitFile": gate2},
 		map[string]any{"say": "Which labels?"},
 	}}, "asking")
 	c := f.authorisedClient()
 	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
 	scratch(t, repo, "search/spec.md", "# Search\n\n**Roadmap:** now\n\n**Status:** ready-for-agent\n")
 	f.addProject(c, repo)
-	tab := f.connectTab(c)   // follows the Autopilot status
-	inbox := f.connectTab(c) // follows the permission requests
+	tab := f.connectTab(c) // follows the Autopilot status
 
 	f.setAutopilot(c, repo, true)
-	for i, tool := range []string{"Read internal/acp/client.go", "Edit web/src/Board.tsx"} {
-		waitTool(t, tab, "search", tool)
-		req := waitInbox(t, inbox, 1)[0]
-		if status, body := f.answer(c, req["id"].(string), "allow"); status != http.StatusNoContent {
-			t.Fatalf("answer %d: status %d (%v), want 204", i+1, status, body)
-		}
-		waitInbox(t, inbox, 0)
-	}
+	waitTool(t, tab, "search", "Read internal/acp/client.go")
+	open1()
+	waitTool(t, tab, "search", "Edit web/src/Board.tsx")
+	open2()
 
 	if after := waitStatus(t, tab, "search", "waiting"); after["tool"] != nil {
 		t.Errorf("status after the turn %v, want no tool call", after)

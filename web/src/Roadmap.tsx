@@ -1,6 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { command } from "./api";
-import { AutopilotBadge, AutopilotLive, OutsideNow, goToSwitch, showsBadge } from "./Autopilot";
+import {
+  AutopilotLink,
+  AutopilotLive,
+  IdleWhyLine,
+  OutsideNow,
+  goToSwitch,
+  showsBadge,
+} from "./Autopilot";
 import type { AutopilotStatus } from "./events";
 import { LinkOrText } from "./LinkOrText";
 import { failedNote, lastRead, type LastReads } from "./lastRead";
@@ -331,14 +338,16 @@ export function Roadmap({
 // RoadmapBadge is a card's Autopilot status, drawn as on the Feature card:
 // the badge, the live tool call of a running turn (#205), and "Session
 // running outside Now" for a running turn whose Feature left Now (#217,
-// ADR-0013), until that turn ends.
+// ADR-0013), until that turn ends. An idle card says why under the badge
+// (#560).
 function RoadmapBadge({ status }: { status: AutopilotStatus | undefined }) {
   if (!status) return null;
   return (
     <div className="rap">
-      <AutopilotBadge status={status} />
+      <AutopilotLink status={status} />
       <AutopilotLive status={status} />
       {status.outsideNow && <OutsideNow />}
+      <IdleWhyLine status={status} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Acts, useAnswered, type Answering } from "./Answered";
-import { AutopilotBadge } from "./Autopilot";
+import { AutopilotBadge, closeSpecItemId, mergeItemId } from "./Autopilot";
 import type {
   CloseSpecItem,
   ConflictItem,
@@ -163,7 +163,11 @@ function ConflictPR({
           </span>
           <span className="crumb">{item.ticketTitle}</span>
         </div>
-        <div className="why">PR #{n} can&apos;t merge: it conflicts with main.</div>
+        <div className="why">
+          PR #{n} can&apos;t merge: it conflicts with main.
+          {item.tried &&
+            " Autopilot asked its Agent twice to rebase. Both turns ended with the PR still conflicting, so it stops here."}
+        </div>
         <div className="prstrip">
           <span className="goes2">
             {item.starts ? (
@@ -264,6 +268,9 @@ function MergePR({
       className={`ibox stop${state === "run" || state === "upd" ? " is-run" : ""}${flip ? " flip" : ""}`}
       data-kind="merge"
       data-ap="waiting"
+      // The idle reason "PR #N waits for your merge" opens this item (#560).
+      id={mergeItemId(item.project, n)}
+      tabIndex={-1}
       role="group"
       aria-label={`Merge PR #${n}: ${item.ticketTitle}`}
     >
@@ -434,6 +441,9 @@ function CloseSpec({
       className="ibox stop"
       data-kind="closespec"
       data-ap="waiting"
+      // The idle reason "All Tickets closed: close the Spec" opens it (#560).
+      id={closeSpecItemId(item.project, item.feature)}
+      tabIndex={-1}
       role="group"
       aria-label={`Close ${name}: ${item.featureTitle}`}
     >

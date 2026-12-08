@@ -1059,13 +1059,21 @@ export function PermissionCard({
   request,
   showSession,
   inbox,
+  marked,
 }: {
   request: PermissionRequest;
   showSession?: () => void;
   inbox?: Answering;
+  // marked: the Address named this card (/inbox?item=R), from an Autopilot
+  // badge waiting on it (#561); it scrolls into view and flashes once.
+  marked?: boolean;
 }) {
   const [error, setError] = useState("");
   const [busy, run] = useBusy();
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (marked) card.current?.scrollIntoView({ block: "nearest" });
+  }, [marked]);
   const answer = async (choice: "allow" | "deny" | "always") => {
     const send = () => command(`/api/inbox/${request.id}/answer`, { choice });
     const label = settledLabels[choiceStatus[choice]];
@@ -1089,7 +1097,9 @@ export function PermissionCard({
   const settled = request.status !== "pending" ? settledLabels[request.status] : "";
   return (
     <div
-      className={`permcard ${inbox?.label ? "answered" : request.status}`}
+      ref={card}
+      className={`permcard ${inbox?.label ? "answered" : request.status}${marked ? " sw-flash" : ""}`}
+      data-request={request.id}
       role="group"
       aria-label={`Permission: ${request.title}`}
     >
@@ -1160,6 +1170,7 @@ const choiceStatus = { allow: "allowed", deny: "denied", always: "always" } as c
 // a line under Just now, at the bottom (#426).
 export function Inbox(props: {
   inbox: InboxItem[];
+  marked?: string; // the Inbox item the Address names (/inbox?item=R)
   autopilot: AutopilotStatus[];
   prItems: PRItem[];
   projects: Project[];
@@ -1184,7 +1195,7 @@ export function Inbox(props: {
           onOpen={props.onOpen}
           onOpenFeature={props.onOpenFeature}
         />
-        <Requests inbox={props.inbox} onOpen={props.onOpen} />
+        <Requests inbox={props.inbox} marked={props.marked} onOpen={props.onOpen} />
         <JustNow statuses={props.autopilot} />
       </InboxVisit>
     </section>
@@ -1193,7 +1204,15 @@ export function Inbox(props: {
 
 // Requests draws the open Inbox items of the Sessions, each by its type.
 // Each type brings its own card and its own answer route.
-function Requests({ inbox, onOpen }: { inbox: InboxItem[]; onOpen: (session: string) => void }) {
+function Requests({
+  inbox,
+  marked,
+  onOpen,
+}: {
+  inbox: InboxItem[];
+  marked?: string;
+  onOpen: (session: string) => void;
+}) {
   const { shown, answering } = useAnswered(inbox, (item) => item.id);
   return (
     <>
@@ -1206,6 +1225,7 @@ function Requests({ inbox, onOpen }: { inbox: InboxItem[]; onOpen: (session: str
                 request={item}
                 showSession={() => onOpen(item.session)}
                 inbox={answering(key)}
+                marked={item.id === marked}
               />
             );
           default:
