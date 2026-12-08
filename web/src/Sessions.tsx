@@ -21,6 +21,7 @@ import { navigate, projectKey } from "./navigation";
 import { useConfirm } from "./Confirm";
 import { PRItems } from "./PRItems";
 import { StopPoints, awaitingUser } from "./StopPoints";
+import { Acts, InboxVisit, JustNow, useAnswered, type Answering } from "./Answered";
 import type {
   AutopilotStatus,
   Command,
@@ -1051,23 +1052,54 @@ const settledLabels: Record<PermissionRequest["status"], string> = {
 };
 
 // PermissionCard is one permission request, in its Session and in the
-// Inbox. Answering in either place answers the same request.
+// Inbox. Answering in either place answers the same request. In the Inbox,
+// inbox keeps the answered card in place (#426): fh's request then reads
+// pending until the Inbox drops it, so the label comes from the answer.
 export function PermissionCard({
   request,
   showSession,
+  inbox,
+  marked,
 }: {
   request: PermissionRequest;
   showSession?: () => void;
+  inbox?: Answering;
+  // marked: the Address named this card (/inbox?item=R), from an Autopilot
+  // badge waiting on it (#561); it scrolls into view and flashes once.
+  marked?: boolean;
 }) {
   const [error, setError] = useState("");
+  const [busy, run] = useBusy();
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (marked) card.current?.scrollIntoView({ block: "nearest" });
+  }, [marked]);
   const answer = async (choice: "allow" | "deny" | "always") => {
-    const r = await command(`/api/inbox/${request.id}/answer`, { choice });
-    setError(r.ok ? "" : r.error);
+    const send = () => command(`/api/inbox/${request.id}/answer`, { choice });
+    const label = settledLabels[choiceStatus[choice]];
+    const r = await run(choice, () =>
+      inbox
+        ? inbox.send(
+            label,
+            {
+              mark: choice === "deny" ? "✕" : "✓",
+              text: `${label}: ${request.title}`,
+              what: `${request.sessionTitle} · ${basename(request.project)}`,
+            },
+            send,
+          )
+        : send(),
+    );
+    if (r) setError(r.ok ? "" : r.error);
   };
-  const pending = request.status === "pending";
+  // fh's answer, in the Session. In the Inbox, fh lists open requests only:
+  // an answered one is kept by inbox and labelled from there.
+  const settled = request.status !== "pending" ? settledLabels[request.status] : "";
   return (
     <div
-      className={`permcard ${request.status}`}
+      ref={card}
+      className={`permcard ${inbox?.label ? "answered" : request.status}${marked ? " sw-flash" : ""}`}
+      data-request={request.id}
       role="group"
       aria-label={`Permission: ${request.title}`}
     >
@@ -1088,22 +1120,38 @@ export function PermissionCard({
       {request.diffs && request.diffs.length > 0 && (
         <Diffs files={request.diffs} session={request.session} item={request.id} />
       )}
-      {pending ? (
-        <div className="row">
-          <button type="button" className="btn primary" onClick={() => void answer("allow")}>
-            Allow
-          </button>
-          <button className="btn" type="button" onClick={() => void answer("deny")}>
-            Deny
-          </button>
-          {request.always && (
-            <button type="button" className="btn" onClick={() => void answer("always")}>
-              Always allow
-            </button>
-          )}
-        </div>
+      {settled ? (
+        <p className="settled">{settled}</p>
       ) : (
-        <p className="settled">{settledLabels[request.status]}</p>
+        <Acts className="row" label={inbox?.label}>
+          <BusyButton
+            className="btn primary"
+            busy={busy === "allow"}
+            during="Allowing…"
+            disabled={busy !== ""}
+            onClick={() => void answer("allow")}
+          >
+            Allow
+          </BusyButton>
+          <BusyButton
+            busy={busy === "deny"}
+            during="Denying…"
+            disabled={busy !== ""}
+            onClick={() => void answer("deny")}
+          >
+            Deny
+          </BusyButton>
+          {request.always && (
+            <BusyButton
+              busy={busy === "always"}
+              during="Allowing…"
+              disabled={busy !== ""}
+              onClick={() => void answer("always")}
+            >
+              Always allow
+            </BusyButton>
+          )}
+        </Acts>
       )}
       {error && (
         <p className="error" role="alert">
@@ -1114,10 +1162,15 @@ export function PermissionCard({
   );
 }
 
+const choiceStatus = { allow: "allowed", deny: "denied", always: "always" } as const;
+
 // Inbox lists Autopilot's Stop points, then the PRs that wait for a merge,
-// then every open Inbox item across Sessions, oldest first.
+// then every open Inbox item across Sessions, oldest first. An item the
+// user answered stays in place until the user leaves the Inbox; then it is
+// a line under Just now, at the bottom (#426).
 export function Inbox(props: {
   inbox: InboxItem[];
+  marked?: string; // the Inbox item the Address names (/inbox?item=R)
   autopilot: AutopilotStatus[];
   prItems: PRItem[];
   projects: Project[];
@@ -1130,33 +1183,57 @@ export function Inbox(props: {
   return (
     <section className="panel inbox" aria-label="Inbox">
       <h2>Inbox</h2>
-      <StopPoints statuses={props.autopilot} sessions={props.sessions} onOpen={props.onOpen} />
-      <PRItems
-        items={props.prItems}
-        projects={props.projects}
-        sessions={props.sessions}
-        onOpen={props.onOpen}
-        onOpenFeature={props.onOpenFeature}
-      />
-      {props.inbox.length === 0 && stops === 0 && props.prItems.length === 0 && (
-        <p className="empty">Nothing is waiting for your answer.</p>
-      )}
-      {props.inbox.map((item) => (
-        <InboxEntry key={item.id} item={item} onOpen={props.onOpen} />
-      ))}
+      <InboxVisit>
+        {props.inbox.length === 0 && stops === 0 && props.prItems.length === 0 && (
+          <p className="empty">Nothing is waiting for your answer.</p>
+        )}
+        <StopPoints statuses={props.autopilot} sessions={props.sessions} onOpen={props.onOpen} />
+        <PRItems
+          items={props.prItems}
+          projects={props.projects}
+          sessions={props.sessions}
+          onOpen={props.onOpen}
+          onOpenFeature={props.onOpenFeature}
+        />
+        <Requests inbox={props.inbox} marked={props.marked} onOpen={props.onOpen} />
+        <JustNow statuses={props.autopilot} />
+      </InboxVisit>
     </section>
   );
 }
 
-// InboxEntry draws one Inbox item by its type. Each type brings its own card
-// and its own answer route.
-function InboxEntry({ item, onOpen }: { item: InboxItem; onOpen: (session: string) => void }) {
-  switch (item.type) {
-    case "permission":
-      return <PermissionCard request={item} showSession={() => onOpen(item.session)} />;
-    default:
-      return null;
-  }
+// Requests draws the open Inbox items of the Sessions, each by its type.
+// Each type brings its own card and its own answer route.
+function Requests({
+  inbox,
+  marked,
+  onOpen,
+}: {
+  inbox: InboxItem[];
+  marked?: string;
+  onOpen: (session: string) => void;
+}) {
+  const { shown, answering } = useAnswered(inbox, (item) => item.id);
+  return (
+    <>
+      {shown.map(({ key, item }) => {
+        switch (item.type) {
+          case "permission":
+            return (
+              <PermissionCard
+                key={key}
+                request={item}
+                showSession={() => onOpen(item.session)}
+                inbox={answering(key)}
+                marked={item.id === marked}
+              />
+            );
+          default:
+            return null;
+        }
+      })}
+    </>
+  );
 }
 
 function basename(path: string): string {

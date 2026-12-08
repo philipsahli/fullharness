@@ -1999,6 +1999,19 @@ button.rhead[aria-current="true"] {
   content: "↗";
   font-weight: 700;
 }
+/* a badge waiting on a permission request links to its Inbox item (#561) */
+.ap-link {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: 999px;
+  text-decoration: none;
+}
+.ap-link:hover .ap {
+  box-shadow:
+    inset 0 0 0 1.5px var(--c),
+    0 2px 12px -4px var(--g);
+}
 .fcard-wrap:has(.ap-offlink) .fcard {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
@@ -2519,6 +2532,97 @@ button.rhead[aria-current="true"] {
   justify-items: start;
   gap: 4px;
   min-width: 0;
+}
+/* Idle says why (#560, ADR 0017): the idle reason in the badge's tooltip,
+   and as a line under the badge on the Roadmap card. */
+.ap > .ap-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: 260px;
+  overflow: visible;
+  white-space: normal;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-2px);
+  transition:
+    opacity 0.12s,
+    transform 0.12s;
+}
+.ap:hover > .ap-tip {
+  opacity: 1;
+  transform: none;
+}
+.ap-why {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+button.ap-why {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--ap-idle);
+  cursor: pointer;
+  text-align: left;
+}
+button.ap-why:hover,
+button.ap-why:focus-visible {
+  text-decoration: underline;
+}
+/* Feature page: every reason Autopilot gives */
+.ap-reasons {
+  list-style: none;
+  margin: 4px 0 2px;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+  position: relative;
+}
+.ap-reasons li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  font-size: 12.5px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--t) 60%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 25%, transparent);
+}
+.ap-reasons li > i {
+  font-style: normal;
+  color: var(--c);
+  width: 12px;
+  text-align: center;
+  font-size: 11px;
+}
+.ap-reasons li[data-ap="idle"] > i::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--c);
+}
+.ap-reasons li .btn {
+  margin-left: auto;
+}
+.ap-reasons li:first-child {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent),
+    0 6px 18px -12px var(--g);
 }
 /* In Now with Autopilot off: the link to the switch is the card's last row,
    edge to edge, as the mockup draws it under the card. */
@@ -4182,4 +4286,23 @@ svg.ring text {
   .gg .gg-sync.draw {
     stroke-dashoffset: 0;
   }
+}
+
+/* An answered Inbox item (#426): the answer shows where the buttons were.
+   They stay in the layout, hidden, so the item keeps its height and the
+   next item does not move up under the pointer. */
+[data-answered] {
+  position: relative;
+}
+[data-answered] > :not(.resolved) {
+  visibility: hidden;
+}
+[data-answered] > .resolved {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
 }

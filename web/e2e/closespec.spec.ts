@@ -268,8 +268,8 @@ test("the Inbox has Close Spec #10 once every Ticket is closed; its button close
     expect(fakeGhCloses(PATH).trim()).toBe(
       "issue close 10 --reason completed --comment Shipped in PR #5, PR #7.",
     );
-    // The item goes while the dialog still says what happened.
-    await expect(item).toHaveCount(0);
+    // The item stays, marked, while the dialog still says what happened (#426).
+    await expect(item.locator(".resolved")).toHaveText("Closed");
     await shot(page, "inbox-close-spec-done");
     await dialog.getByRole("button", { name: "Open Feature" }).click();
 
@@ -353,7 +353,7 @@ test("closing the Spec from the Inbox starts the retro Session at once for a Fea
     expect(readFileSync(path.join(repo, ".scratch/login/spec.md"), "utf8")).toContain(
       "**Status:** closed",
     );
-    await expect(item).toHaveCount(0);
+    await expect(item.locator(".resolved")).toHaveText("Closed");
     await dialog.getByRole("button", { name: "Open Feature" }).click();
     // The retro Session runs without a click on Start Retro and without
     // waiting for Autopilot's next look, a minute later. The 30 s only
