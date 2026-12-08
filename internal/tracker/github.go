@@ -99,7 +99,8 @@ func LinkIssues(b *Board, repo gitremote.GitHub) {
 // "Part of #N" or a "## Parent" section; an issue with no Tickets is a Spec
 // only when open and labelled ready-for-agent or spec (#244), and has no
 // parent. Wayfinder issues are left out.
-// aheadBranches are the Project's branches with commits ahead of its base.
+// aheadBranches are the Project's branches with commits ahead of its base
+// that aren't merged (worktree.BranchesAhead).
 // Stages are left to Derive.
 //
 // Every other open issue with no parent and no Tickets is an Untriaged

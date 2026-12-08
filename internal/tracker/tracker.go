@@ -119,7 +119,7 @@ type Ticket struct {
 	// newest first; never nil. Only Open and Draft ones set UnmergedPR.
 	PRs []PRRecord `json:"prs"`
 	// Inputs to the Stage, filled by the adapter, and by Derive from links:
-	BranchAhead bool `json:"-"` // a branch <N>-… has commits ahead of the base
+	BranchAhead bool `json:"-"` // a branch <N>-… has commits ahead of the base and isn't merged (ADR-0017)
 	UnmergedPR  bool `json:"-"` // a linked PR is Open or Draft
 	Linked      bool `json:"-"` // a Session (live or Exited) was started from it
 }

@@ -318,18 +318,12 @@ func (r *Registry) removal(w worktree.Worktree) string {
 		return fmt.Sprintf("it has %d uncommitted %s", w.Uncommitted, plural(w.Uncommitted, "file", "files"))
 	case w.Base == "":
 		return "no main branch to check the merge against"
-	case w.Merge == worktree.NotMerged && !mergedOnGitHub(w):
+	case !w.IsMerged():
 		return "its branch isn't merged into " + w.Base
 	case r.linked(w.Path):
 		return "a Session is linked to it; close the Session first"
 	}
 	return ""
-}
-
-// mergedOnGitHub: GitHub merged w's PR at exactly w's HEAD, so base has
-// all of w's commits even before a fetch brings the merge in (#290).
-func mergedOnGitHub(w worktree.Worktree) bool {
-	return w.PR != nil && w.PR.State == tracker.PRMerged && w.PR.Head != "" && w.PR.Head == w.Head
 }
 
 func plural(n int, one, many string) string {

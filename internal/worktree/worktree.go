@@ -51,7 +51,7 @@ type Worktree struct {
 	Uncommitted int `json:"uncommitted"`
 	// Ahead and Behind count commits against Base: origin's default branch
 	// when the repo has a remote, else the local default branch. fh never
-	// fetches, so they are only as fresh as FetchedAt.
+	// fetches, so with a remote they are only as fresh as FetchedAt.
 	Ahead  int    `json:"ahead"`
 	Behind int    `json:"behind"`
 	Base   string `json:"base"` // empty when no default branch was found
@@ -143,7 +143,7 @@ func List(repo string, created func(path string) bool) ([]Worktree, error) {
 				w.Merge = inBase(w.Path, w.Branch)
 				return
 			}
-			key, merged := mergedAhead(repo, w.Path, base)
+			key, merged := mergedAhead(repo, w.Path, "HEAD", base)
 			if merged {
 				w.Merge = Merged
 			}
@@ -261,12 +261,30 @@ func inBase(dir, branch string) Merge {
 	return Merged
 }
 
-// mergedAhead reports whether base has all of HEAD's commits although HEAD
+// IsMerged is the one rule for whether a branch at head is merged
+// (ADR-0017), which the Board's ahead count (BranchesAhead), Remove
+// Worktree and so Autopilot's Startable all read: its PR pr is Merged and
+// head is the PR's head commit, or local, the check against the base, says
+// base has head's work. A commit after the PR's head commit leaves it to
+// local, so unpushed work never counts as merged.
+func IsMerged(local Merge, head string, pr *tracker.PRRecord) bool {
+	if local != NotMerged {
+		return true
+	}
+	return pr != nil && pr.State == tracker.PRMerged && pr.Head != "" && pr.Head == head
+}
+
+// IsMerged applies the one rule to w, with the PR package project gave it.
+func (w Worktree) IsMerged() bool {
+	return IsMerged(w.Merge, w.Head, w.PR)
+}
+
+// mergedAhead reports whether base has all of head's commits although head
 // is ahead of it: as rebased copies, or as one squash commit. The answer
-// is cached per HEAD and base commit pair, which can't change; key is
+// is cached per head and base commit pair, which can't change; key is
 // that pair, "" when it couldn't be read.
-func mergedAhead(repo, dir, base string) (key string, merged bool) {
-	out, err := run(dir, "rev-parse", "HEAD", base)
+func mergedAhead(repo, dir, head, base string) (key string, merged bool) {
+	out, err := run(dir, "rev-parse", head, base)
 	if err != nil {
 		return "", false
 	}
@@ -274,16 +292,22 @@ func mergedAhead(repo, dir, base string) (key string, merged bool) {
 	if v, ok := mergeCache.get(repo, key); ok {
 		return key, v
 	}
-	merged = rebaseMerged(dir, base) || squashMerged(dir, base)
+	merged = baseHasWork(dir, head, base)
 	mergeCache.put(repo, key, merged)
 	return key, merged
 }
 
-// rebaseMerged reports whether every commit on HEAD has a copy with the
+// baseHasWork reports whether base has head's work although head is ahead
+// of it: as rebased copies, or as one squash commit.
+func baseHasWork(dir, head, base string) bool {
+	return rebaseMerged(dir, head, base) || squashMerged(dir, head, base)
+}
+
+// rebaseMerged reports whether every commit on head has a copy with the
 // same patch on base, which is what GitHub's "Rebase and merge" leaves:
 // `git cherry` marks those "-" and the rest "+".
-func rebaseMerged(dir, base string) bool {
-	out, err := run(dir, "cherry", base, "HEAD")
+func rebaseMerged(dir, head, base string) bool {
+	out, err := run(dir, "cherry", base, head)
 	if err != nil || len(bytes.TrimSpace(out)) == 0 {
 		return false
 	}
@@ -295,13 +319,13 @@ func rebaseMerged(dir, base string) bool {
 	return true
 }
 
-// squashMerged reports whether a commit on base since HEAD branched off has
-// the same patch as all of HEAD's work together, which is what a squash
+// squashMerged reports whether a commit on base since head branched off has
+// the same patch as all of head's work together, which is what a squash
 // merge (GitHub's "Squash and merge") leaves behind. Patch IDs are compared
 // without writing to the repo; a squash commit that also changed other
 // files, or resolved a conflict, doesn't match.
-func squashMerged(dir, base string) bool {
-	mb, err := run(dir, "merge-base", base, "HEAD")
+func squashMerged(dir, head, base string) bool {
+	mb, err := run(dir, "merge-base", base, head)
 	if err != nil {
 		return false
 	}
@@ -309,7 +333,7 @@ func squashMerged(dir, base string) bool {
 	// The user's diff settings must not change the patch: no external
 	// diff tool, textconv filter, colour or signature lines.
 	plain := []string{"--no-ext-diff", "--no-textconv", "--no-color"}
-	diff, err := run(dir, append(append([]string{"diff"}, plain...), fork, "HEAD")...)
+	diff, err := run(dir, append(append([]string{"diff"}, plain...), fork, head)...)
 	if err != nil || len(diff) == 0 {
 		return false
 	}
@@ -565,14 +589,17 @@ func hasRef(repo, ref string) bool {
 }
 
 // BranchesAhead lists the repo's local branches that have commits the
-// Project's base doesn't, for the board's Implementing Stage. One
-// for-each-ref call counts them all (git 2.41+); older git falls back to
-// one rev-list per branch.
+// Project's base doesn't and that aren't merged by IsMerged, for the
+// board's Implementing Stage: a branch whose PR among prs is Merged at its
+// head, or whose commits base has as rebased copies or one squash commit,
+// is left out. One for-each-ref call counts them all (git 2.41+); older git
+// falls back to one rev-list per branch.
 //
 // Every board read asks; git is asked again only when a local branch or
-// the base moved. Commits never change, so the counts can't change
-// otherwise.
-func BranchesAhead(repo string) []string {
+// the base moved. Commits never change, so the counts and the check
+// against base can't change otherwise. prs can, so they are applied to
+// the cached list on each call.
+func BranchesAhead(repo string, prs []tracker.PR) []string {
 	base := defaultBase(repo)
 	if base == "" {
 		return nil
@@ -582,27 +609,55 @@ func BranchesAhead(repo string) []string {
 		baseRef = "refs/remotes/" + base
 	}
 	files := append(slices.Clone(gitcache.RefStores), "refs/heads/", baseRef)
-	return slices.Clone(gitcache.Get(repo, "branches-ahead "+base, files, func() []string { return readBranchesAhead(repo, base) }))
+	var ahead []string
+	for _, b := range gitcache.Get(repo, "branches-ahead "+base, files, func() []aheadBranch { return readBranchesAhead(repo, base) }) {
+		local := NotMerged
+		if b.merged {
+			local = Merged
+		}
+		var pr *tracker.PRRecord
+		if r, ok := tracker.BranchPR(prs, b.name); ok {
+			pr = &r
+		}
+		if !IsMerged(local, b.head, pr) {
+			ahead = append(ahead, b.name)
+		}
+	}
+	return ahead
 }
 
-func readBranchesAhead(repo, base string) []string {
-	var ahead []string
-	if out, err := run(repo, "for-each-ref", "--format=%(refname:short) %(ahead-behind:"+base+")", "refs/heads/"); err == nil {
+// aheadBranch is a local branch with commits base doesn't have: its name,
+// head commit, and whether base has its work all the same (baseHasWork).
+type aheadBranch struct {
+	name, head string
+	merged     bool
+}
+
+func readBranchesAhead(repo, base string) []aheadBranch {
+	var ahead []aheadBranch
+	add := func(name, head string) {
+		ahead = append(ahead, aheadBranch{name: name, head: head, merged: baseHasWork(repo, head, base)})
+	}
+	if out, err := run(repo, "for-each-ref", "--format=%(refname:short) %(objectname) %(ahead-behind:"+base+")", "refs/heads/"); err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			// "<branch> <ahead> <behind>"
-			if f := strings.Fields(line); len(f) == 3 && f[1] != "0" {
-				ahead = append(ahead, f[0])
+			// "<branch> <head> <ahead> <behind>"
+			if f := strings.Fields(line); len(f) == 4 && f[2] != "0" {
+				add(f[0], f[1])
 			}
 		}
 		return ahead
 	}
-	out, err := run(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/")
+	out, err := run(repo, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/")
 	if err != nil {
 		return nil
 	}
-	for _, b := range strings.Fields(string(out)) {
-		if n, err := run(repo, "rev-list", "--count", base+".."+b); err == nil && strings.TrimSpace(string(n)) != "0" {
-			ahead = append(ahead, b)
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 2 {
+			continue
+		}
+		if n, err := run(repo, "rev-list", "--count", base+".."+f[1]); err == nil && strings.TrimSpace(string(n)) != "0" {
+			add(f[0], f[1])
 		}
 	}
 	return ahead

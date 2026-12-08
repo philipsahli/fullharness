@@ -95,6 +95,8 @@ fh counts a branch as merged when the default branch has its work in any of thes
 - copies of each commit, as GitHub's **Rebase and merge** leaves them;
 - one commit with all of the branch's changes, as GitHub's **Squash and merge** leaves it.
 
+fh also counts a branch as merged when its PR is Merged on GitHub and the branch's last commit is the PR's last commit. A commit you add after that makes the branch unmerged again, until the default branch has it. The Software factory uses the same rule (see Stages below).
+
 When the button doesn't work, it's greyed out and its tooltip says why. Click it to see the reason as text.
 
 Before removing, fh asks you to confirm. The question says whether the branch is merged or has no commits of its own. When fh can't tell those two apart, because the branch has no reflog, it says that everything on the branch is already in the default branch. It also lists the ignored files at the top of the Worktree, such as `.env` or `node_modules`, because `git worktree remove` deletes them with the folder.
@@ -227,7 +229,7 @@ fh reads the Issue tracker named in the Project's `docs/agents/issue-tracker.md`
 - A folder without `spec.md` isn't a Feature. Each open issue file in its `issues/` is an Untriaged issue, under **Needs triage**. A closed one is left off the board.
 - Spec and Ticket numbers open their files in VS Code, whatever the Project's remote is. Blocker numbers stay plain text.
 
-A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
+A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A merged branch doesn't count, by the same rule as Remove Worktree: a branch whose PR is Merged at the branch's last commit, or whose work the base has, leaves its Ticket at Tickets, so it can be started again. fh doesn't fetch, so the base is as fresh as your last fetch. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
 
 ### Closing and reopening a Spec
 
