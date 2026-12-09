@@ -583,6 +583,15 @@ func HasBranch(repo, branch string) bool {
 	return localBranch(repo, branch) || hasRef(repo, "refs/remotes/origin/"+branch)
 }
 
+// BranchHead returns the commit local branch points at, read just now.
+func BranchHead(repo, branch string) (string, error) {
+	out, err := run(repo, "rev-parse", "--verify", "-q", "refs/heads/"+branch)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 func hasRef(repo, ref string) bool {
 	_, err := run(repo, "rev-parse", "--verify", "-q", ref)
 	return err == nil

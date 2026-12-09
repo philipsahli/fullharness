@@ -15,6 +15,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/server"
 	"github.com/philipsahli/fullharness/internal/starter"
 	"github.com/philipsahli/fullharness/internal/tracker"
+	"github.com/philipsahli/fullharness/internal/worktree"
 )
 
 // defaultAutopilotAgent is the Agent Autopilot starts in a Project that
@@ -59,8 +60,16 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			if strings.HasPrefix(s.Skill, "implement") {
 				prompt += screenshotNote
 			}
-			prompt = withReviewNote(prompt, s.Skill, s.Note)
 			link := s.Link
+			if s.Resume {
+				p, ok := d.projects.Get(s.Project)
+				if !ok {
+					return "", errors.New("no such Project")
+				}
+				id, _, err := d.startOnBranch(p, s.Branch, prompt+resumeNote, &link, true)
+				return id, err
+			}
+			prompt = withReviewNote(prompt, s.Skill, s.Note)
 			req := starter.Request{Project: s.Project, Agent: s.Agent, Prompt: prompt, Link: &link, Autopilot: true}
 			branch := s.Branch
 			if branch == "" {
@@ -84,6 +93,22 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			}
 			return d.sessions.Prompt(id, withReviewNote(prompt, skill, note))
 		},
+		Branch: func(path, branch string) (autopilot.BranchState, bool) {
+			head, err := worktree.BranchHead(path, branch)
+			if err != nil {
+				return autopilot.BranchState{}, false // gone since the board read
+			}
+			st := autopilot.BranchState{Head: head}
+			if p, ok := d.projects.Get(path); ok {
+				// Git checks a branch out in one Worktree at most.
+				for _, w := range p.Worktrees {
+					if w.Branch == branch && !w.Missing {
+						st.Worktree, st.Agent = w.Path, w.Agent
+					}
+				}
+			}
+			return st, true
+		},
 		Classify: c.Classify,
 		Paused:   d.updating,
 		Load:     func(r *autopilot.Record) error { return d.state.Autopilot(r) },
@@ -92,6 +117,11 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 		Log:      d.log,
 	})
 }
+
+// resumeNote ends the prompt of a resume (ADR-0017): the branch has the
+// Agent's earlier work, which a new Session doesn't know about.
+const resumeNote = "\n\nThis Ticket's branch already has commits, and no Session works on it: " +
+	"continue from the commits already on this branch."
 
 // skillPrompt is the prompt that runs skill on ref with Agent agentID, as
 // the board's buttons write it.

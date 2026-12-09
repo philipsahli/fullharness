@@ -149,11 +149,12 @@ func TestTheBoardAndRemoveWorktreeReadAMergedBranchTheSame(t *testing.T) {
 	}
 }
 
-// The one Autopilot decision this changes (ADR-0017, approved for #558): a
-// Ticket whose only branch is merged is no longer at Implementing, so
-// Autopilot starts it like any Startable ticket. A branch that isn't merged
-// still holds the Ticket at Implementing, and Autopilot leaves it.
-func TestAutopilotStartsATicketWhoseLeftoverBranchIsMergedAndLeavesOneThatIsAhead(t *testing.T) {
+// The one Autopilot decision #558 changed (ADR-0017): a Ticket whose only
+// branch is merged is no longer at Implementing, so Autopilot starts it
+// like any Startable ticket. A branch that isn't merged still holds the
+// Ticket at Implementing; it is a Branch with no Session, which Autopilot
+// resumes in a Worktree on it (#563).
+func TestAutopilotStartsATicketWhoseLeftoverBranchIsMergedAndResumesOneThatIsAhead(t *testing.T) {
 	t.Parallel()
 	for _, bc := range branchCases {
 		t.Run(bc.name, func(t *testing.T) {
@@ -173,18 +174,18 @@ func TestAutopilotStartsATicketWhoseLeftoverBranchIsMergedAndLeavesOneThatIsAhea
 				t.Fatalf("Ticket #11 at %v, startable %v; want startable %v", tk["stage"], tk["startable"], bc.merged)
 			}
 			f.setAutopilot(c, repo, true)
-			if !bc.merged {
-				f.noAutopilotSessionFor(c, 500*time.Millisecond)
-				return
-			}
 			s := f.waitAutopilotSessions(c, 1)[0]
 			if wt, _ := s["worktree"].(string); !strings.HasSuffix(wt, "11-form") {
 				t.Errorf("worktree %q, want one on the Ticket's branch", wt)
 			}
 			id, _ := s["id"].(string)
 			f.waitTurnEnded(c, id)
-			if got := userTexts(f.transcript(c, id)); len(got) != 1 || firstLine(got[0]) != "/implement #11" {
-				t.Errorf("prompt %v, want the implement skill on #11", got)
+			got := userTexts(f.transcript(c, id))
+			if len(got) != 1 || firstLine(got[0]) != "/implement #11" {
+				t.Fatalf("prompt %v, want the implement skill on #11", got)
+			}
+			if resumed := strings.Contains(got[0], continueNote); resumed == bc.merged {
+				t.Errorf("prompt %q says %q: %v, want %v", got[0], continueNote, resumed, !bc.merged)
 			}
 		})
 	}
