@@ -180,11 +180,16 @@ export type AutopilotReason =
   | "autopilot-off"
   | "not-in-now"
   // The idle reasons, in the order fh picks the first (GLOSSARY.md,
-  // Autopilot status; #560): updating, merge-waits, blocked, project-busy,
-  // then nothing-to-start or all-tickets-closed.
+  // Autopilot status; #560): updating, merge-waits, blocked, no-session,
+  // agent-worktree, project-busy, then nothing-to-start or
+  // all-tickets-closed.
   | "updating" // fh is updating, so Autopilot starts no turn
   | "merge-waits" // PR #N waits for your merge
   | "blocked" // Ticket #N blocked by #M
+  // #N has a branch but no Session (#563): also the Stop point of a resume
+  // that made no progress
+  | "no-session"
+  | "agent-worktree" // #N's branch is in an Agent worktree, which Autopilot never resumes
   | "project-busy" // Project busy with #N: another Feature's Autopilot step holds it (#562)
   | "nothing-to-start"
   | "all-tickets-closed" // nothing to start, and the Spec waits for its close
@@ -221,7 +226,7 @@ export type AutopilotStatus = {
 // IdleWhy matches status.Why: one idle reason with the numbers it names.
 export type IdleWhy = {
   reason: AutopilotReason;
-  ticket?: string; // the Ticket whose PR waits, or that is blocked
+  ticket?: string; // the Ticket whose PR waits, that is blocked, or whose branch has no Session
   blocker?: string; // blocked: the open Ticket it waits for
   pr?: number; // merge-waits: the PR
   // project-busy: the Features whose Autopilot step holds the Project; one

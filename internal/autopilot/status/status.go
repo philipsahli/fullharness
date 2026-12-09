@@ -45,9 +45,13 @@ const (
 	NotInNow     Reason = "not-in-now"    // off: the Feature is not in Roadmap Now
 	// The idle reasons, in the order the first that applies is picked
 	// (GLOSSARY.md, Autopilot status; ADR-0017).
-	Updating         Reason = "updating"           // fh is updating, so Autopilot starts no turn
-	MergeWaits       Reason = "merge-waits"        // PR #N waits for your merge
-	Blocked          Reason = "blocked"            // Ticket #N blocked by #M
+	Updating   Reason = "updating"                // fh is updating, so Autopilot starts no turn
+	MergeWaits Reason = "merge-waits"             // PR #N waits for your merge
+	Blocked    Reason = "blocked"                 // Ticket #N blocked by #M
+	NoSession  Reason = autopilot.ReasonNoSession // #N has a branch but no Session (ADR-0017)
+	// AgentWorktree: #N's branch is in an Agent worktree, so Autopilot
+	// never resumes it (ADR-0017). It sits right after NoSession.
+	AgentWorktree    Reason = "agent-worktree"
 	ProjectBusy      Reason = "project-busy"       // Project busy with #N: another Feature's Autopilot step holds the Project
 	NothingToStart   Reason = "nothing-to-start"   // none of the above
 	AllTicketsClosed Reason = "all-tickets-closed" // nothing to start, and the Spec waits for its close
@@ -59,8 +63,9 @@ const (
 // Why is one idle reason with the numbers it names.
 type Why struct {
 	Reason Reason `json:"reason"`
-	// Ticket is the Ticket whose PR waits for the merge, or the one that
-	// is blocked; Blocker is the open Ticket it waits for.
+	// Ticket is the Ticket whose PR waits for the merge, the one that is
+	// blocked, or the one with a branch but no Session; Blocker is the
+	// open Ticket a blocked one waits for.
 	Ticket  string `json:"ticket,omitempty"`
 	Blocker string `json:"blocker,omitempty"`
 	PR      int    `json:"pr,omitempty"` // the PR that waits for the merge
@@ -126,6 +131,10 @@ type Input struct {
 	// (autopilot.Runner.Holding), so the two can't disagree. At most one
 	// today.
 	Holding []string
+	// NoSession is the Branches with no Session of the Features in Now,
+	// from the check the runner makes before it resumes one
+	// (autopilot.Runner.NoSessions), so the two can't disagree.
+	NoSession []autopilot.NoSession
 }
 
 // Of returns the Autopilot status of each Feature in in.Features, in their
@@ -239,7 +248,7 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 		}
 	}
 	st.Kind = Idle
-	st.Reasons = idleReasons(f, in.Updating, in.Holding)
+	st.Reasons = idleReasons(f, in.Updating, in.Holding, in.NoSession)
 	st.Why = st.Reasons[0]
 	st.Reason = st.Why.Reason
 	return st
@@ -248,7 +257,7 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 // idleReasons are the idle reasons of f that apply, in order; never
 // empty. They say why nothing runs; they don't decide what Autopilot
 // starts.
-func idleReasons(f *tracker.Feature, updating bool, holding []string) []Why {
+func idleReasons(f *tracker.Feature, updating bool, holding []string, noSession []autopilot.NoSession) []Why {
 	var out []Why
 	if updating {
 		out = append(out, Why{Reason: Updating})
@@ -271,6 +280,19 @@ func idleReasons(f *tracker.Feature, updating bool, holding []string) []Why {
 		}
 		if i := slices.IndexFunc(t.Blockers, func(b tracker.Blocker) bool { return b.Open }); i >= 0 {
 			out = append(out, Why{Reason: Blocked, Ticket: t.Number, Blocker: t.Blockers[i].Number})
+		}
+	}
+	// A Ticket whose branch has work and nobody on it; one in an Agent
+	// worktree, which Autopilot never resumes, after the rest.
+	for _, agent := range []bool{false, true} {
+		for _, b := range noSession {
+			switch {
+			case b.Feature != f.ID || b.Agent != agent:
+			case agent:
+				out = append(out, Why{Reason: AgentWorktree, Ticket: b.Ticket})
+			default:
+				out = append(out, Why{Reason: NoSession, Ticket: b.Ticket})
+			}
 		}
 	}
 	// Another Feature's Autopilot step holds the Project; a Feature isn't

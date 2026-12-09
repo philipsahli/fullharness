@@ -306,7 +306,7 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 				prs = gr.prs
 			}
 		}
-		board = tracker.ReadLocal(repo, worktree.BranchesAhead(repo), prs)
+		board = tracker.ReadLocal(repo, worktree.BranchesAhead(repo, prs), prs)
 		if len(board.Features) == 0 {
 			board.Note = "No Specs in .scratch yet: run /to-spec in a Session to write one."
 		}
@@ -317,7 +317,7 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 			break
 		}
 		ok = true
-		board = tracker.ReadGitHub(gr.issues, gr.prs, worktree.BranchesAhead(repo))
+		board = tracker.ReadGitHub(gr.issues, gr.prs, worktree.BranchesAhead(repo, gr.prs))
 		if len(board.Features) == 0 {
 			board.Note = "No Specs in GitHub yet: run /to-spec in a Session to write one."
 		}

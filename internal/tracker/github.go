@@ -10,6 +10,11 @@ import (
 	"github.com/philipsahli/fullharness/internal/gitremote"
 )
 
+// The tests of this file are in internal/app, which reads a board over
+// HTTP with a fake gh (CODING_STANDARDS.md, "Tests go through the API"):
+// board_github_test.go, and board_github_forms_test.go for the written
+// forms the regexes below accept.
+
 // Issue is one GitHub issue as fh's GraphQL query returns it.
 type Issue struct {
 	Number int    `json:"number"`
@@ -45,7 +50,10 @@ type Issue struct {
 var triageRoles = []string{"needs-triage", "needs-info", ReadyLabel, "ready-for-human", "wontfix"}
 
 var (
-	partOf     = regexp.MustCompile(`(?i)\bpart of #(\d+)`)
+	// partOf is a line that starts with "Part of #N", after a list marker
+	// or bold at most. The same words inside a sentence are prose about
+	// another issue, not a parent (#430).
+	partOf     = regexp.MustCompile(`(?im)^[ \t>*_-]*part of #(\d+)`)
 	parentHead = regexp.MustCompile(`(?im)^##\s*parent\s*\n+\s*#(\d+)`)
 	// blockerLine is "Blocked by: #3, #5" (bold or not); blockerSection is
 	// a "## Blocked by" heading with "- #3" items below, as /to-tickets
@@ -91,7 +99,8 @@ func LinkIssues(b *Board, repo gitremote.GitHub) {
 // "Part of #N" or a "## Parent" section; an issue with no Tickets is a Spec
 // only when open and labelled ready-for-agent or spec (#244), and has no
 // parent. Wayfinder issues are left out.
-// aheadBranches are the Project's branches with commits ahead of its base.
+// aheadBranches are the Project's branches with commits ahead of its base
+// that aren't merged (worktree.BranchesAhead).
 // Stages are left to Derive.
 //
 // Every other open issue with no parent and no Tickets is an Untriaged
@@ -162,7 +171,9 @@ func ReadGitHub(issues []Issue, prs []PR, aheadBranches []string) Board {
 		f := Feature{ID: strconv.Itoa(i.Number), Title: i.Title, Closed: i.State == "CLOSED",
 			Branch: branchName(strconv.Itoa(i.Number), i.Title), Ref: "#" + strconv.Itoa(i.Number), Tickets: []Ticket{}}
 		for _, l := range labels(i) {
-			if group, ok := strings.CutPrefix(l, "roadmap:"); ok {
+			// Lowercased: GitHub matches label names without regard to
+			// case, so a hand-typed roadmap:Now is the group now (#432).
+			if group, ok := strings.CutPrefix(strings.ToLower(l), "roadmap:"); ok {
 				f.Roadmap = group
 			}
 			f.Approved = f.Approved || l == ReadyLabel
@@ -198,7 +209,8 @@ func githubTicket(i Issue, byNum map[int]Issue, prs []PR, aheadBranches []string
 			t.Blockers = append(t.Blockers, Blocker{Number: strconv.Itoa(n), Known: known, Open: !known || other.State != "CLOSED"})
 		}
 	}
-	t.BranchAhead = slices.ContainsFunc(aheadBranches, func(b string) bool { n, ok := numberOf(b); return ok && n == i.Number })
+	t.AheadBranch = aheadBranchOf(t.Branch, aheadBranches, func(b string) bool { n, ok := numberOf(b); return ok && n == i.Number })
+	t.BranchAhead = t.AheadBranch != ""
 	t.linkPRs(prs, func(p PR) bool { return p.linksTo(i.Number) })
 	return t
 }

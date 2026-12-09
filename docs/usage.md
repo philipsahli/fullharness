@@ -95,6 +95,8 @@ fh counts a branch as merged when the default branch has its work in any of thes
 - copies of each commit, as GitHub's **Rebase and merge** leaves them;
 - one commit with all of the branch's changes, as GitHub's **Squash and merge** leaves it.
 
+fh also counts a branch as merged when its PR is Merged on GitHub and the branch's last commit is the PR's last commit. A commit you add after that makes the branch unmerged again, until the default branch has it. The Software factory uses the same rule (see Stages below).
+
 When the button doesn't work, it's greyed out and its tooltip says why. Click it to see the reason as text.
 
 Before removing, fh asks you to confirm. The question says whether the branch is merged or has no commits of its own. When fh can't tell those two apart, because the branch has no reflog, it says that everything on the branch is already in the default branch. It also lists the ignored files at the top of the Worktree, such as `.env` or `node_modules`, because `git worktree remove` deletes them with the folder.
@@ -227,7 +229,7 @@ fh reads the Issue tracker named in the Project's `docs/agents/issue-tracker.md`
 - A folder without `spec.md` isn't a Feature. Each open issue file in its `issues/` is an Untriaged issue, under **Needs triage**. A closed one is left off the board.
 - Spec and Ticket numbers open their files in VS Code, whatever the Project's remote is. Blocker numbers stay plain text.
 
-A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
+A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A merged branch doesn't count, by the same rule as Remove Worktree: a branch whose PR is Merged at the branch's last commit, or whose work the base has, leaves its Ticket at Tickets, so it can be started again. fh doesn't fetch, so the base is as fresh as your last fetch. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
 
 ### Closing and reopening a Spec
 
@@ -362,6 +364,9 @@ Tick **Autopilot** under a Project in the left rail, and fh moves that Project's
 - A Feature is in Now when its Spec has the label `roadmap:now` (GitHub), or a `**Roadmap:** now` line in `spec.md` (local markdown).
 - An approved Spec (`ready-for-agent`) without Tickets gets `/to-tickets`.
 - A Startable Ticket gets `/implement` in a new Worktree, as **Start Session** does.
+- A Ticket whose branch has commits that aren't merged, with no open PR and no live Session in its Worktree or on the Ticket, is resumed first, before any Startable Ticket of the Feature. fh starts `/implement #N` with "continue from the commits already on this branch" in the branch's Worktree, and creates a Worktree on the branch when it has none. The resume is an Autopilot turn like any other: it waits while the Project is busy, and the flow graph on the Feature page marks its dot as a resume.
+  - fh resumes a branch once per commit. If the resume ends with the branch where it started, Autopilot doesn't resume it again until a new commit lands on it.
+  - A branch checked out in an Agent worktree is never resumed.
 - A Ticket whose PR is open gets `/code-review` as the next message in its own Autopilot Session, or in a new Session in its Worktree once that one has exited.
 - A review that finds problems gets a Rework round: fh asks the Ticket's Session to fix them, then reviews again. It does this at most 2 times.
 - A Feature Autopilot worked on gets `/retro` once its Spec is closed.
@@ -373,8 +378,9 @@ An idle Feature in Now says why. Hover its Autopilot badge, or read the line und
 1. **fh is updating**: Autopilot starts nothing until fh restarts.
 2. **PR #N waits for your merge**: an Open Ticket PR whose checks passed, also one you opened by hand. Click it to open the **Merge PR #N** item in the Inbox.
 3. **Ticket #N blocked by #M**: a Ticket nobody has started waits for an open blocker.
-4. **Project busy with #N**: Spec #N's Autopilot turn runs, or waits for you at a Stop point, and holds the Project. This Feature goes on once that Project is free. The badge stays idle.
-5. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
+4. **#N has a branch but no Session**: the Ticket's branch has work nobody is on. Autopilot resumes it once the Project is free, or waits for a new commit after a resume that made none. **#N's branch is in an Agent worktree** comes right after it: Autopilot leaves that branch alone.
+5. **Project busy with #N**: Spec #N's Autopilot turn runs, or waits for you at a Stop point, and holds the Project. This Feature goes on once that Project is free. The badge stays idle.
+6. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
 
 The Feature page lists every reason that applies, in that order.
 

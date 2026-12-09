@@ -1995,7 +1995,8 @@ function apBadge(ap, o = {}) {
 let apTick = 0;
 const apLive = (fid, ap) => ap.st === "running" && ap.tools ? `<span class="ap-live" data-ap="running"><span class="ap-eq" aria-hidden="true"><span></span><span></span><span></span></span><span class="ap-tool" data-aptool="${fid}">${esc(ap.tools[apTick % ap.tools.length])}</span></span>` : "";
 /* Idle says why (#560, ADR 0017). fh works out every idle reason that applies, in order: fh is updating, PR #N waits for your merge,
-   Ticket #N blocked by #M, Project busy with #N (another Feature's Autopilot turn holds the Project, #562), then Nothing to start
+   Ticket #N blocked by #M, #N has a branch but no Session (then #N's branch is in an Agent worktree, #563),
+   Project busy with #N (another Feature's Autopilot turn holds the Project, #562), then Nothing to start
    (or All Tickets closed: close the Spec). The badge stays idle, in the idle colour, whichever applies. The badge's tooltip and the Roadmap card
    show the first; the Feature page lists them all. Merge and close-the-Spec open their Inbox item. */
 const apTip = ap => ap.st === "idle" && ap.idle ? `<span class="ap-tip" role="tooltip">${esc(ap.idle[0].t)}</span>` : "";
@@ -2050,7 +2051,11 @@ function flowNodes(t, ap) {
       else if (sc === "ok") n.push({ k: "stop", s: "Screenshot review", done: true }, tail);
       else n.push(tail);
     }
-  } else if (t.stage === "Implementing") n.push({ k: "pend", s: "/implement" });
+  } else if (t.stage === "Implementing" && resumed === t.n)
+    // #563, ADR 0017: the first Session closed with commits on the branch; Autopilot resumed it once, and
+    // that resume ended with the head where it was, so the Ticket waits until a new commit moves it.
+    n.push({ k: "run", s: "/implement" }, { k: "run", s: "/implement (resume)" }, { k: "stop", s: `#${t.n} has a branch but no Session`, lbl: "no Session · yours" });
+  else if (t.stage === "Implementing") n.push({ k: "pend", s: "/implement" });
   return curNode(n, t, ap);
 }
 /* curNode ends a lane on the node the Autopilot status names, in place of a pending or failed node. */
@@ -2578,6 +2583,21 @@ $("#demo").addEventListener("change", e => {
     : v.startsWith("idle-") ? { st: "idle", idle: [{ t: "PR #31 waits for your merge", inbox: true }, { t: "Ticket #15 blocked by #16" }] } : AP_WT;
   if (v === "idle-road" || v === "idle-busy") { ui.view = "roadmap"; render(); }
   if (v === "idle-feat") openFeature("f-wt");
+});
+/* Show state: a Branch with no Session (#563, ADR 0017). #14's Session is closed with commits on 14-worktree-list. Autopilot resumed
+   it in that Worktree with /implement #14 and "continue from the commits already on this branch"; the resume ended with the head
+   where it started, so Autopilot doesn't resume again until a new commit moves it. The Feature is idle and says why. */
+var resumed = 0; // var: flowNodes reads it, and may draw before this line runs
+$("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Branch with no Session (#563)">${[
+  ["res-road", "Roadmap: idle, #14 has a branch but no Session"], ["res-feat", "Feature page: the flow graph shows the resume of #14"],
+].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`);
+$("#demo").addEventListener("change", e => {
+  const v = e.target.value;
+  resumed = v.startsWith("res-") ? 14 : 0;
+  if (!resumed) return;
+  AP["f-wt"] = { st: "idle", idle: [{ t: "#14 has a branch but no Session" }, { t: "Project busy with #7" }] };
+  if (v === "res-road") { ui.view = "roadmap"; render(); }
+  if (v === "res-feat") openFeature("f-wt");
 });
 // Show state: each Child Session state, reached the same way a click would. The options sit in their own group.
 $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Child Sessions (#339)">${[

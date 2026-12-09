@@ -45,6 +45,9 @@ type Node struct {
 	Reason  string `json:"reason,omitempty"`  // why a Stage node waits: a turn-end verdict
 	Session string `json:"session,omitempty"` // the Session it ran in: clicking it opens that
 	Error   string `json:"error,omitempty"`   // why the skill didn't start
+	// Resume marks a skill dot that resumed a Branch with no Session
+	// (ADR-0017).
+	Resume bool `json:"resume,omitempty"`
 	// Current marks where Autopilot is now: the node the Feature's
 	// Autopilot status names. At most one node is current.
 	Current bool `json:"current,omitempty"`
@@ -203,7 +206,7 @@ func laneOf(t tracker.Ticket, events []autopilot.Event, last int, st status.Stat
 		}
 		switch e.Kind {
 		case autopilot.KindSkill:
-			n := Node{Kind: KindSkill, Name: e.Skill, Skill: e.Skill, Session: e.Session, State: Passed}
+			n := Node{Kind: KindSkill, Name: e.Skill, Skill: e.Skill, Session: e.Session, State: Passed, Resume: e.Resume != ""}
 			if running(e, st) {
 				n.State = Running
 			}

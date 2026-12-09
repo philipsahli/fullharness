@@ -119,9 +119,12 @@ type Ticket struct {
 	// newest first; never nil. Only Open and Draft ones set UnmergedPR.
 	PRs []PRRecord `json:"prs"`
 	// Inputs to the Stage, filled by the adapter, and by Derive from links:
-	BranchAhead bool `json:"-"` // a branch <N>-… has commits ahead of the base
-	UnmergedPR  bool `json:"-"` // a linked PR is Open or Draft
-	Linked      bool `json:"-"` // a Session (live or Exited) was started from it
+	BranchAhead bool `json:"-"` // a branch <N>-… has commits ahead of the base and isn't merged (ADR-0017)
+	// AheadBranch is that branch, Branch when it is one of them: the
+	// branch Autopilot resumes when no Session works on it (#563).
+	AheadBranch string `json:"-"`
+	UnmergedPR  bool   `json:"-"` // a linked PR is Open or Draft
+	Linked      bool   `json:"-"` // a Session (live or Exited) was started from it
 }
 
 // Blocker is a Ticket that has to close first.
@@ -321,4 +324,21 @@ func numberOf(branch string) (int, bool) {
 	}
 	n, err := strconv.Atoi(head)
 	return n, err == nil && n > 0
+}
+
+// aheadBranchOf is the Ticket's branch among ahead that mine matches:
+// own, the branch Start Session gives it, when that is one of them, else
+// the first; "" when none is.
+func aheadBranchOf(own string, ahead []string, mine func(string) bool) string {
+	found := ""
+	for _, b := range ahead {
+		switch {
+		case !mine(b):
+		case b == own:
+			return b
+		case found == "":
+			found = b
+		}
+	}
+	return found
 }

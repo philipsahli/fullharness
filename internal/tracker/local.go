@@ -12,7 +12,8 @@ import (
 
 // ReadLocal reads a local markdown board's Features from .scratch/<feature>/spec.md and
 // .scratch/<feature>/issues/<NN>-<slug>.md, as Matt's skills write them.
-// aheadBranches are the Project's branches with commits ahead of its base,
+// aheadBranches are the Project's branches with commits ahead of its base
+// that aren't merged (worktree.BranchesAhead),
 // prs its PRs in every state (when it has a GitHub remote and gh). Stages
 // are left to Derive.
 //
@@ -59,7 +60,8 @@ func ReadLocal(repo string, aheadBranches []string, prs []PR) Board {
 			t.Ref = filepath.ToSlash(filepath.Join(".scratch", d.Name(), "issues", filepath.Base(file)))
 			t.URL = vscodeURL(file)
 			mine := func(br string) bool { return localBranchFor(br, filepath.Base(file)) }
-			t.BranchAhead = slices.ContainsFunc(aheadBranches, mine)
+			t.AheadBranch = aheadBranchOf(t.Branch, aheadBranches, mine)
+			t.BranchAhead = t.AheadBranch != ""
 			t.linkPRs(prs, func(p PR) bool { return mine(p.HeadRefName) })
 			f.Tickets = append(f.Tickets, t)
 		}
