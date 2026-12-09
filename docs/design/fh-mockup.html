@@ -12,7 +12,8 @@
        flowGraph, flowNodes, apPanel ... Flow.tsx
        renderRoadmap ................... Roadmap.tsx
        renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
-       prItem, checkChips, gitGraph, ring PRItems.tsx (Merge PR #N, with Update branch while the PR is behind; Conflicts with main; Close Spec #N)
+       prItem, checkChips, gitGraph, ring PRItems.tsx (Merge PR #N, with Update branch while the PR is behind; Conflicts with main; Close Spec #N;
+                                        #N has a branch but no Session, with Resume, #564)
        mergeAct, mState, updateBranch .. Merge.tsx (MergeButton, UpdateBranch, AskFix), PR.tsx (the behind main and conflicts with main chips)
        openShot ........................ ScreenshotReview.tsx (lightbox)
        openMerge ....................... Merge.tsx
@@ -2590,6 +2591,7 @@ $("#demo").addEventListener("change", e => {
 var resumed = 0; // var: flowNodes reads it, and may draw before this line runs
 $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Branch with no Session (#563)">${[
   ["res-road", "Roadmap: idle, #14 has a branch but no Session"], ["res-feat", "Feature page: the flow graph shows the resume of #14"],
+  ["res-inbox", "Inbox: #14 has a branch but no Session, with Resume (#564)"],
 ].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`);
 $("#demo").addEventListener("change", e => {
   const v = e.target.value;
@@ -2598,7 +2600,17 @@ $("#demo").addEventListener("change", e => {
   AP["f-wt"] = { st: "idle", idle: [{ t: "#14 has a branch but no Session" }, { t: "Project busy with #7" }] };
   if (v === "res-road") { ui.view = "roadmap"; render(); }
   if (v === "res-feat") openFeature("f-wt");
+  if (v === "res-inbox") { ui.view = "inbox"; render(); }
 });
+/* Resume in the Inbox (#564, ADR 0017): the same start as Autopilot's resume, by the user's click. The Session starts in the
+   branch's Worktree (or a new one on the branch), the item goes, and fh steps the Project's Autopilot at once. */
+function resumeBranch(id) {
+  keepAnswered($(`.ibox[data-stop="ns${id}"]`), "Resumed");
+  resumed = 0;
+  justNow.unshift({ visit: inboxVisit, id: "j" + Date.now(), fid: "f-wt", mark: "↻", text: `Resumed #${id}`, what: "a Session started in 14-worktree-list with Claude Code" });
+  toast(`Session started in 14-worktree-list: /implement #${id}, continue from the commits already on this branch`);
+  render();
+}
 // Show state: each Child Session state, reached the same way a click would. The options sit in their own group.
 $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Child Sessions (#339)">${[
   ["kid-rail", "Rail: Agent worktrees under #10, expanded"], ["kid-parent", "Session page: a Parent, Child Sessions · 2 of 3"], ["kid-child", "Session page: a Child and its Parent Session"],
@@ -2641,6 +2653,8 @@ function prItems() {
       if (pr.ci === "pass" || (pr.ci === "run" && pr.justUpdated)) out.push({ id: `mg${pr.n}`, kind: "merge", pid, fid: f.id, t, pr });
     }
     if (f.allClosed) out.push({ id: `cs${f.id}`, kind: "closespec", pid, fid: f.id });
+    // #564: Autopilot's resume of #14 made no progress (the Show state "Branch with no Session"), so the Inbox offers Resume.
+    if (resumed && f.id === "f-wt") out.push({ id: `ns${resumed}`, kind: "nosession", pid, fid: f.id, n: resumed, branch: "14-worktree-list", wt: "14-worktree-list" });
   }
   return out;
 }
@@ -2686,6 +2700,18 @@ function prItem(x) {
       <div class="why">Every Ticket of ${f.ref} is closed. ${now ? `${esc(f.name)} is in Now, so closing the Spec starts Autopilot's <b class="mono">/retro</b> at once.` : "After you close it, Start Retro shows on the Feature page."}</div>
       <div class="spec-done">${ring(tk.length, tk.length)}<ul>${tk.map(t => `<li><i aria-hidden="true">✓</i><span class="mono">#${t.n}</span>${esc(t.t)}${t.pr ? ` <span class="crumb">· merged in PR #${t.pr.n}</span>` : ""}</li>`).join("")}</ul></div></div>
       <div class="acts"><button class="btn primary" data-closespec="${f.id}">Close Spec #${n}</button></div></div>`;
+  }
+  /* #N has a branch but no Session (#564, ADR 0017). Words this example data doesn't draw: with no Worktree on the branch, the last
+     sentence ends "in a new Worktree on <branch>."; a branch in an Agent worktree says "#N's branch is in an Agent worktree. fh starts
+     no Session there, so it offers no Resume." and has no button. Discard branch comes next to Resume (Spec #313). */
+  if (x.kind === "nosession") {
+    const t = f.tickets.find(k => k.n === x.n);
+    return `<div class="ibox stop${still}" data-stop="${x.id}" data-kind="nosession" data-ap="waiting"><div>
+      <div class="meta"><span>${p.name} · ${esc(f.name)} · #${x.n}</span>${openF}</div>
+      <div class="kind"><strong>#${x.n} has a branch but no Session</strong><span class="mono">${esc(x.branch)}</span><span class="crumb">${esc(t.t)}</span></div>
+      <div class="why"><span class="mono">${esc(x.branch)}</span> has commits that are not merged, and no Session works on it.</div>
+      <div class="goes2">Resume starts <span class="mono">/implement #${x.n}</span> with “continue from the commits already on this branch” and the Project's Agent, Claude Code, in the Worktree <span class="mono">${esc(x.wt)}</span>.</div></div>
+      <div class="acts"><button class="btn primary" data-resumebranch="${x.n}">Resume</button></div></div>`;
   }
   const { t, pr } = x, s = t.sid && sess(t.sid), key = `${x.fid}:${t.n}`, conflict = x.kind === "conflict";
   const who = pr.by === "hand" ? `<span class="pill-hand" title="Not opened by Autopilot">PR opened by hand</span>` : apBadge({ st: "waiting", stop: conflict ? "Conflicts with main" : "Merge" });
@@ -3632,6 +3658,7 @@ document.addEventListener("click", e => {
   // Merge, Close Spec and Reopen Spec share one dialog (#289); see actDialog.
   if (d.merge) { const [fid, n] = d.merge.split(":"); return openMerge(fid, +n); }
   if (d.closespec) return openCloseSpec(d.closespec);
+  if (d.resumebranch) return resumeBranch(+d.resumebranch);
   if (d.reopenspec) return openReopenSpec(d.reopenspec);
   if (d.retro) { const { f } = feat(d.retro); f.retroDone = true; f.followups = [{ t: "Backoff limits should be configurable per CRD", filed: null }]; toast(`Session started: /retro for ${f.name}`); return render(); }
   if (d.fileup) { const [fid, i] = d.fileup.split(":"); const x = feat(fid).f.followups[+i]; x.filed = `Idea #${67 + +i}`; toast(`Issue ${x.filed} created · label idea`); return render(); }

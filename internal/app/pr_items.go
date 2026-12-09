@@ -12,12 +12,13 @@ import (
 	"github.com/philipsahli/fullharness/internal/tracker"
 )
 
-// The kinds of Inbox item: "Merge PR #N", "Conflicts with main" and
-// "Close Spec #N".
+// The kinds of Inbox item: "Merge PR #N", "Conflicts with main", "Close
+// Spec #N" and "#N has a branch but no Session".
 const (
 	itemMerge     = "merge"
 	itemConflict  = "conflict"
 	itemCloseSpec = "closeSpec"
+	itemNoSession = "noSession"
 )
 
 // prItem is an Inbox item fh works out for a Ticket's PR or for a Spec
@@ -25,13 +26,14 @@ const (
 // Autopilot history and the Sessions, like the Autopilot status
 // (ADR-0013); the UI only draws them.
 type prItem struct {
-	Kind         string `json:"kind"` // itemMerge, itemConflict or itemCloseSpec
+	Kind         string `json:"kind"` // itemMerge, itemConflict, itemCloseSpec or itemNoSession
 	Project      string `json:"project"`
 	Feature      string `json:"feature"`
 	FeatureTitle string `json:"featureTitle"`
 
 	// A Merge PR #N and a Conflicts with main item name their Ticket and
-	// their PR.
+	// their PR; a #N has a branch but no Session item its Ticket and
+	// Branch.
 	Ticket      string `json:"ticket,omitempty"`
 	TicketTitle string `json:"ticketTitle,omitempty"`
 	// PR, Branch and Checks are the PR as the item shows it. PR.Merge says
@@ -53,12 +55,19 @@ type prItem struct {
 	Autopilot bool `json:"autopilot,omitempty"`
 	// Starts, on a Conflicts with main item: Ask the Agent to fix starts a
 	// new Session with the Agent of this name, because no Session runs in
-	// the Worktree on the PR's branch. Empty: the turn goes to Session.
+	// the Worktree on the PR's branch. Empty: the turn goes to Session. On
+	// a #N has a branch but no Session item: the Agent Resume starts.
 	Starts string `json:"starts,omitempty"`
 	// Held, on a Conflicts with main item: the PR's branch is checked out
 	// in this Worktree, which fh didn't create, so Ask the Agent to fix
 	// starts a Session there only when the user picks it (#645).
 	Held string `json:"held,omitempty"`
+	// Worktree, on a #N has a branch but no Session item, is the Worktree
+	// the branch is checked out in; empty: Resume creates one on it.
+	// AgentWorktree: that is an Agent worktree, where fh starts no
+	// Session, so the item offers no Resume (ADR-0017).
+	Worktree      string `json:"worktree,omitempty"`
+	AgentWorktree bool   `json:"agentWorktree,omitempty"`
 	// Tried, on a Conflicts with main item: Autopilot sent its rebase
 	// turns, the PR still conflicts, and Autopilot stops here.
 	Tried bool `json:"tried,omitempty"`
@@ -219,6 +228,11 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 				out = append(out, m.closeSpecItem(p, f))
 			}
 		}
+		// Without the PRs, a branch with an open PR would look like one
+		// with no Session: the Project keeps its prev items (above).
+		if hasPRs {
+			out = append(out, m.noSessionItems(p, board.Features, sessions)...)
+		}
 		// A PR of no Ticket has no item, but the Session header offers Ask
 		// the Agent to fix for it and says when the Agent works on it.
 		for _, pr := range prs {
@@ -233,6 +247,48 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 		}
 	}
 	return out, fixing
+}
+
+// noSessionItems are the #N has a branch but no Session items of p (#564,
+// ADR-0017): one for each Branch with no Session that Autopilot won't
+// resume by itself. It reads the runner's own check (NoSessions), as the
+// Autopilot status does, so the item and Autopilot's resume can't both
+// claim a branch, and neither can miss one.
+func (m merger) noSessionItems(p project.Project, features []tracker.Feature, sessions []session.Summary) []prItem {
+	// Stage and Linked come from the Sessions' links, as on the Board.
+	tracker.Derive(features, m.sessions.sessions.Links(p.Path))
+	var out []prItem
+	for _, f := range features {
+		for _, b := range m.pilot.NoSessions(p.Path, f, sessions) {
+			if m.resumesItself(p, f, b) {
+				continue
+			}
+			it := prItem{Kind: itemNoSession, Project: p.Path, Feature: f.ID, FeatureTitle: f.Title,
+				Ticket: b.Ticket, Branch: b.Branch, AgentWorktree: b.Agent, Starts: projectAgent(p)}
+			if i := slices.IndexFunc(f.Tickets, func(t tracker.Ticket) bool { return t.Number == b.Ticket }); i >= 0 {
+				it.TicketTitle = f.Tickets[i].Title
+			}
+			if a, ok := m.sessions.start.Agent(it.Starts); ok {
+				it.Starts = a.Name
+			}
+			for _, w := range p.Worktrees {
+				if w.Branch == b.Branch && !w.Missing {
+					it.Worktree = w.Path
+				}
+			}
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// resumesItself reports whether Autopilot resumes b of f by itself: f is
+// in Now, the Project has Autopilot on, the branch is in no Agent
+// worktree, and Autopilot has not resumed it at this head yet. This is
+// stepFeature's case for a Branch with no Session; the item is there in
+// every other case.
+func (m merger) resumesItself(p project.Project, f tracker.Feature, b autopilot.NoSession) bool {
+	return p.Autopilot && f.Roadmap == tracker.RoadmapNow && !b.Agent && !m.pilot.Resumed(p.Path, b)
 }
 
 // conflictItem is the Conflicts with main item of pr, the PR of f's

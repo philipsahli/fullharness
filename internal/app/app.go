@@ -375,9 +375,10 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerRequestChangesRoute(srv, reg, boards, sessions, pilot, inst.goBackground)
 	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
 	merges = merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
-		sessions: deps, fixes: newConflictFixes()}
+		sessions: deps, fixes: newConflictFixes(), resuming: &sync.Mutex{}}
 	registerMergeRoutes(srv, merges)
 	registerFixRoute(srv, merges)
+	registerResumeRoute(srv, merges)
 	registerSpecRoutes(srv, specWriter{reg: reg, boards: boards, sessions: sessions, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
 		closed: func(project, feature string) {
 			if left, changed := prInbox.dropCloseSpec(project, feature); changed {

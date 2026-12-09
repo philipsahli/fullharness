@@ -236,7 +236,7 @@ export type IdleWhy = {
 
 // PRItem matches internal/app prItem: an Inbox item fh works out for a
 // Ticket's PR or for a Spec (ADR-0016).
-export type PRItem = MergeItem | ConflictItem | CloseSpecItem;
+export type PRItem = MergeItem | ConflictItem | CloseSpecItem | NoSessionItem;
 
 // Merge PR #N is there for every Open, non-Draft Ticket PR whose checks
 // passed, after Looks good when it changes a screen.
@@ -292,6 +292,23 @@ export type CloseSpecItem = {
   url?: string; // opens the Spec in its tracker
   tickets: { number: string; title: string; merged: number[] }[]; // merged: its merged PRs
   retro?: boolean; // once the Spec is closed, the retro is Autopilot's next step
+};
+
+// "#N has a branch but no Session" is there for every Branch with no
+// Session that Autopilot won't resume by itself (#564, ADR-0017): its
+// Feature is outside Now, its Project has Autopilot off, its branch is in
+// an Agent worktree, or Autopilot's resume at this head made no progress.
+export type NoSessionItem = {
+  kind: "noSession";
+  project: string;
+  feature: string;
+  featureTitle: string;
+  ticket: string;
+  ticketTitle: string;
+  branch: string;
+  starts: string; // the Agent Resume starts a Session with
+  worktree?: string; // the Worktree the branch is in; unset: Resume creates one
+  agentWorktree?: boolean; // that is an Agent worktree: no Resume
 };
 
 // UpdateNotice says that fh's Release channel has a newer release (#390),

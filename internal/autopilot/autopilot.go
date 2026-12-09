@@ -562,7 +562,7 @@ func (r *Runner) resume(p Project, f tracker.Feature, sessions []session.Summary
 		if b.Agent {
 			continue
 		}
-		step := Step{Project: p.Path, Feature: f.ID, Ticket: b.Ticket, Skill: resumeSkill(), Resume: b.Head}
+		step := resumeStep(p.Path, b)
 		if r.took(step) {
 			r.recordUnlessRepeated(Event{Step: step, Kind: KindStop, Reason: ReasonNoSession})
 			continue
@@ -581,13 +581,26 @@ func (r *Runner) resume(p Project, f tracker.Feature, sessions []session.Summary
 	return false
 }
 
-// resumeSkill is the skill a resume runs: the one that implements a
-// Ticket at Implementing.
-func resumeSkill() string {
+// ResumeSkill is the skill a resume runs: the one that implements a
+// Ticket at Implementing. The Inbox's Resume runs it too (#564).
+func ResumeSkill() string {
 	if s := tracker.TicketStep(tracker.StageImplementing); s != nil {
 		return s.Skill
 	}
 	return ""
+}
+
+// resumeStep is the step of a resume of b at its head: one per head
+// commit.
+func resumeStep(project string, b NoSession) Step {
+	return Step{Project: project, Feature: b.Feature, Ticket: b.Ticket, Skill: ResumeSkill(), Resume: b.Head}
+}
+
+// Resumed reports whether Autopilot has resumed b at its head already, so
+// it won't resume it again until a new commit moves the head. The Inbox
+// offers Resume for such a branch (#564). It only reads.
+func (r *Runner) Resumed(project string, b NoSession) bool {
+	return r.took(resumeStep(project, b))
 }
 
 // NoSessions are the Branches with no Session of Feature f, in its Ticket
