@@ -447,9 +447,10 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - **Close Spec** is also on the Feature page.
 - A branch with work and no Session that Autopilot won't resume: the Inbox shows **#N has a branch but no Session**.
   - The Ticket is open, its branch has commits that aren't merged, no PR is open on it, and no live Session runs in its Worktree or on the Ticket.
-  - The item is there when the Feature is outside Now, when the Project has Autopilot off, or when Autopilot's resume made no progress (see above). While Autopilot can still resume the branch, there is no item.
-  - **Resume** starts `/implement #N` with "continue from the commits already on this branch", with the Project's Agent, in the branch's Worktree, or in a new Worktree on the branch when it has none. It is the same start as Autopilot's resume. One click starts it; fh asks nothing first.
+  - The item is there when the Feature is outside Now, when the Project has Autopilot off, when Autopilot's resume made no progress (see above), or when Autopilot waits for you at a Stop point of another Ticket. While Autopilot can still resume the branch by itself, there is no item, and a Resume is refused.
+  - **Resume** starts `/implement #N` with "continue from the commits already on this branch", with the Project's Agent, in the branch's Worktree, or in a new Worktree on the branch when it has none. It is the same start as Autopilot's resume, but the Session is yours, not Autopilot's. An Exited Session of Autopilot's on the branch stays open. One click starts it; fh asks nothing first.
   - Then fh steps the Project's Autopilot at once, and the item goes. A second Resume while that Session lives is refused.
+  - When fh can't read the PRs from GitHub, Resume is refused: fh can't tell whether a PR is open on the branch.
   - A branch checked out in an Agent worktree gets the item without Resume: it says "#N's branch is in an Agent worktree".
   - The item also goes once a PR is open on the branch, or once the branch is merged.
 

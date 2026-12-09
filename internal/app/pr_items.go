@@ -257,10 +257,11 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 func (m merger) noSessionItems(p project.Project, features []tracker.Feature, sessions []session.Summary) []prItem {
 	// Stage and Linked come from the Sessions' links, as on the Board.
 	tracker.Derive(features, m.sessions.sessions.Links(p.Path))
+	waits := m.waitsForUser(p, features)
 	var out []prItem
 	for _, f := range features {
 		for _, b := range m.pilot.NoSessions(p.Path, f, sessions) {
-			if m.resumesItself(p, f, b) {
+			if resumesItself(p, f, b, m.pilot.Resumed(p.Path, b), waits) {
 				continue
 			}
 			it := prItem{Kind: itemNoSession, Project: p.Path, Feature: f.ID, FeatureTitle: f.Title,
@@ -284,11 +285,21 @@ func (m merger) noSessionItems(p project.Project, features []tracker.Feature, se
 
 // resumesItself reports whether Autopilot resumes b of f by itself: f is
 // in Now, the Project has Autopilot on, the branch is in no Agent
-// worktree, and Autopilot has not resumed it at this head yet. This is
+// worktree, Autopilot has not resumed it at this head yet (resumed), and
+// the Project doesn't wait for the user (waits, waitsForUser). This is
 // stepFeature's case for a Branch with no Session; the item is there in
-// every other case.
-func (m merger) resumesItself(p project.Project, f tracker.Feature, b autopilot.NoSession) bool {
-	return p.Autopilot && f.Roadmap == tracker.RoadmapNow && !b.Agent && !m.pilot.Resumed(p.Path, b)
+// every other case. A Project held by a turn that still runs is not
+// waits: Autopilot resumes once that turn ends. Nor is a paused one: fh
+// updates, which takes moments, and Resume refuses meanwhile.
+func resumesItself(p project.Project, f tracker.Feature, b autopilot.NoSession, resumed, waits bool) bool {
+	return p.Autopilot && f.Roadmap == tracker.RoadmapNow && !b.Agent && !resumed && !waits
+}
+
+// waitsForUser reports whether Autopilot waits for the user in p, on the
+// board features: the turn that holds p ended at a Stop point or its
+// Session exited (autopilot.Runner.WaitsForUser).
+func (m merger) waitsForUser(p project.Project, features []tracker.Feature) bool {
+	return m.pilot.WaitsForUser(p.Path, func() ([]tracker.Feature, bool) { return features, true })
 }
 
 // conflictItem is the Conflicts with main item of pr, the PR of f's

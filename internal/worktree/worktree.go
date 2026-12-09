@@ -583,13 +583,32 @@ func HasBranch(repo, branch string) bool {
 	return localBranch(repo, branch) || hasRef(repo, "refs/remotes/origin/"+branch)
 }
 
-// BranchHead returns the commit local branch points at, read just now.
+// BranchHead returns the commit local branch points at. It reads every
+// local branch's head in one git call, and asks git again only when a
+// local branch moved (gitcache, the rule BranchesAhead uses for the
+// branches it lists). The Inbox asks for every Branch with no Session of
+// every Project on each status look; one git call each took about 0.9 s a
+// look for 30 branches on a Mac (#664 review).
 func BranchHead(repo, branch string) (string, error) {
-	out, err := run(repo, "rev-parse", "--verify", "-q", "refs/heads/"+branch)
-	if err != nil {
-		return "", err
+	files := append(slices.Clone(gitcache.RefStores), "refs/heads/")
+	heads := gitcache.Get(repo, "branch-heads", files, func() map[string]string {
+		out, err := run(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/")
+		if err != nil {
+			return nil // asked again on the next call past MaxAge, or once a branch moves
+		}
+		m := map[string]string{}
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if ref, head, ok := strings.Cut(line, " "); ok {
+				m[strings.TrimPrefix(ref, "refs/heads/")] = head
+			}
+		}
+		return m
+	})
+	head, ok := heads[branch]
+	if !ok {
+		return "", fmt.Errorf("no local branch %s in %s", branch, repo)
 	}
-	return strings.TrimSpace(string(out)), nil
+	return head, nil
 }
 
 func hasRef(repo, ref string) bool {

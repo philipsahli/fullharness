@@ -11,8 +11,9 @@ import (
 // The Inbox item "#N has a branch but no Session" with Resume (#564,
 // ADR-0017): a Branch with no Session gets it when Autopilot won't resume
 // the branch itself, because the Feature is outside Now, the Project has
-// Autopilot off, the branch is in an Agent worktree, or Autopilot's resume
-// at this head made no progress. Resume starts /implement #N with the
+// Autopilot off, the branch is in an Agent worktree, Autopilot's resume at
+// this head made no progress, or Autopilot waits for the user at a Stop
+// point. Resume starts /implement #N with the
 // continue note in the branch's Worktree, through the start Autopilot's
 // resume uses.
 
@@ -233,5 +234,166 @@ func TestTheNoSessionItemGoesOnceTheBranchIsWorkedOnOrDone(t *testing.T) {
 
 			f.waitNoSessionItems(c)
 		})
+	}
+}
+
+// localNowRepo is a local markdown Project with Specs login and search in
+// Now, each with Ticket 01. login's is Startable; search's branch 01-box
+// has commits and no Session.
+func localNowRepo(t *testing.T) string {
+	t.Helper()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	scratch(t, repo, "login/spec.md", nowSpec("Login"))
+	scratch(t, repo, "login/issues/01-form.md", ticket("01", "Login form", "ready-for-agent", "None"))
+	scratch(t, repo, "search/spec.md", nowSpec("Search"))
+	scratch(t, repo, "search/issues/01-box.md", ticket("01", "Search box", "ready-for-agent", "None"))
+	leftoverBranch(t, repo, "01-box", "main")
+	return repo
+}
+
+// A local markdown board reads its PRs from gh. When gh fails, the board
+// still reads, without PRs, and a branch with an open PR looks like a
+// Branch with no Session. Resume then refuses: it can't tell (#664 review).
+func TestResumeRefusesWhenGhCantSayWhetherAPRUsesTheBranch(t *testing.T) {
+	t.Parallel()
+	f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "done")
+	c := f.authorisedClient()
+	repo := githubOriginRepo(t)
+	scratch(t, repo, "login/spec.md", "# Login\n")
+	scratch(t, repo, "login/issues/01-form.md", ticket("01", "Login form", "ready-for-agent", "None"))
+	leftoverBranch(t, repo, "01-form", "origin/main")
+	// The PR on 01-form is open, but gh is logged out, so fh can't see it.
+	fakeGh(t, nil, []map[string]any{ghPR(5, "01-form", "OPEN")}, false)
+	f.addProject(c, repo)
+
+	if status, body := f.resume(c, repo, "login", "01"); status != http.StatusBadGateway {
+		t.Fatalf("resume: status %d (%v), want 502", status, body)
+	}
+	if n := len(objects(t, f.state(c), "sessions")); n != 0 {
+		t.Errorf("%d Sessions after a refused Resume, want none", n)
+	}
+}
+
+// Autopilot resumes a Branch with no Session of a Feature in Now itself,
+// once the turn that holds the Project ends. A Resume click meanwhile (the
+// item was there a moment ago, before the Feature went to Now) is refused,
+// so the user and Autopilot don't both start on the branch (#664 review).
+func TestResumeRefusesABranchAutopilotResumesItself(t *testing.T) {
+	t.Parallel()
+	f := startAutopilotFh(t, script{"default": []any{map[string]any{"waitFile": worktreeGate}, map[string]any{"say": "ok"}}}, "done")
+	c := f.authorisedClient()
+	repo := localNowRepo(t)
+	f.addProject(c, repo)
+	tab := f.connectTab(c)
+	f.setAutopilot(c, repo, true)
+	login := f.waitAutopilotSessions(c, 1)[0]
+	waitIdleReasons(t, tab, "search", "no-session", "project-busy")
+
+	status, body := f.resume(c, repo, "search", "01")
+	if status != http.StatusConflict || body["reason"] != "autopilot-resumes" {
+		t.Fatalf("resume: status %d (%v), want 409 autopilot-resumes", status, body)
+	}
+	if n := len(objects(t, f.state(c), "sessions")); n != 1 {
+		t.Errorf("%d Sessions, want only login's", n)
+	}
+
+	// Autopilot then resumes it, as it said.
+	openWorktreeGate(t, login)
+	id, _ := login["id"].(string)
+	if s := f.waitSessionOf(c, "search", id); s["autopilot"] != true {
+		t.Errorf("search's Session %v, want Autopilot's", s)
+	}
+}
+
+// A Project held at a Stop point (here login's turn ended asking the user)
+// waits for the user, so Autopilot won't resume search's branch until the
+// user answers: the item shows (#664 review).
+func TestABranchWithNoSessionGetsTheItemWhileTheProjectWaitsAtAStopPoint(t *testing.T) {
+	t.Parallel()
+	f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "Which colour?"}}}, "asking")
+	c := f.authorisedClient()
+	repo := localNowRepo(t)
+	f.addProject(c, repo)
+	tab := f.connectTab(c)
+	f.setAutopilot(c, repo, true)
+	login := f.waitAutopilotSessions(c, 1)[0]
+	f.waitTurnEnded(c, login["id"].(string))
+	waitIdleReasons(t, tab, "search", "no-session", "project-busy")
+
+	byFeature := func(it map[string]any) string { s, _ := it["feature"].(string); return s }
+	item := waitItems(f, c, "noSession", byFeature, []string{"search"})["search"]
+	if item["ticket"] != "01" || item["branch"] != "01-box" {
+		t.Errorf("item %v, want Ticket 01 on 01-box", item)
+	}
+}
+
+// Autopilot's resume Session exited before its turn ended: Autopilot
+// waits for the user, and the item shows. The user's Resume starts the
+// user's Session, and leaves Autopilot's Exited Session open, since closing
+// it is how the user hands the Project back to Autopilot (#664 review).
+func TestResumeAfterAutopilotsResumeExitedStartsTheUsersSession(t *testing.T) {
+	t.Parallel()
+	exit := 0
+	f := startAutopilotFh(t, script{"default": []any{map[string]any{"exit": exit}}}, "done")
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	scratch(t, repo, "search/spec.md", nowSpec("Search"))
+	scratch(t, repo, "search/issues/01-box.md", ticket("01", "Search box", "ready-for-agent", "None"))
+	leftoverBranch(t, repo, "01-box", "main")
+	f.addProject(c, repo)
+	f.setAutopilot(c, repo, true)
+	auto := f.waitAutopilotSessions(c, 1)[0]
+	autoID, _ := auto["id"].(string)
+	f.waitAutopilotState(c, autoID, "exited")
+	byFeature := func(it map[string]any) string { s, _ := it["feature"].(string); return s }
+	waitItems(f, c, "noSession", byFeature, []string{"search"})
+
+	status, body := f.resume(c, repo, "search", "01")
+	if status != http.StatusAccepted {
+		t.Fatalf("resume: status %d (%v)", status, body)
+	}
+	id, _ := body["session"].(string)
+	s, ok := f.sessionByID(c, id)
+	if !ok {
+		t.Fatalf("no Session %s after Resume", id)
+	}
+	if s["autopilot"] == true {
+		t.Errorf("Session %v, want the user's", s)
+	}
+	if s["worktree"] != auto["worktree"] {
+		t.Errorf("worktree %v, want the branch's Worktree %v", s["worktree"], auto["worktree"])
+	}
+	if _, ok := f.sessionByID(c, autoID); !ok {
+		t.Errorf("Autopilot's Exited Session %s was closed, want it left open", autoID)
+	}
+}
+
+// Git checks a branch out twice with --force. Resume then finds the Agent
+// worktree on the branch and refuses with 409, as Ask the Agent to fix
+// does, not a 500 (#664 review). `git worktree list` sorts by path, so the
+// Agent worktree, next to shop.worktrees, is listed before fh's: the item
+// names fh's Worktree, and only startOnBranch sees the Agent worktree.
+func TestResumeRefusesABranchAlsoCheckedOutInAnAgentWorktree(t *testing.T) {
+	t.Parallel()
+	f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "done")
+	c := f.authorisedClient()
+	repo := githubOriginRepo(t)
+	fakeGh(t, outsideNow, nil, true)
+	f.addProject(c, repo)
+	wt := fhWorktree(t, f, c, repo, "11-form")
+	twoCommits(t, wt)
+	agentWt := filepath.Join(filepath.Dir(repo), "agent-11")
+	git(t, repo, "worktree", "add", "-q", "-f", agentWt, "11-form")
+	if status, body := f.post(c, "/api/projects/refresh", nil); status != http.StatusNoContent {
+		t.Fatalf("refresh: status %d (%v)", status, body)
+	}
+	f.waitNoSessionItems(c, "11")
+
+	status, body := f.resume(c, repo, "10", "11")
+	if status != http.StatusConflict || body["reason"] != "agent-worktree" {
+		t.Fatalf("resume: status %d (%v), want 409 agent-worktree", status, body)
+	}
+	if n := len(objects(t, f.state(c), "sessions")); n != 0 {
+		t.Errorf("%d Sessions after a refused Resume, want none", n)
 	}
 }

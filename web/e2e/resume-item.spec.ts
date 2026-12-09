@@ -2,7 +2,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { Fh } from "./fh";
 import { fakeGhPath } from "./gh";
-import { tempRepo, withLeftoverBranch, withOrigin } from "./repo";
+import { tempRepo, tempRepoWith, ticket, withLeftoverBranch, withOrigin } from "./repo";
 
 // The Inbox item "#N has a branch but no Session" with Resume (#564,
 // ADR-0017). Spec #10 is outside Now, so Autopilot doesn't resume #11's
@@ -66,6 +66,39 @@ test("the Inbox offers Resume for a branch with no Session; Resume starts a Sess
     await expect(inboxTab.locator(".count")).toHaveText("0");
     // The Session runs on the branch, in a new Worktree fh made for it.
     await expect(page.getByRole("navigation").getByText("11-login-form").first()).toBeVisible();
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// A local markdown board numbers Tickets per Spec folder, so Login and
+// Search both have Ticket 01. Their items are two, each with its own id
+// (#664 review).
+test("two Features' Tickets with the same number get items with their own ids", async ({
+  page,
+}) => {
+  const fh = await Fh.start({ agentScript: { default: [{ say: "Done." }] } });
+  try {
+    const repo = tempRepoWith("shop", {
+      ".scratch/login/spec.md": "# Login\n",
+      ".scratch/login/issues/01-form.md": ticket("01", "Login form", "None"),
+      ".scratch/search/spec.md": "# Search\n",
+      ".scratch/search/issues/01-box.md": ticket("01", "Search box", "None"),
+    });
+    withLeftoverBranch(repo, "01-form");
+    withLeftoverBranch(repo, "01-box");
+    await page.goto(fh.launchURL);
+    const projects = page.getByRole("region", { name: "Projects" });
+    await projects.getByRole("button", { name: "+ Add Project" }).click();
+    await projects.getByLabel("Path to a git repository").fill(repo);
+    await projects.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(projects).toContainText("main tree");
+
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
+    const items = page.locator('[data-kind="nosession"]');
+    await expect(items).toHaveCount(2);
+    const ids = await items.evaluateAll((els) => els.map((e) => e.id));
+    expect(new Set(ids).size).toBe(2);
   } finally {
     await fh.dispose();
   }

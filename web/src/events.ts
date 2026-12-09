@@ -297,7 +297,8 @@ export type CloseSpecItem = {
 // "#N has a branch but no Session" is there for every Branch with no
 // Session that Autopilot won't resume by itself (#564, ADR-0017): its
 // Feature is outside Now, its Project has Autopilot off, its branch is in
-// an Agent worktree, or Autopilot's resume at this head made no progress.
+// an Agent worktree, Autopilot's resume at this head made no progress, or
+// Autopilot waits for the user at a Stop point in the Project.
 export type NoSessionItem = {
   kind: "noSession";
   project: string;

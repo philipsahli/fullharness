@@ -1015,7 +1015,7 @@ func reviewFailed(a Action) bool {
 // stays held.
 // by is the step of the turn that holds it.
 func (r *Runner) holding(project string, board func() ([]tracker.Feature, bool)) (held bool, by Step) {
-	held, by, exited := r.hold(project, board)
+	held, by, _, exited := r.hold(project, board)
 	if exited != nil {
 		// No turn end will come for this Session, so the history shows the
 		// wait here.
@@ -1029,13 +1029,32 @@ func (r *Runner) holding(project string, board func() ([]tracker.Feature, bool))
 // status and the runner can't disagree on who holds it (#562). It reads
 // only: the exited wait holding records is left to Step.
 func (r *Runner) Holding(project string, board func() ([]tracker.Feature, bool)) (by Step, held bool) {
-	held, by, _ = r.hold(project, board)
+	held, by, _, _ = r.hold(project, board)
 	return by, held
 }
 
-// hold is holding without its write: exited is the latest Action when its
+// WaitsForUser reports whether project is held (Holding) by a turn that
+// no longer runs: it ended at a Stop point, or its Session exited first.
+// Autopilot takes no step there until the user answers or closes that
+// Session, so the Inbox offers Resume meanwhile (#564). It reads only.
+func (r *Runner) WaitsForUser(project string, board func() ([]tracker.Feature, bool)) bool {
+	held, _, running, _ := r.hold(project, board)
+	return held && !running
+}
+
+// Exclusive runs fn while no Step of project runs, and keeps the next Step
+// waiting until fn returns. The Inbox's Resume checks and starts under it,
+// so it and Autopilot's resume can't both start on one branch (#564).
+func (r *Runner) Exclusive(project string, fn func()) {
+	unlock := r.lockProject(project)
+	defer unlock()
+	fn()
+}
+
+// hold is holding without its write: running is true when the turn that
+// holds the Project still runs; exited is the latest Action when its
 // Session exited before its turn ended, for the caller to record.
-func (r *Runner) hold(project string, board func() ([]tracker.Feature, bool)) (held bool, by Step, exited *Action) {
+func (r *Runner) hold(project string, board func() ([]tracker.Feature, bool)) (held bool, by Step, running bool, exited *Action) {
 	r.mu.Lock()
 	var last *Action
 	for i := len(r.rec.Actions) - 1; i >= 0; i-- {
@@ -1046,20 +1065,20 @@ func (r *Runner) hold(project string, board func() ([]tracker.Feature, bool)) (h
 	}
 	r.mu.Unlock()
 	if last == nil || last.Verdict == classify.Done || reviewFailed(*last) {
-		return false, Step{}, nil
+		return false, Step{}, false, nil
 	}
 	d, err := r.d.Sessions.Get(last.Session)
 	if err != nil {
-		return false, Step{}, nil // gone: the user closed it and took the step over
+		return false, Step{}, false, nil // gone: the user closed it and took the step over
 	}
 	if last.Verdict == "" && d.State == session.Exited {
 		exited = last
 	}
 	if last.Verdict == "" && d.State != session.Exited {
-		return true, last.Step, nil // the turn still runs
+		return true, last.Step, true, nil // the turn still runs
 	}
 	features, ok := board()
-	return !ok || inNow(features, last.Feature), last.Step, exited
+	return !ok || inNow(features, last.Feature), last.Step, false, exited
 }
 
 // inNow reports whether Feature id is in Roadmap Now on the board.

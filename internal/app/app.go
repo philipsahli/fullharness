@@ -375,7 +375,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerRequestChangesRoute(srv, reg, boards, sessions, pilot, inst.goBackground)
 	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
 	merges = merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
-		sessions: deps, fixes: newConflictFixes(), resuming: &sync.Mutex{}}
+		sessions: deps, fixes: newConflictFixes()}
 	registerMergeRoutes(srv, merges)
 	registerFixRoute(srv, merges)
 	registerResumeRoute(srv, merges)

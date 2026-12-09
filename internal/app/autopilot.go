@@ -137,13 +137,17 @@ func (d sessionDeps) startPrompt(project, agentID, skill, ref string) (string, e
 // (ADR-0017): Autopilot's for a Feature in Now (byAutopilot), and the
 // Inbox's Resume (#564). It runs skill on ref with the continue note on
 // branch, through startOnBranch: in the branch's Worktree, or in a new one
-// on the branch.
+// on the branch. The Inbox's Resume starts the user's Session (userResumes).
 func (d sessionDeps) startResume(p project.Project, agentID, skill, ref, branch string, link tracker.Link, byAutopilot bool) (string, error) {
 	prompt, err := d.startPrompt(p.Path, agentID, skill, ref)
 	if err != nil {
 		return "", err
 	}
-	id, _, err := d.startOnBranch(p, branch, prompt+resumeNote, &link, byAutopilot, "")
+	by := userResumes
+	if byAutopilot {
+		by = autopilotAsks
+	}
+	id, _, err := d.startOnBranch(p, branch, prompt+resumeNote, &link, by, "")
 	return id, err
 }
 

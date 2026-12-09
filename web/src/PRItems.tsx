@@ -101,7 +101,10 @@ const itemKey = (it: PRItem) =>
 
 // The prompt Resume adds to /implement #N (internal/app resumeNote).
 const continueNote = "continue from the commits already on this branch";
-const noSessionItemId = (project: string, ticket: string) => `inbox-nosession:${project}:${ticket}`;
+// A local markdown board numbers Tickets per Spec, so the id names the
+// Feature too.
+const noSessionItemId = (item: NoSessionItem) =>
+  `inbox-nosession:${item.project}:${item.feature}:${item.ticket}`;
 
 // NoSession is one "#N has a branch but no Session" item (#564, ADR-0017):
 // the Ticket's branch has commits that are not merged and nobody works on
@@ -151,7 +154,7 @@ function NoSession({
       className="ibox stop"
       data-kind="nosession"
       data-ap="waiting"
-      id={noSessionItemId(item.project, n)}
+      id={noSessionItemId(item)}
       tabIndex={-1}
       role="group"
       aria-label={`#${n} has a branch but no Session: ${item.ticketTitle}`}

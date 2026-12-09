@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"sync"
 
 	"github.com/philipsahli/fullharness/internal/autopilot"
 	"github.com/philipsahli/fullharness/internal/project"
@@ -49,8 +48,6 @@ type merger struct {
 	// sessions and fixes are for Ask the Agent to fix (conflict_fix.go).
 	sessions sessionDeps
 	fixes    *conflictFixes
-	// resuming holds one Resume at a time (resume_item.go).
-	resuming *sync.Mutex
 }
 
 // hold says why fh won't merge pr in p, with a message for the user;
