@@ -16,7 +16,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 
 ## Pull requests
 
-Run `make check` before opening a PR; it runs exactly what CI runs. A PR is done when `scripts/wait-ci.sh <number>` exits 0: the ubuntu and the macOS job both passed on the head commit. GitHub refuses the merge until both passed and the branch is up to date with `main`. A non-zero exit prints the fault on one line; the exit codes are at the top of the script. A last line `behind main` means: update the branch before the merge. A PR built outside Autopilot also needs `/code-review` on its diff, with each finding fixed or answered in the PR; Autopilot runs its own review step.
+Run `make check` before opening a PR; it runs exactly what CI runs. A PR is done when `scripts/wait-ci.sh <number>` exits 0: the ubuntu and the macOS job both passed on the head commit. GitHub refuses the merge until both passed; a branch behind `main` merges as it is, so update it only when it conflicts (exit 10). A non-zero exit prints the fault on one line; the exit codes are at the top of the script. A PR built outside Autopilot also needs `/code-review` on its diff, with each finding fixed or answered in the PR; Autopilot runs its own review step.
 
 A PR that adds or changes a Go test also runs `make stress` before it is pushed, and its description says what it ran and whether anything failed. It runs the added and changed tests 10 times under `-race`, which catches tests that fail on timing (#153). A PR that changes no Go test skips it: the nightly job stresses every test (ADR 0024).
 
