@@ -195,10 +195,15 @@ func gh(ctx context.Context, repo string, args ...string) ([]byte, error) {
 }
 
 // HasGitHubRemote reports whether one of the repo's remotes is on GitHub.
-// git is asked again only when the repo's config changed.
+// git is asked again only when the repo's config changed. A failed git call
+// shows as no GitHub remote, and the next call asks git again.
 func HasGitHubRemote(repo string) bool {
-	return gitcache.Get(repo, "github-remote", gitcache.ConfigFiles, func() bool {
+	has, _ := gitcache.Get(repo, "github-remote", gitcache.ConfigFiles, func() (bool, error) {
 		out, err := exec.Command("git", "-C", repo, "remote", "-v").Output()
-		return err == nil && strings.Contains(string(out), "github.com")
+		if err != nil {
+			return false, err
+		}
+		return strings.Contains(string(out), "github.com"), nil
 	})
+	return has
 }

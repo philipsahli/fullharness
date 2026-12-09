@@ -6,6 +6,7 @@ package worktree
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -166,18 +167,20 @@ const parallelGit = 8
 // remote it is local main, else local master, else "".
 func defaultBase(repo string) string {
 	// Every Worktree refresh and board read asks; git is asked again only
-	// when a candidate ref changed.
-	return gitcache.Get(repo, "default-base", gitcache.DefaultBranchFiles, func() string { return readDefaultBase(repo) })
+	// when a candidate ref changed. A failed git call shows as no base, as
+	// before, and the next read asks git again.
+	base, _ := gitcache.Get(repo, "default-base", gitcache.DefaultBranchFiles, func() (string, error) { return readDefaultBase(repo) })
+	return base
 }
 
-func readDefaultBase(repo string) string {
+func readDefaultBase(repo string) (string, error) {
 	// One git call instead of up to five. for-each-ref lists only the
 	// candidates that exist, and origin/HEAD with the ref it points to.
 	out, err := run(repo, "for-each-ref", "--format=%(refname) %(symref)",
 		"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master",
 		"refs/heads/main", "refs/heads/master")
 	if err != nil {
-		return ""
+		return "", err
 	}
 	have := map[string]string{}
 	for line := range strings.Lines(string(out)) {
@@ -185,14 +188,14 @@ func readDefaultBase(repo string) string {
 		have[ref] = target
 	}
 	if target := have["refs/remotes/origin/HEAD"]; target != "" {
-		return strings.TrimPrefix(target, "refs/remotes/")
+		return strings.TrimPrefix(target, "refs/remotes/"), nil
 	}
 	for _, ref := range []string{"remotes/origin/main", "remotes/origin/master", "heads/main", "heads/master"} {
 		if _, ok := have["refs/"+ref]; ok {
-			return strings.TrimPrefix(strings.TrimPrefix(ref, "remotes/"), "heads/")
+			return strings.TrimPrefix(strings.TrimPrefix(ref, "remotes/"), "heads/"), nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // lastFetch is FETCH_HEAD's time in the repo's shared git folder.
@@ -445,15 +448,23 @@ func RemoteBranches(repo string) map[string]bool {
 
 // Origin returns the URL of the repo's origin remote, or "" when it has none.
 // It reads the local config only; there is no network call. git is asked
-// again only when the repo's config changed.
+// again only when the repo's config changed. A failed git call shows as no
+// origin, and the next call asks git again.
 func Origin(repo string) string {
-	return gitcache.Get(repo, "origin-url", gitcache.ConfigFiles, func() string {
+	url, _ := gitcache.Get(repo, "origin-url", gitcache.ConfigFiles, func() (string, error) {
 		out, err := run(repo, "remote", "get-url", "origin")
-		if err != nil {
-			return ""
+		// git exits with 2 when the remote doesn't exist (git-remote(1)):
+		// that is an answer to keep, not a failed call.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 2 {
+			return "", nil
 		}
-		return strings.TrimSpace(string(out))
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(out)), nil
 	})
+	return url
 }
 
 // RefusedError explains why fh refused what the user typed: a path that
@@ -591,10 +602,10 @@ func HasBranch(repo, branch string) bool {
 // look for 30 branches on a Mac (#664 review).
 func BranchHead(repo, branch string) (string, error) {
 	files := append(slices.Clone(gitcache.RefStores), "refs/heads/")
-	heads := gitcache.Get(repo, "branch-heads", files, func() map[string]string {
+	heads, err := gitcache.Get(repo, "branch-heads", files, func() (map[string]string, error) {
 		out, err := run(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/")
 		if err != nil {
-			return nil // asked again on the next call past MaxAge, or once a branch moves
+			return nil, err // not kept: the next call asks git again
 		}
 		m := map[string]string{}
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -602,8 +613,11 @@ func BranchHead(repo, branch string) (string, error) {
 				m[strings.TrimPrefix(ref, "refs/heads/")] = head
 			}
 		}
-		return m
+		return m, nil
 	})
+	if err != nil {
+		return "", err
+	}
 	head, ok := heads[branch]
 	if !ok {
 		return "", fmt.Errorf("no local branch %s in %s", branch, repo)
@@ -637,8 +651,11 @@ func BranchesAhead(repo string, prs []tracker.PR) []string {
 		baseRef = "refs/remotes/" + base
 	}
 	files := append(slices.Clone(gitcache.RefStores), "refs/heads/", baseRef)
+	// A failed git call shows as no branch ahead, as before, and the next
+	// board read asks git again.
+	cached, _ := gitcache.Get(repo, "branches-ahead "+base, files, func() ([]aheadBranch, error) { return readBranchesAhead(repo, base) })
 	var ahead []string
-	for _, b := range gitcache.Get(repo, "branches-ahead "+base, files, func() []aheadBranch { return readBranchesAhead(repo, base) }) {
+	for _, b := range cached {
 		local := NotMerged
 		if b.merged {
 			local = Merged
@@ -661,7 +678,7 @@ type aheadBranch struct {
 	merged     bool
 }
 
-func readBranchesAhead(repo, base string) []aheadBranch {
+func readBranchesAhead(repo, base string) ([]aheadBranch, error) {
 	var ahead []aheadBranch
 	add := func(name, head string) {
 		ahead = append(ahead, aheadBranch{name: name, head: head, merged: baseHasWork(repo, head, base)})
@@ -673,22 +690,30 @@ func readBranchesAhead(repo, base string) []aheadBranch {
 				add(f[0], f[1])
 			}
 		}
-		return ahead
+		return ahead, nil
 	}
 	out, err := run(repo, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/")
 	if err != nil {
-		return nil
+		return nil, err
 	}
+	// A branch whose count fails is left out, as before, but the error
+	// keeps the incomplete list from being reused.
+	var failed error
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		f := strings.Fields(line)
 		if len(f) != 2 {
 			continue
 		}
-		if n, err := run(repo, "rev-list", "--count", base+".."+f[1]); err == nil && strings.TrimSpace(string(n)) != "0" {
+		n, err := run(repo, "rev-list", "--count", base+".."+f[1])
+		if err != nil {
+			failed = err
+			continue
+		}
+		if strings.TrimSpace(string(n)) != "0" {
 			add(f[0], f[1])
 		}
 	}
-	return ahead
+	return ahead, failed
 }
 
 // Ignored lists the top-level entries in the Worktree at path that git
