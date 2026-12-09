@@ -274,6 +274,9 @@ export type ConflictItem = {
   // No Session runs there: Ask the Agent to fix starts one with the Agent
   // of this name. Unset: the turn goes to session.
   starts?: string;
+  // held: the PR's branch is checked out in this Worktree, which fh didn't
+  // create; Fix in that Worktree starts the Session there (#645).
+  held?: string;
   // Autopilot sent its rebase turns and the PR still conflicts (#296).
   tried?: boolean;
 };

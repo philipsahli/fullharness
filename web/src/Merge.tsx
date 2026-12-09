@@ -138,7 +138,14 @@ const askBridgeMs = 15_000;
 // fh says the Agent is fixing (at most askBridgeMs), so the button can't
 // send the turn twice. A failure is fh's message as it came. fixing is
 // fh's word on the PR (useFixing).
-export function useAskFix(project: string, number: number, onAsked?: () => void) {
+// worktree: the Agent worktree that holds the branch, which the user picked
+// for the Session (#645).
+export function useAskFix(
+  project: string,
+  number: number,
+  onAsked?: () => void,
+  worktree?: string,
+) {
   const fixing = useFixing()(project, number);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
@@ -152,7 +159,10 @@ export function useAskFix(project: string, number: number, onAsked?: () => void)
     clearTimeout(bridge.current);
     setAsking(true);
     setError("");
-    const r = await command("/api/prs/fix-conflicts", { project, number });
+    const r = await command(
+      "/api/prs/fix-conflicts",
+      worktree ? { project, number, worktree } : { project, number },
+    );
     if (!r.ok) {
       setAsking(false);
       setError(r.error);
@@ -171,11 +181,13 @@ export function AskFix({
   number,
   asking,
   small,
+  held,
   onClick,
 }: {
   number: number;
   asking: boolean;
   small?: boolean;
+  held?: string;
   onClick: () => void;
 }) {
   const cls = small ? "btn small" : "btn primary";
@@ -190,10 +202,14 @@ export function AskFix({
     <button
       type="button"
       className={cls}
-      title={`PR #${number} conflicts with main. fh sends "${conflictPrompt}" to the PR's Session as its next turn, or starts a Session for it.`}
+      title={
+        held
+          ? `PR #${number} conflicts with main. fh starts a Session in ${held} with "${conflictPrompt}".`
+          : `PR #${number} conflicts with main. fh sends "${conflictPrompt}" to the PR's Session as its next turn, or starts a Session for it.`
+      }
       onClick={onClick}
     >
-      Ask the Agent to fix
+      {held ? "Fix in that Worktree" : "Ask the Agent to fix"}
     </button>
   );
 }

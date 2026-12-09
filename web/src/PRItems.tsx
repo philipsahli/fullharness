@@ -103,16 +103,18 @@ function ConflictPR({
   answering: Answering;
 }) {
   const n = item.pr.number;
-  const { asking, error, send } = useAskFix(item.project, n);
+  const { asking, error, send } = useAskFix(item.project, n, undefined, item.held);
   const ask = async () => {
     if (!answering.begin()) return;
     if (await send())
       answering.finish("Asked the Agent to fix", {
         mark: "↻",
         text: `Asked the Agent to fix PR #${n}`,
-        what: item.starts
-          ? `a new Session started in ${item.branch} with ${item.starts}`
-          : `queued as the next turn of #${item.ticket}'s Session`,
+        what: item.held
+          ? `a new Session started in ${item.held}`
+          : item.starts
+            ? `a new Session started in ${item.branch} with ${item.starts}`
+            : `queued as the next turn of #${item.ticket}'s Session`,
         project: item.project,
         feature: item.feature,
       });
@@ -170,7 +172,13 @@ function ConflictPR({
         </div>
         <div className="prstrip">
           <span className="goes2">
-            {item.starts ? (
+            {item.held ? (
+              <>
+                <span className="mono">{item.branch}</span> is checked out in{" "}
+                <span className="mono">{item.held}</span>, a Worktree fh didn&apos;t create. Fix in
+                that Worktree starts a Session there with the Project&apos;s Agent and the prompt
+              </>
+            ) : item.starts ? (
               <>
                 No Session runs in <span className="mono">{item.branch}</span>, so Ask the Agent to
                 fix starts a new one there with the Project&apos;s Agent, {item.starts}, and the
@@ -190,7 +198,7 @@ function ConflictPR({
         )}
       </div>
       <Acts label={answering.label}>
-        <AskFix number={n} asking={asking} onClick={() => void ask()} />
+        <AskFix number={n} asking={asking} held={item.held} onClick={() => void ask()} />
       </Acts>
     </div>
   );

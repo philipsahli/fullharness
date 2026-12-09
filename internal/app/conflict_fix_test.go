@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"net/http"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -280,4 +281,69 @@ func TestTheButtonStaysAwayWhileGitHubDoesNotKnowThePRsMergeStateMidFix(t *testi
 	}
 	openGate()
 	f.waitConflictItems(c, 5)
+}
+
+// heldFh is conflictFh, with the PR's branch 11-form checked out in a
+// Worktree fh didn't create, made before fh reads the Project (#645).
+func heldFh(t *testing.T, s script) (f *fh, c *http.Client, repo, held string) {
+	t.Helper()
+	repo = githubRepo(t)
+	tmp, err := filepath.EvalSymlinks(t.TempDir()) // git reports /private/var on macOS
+	if err != nil {
+		t.Fatal(err)
+	}
+	held = filepath.Join(tmp, "other-name")
+	git(t, repo, "worktree", "add", "-b", "11-form", held)
+	newFakeGh(t, mergeIssues, []map[string]any{conflictPR()}, true)
+	f = startFhWithAgent(t, s)
+	c = f.authorisedClient()
+	f.addProject(c, repo)
+	return f, c, repo, held
+}
+
+func TestAskTheAgentToFixNamesTheWorktreeFhDidNotCreateThatHoldsTheBranch(t *testing.T) {
+	t.Parallel()
+	f, c, repo, held := heldFh(t, script{})
+	f.waitConflictItems(c, 5)
+
+	status, body := f.askFix(c, repo, 5)
+	if status != http.StatusConflict || body["reason"] != "agent-worktree" || body["worktree"] != held {
+		t.Errorf("ask: status %d (%v), want 409 agent-worktree naming %s", status, body, held)
+	}
+	if n := len(objects(t, f.state(c), "sessions")); n != 0 {
+		t.Errorf("%d Sessions, want none started", n)
+	}
+	f.waitFixing(c) // nothing counts as being fixed
+}
+
+func TestAskTheAgentToFixInTheWorktreeThatHoldsTheBranchStartsTheSessionThere(t *testing.T) {
+	t.Parallel()
+	f, c, repo, held := heldFh(t, script{"default": []any{map[string]any{"say": "rebased"}}})
+	f.waitConflictItems(c, 5)
+	// Another Worktree than the one that holds the branch is refused.
+	if status, body := f.post(c, "/api/prs/fix-conflicts", map[string]any{"project": repo, "number": 5, "worktree": repo}); status != http.StatusConflict || body["reason"] != "agent-worktree" {
+		t.Errorf("ask in the main tree: status %d (%v), want 409 agent-worktree", status, body)
+	}
+
+	status, body := f.post(c, "/api/prs/fix-conflicts", map[string]any{"project": repo, "number": 5, "worktree": held})
+	if status != http.StatusAccepted || body["started"] != true {
+		t.Fatalf("ask in %s: status %d (%v), want 202 with a Session started", held, status, body)
+	}
+	id := body["session"].(string)
+	if got := f.waitFirstTurn(c, id); got != rebasePrompt {
+		t.Errorf("the Session's first turn is %q, want the rebase", got)
+	}
+	if s, _ := f.sessionByID(c, id); s["worktree"] != held {
+		t.Errorf("the Session runs in %v, want %s", s["worktree"], held)
+	}
+
+}
+
+func TestTheConflictItemNamesTheWorktreeFhDidNotCreateThatHoldsTheBranch(t *testing.T) {
+	t.Parallel()
+	f, c, _, held := heldFh(t, script{})
+	it := f.waitConflictItems(c, 5)[5]
+	if it["held"] != held || it["starts"] != nil {
+		t.Errorf("item %v, want held %s and nothing it starts on its own", it, held)
+	}
 }

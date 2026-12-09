@@ -55,6 +55,10 @@ type prItem struct {
 	// new Session with the Agent of this name, because no Session runs in
 	// the Worktree on the PR's branch. Empty: the turn goes to Session.
 	Starts string `json:"starts,omitempty"`
+	// Held, on a Conflicts with main item: the PR's branch is checked out
+	// in this Worktree, which fh didn't create, so Ask the Agent to fix
+	// starts a Session there only when the user picks it (#645).
+	Held string `json:"held,omitempty"`
 	// Tried, on a Conflicts with main item: Autopilot sent its rebase
 	// turns, the PR still conflicts, and Autopilot stops here.
 	Tried bool `json:"tried,omitempty"`
@@ -238,7 +242,11 @@ func (m merger) conflictItem(p project.Project, f tracker.Feature, t tracker.Tic
 		Ticket: t.Number, TicketTitle: t.Title, PR: pr.Record(), Branch: pr.HeadRefName}
 	it.Session, it.Autopilot = m.sessionOf(p.Path, f.ID, t.Number, pr.HeadRefName, sessions)
 	_, it.Tried = m.pilot.ConflictStop(p.Path, f.ID, t.Number)
-	if live, _, _ := branchSessions(p, pr.HeadRefName, sessions); live == "" {
+	live, _, _ := branchSessions(p, pr.HeadRefName, sessions)
+	if live == "" {
+		it.Held = agentWorktreeOn(p, pr.HeadRefName)
+	}
+	if live == "" && it.Held == "" {
 		it.Starts = projectAgent(p)
 		if a, ok := m.sessions.start.Agent(it.Starts); ok {
 			it.Starts = a.Name

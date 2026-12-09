@@ -66,7 +66,7 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 				if !ok {
 					return "", errors.New("no such Project")
 				}
-				id, _, err := d.startOnBranch(p, s.Branch, prompt+resumeNote, &link, true)
+				id, _, err := d.startOnBranch(p, s.Branch, prompt+resumeNote, &link, true, "")
 				return id, err
 			}
 			prompt = withReviewNote(prompt, s.Skill, s.Note)

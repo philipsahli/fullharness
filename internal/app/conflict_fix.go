@@ -208,15 +208,37 @@ func branchSessions(p project.Project, branch string, sessions []session.Summary
 	return live, exited, auto
 }
 
+// holdAgentWorktree: the PR's branch is checked out in a Worktree fh
+// didn't create, so Ask the Agent to fix starts nothing (#645).
+const holdAgentWorktree = "agent-worktree"
+
+// heldError: an Agent worktree holds the PR's branch.
+type heldError struct{ worktree string }
+
+func (e *heldError) Error() string {
+	return "the PR's branch is checked out in " + e.worktree + ", a Worktree fh didn't create"
+}
+
+// agentWorktreeOn is the Agent worktree with branch checked out, or "".
+func agentWorktreeOn(p project.Project, branch string) string {
+	for _, w := range p.Worktrees {
+		if w.Branch == branch && w.Agent && !w.Missing {
+			return w.Path
+		}
+	}
+	return ""
+}
+
 // askFix sends conflictPrompt to the Session on pr's branch, or starts one
 // there (startOnBranch, ADR-0016). byAutopilot: Autopilot asks, so a new
-// Session is its own.
-func (m merger) askFix(p project.Project, pr tracker.PR, byAutopilot bool) (id string, started bool, err error) {
+// Session is its own. in is the Agent worktree the user picked for the new
+// Session, or "" (#645).
+func (m merger) askFix(p project.Project, pr tracker.PR, byAutopilot bool, in string) (id string, started bool, err error) {
 	var link *tracker.Link
 	if feature, t, ok, _ := m.ticketOf(p.Path, pr.Number); ok {
 		link = &tracker.Link{Feature: feature, Ticket: t.Number}
 	}
-	return m.sessions.startOnBranch(p, pr.HeadRefName, conflictPrompt, link, byAutopilot)
+	return m.sessions.startOnBranch(p, pr.HeadRefName, conflictPrompt, link, byAutopilot, in)
 }
 
 // startOnBranch is the one path that runs prompt on branch, for Ask the
@@ -228,8 +250,9 @@ func (m merger) askFix(p project.Project, pr tracker.PR, byAutopilot bool) (id s
 // Session. With no Worktree on the branch, the new Session gets a new
 // Worktree on it. started is true when a new Session started; link is
 // its link, if any. byAutopilot: Autopilot asks, so a new Session is its
-// own.
-func (d sessionDeps) startOnBranch(p project.Project, branch, prompt string, link *tracker.Link, byAutopilot bool) (id string, started bool, err error) {
+// own. in is the Agent worktree the user picked, or "": fh starts no
+// Session in an Agent worktree unasked (#645), Autopilot never asks.
+func (d sessionDeps) startOnBranch(p project.Project, branch, prompt string, link *tracker.Link, byAutopilot bool, in string) (id string, started bool, err error) {
 	live, exited, auto := branchSessions(p, branch, d.sessions.List())
 	auto = auto || byAutopilot
 	if live != "" {
@@ -244,10 +267,19 @@ func (d sessionDeps) startOnBranch(p project.Project, branch, prompt string, lin
 	if d.updating() {
 		return "", false, errUpdating
 	}
+	// git checks a branch out in one Worktree only, and fh starts no
+	// Session in one it didn't create unasked (#645): say which one holds it.
+	held := agentWorktreeOn(p, branch)
+	if held != "" && held != in {
+		return "", false, &heldError{worktree: held}
+	}
 	// A new Session on a branch of Autopilot's is Autopilot's too, so the
 	// branch stays Autopilot's and its next steps find the Session.
 	req := starter.Request{Project: p.Path, Agent: projectAgent(p), Prompt: prompt, Autopilot: auto, Link: link}
 	req.Worktree, req.Branch = d.worktreeFor(p.Path, branch)
+	if held != "" {
+		req.Worktree, req.Branch, req.InAgentWorktree = held, "", true
+	}
 	sum, err := d.start.Start(req)
 	if err != nil {
 		return "", false, err // the Exited Session stays, with its conversation
@@ -315,7 +347,7 @@ func (m merger) fixOwn(ctx context.Context, repo string, n int) (string, error) 
 	if !m.fixes.claim(key, m.sessions.sessions.List()) {
 		return "", errors.New("the Agent is already fixing PR #" + strconv.Itoa(n))
 	}
-	id, _, err := m.askFix(p, pr, true)
+	id, _, err := m.askFix(p, pr, true, "")
 	if err != nil {
 		m.fixes.drop(key)
 		return "", err
@@ -336,6 +368,9 @@ func registerFixRoute(srv *server.Server, m merger) {
 		var req struct {
 			Project string `json:"project"`
 			Number  int    `json:"number"`
+			// Worktree: the user picked the Agent worktree that holds the
+			// PR's branch (#645).
+			Worktree string `json:"worktree"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Number == 0 {
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>}`)
@@ -366,13 +401,17 @@ func registerFixRoute(srv *server.Server, m merger) {
 			writeHold(w, holdFixing, "the Agent is already fixing PR #"+strconv.Itoa(pr.Number))
 			return
 		}
-		id, started, err := m.askFix(p, pr, false)
+		id, started, err := m.askFix(p, pr, false, req.Worktree)
 		if err != nil {
 			m.fixes.drop(key)
 		}
+		var held *heldError
 		switch {
 		case errors.Is(err, errUpdating):
 			server.WriteError(w, http.StatusConflict, err.Error())
+			return
+		case errors.As(err, &held):
+			server.WriteErrorWith(w, http.StatusConflict, err.Error(), map[string]any{"reason": holdAgentWorktree, "worktree": held.worktree})
 			return
 		case err != nil:
 			writeSessionError(w, err)

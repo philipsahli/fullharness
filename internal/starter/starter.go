@@ -45,6 +45,9 @@ type Request struct {
 	Idea string
 	// Autopilot: Autopilot starts it.
 	Autopilot bool
+	// InAgentWorktree: the user picked Worktree, an Agent worktree, for this
+	// one Session (Ask the Agent to fix, #645), so fh starts it there.
+	InAgentWorktree bool
 }
 
 // Why is the kind of request a Starter refuses.
@@ -130,7 +133,7 @@ func (s *Starter) Start(req Request) (session.Summary, error) {
 			return session.Summary{}, refused(NotAWorktree, wtPath+" is not a Worktree of "+p.Name)
 		}
 		switch wt := p.Worktrees[j]; {
-		case wt.Agent:
+		case wt.Agent && !req.InAgentWorktree:
 			return session.Summary{}, refused(AgentWorktree, "fh never starts a Session in an Agent worktree")
 		case wt.Missing:
 			return session.Summary{}, refused(FolderGone, "the Worktree's folder is gone")
