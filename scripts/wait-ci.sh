@@ -7,15 +7,14 @@
 #   - GitHub starts no CI run for a PR that conflicts with main, so its
 #     check list stays empty for ever;
 #   - one "Service Unavailable" from GitHub read as "CI finished, not green";
-#   - `gh pr checks --watch` returned before the jobs had finished;
-#   - a green PR that is behind main cannot be merged (main's branch
-#     protection requires an up-to-date branch).
+#   - `gh pr checks --watch` returned before the jobs had finished.
 #
 # Exit codes:
 #    0  every required job passed on the head commit. The last line is
 #       "behind main: update the branch before merging" when that applies;
 #       the caller decides whether to update. GitHub reports "behind" only
-#       because main's branch protection requires an up-to-date branch.
+#       when main's branch protection requires an up-to-date branch, which
+#       is off since 2026-12-09, so the line shows only if that comes back.
 #       When GitHub still has not said whether the PR can be merged after
 #       5 more polls, the last line says that instead.
 #    2  wrong usage, or a limit that is not a whole number
