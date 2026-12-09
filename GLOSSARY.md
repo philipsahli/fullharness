@@ -20,6 +20,22 @@ _Avoid_: checkout, branch (a Worktree has a branch, but is not one)
 The Markdown files of a Project as fullharness shows them, starting at its `README.md`. They are the text on the Project's default branch as of the last fetch, never a Worktree's files. Collapsed, Project docs show the start of the README beside the conversation; expanded, the whole document scrolls in a panel on the right. A relative link to another Markdown file of the Project opens it in the same panel.
 _Avoid_: README viewer, file viewer, preview, repo docs
 
+**Design paths**:
+A Project's setting: the globs that name its Design files, such as `docs/design/**`. While a Project has none, and on every fetch, fullharness scans the default branch for likely design files and suggests paths; it never sets them by itself. A Design path that matches no file is marked in the setting (ADR 0028).
+_Avoid_: mockup folder, design config
+
+**Design file**:
+A committed file of a Project matched by its Design paths, such as a mockup in HTML or an image. fullharness opens the copy on the default branch as of the last fetch; a Session whose branch changed a Design file also shows the Worktree's copy, marked "changed in this branch". An HTML Design file runs in a separate origin that has no fullharness API (ADR 0028).
+_Avoid_: mockup (as a term; a mockup is one kind of Design file), asset, artifact
+
+**Screenshot**:
+A PNG an Agent saved under `.fh/screenshots/` in a Worktree; it exists only on this machine. When fullharness removes the Worktree it keeps a copy of its Screenshots for 30 days, marked "Worktree removed".
+_Avoid_: capture, snapshot, image
+
+**Designs**:
+The screen of one Project's Design files and the Screenshots of all its Worktrees, each marked committed or local only (Address `/designs/<project>`). A Design file or Screenshot opens in a viewer inside fullharness with its own Address; `↗` opens the same file in the browser.
+_Avoid_: gallery, visuals, media
+
 ## Sessions
 
 **Session**:
