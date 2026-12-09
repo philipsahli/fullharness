@@ -142,6 +142,7 @@ When the Agent wants to edit a file or run a command, it asks first:
   - A **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
   - A **Conflicts with main** item for each Ticket PR that conflicts with `main`.
   - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
+  - A **#N has a branch but no Session** item, with **Resume**, for each Ticket branch with work that nobody is on and that Autopilot won't resume by itself.
 - The Inbox count stays visible in the tab bar. It drops as soon as you answer an item.
 - Answering in the Inbox or in the Session is the same answer.
 - An item you answer in the Inbox stays where it is, marked with your answer ("Allowed", "Approved", "Merged" and so on), until you leave the Inbox. The next item never moves up under the pointer, so a double click answers one item only. When you come back, your answers are lines under **Just now**, at the bottom; fh keeps the newest 10 until you reload the page.
@@ -365,7 +366,7 @@ Tick **Autopilot** under a Project in the left rail, and fh moves that Project's
 - An approved Spec (`ready-for-agent`) without Tickets gets `/to-tickets`.
 - A Startable Ticket gets `/implement` in a new Worktree, as **Start Session** does.
 - A Ticket whose branch has commits that aren't merged, with no open PR and no live Session in its Worktree or on the Ticket, is resumed first, before any Startable Ticket of the Feature. fh starts `/implement #N` with "continue from the commits already on this branch" in the branch's Worktree, and creates a Worktree on the branch when it has none. The resume is an Autopilot turn like any other: it waits while the Project is busy, and the flow graph on the Feature page marks its dot as a resume.
-  - fh resumes a branch once per commit. If the resume ends with the branch where it started, Autopilot doesn't resume it again until a new commit lands on it.
+  - fh resumes a branch once per commit. If the resume ends with the branch where it started, Autopilot doesn't resume it again until a new commit lands on it. The Inbox then offers **Resume** (see below).
   - A branch checked out in an Agent worktree is never resumed.
 - A Ticket whose PR is open gets `/code-review` as the next message in its own Autopilot Session, or in a new Session in its Worktree once that one has exited.
 - A review that finds problems gets a Rework round: fh asks the Ticket's Session to fix them, then reviews again. It does this at most 2 times.
@@ -444,6 +445,14 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - **Close Spec #N** opens the Close Spec dialog.
   - The item goes once the Spec is closed.
   - **Close Spec** is also on the Feature page.
+- A branch with work and no Session that Autopilot won't resume: the Inbox shows **#N has a branch but no Session**.
+  - The Ticket is open, its branch has commits that aren't merged, no PR is open on it, and no live Session runs in its Worktree or on the Ticket.
+  - The item is there when the Feature is outside Now, when the Project has Autopilot off, when Autopilot's resume made no progress (see above), or when Autopilot waits for you at a Stop point of another Ticket. While Autopilot can still resume the branch by itself, there is no item, and a Resume is refused.
+  - **Resume** starts `/implement #N` with "continue from the commits already on this branch", with the Project's Agent, in the branch's Worktree, or in a new Worktree on the branch when it has none. It is the same start as Autopilot's resume, but the Session is yours, not Autopilot's. An Exited Session of Autopilot's on the branch stays open. One click starts it; fh asks nothing first.
+  - Then fh steps the Project's Autopilot at once, and the item goes. A second Resume while that Session lives is refused.
+  - When fh can't read the PRs from GitHub, Resume is refused: fh can't tell whether a PR is open on the branch.
+  - A branch checked out in an Agent worktree gets the item without Resume: it says "#N's branch is in an Agent worktree".
+  - The item also goes once a PR is open on the branch, or once the branch is merged.
 
 A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.
 

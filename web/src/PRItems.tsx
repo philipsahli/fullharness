@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Acts, useAnswered, type Answering } from "./Answered";
+import { command } from "./api";
 import { AutopilotBadge, closeSpecItemId, mergeItemId } from "./Autopilot";
 import type {
   CloseSpecItem,
   ConflictItem,
   MergeItem,
+  NoSessionItem,
   PRItem,
   Project,
   SessionSummary,
@@ -48,7 +50,15 @@ export function PRItems({
   return (
     <>
       {shown.map(({ key, item: it }) =>
-        it.kind === "closeSpec" ? (
+        it.kind === "noSession" ? (
+          <NoSession
+            key={key}
+            item={it}
+            project={projectName(it.project)}
+            onOpenFeature={() => onOpenFeature(it.project, it.feature)}
+            answering={answering(key)}
+          />
+        ) : it.kind === "closeSpec" ? (
           <CloseSpec
             key={key}
             item={it}
@@ -83,7 +93,135 @@ export function PRItems({
 // itemKey tells the items apart. A PR's Conflicts with main and Merge PR #N
 // items share it: the second is the same PR, after its conflict was fixed.
 const itemKey = (it: PRItem) =>
-  it.kind === "closeSpec" ? `${it.project}\nspec ${it.feature}` : `${it.project}\n${it.pr.number}`;
+  it.kind === "closeSpec"
+    ? `${it.project}\nspec ${it.feature}`
+    : it.kind === "noSession"
+      ? `${it.project}\nbranch ${it.branch}`
+      : `${it.project}\n${it.pr.number}`;
+
+// The prompt Resume adds to /implement #N (internal/app resumeNote).
+const continueNote = "continue from the commits already on this branch";
+// A local markdown board numbers Tickets per Spec, so the id names the
+// Feature too.
+const noSessionItemId = (item: NoSessionItem) =>
+  `inbox-nosession:${item.project}:${item.feature}:${item.ticket}`;
+
+// NoSession is one "#N has a branch but no Session" item (#564, ADR-0017):
+// the Ticket's branch has commits that are not merged and nobody works on
+// it, and Autopilot won't resume it by itself. Resume starts /implement #N
+// with the continue note in the branch's Worktree, as Autopilot's resume
+// does; fh takes the item out once the Session runs. A branch in an Agent
+// worktree gets no Resume. The acts leave room for Discard branch.
+function NoSession({
+  item,
+  project,
+  onOpenFeature,
+  answering,
+}: {
+  item: NoSessionItem;
+  project: string;
+  onOpenFeature: () => void;
+  answering: Answering;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const n = item.ticket;
+  const where = item.worktree ? item.worktree.split("/").pop() : undefined;
+  const resume = async () => {
+    setBusy(true);
+    setError("");
+    const r = await answering.send(
+      "Resumed",
+      {
+        mark: "↻",
+        text: `Resumed #${n}`,
+        what: `a Session started in ${item.branch} with ${item.starts}`,
+        project: item.project,
+        feature: item.feature,
+      },
+      () =>
+        command("/api/branches/resume", {
+          project: item.project,
+          feature: item.feature,
+          ticket: n,
+        }),
+    );
+    setBusy(false);
+    if (r && !r.ok) setError(r.error);
+  };
+  return (
+    <div
+      className="ibox stop"
+      data-kind="nosession"
+      data-ap="waiting"
+      id={noSessionItemId(item)}
+      tabIndex={-1}
+      role="group"
+      aria-label={`#${n} has a branch but no Session: ${item.ticketTitle}`}
+    >
+      <div>
+        <div className="meta">
+          <span>
+            {project} · {item.featureTitle} · #{n}
+          </span>
+          <button type="button" className="btn small" onClick={onOpenFeature}>
+            Open Feature
+          </button>
+        </div>
+        <div className="kind">
+          <strong>#{n} has a branch but no Session</strong>
+          <span className="mono">{item.branch}</span>
+          <span className="crumb">{item.ticketTitle}</span>
+        </div>
+        <div className="why">
+          {item.agentWorktree ? (
+            <>
+              #{n}&apos;s branch is in an Agent worktree. fh starts no Session there, so it offers
+              no Resume.
+            </>
+          ) : (
+            <>
+              <span className="mono">{item.branch}</span> has commits that are not merged, and no
+              Session works on it.
+            </>
+          )}
+        </div>
+        {!item.agentWorktree && (
+          <div className="goes2">
+            Resume starts <span className="mono">/implement #{n}</span> with &ldquo;{continueNote}
+            &rdquo; and the Project&apos;s Agent, {item.starts},{" "}
+            {where ? (
+              <>
+                in the Worktree <span className="mono">{where}</span>.
+              </>
+            ) : (
+              <>
+                in a new Worktree on <span className="mono">{item.branch}</span>.
+              </>
+            )}
+          </div>
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <Acts label={answering.label}>
+        {!item.agentWorktree && (
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy}
+            onClick={() => void resume()}
+          >
+            Resume
+          </button>
+        )}
+      </Acts>
+    </div>
+  );
+}
 
 // ConflictPR is one "Conflicts with main" item: the PR can't merge until
 // its branch is rebased. Ask the Agent to fix sends that turn to the PR's

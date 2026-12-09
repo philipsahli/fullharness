@@ -50,25 +50,18 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 		},
 		Sessions: d.sessions,
 		Start: func(s autopilot.Start) (string, error) {
-			prompt, err := d.skillPrompt(s.Agent, s.Skill, s.Ref)
-			if err != nil {
-				return "", err
-			}
-			if err := excludeFh(s.Project); err != nil {
-				d.log.Warn("add .fh/ to .git/info/exclude failed", "project", s.Project, "err", err)
-			}
-			if strings.HasPrefix(s.Skill, "implement") {
-				prompt += screenshotNote
-			}
-			link := s.Link
 			if s.Resume {
 				p, ok := d.projects.Get(s.Project)
 				if !ok {
 					return "", errors.New("no such Project")
 				}
-				id, _, err := d.startOnBranch(p, s.Branch, prompt+resumeNote, &link, true, "")
-				return id, err
+				return d.startResume(p, s.Agent, s.Skill, s.Ref, s.Branch, s.Link, true)
 			}
+			prompt, err := d.startPrompt(s.Project, s.Agent, s.Skill, s.Ref)
+			if err != nil {
+				return "", err
+			}
+			link := s.Link
 			prompt = withReviewNote(prompt, s.Skill, s.Note)
 			req := starter.Request{Project: s.Project, Agent: s.Agent, Prompt: prompt, Link: &link, Autopilot: true}
 			branch := s.Branch
@@ -122,6 +115,41 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 // Agent's earlier work, which a new Session doesn't know about.
 const resumeNote = "\n\nThis Ticket's branch already has commits, and no Session works on it: " +
 	"continue from the commits already on this branch."
+
+// startPrompt is the prompt of an Autopilot start of skill on ref with
+// Agent agentID in project: the skill's command, and the screenshot note
+// for implement. It keeps .fh/ out of git first, where the screenshots go.
+func (d sessionDeps) startPrompt(project, agentID, skill, ref string) (string, error) {
+	prompt, err := d.skillPrompt(agentID, skill, ref)
+	if err != nil {
+		return "", err
+	}
+	if err := excludeFh(project); err != nil {
+		d.log.Warn("add .fh/ to .git/info/exclude failed", "project", project, "err", err)
+	}
+	if strings.HasPrefix(skill, "implement") {
+		prompt += screenshotNote
+	}
+	return prompt, nil
+}
+
+// startResume is the one start of a resume of a Branch with no Session
+// (ADR-0017): Autopilot's for a Feature in Now (byAutopilot), and the
+// Inbox's Resume (#564). It runs skill on ref with the continue note on
+// branch, through startOnBranch: in the branch's Worktree, or in a new one
+// on the branch. The Inbox's Resume starts the user's Session (userResumes).
+func (d sessionDeps) startResume(p project.Project, agentID, skill, ref, branch string, link tracker.Link, byAutopilot bool) (string, error) {
+	prompt, err := d.startPrompt(p.Path, agentID, skill, ref)
+	if err != nil {
+		return "", err
+	}
+	by := userResumes
+	if byAutopilot {
+		by = autopilotAsks
+	}
+	id, _, err := d.startOnBranch(p, branch, prompt+resumeNote, &link, by, "")
+	return id, err
+}
 
 // skillPrompt is the prompt that runs skill on ref with Agent agentID, as
 // the board's buttons write it.

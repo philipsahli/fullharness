@@ -3,7 +3,7 @@ import { Fh } from "./fh";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { shopRepo, tempRepo, tempRepoWith, ticket, withOrigin } from "./repo";
+import { shopRepo, tempRepo, tempRepoWith, ticket, withLeftoverBranch, withOrigin } from "./repo";
 import { fakeGhPath } from "./gh";
 import { FakeReleases } from "./releases";
 import { Reads, boardReads, open, roadmapReads, threePolls } from "./reads";
@@ -15,7 +15,7 @@ import {
   startWithAgentWorktrees,
 } from "./screens";
 
-// Local pixel tests (ADR 0012): thirty-four screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): thirty-five screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -880,6 +880,39 @@ for (const scheme of ["light", "dark"] as const) {
             .getByRole("button", { name: "Ask the Agent to fix" }),
         ).toBeVisible();
         await expect(page).toHaveScreenshot(`inbox-conflicts-with-main-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // "#N has a branch but no Session" in the Inbox (#564): Spec #10 is
+    // outside Now, and Ticket #11's branch has a commit and no Worktree.
+    test("Inbox with a branch but no Session", async ({ page }) => {
+      const PATH = fakeGhPath(
+        [
+          { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
+          { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+        ],
+        { prs: [] },
+      );
+      const fh = await Fh.start({ env: { PATH }, agentScript: {} });
+      try {
+        const repo = withOrigin(
+          tempRepo("shop", fixed().parent),
+          "git@github.com:someone/shop.git",
+        );
+        withLeftoverBranch(repo, "11-login-form");
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        await expect(
+          page
+            .getByRole("group", { name: "#11 has a branch but no Session: Login form" })
+            .getByRole("button", { name: "Resume" }),
+        ).toBeVisible();
+        await expect(page).toHaveScreenshot(`inbox-branch-no-session-${scheme}.png`, {
           mask: dynamic(page),
           animations: "disabled",
         });

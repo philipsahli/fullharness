@@ -238,8 +238,31 @@ func (m merger) askFix(p project.Project, pr tracker.PR, byAutopilot bool, in st
 	if feature, t, ok, _ := m.ticketOf(p.Path, pr.Number); ok {
 		link = &tracker.Link{Feature: feature, Ticket: t.Number}
 	}
-	return m.sessions.startOnBranch(p, pr.HeadRefName, conflictPrompt, link, byAutopilot, in)
+	by := userAsks
+	if byAutopilot {
+		by = autopilotAsks
+	}
+	return m.sessions.startOnBranch(p, pr.HeadRefName, conflictPrompt, link, by, in)
 }
+
+// asker says who runs a prompt on a branch through startOnBranch, and so
+// whose a new Session is and which Exited Sessions it closes.
+type asker int
+
+const (
+	// userAsks: Ask the Agent to fix. A new Session on a branch of
+	// Autopilot's is Autopilot's too, so the branch stays Autopilot's and
+	// its next steps find the Session.
+	userAsks asker = iota
+	// autopilotAsks: Autopilot's rebase turn or resume; the Session is
+	// Autopilot's.
+	autopilotAsks
+	// userResumes: the Inbox's Resume (#564). The Session is the user's,
+	// whoever worked on the branch before. Autopilot's Exited Sessions
+	// there stay open: closing the one Autopilot waits on hands it the
+	// Project back, which is the user's call, not a side effect of Resume.
+	userResumes
+)
 
 // startOnBranch is the one path that runs prompt on branch, for Ask the
 // Agent to fix (ADR-0016) and the resume of a Branch with no Session
@@ -249,12 +272,21 @@ func (m merger) askFix(p project.Project, pr tracker.PR, byAutopilot bool, in st
 // prompt, and fh then closes the Exited one, so the Worktree keeps one
 // Session. With no Worktree on the branch, the new Session gets a new
 // Worktree on it. started is true when a new Session started; link is
-// its link, if any. byAutopilot: Autopilot asks, so a new Session is its
-// own. in is the Agent worktree the user picked, or "": fh starts no
-// Session in an Agent worktree unasked (#645), Autopilot never asks.
-func (d sessionDeps) startOnBranch(p project.Project, branch, prompt string, link *tracker.Link, byAutopilot bool, in string) (id string, started bool, err error) {
-	live, exited, auto := branchSessions(p, branch, d.sessions.List())
-	auto = auto || byAutopilot
+// its link, if any. by says whose a new Session is (asker). in is the
+// Agent worktree the user picked, or "": fh starts no Session in an Agent
+// worktree unasked (#645), Autopilot never asks.
+func (d sessionDeps) startOnBranch(p project.Project, branch, prompt string, link *tracker.Link, by asker, in string) (id string, started bool, err error) {
+	all := d.sessions.List()
+	live, exited, auto := branchSessions(p, branch, all)
+	switch by {
+	case autopilotAsks:
+		auto = true
+	case userResumes:
+		auto = false
+		exited = slices.DeleteFunc(exited, func(id string) bool {
+			return slices.ContainsFunc(all, func(s session.Summary) bool { return s.ID == id && s.Autopilot })
+		})
+	}
 	if live != "" {
 		switch err := d.sessions.Prompt(live, prompt); {
 		case err == nil:

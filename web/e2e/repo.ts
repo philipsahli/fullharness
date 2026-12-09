@@ -89,6 +89,20 @@ export function withRemoteBranch(dir: string, branch: string): string {
   return dir;
 }
 
+// withLeftoverBranch puts one commit on a new branch from main, in no
+// Worktree: work someone left behind (a Branch with no Session, #564).
+// origin/main is set to main, so the branch is ahead of it.
+export function withLeftoverBranch(dir: string, branch: string): string {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: gitEnv });
+  git("update-ref", "refs/remotes/origin/main", "main");
+  git("checkout", "-q", "-b", branch, "main");
+  writeFileSync(path.join(dir, "form.txt"), "half a form\n");
+  git("add", "form.txt");
+  git("commit", "-q", "-m", "Start the login form");
+  git("checkout", "-q", "main");
+  return dir;
+}
+
 // withWorktree adds a git worktree on a new branch at dir, the way an Agent
 // makes its own (an Agent worktree to fh, which didn't create it).
 export function withWorktree(repo: string, branch: string, dir: string): string {
