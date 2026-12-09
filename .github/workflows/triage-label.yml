@@ -1,0 +1,31 @@
+# An issue opened with no state label reaches no one: triage lists
+# needs-triage, and Autopilot builds only ready-for-agent. #643 and #644 were
+# filed with `bug` only and sat unseen. A Spec waits for Approve spec instead
+# (docs/agents/issue-tracker.md), and a wayfinder ticket has its own labels,
+# so both are left alone.
+name: triage-label
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  needs-triage:
+    runs-on: ubuntu-latest
+    if: >-
+      !contains(join(github.event.issue.labels.*.name, ','), 'needs-triage') &&
+      !contains(join(github.event.issue.labels.*.name, ','), 'needs-info') &&
+      !contains(join(github.event.issue.labels.*.name, ','), 'ready-for-agent') &&
+      !contains(join(github.event.issue.labels.*.name, ','), 'ready-for-human') &&
+      !contains(join(github.event.issue.labels.*.name, ','), 'wontfix') &&
+      !contains(join(github.event.issue.labels.*.name, ','), 'spec') &&
+      !contains(join(github.event.issue.labels.*.name, ','), 'wayfinder:')
+    steps:
+      - run: gh issue edit "$NUMBER" --repo "$REPO" --add-label needs-triage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
