@@ -55,17 +55,10 @@ func whyNoDiscard(p project.Project, branch string, prs []tracker.PR) *noDiscard
 		case w.Agent:
 			return &noDiscard{holdAgentWorktree, branch + " is in an Agent worktree, which fh never removes"}
 		case w.Uncommitted > 0:
-			return &noDiscard{holdUncommitted, w.Path + " has " + plural(w.Uncommitted, "uncommitted file") + ", which Discard would lose"}
+			return &noDiscard{holdUncommitted, w.Path + " has " + worktree.UncommittedFiles(w.Uncommitted) + ", which Discard would lose"}
 		}
 	}
 	return nil
-}
-
-func plural(n int, what string) string {
-	if n == 1 {
-		return "1 " + what
-	}
-	return strconv.Itoa(n) + " " + what + "s"
 }
 
 // registerDiscardRoute adds Discard branch, the second button of the "#N
@@ -79,7 +72,7 @@ func plural(n int, what string) string {
 // is no Branch with no Session any more. A branch that moved since the
 // dialog is refused with the new list. fh then steps the Project's
 // Autopilot at once, since the Ticket is Startable again.
-func registerDiscardRoute(srv *server.Server, m merger) {
+func registerDiscardRoute(srv *server.Server, m merger, remover worktreeRemover) {
 	srv.Handle("POST /api/branches/discard", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Project string `json:"project"`
@@ -170,13 +163,9 @@ func registerDiscardRoute(srv *server.Server, m merger) {
 					return
 				}
 				defer release()
-				// Without --force: git refuses files that appeared since.
-				if err := worktree.Remove(p.Path, wt); err != nil {
+				if err := remover.remove(p.Path, wt, nil); err != nil {
 					server.WriteError(w, http.StatusConflict, err.Error())
 					return
-				}
-				if err := m.sessions.state.RemoveWorktree(wt); err != nil {
-					m.sessions.log.Warn("forget removed worktree", "project", p.Path, "path", wt, "err", err)
 				}
 			}
 			// Only at the head the user saw: a commit made since stays.

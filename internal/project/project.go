@@ -336,8 +336,10 @@ func (r *Registry) removal(w worktree.Worktree) (reason string, recheck bool) {
 		return "fh never removes an Agent worktree", false
 	case w.Missing:
 		return "the Worktree's folder is gone", false
+	case w.Locked:
+		return worktree.ReasonLocked, false
 	case w.Uncommitted > 0:
-		return fmt.Sprintf("it has %d uncommitted %s", w.Uncommitted, plural(w.Uncommitted, "file", "files")), false
+		return "it has " + worktree.UncommittedFiles(w.Uncommitted), false
 	case w.Base == "":
 		return "no main branch to check the merge against", false
 	case busy != nil:
@@ -353,13 +355,6 @@ func (r *Registry) removal(w worktree.Worktree) (reason string, recheck bool) {
 // ReasonLinked is the Removal of a Worktree that only a linked Session
 // keeps: Remove closes that Session in the same step.
 const ReasonLinked = "a Session is linked to it; Remove closes the Session"
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
 
 // set replaces the list, saves projects.toml if save, and tells onChange.
 // The caller holds r.change.

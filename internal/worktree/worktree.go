@@ -48,6 +48,8 @@ type Worktree struct {
 	// Missing means git still lists the Worktree but its folder is gone
 	// (`git worktree prune` would drop it). Its counts stay zero.
 	Missing bool `json:"missing"`
+	// Locked: `git worktree lock` holds it, and git refuses to remove it.
+	Locked bool `json:"locked,omitempty"`
 	// Uncommitted counts changed, staged and untracked files.
 	Uncommitted int `json:"uncommitted"`
 	// Ahead and Behind count commits against Base: origin's default branch
@@ -92,22 +94,9 @@ const (
 // List returns every Worktree of the repo at repo, main tree first.
 // created reports whether fh created the Worktree at a path.
 func List(repo string, created func(path string) bool) ([]Worktree, error) {
-	out, err := run(repo, "worktree", "list", "--porcelain")
+	wts, err := listed(repo)
 	if err != nil {
 		return nil, err
-	}
-	var wts []Worktree
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	for sc.Scan() {
-		line := sc.Text()
-		switch {
-		case strings.HasPrefix(line, "worktree "):
-			wts = append(wts, Worktree{Path: strings.TrimPrefix(line, "worktree ")})
-		case strings.HasPrefix(line, "HEAD ") && len(wts) > 0:
-			wts[len(wts)-1].Head = strings.TrimPrefix(line, "HEAD ")
-		case strings.HasPrefix(line, "branch ") && len(wts) > 0:
-			wts[len(wts)-1].Branch = strings.TrimPrefix(line, "branch refs/heads/")
-		}
 	}
 	base := defaultBase(repo)
 	fetchedAt := LastFetch(repo)
@@ -162,6 +151,32 @@ func List(repo string, created func(path string) bool) ([]Worktree, error) {
 		})
 	}
 	wg.Wait()
+	return wts, nil
+}
+
+// listed reads `git worktree list --porcelain`: each Worktree's path,
+// head, branch and lock, main tree first.
+func listed(repo string) ([]Worktree, error) {
+	out, err := run(repo, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	var wts []Worktree
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		line := sc.Text()
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			wts = append(wts, Worktree{Path: strings.TrimPrefix(line, "worktree ")})
+		case len(wts) == 0:
+		case strings.HasPrefix(line, "HEAD "):
+			wts[len(wts)-1].Head = strings.TrimPrefix(line, "HEAD ")
+		case strings.HasPrefix(line, "branch "):
+			wts[len(wts)-1].Branch = strings.TrimPrefix(line, "branch refs/heads/")
+		case line == "locked" || strings.HasPrefix(line, "locked "):
+			wts[len(wts)-1].Locked = true
+		}
+	}
 	return wts, nil
 }
 
@@ -778,6 +793,44 @@ func Ignored(path string) ([]string, error) {
 	}
 	slices.Sort(top)
 	return top, nil
+}
+
+// ReasonLocked is why fh won't remove a Worktree that `git worktree lock`
+// holds: git refuses it without --force, which fh never passes.
+const ReasonLocked = "it is locked (git worktree lock); unlock it first"
+
+// UncommittedFiles is "1 uncommitted file" or "N uncommitted files".
+func UncommittedFiles(n int) string {
+	if n == 1 {
+		return "1 uncommitted file"
+	}
+	return fmt.Sprintf("%d uncommitted files", n)
+}
+
+// Removable reads again what makes Remove fail, so a caller can refuse
+// before it closes the Worktree's Sessions (#566): a lock, or uncommitted
+// or untracked files. It returns a RefusedError with the reason, nil when
+// git would remove the Worktree.
+func Removable(repo, path string) error {
+	wts, err := listed(repo)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(wts, func(w Worktree) bool { return w.Path == path })
+	if i < 0 {
+		return &RefusedError{Reason: path + " is not a Worktree of " + repo}
+	}
+	if wts[i].Locked {
+		return &RefusedError{Reason: ReasonLocked}
+	}
+	n, err := uncommitted(path)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return &RefusedError{Reason: "it has " + UncommittedFiles(n)}
+	}
+	return nil
 }
 
 // Remove runs `git worktree remove` on the Worktree at path, without

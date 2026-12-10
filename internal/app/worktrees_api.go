@@ -10,17 +10,14 @@ import (
 	"github.com/philipsahli/fullharness/internal/project"
 	"github.com/philipsahli/fullharness/internal/server"
 	"github.com/philipsahli/fullharness/internal/session"
-	"github.com/philipsahli/fullharness/internal/state"
 	"github.com/philipsahli/fullharness/internal/worktree"
 )
 
 type worktreeDeps struct {
 	projects *project.Registry
 	sessions *session.Manager
-	state    *state.Store
+	remover  worktreeRemover
 	log      *slog.Logger
-	// beforeRemove is Options.BeforeWorktreeRemove; nil runs nothing.
-	beforeRemove func()
 	// fetch is false with Options.NoFetch: the request then checks merged
 	// against the refs it has.
 	fetch bool
@@ -102,19 +99,9 @@ func registerWorktreeRoutes(srv *server.Server, d worktreeDeps) {
 		}
 		// A Session prompted during the fetch is Working now: it refuses,
 		// and nothing is closed.
-		if err := d.sessions.CloseForRemoval(req.Path, req.Sessions); err != nil {
+		if err := d.remover.remove(req.Project, req.Path, req.Sessions); err != nil {
 			server.WriteError(w, http.StatusConflict, err.Error())
 			return
-		}
-		if d.beforeRemove != nil {
-			d.beforeRemove()
-		}
-		if err := worktree.Remove(req.Project, req.Path); err != nil {
-			server.WriteError(w, http.StatusConflict, err.Error())
-			return
-		}
-		if err := d.state.RemoveWorktree(req.Path); err != nil {
-			d.log.Warn("forget removed worktree", "project", req.Project, "path", req.Path, "err", err)
 		}
 		d.log.Info("worktree removed", "project", req.Project, "path", req.Path, "sessionsClosed", len(req.Sessions))
 		d.projects.Refresh()

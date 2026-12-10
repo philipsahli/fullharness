@@ -274,6 +274,31 @@ func TestABranchNotMergedAfterTheFetchRefusesAndTheSessionStaysOpen(t *testing.T
 	}
 }
 
+// git refuses to remove a locked Worktree without --force. The Session is
+// closed only once nothing git checks stands in the way, so a refused
+// removal leaves it open.
+func TestALockedWorktreeRefusesTheRemovalAndTheSessionStaysOpen(t *testing.T) {
+	t.Parallel()
+	f := startFhWithAgent(t, script{})
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	f.addProject(c, repo)
+	wt, id := sessionWorktree(t, f, c, repo, "done", "idle")
+	git(t, repo, "worktree", "lock", wt)
+
+	status, body := f.removeClosing(c, repo, wt, id)
+
+	if status != http.StatusConflict || body["error"] != "it is locked (git worktree lock); unlock it first" {
+		t.Errorf("status %d %v, want 409 saying it is locked", status, body)
+	}
+	if ids := sessionIDs(t, f, c); !slices.Contains(ids, id) {
+		t.Error("the Session was closed though nothing was removed")
+	}
+	if _, err := os.Stat(wt); err != nil {
+		t.Errorf("Worktree touched: %v", err)
+	}
+}
+
 func TestAFailedFetchInTheRemovalShowsGitsMessageAndTheRequestStillAnswers(t *testing.T) {
 	t.Parallel()
 	repo, origin := fetchedRepo(t)

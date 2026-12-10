@@ -363,7 +363,8 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerTrackerWrites(srv, reg, boards, statuses.Kick)
 	registerRoadmapRoutes(srv, reg, boards, sessions)
 	registerSwitcherRoutes(srv, reg, boards)
-	registerWorktreeRoutes(srv, worktreeDeps{projects: reg, sessions: sessions, state: st, log: log, beforeRemove: opts.BeforeWorktreeRemove, fetch: !opts.NoFetch})
+	remover := worktreeRemover{sessions: sessions, state: st, log: log, beforeRemove: opts.BeforeWorktreeRemove}
+	registerWorktreeRoutes(srv, worktreeDeps{projects: reg, sessions: sessions, remover: remover, log: log, fetch: !opts.NoFetch})
 	classifier, err := classify.New(cfg.Classifier.provider(), opts.Dir, log)
 	if err != nil {
 		return fail(err)
@@ -411,7 +412,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerMergeRoutes(srv, merges)
 	registerFixRoute(srv, merges)
 	registerResumeRoute(srv, merges)
-	registerDiscardRoute(srv, merges)
+	registerDiscardRoute(srv, merges, remover)
 	registerSpecRoutes(srv, specWriter{reg: reg, boards: boards, sessions: sessions, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
 		closed: func(project, feature string) {
 			if left, changed := prInbox.dropCloseSpec(project, feature); changed {
