@@ -3,7 +3,9 @@ package app_test
 import (
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -164,6 +166,75 @@ func TestImplementingFollowsTheTicketBranchAndTheBase(t *testing.T) {
 		}
 		if got := implementing(); got != s.want {
 			t.Fatalf("after %s: Implementing = %v, want %v", s.what, got, s.want)
+		}
+	}
+}
+
+// logGitCalls puts a git first on PATH that logs each call's arguments, one
+// line each, and runs the real git. It sets PATH for the whole process, so
+// the test can't run in parallel; it returns the calls logged so far.
+func logGitCalls(t *testing.T) func() []string {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(bin, "calls")
+	writeFile(t, filepath.Join(bin, "git"), "#!/bin/sh\necho \"$*\" >> \""+log+"\"\nexec \""+real+"\" \"$@\"\n")
+	if err := os.Chmod(filepath.Join(bin, "git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() []string {
+		b, _ := os.ReadFile(log) // no file yet means no calls
+		return strings.Split(strings.TrimSpace(string(b)), "\n")
+	}
+}
+
+// A board read checks each branch ahead for a rebase or squash merge into
+// the base once per branch head and base commit: those can't change. Before
+// #663 every read after a ref change (or 10 s) checked every branch again,
+// which kept an idle fh with 40 branches busy.
+func TestABoardReadChecksEachBranchAheadOncePerHeadAndBase(t *testing.T) {
+	calls := logGitCalls(t) // sets PATH: not parallel
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	scratch(t, repo, "search/spec.md", "# Search\n")
+	var heads []string
+	for _, b := range []string{"1-a", "2-b", "3-c"} {
+		git(t, repo, "checkout", "-q", "-b", b, "main")
+		commitFile(t, repo, b+".txt", b+"\n")
+		heads = append(heads, git(t, repo, "rev-parse", "HEAD"))
+	}
+	git(t, repo, "checkout", "-q", "main")
+	f.addProject(c, repo)
+	f.board(c, repo)
+
+	// A new branch changes refs/heads, so the list of branches ahead is read
+	// again; only the new branch has a head not checked yet.
+	git(t, repo, "branch", "4-d", "1-a")
+	git(t, repo, "checkout", "-q", "4-d")
+	commitFile(t, repo, "4-d.txt", "4-d\n")
+	git(t, repo, "checkout", "-q", "main")
+	before := len(calls())
+	f.board(c, repo)
+
+	var cherries []string
+	for _, call := range calls()[before:] {
+		if strings.HasPrefix(call, "cherry ") {
+			cherries = append(cherries, call)
+		}
+	}
+	if len(cherries) == 0 {
+		t.Fatal("the second board read checked no branch; the new branch 4-d needs one check")
+	}
+	for _, call := range cherries {
+		for _, h := range heads {
+			if strings.Contains(call, h) {
+				t.Errorf("the second board read checked %s again: git %s", h[:7], call)
+			}
 		}
 	}
 }

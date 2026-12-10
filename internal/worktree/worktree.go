@@ -376,6 +376,14 @@ func squashMerged(dir, head, base string) bool {
 // keys it read, so entries for commits no Worktree is on any more go.
 var mergeCache = &answerCache{byRepo: map[string]map[string]bool{}}
 
+// branchCache holds readBranchesAhead's checks against base per repo, apart
+// from mergeCache: each drops the keys its own reader didn't use, so one
+// shared map would lose the other's keys on every read.
+var branchCache = &answerCache{byRepo: map[string]map[string]bool{}}
+
+// branchReads holds one mutex per repo for readBranchesAhead.
+var branchReads sync.Map
+
 type answerCache struct {
 	mu     sync.Mutex
 	byRepo map[string]map[string]bool
@@ -687,9 +695,34 @@ type aheadBranch struct {
 }
 
 func readBranchesAhead(repo, base string) ([]aheadBranch, error) {
+	// The list is read again after any ref change and at least every
+	// gitcache.MaxAge, and a read of many old branches can take longer than
+	// MaxAge, so the list alone was never reused. The check against base
+	// costs about six git calls per branch, among them a `git log -p` of
+	// base since the fork, so it is kept per head and base commit pair,
+	// which can't change (#663). One read per repo at a time: board reads
+	// often come at once (at start, after a ref change), and each would
+	// check the same new pairs.
+	mu, _ := branchReads.LoadOrStore(repo, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	out, err := run(repo, "rev-parse", base)
+	if err != nil {
+		return nil, err
+	}
+	baseCommit := strings.TrimSpace(string(out))
+	used := map[string]bool{}
+	defer func() { branchCache.keep(repo, used) }()
 	var ahead []aheadBranch
 	add := func(name, head string) {
-		ahead = append(ahead, aheadBranch{name: name, head: head, merged: baseHasWork(repo, head, base)})
+		key := head + " " + baseCommit
+		used[key] = true
+		merged, ok := branchCache.get(repo, key)
+		if !ok {
+			merged = baseHasWork(repo, head, base)
+			branchCache.put(repo, key, merged)
+		}
+		ahead = append(ahead, aheadBranch{name: name, head: head, merged: merged})
 	}
 	if out, err := run(repo, "for-each-ref", "--format=%(refname:short) %(objectname) %(ahead-behind:"+base+")", "refs/heads/"); err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -700,7 +733,7 @@ func readBranchesAhead(repo, base string) ([]aheadBranch, error) {
 		}
 		return ahead, nil
 	}
-	out, err := run(repo, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/")
+	out, err = run(repo, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/")
 	if err != nil {
 		return nil, err
 	}
