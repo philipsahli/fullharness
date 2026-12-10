@@ -42,6 +42,17 @@ func pushToOrigin(t *testing.T, origin, name string) {
 	git(t, other, "push", "-q", "origin", "main")
 }
 
+// mergeOnOrigin sets origin's main to branch of the clone at dir, as a
+// merge on GitHub would, and leaves the clone's origin/main where it was.
+// A `git push <origin path>` from the clone doesn't: since git 2.56 a push
+// to a URL that a remote of the clone resolves to (here through insteadOf)
+// moves that remote's tracking refs too, so fh would see the merge before
+// any fetch.
+func mergeOnOrigin(t *testing.T, origin, dir, branch string) {
+	t.Helper()
+	git(t, origin, "fetch", "-q", dir, "+refs/heads/"+branch+":refs/heads/main")
+}
+
 // fetchCounter is an Options.BeforeFetch that counts the fetches of each
 // Project and reports each start on started.
 type fetchCounter struct {

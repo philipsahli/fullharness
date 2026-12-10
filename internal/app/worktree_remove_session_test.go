@@ -70,7 +70,7 @@ func TestAWorktreeMergedOnOriginSinceTheLastFetchIsRemovedInOneRequestThatFetche
 	wt, id := sessionWorktree(t, f, c, repo, "done", "idle")
 	commitFile(t, wt, "done.txt", "1\n")
 	// Merged on GitHub: origin's main has the commit, fh's origin/main not.
-	git(t, wt, "push", "-q", origin, "done:main")
+	mergeOnOrigin(t, origin, wt, "done")
 	f.post(c, "/api/projects/refresh", nil)
 	if w := worktreeAt(t, projects(t, f.state(c))[0], wt); w["removal"] != "its branch isn't merged into origin/main" || w["recheck"] != true {
 		t.Fatalf("before the request: removal %q recheck %v, want not merged and Remove offered", w["removal"], w["recheck"])
@@ -104,7 +104,7 @@ func TestTheConfirmRightAfterTheDialogsFetchDoesNotFetchAgain(t *testing.T) {
 	f.addProject(c, repo)
 	wt, id := sessionWorktree(t, f, c, repo, "done", "idle")
 	commitFile(t, wt, "done.txt", "1\n")
-	git(t, wt, "push", "-q", origin, "done:main") // merged on GitHub
+	mergeOnOrigin(t, origin, wt, "done") // merged on GitHub
 
 	status, body := f.post(c, "/api/worktrees/remove", map[string]any{"project": repo, "path": wt})
 	if status != http.StatusConflict || body["confirm"] != true || body["merge"] != "merged" {
