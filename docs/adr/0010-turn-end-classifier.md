@@ -1,5 +1,5 @@
 ---
-status: accepted, amended by #113
+status: accepted, amended by #113 and #569
 ---
 
 # Rules decide the next step; a model only classifies unclear turn ends
@@ -16,6 +16,7 @@ When a Session's turn ends, Autopilot (ADR-0009) has to know whether the Agent i
   - the verdict and whether the user later overrode it (this gives the accuracy),
   - latency, plus tokens and cost when the provider reports them,
   - the input and the verdict, as a replay set for testing another provider before switching to it.
+- Another question can go to the same provider as its own kind of call, with its own instruction, set of verdicts and timeout. Each record names its kind; a record without one is a turn-end record. The totals fh shows, the overrides and the replay take turn-end records only. Added with #569, for Spec #510.
 
 ## Considered options
 

@@ -30,6 +30,11 @@ type config struct {
 	// UpdateCheck = false stops fh from asking GitHub for newer releases, so
 	// it shows no Update notice (#390). Unset means it asks.
 	UpdateCheck *bool `toml:"update_check"`
+	// ScopeCheck = true checks each message the user types into a Session
+	// with a Purpose before fh sends it, with the [classifier] command
+	// (#574, ADR 0028). Unset or false, or no [classifier] table, checks
+	// nothing.
+	ScopeCheck bool `toml:"scope_check"`
 }
 
 // classifierConfig is [classifier]. Command runs with the Agent's last
@@ -39,6 +44,21 @@ type config struct {
 type classifierConfig struct {
 	Name    string   `toml:"name"`
 	Command []string `toml:"command"`
+	// set: config.toml has a [classifier] table. The Scope check runs only
+	// with it (#572, #574); the Scope check's replay reports it. The
+	// turn-end call falls back to the default command without it.
+	set bool
+}
+
+// ClassifierProvider returns the classifier Provider config.toml in dir
+// sets, and whether it has a [classifier] table at all. The Scope check's
+// replay (scripts/scopereplay) uses it.
+func ClassifierProvider(dir string) (classify.Provider, bool, error) {
+	c, err := loadConfig(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	return c.Classifier.provider(), c.Classifier.set, nil
 }
 
 // provider returns the configured Provider.
@@ -67,12 +87,14 @@ func DefaultDir() (string, error) {
 func loadConfig(dir string) (config, error) {
 	var c config
 	path := filepath.Join(dir, configFileName)
-	if _, err := toml.DecodeFile(path, &c); err != nil {
+	md, err := toml.DecodeFile(path, &c)
+	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return config{}, nil
 		}
 		return config{}, fmt.Errorf("read %s: %w", path, err)
 	}
+	c.Classifier.set = md.IsDefined("classifier")
 	if rest, ok := strings.CutPrefix(c.ScanFolder, "~/"); ok {
 		home, err := os.UserHomeDir()
 		if err != nil {

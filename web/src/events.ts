@@ -52,7 +52,9 @@ export const DEFAULT_UI_PATHS = ["web/src/**"];
 // Link matches internal/tracker.Link: the Feature (and Ticket) a Session
 // was started from on the board.
 // allTickets marks Implement spec, whose Session takes every open Ticket.
-export type Link = { feature: string; ticket?: string; allTickets?: boolean };
+// attached: the user set the link with "Attach to a Feature…" (#571); only
+// such a link can be detached.
+export type Link = { feature: string; ticket?: string; allTickets?: boolean; attached?: boolean };
 
 // SessionSummary, Tool and Item match internal/session.
 export type SessionState = "starting" | "working" | "waiting" | "idle" | "exited";
@@ -65,6 +67,14 @@ export type SessionSummary = {
   agentName: string; // e.g. "Claude Code"
   state: SessionState;
   title: string;
+  purpose?: string; // one line that says what the Session is for (#510); none yet when missing
+  // Where the Purpose comes from; "user" is the user's edit in the header,
+  // "derived" the line fh derived from the first message (#573), "widened"
+  // the line Do it here derived from the old Purpose and the message (#575).
+  purposeSource?: "user" | "ticket" | "feature" | "idea" | "derived" | "widened";
+  // What Do it here added to the scope of a Session with a Feature (#575),
+  // shown beside the Ticket's or Feature's Purpose.
+  purposeAddition?: string;
   autoApprove: boolean; // started in the Agent's auto mode
   waiting?: "permission" | "turn"; // why a Waiting Session waits
   since: string; // when the state last changed; orders the list
@@ -82,7 +92,13 @@ export type SessionSummary = {
   usage?: Usage; // the Agent's latest usage_update
   queued?: string; // the Queued message, sent when the current turn ends (#93)
   unsent?: string; // a Queued message that went back to the composer
+  refused?: Refused; // a typed message the Scope check held back (#574)
 };
+
+// Refused matches internal/session.Refused: id names the check that held
+// the message back, and goes with the button the user clicks. writingNote is
+// set while fh waits for the old Session's handoff note (#577).
+export type Refused = { id: string; text: string; reason: string; writingNote?: boolean };
 
 // Command, Choice, ConfigOption and Usage match internal/session and
 // internal/acp.
@@ -156,7 +172,9 @@ export type PermissionRequest = {
 export type InboxItem = { type: "permission" } & PermissionRequest;
 
 export type Item =
-  | { type: "user" | "agent" | "notice"; text: string }
+  // from is "fh" on a prompt fh sent on its own, such as the handoff note's.
+  | { type: "user"; text: string; from?: "fh" }
+  | { type: "agent" | "notice"; text: string }
   | { type: "tool"; tool: Tool }
   | { type: "permission"; permission: PermissionRequest };
 
@@ -663,6 +681,13 @@ export function railGroups(sessions: SessionSummary[]): RailGroup[] {
   // urgent, and a Map keeps the order its groups were first seen in: the
   // order of their most urgent Sessions.
   return [...groups.values()];
+}
+
+// railTitle is the title of a Session's row in the rail. A Loose Session
+// shows its Purpose when it has one (#510): no group header says what it is
+// for. A Feature's Session keeps its title, under the Feature's header.
+export function railTitle(s: SessionSummary): string {
+  return s.link === undefined && s.purpose ? s.purpose : s.title;
 }
 
 // projectName is the Project's name for path, or the folder name.

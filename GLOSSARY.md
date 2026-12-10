@@ -51,8 +51,24 @@ An Agent's call to `start_session`, waiting in the Inbox for Approve or Deny. Th
 _Avoid_: spawn request, Child approval
 
 **Loose Session**:
-A Session that belongs to no Feature, because it was started outside the Software factory. The user can attach it to a Feature or turn it into a new Idea; until then it stays Loose.
+A Session that belongs to no Feature, because it was started outside the Software factory. The user can attach it to a Feature of its Project or turn it into a new Idea; until then it stays Loose. An attached Session keeps its Worktree and branch and marks no Ticket as started. The user can detach it, and it is Loose again; a Session started from a Ticket or a Spec keeps its Feature.
 _Avoid_: orphan, ad-hoc session, scratch session
+
+**Purpose**:
+One line that says what a Session is for. It comes from the first of these that the Session has: the text the user typed in the Session header; "Ticket #N: <title>" of the Ticket it was started from, or the title of its Feature; the name of its Idea; one line the classifier command derived from the first message the user sent. A Session whose classifier call failed, or whose config has no `[classifier]` table, has no Purpose until the user types one. Do it here on a Refused message widens it: the classifier command writes one line that covers the old Purpose and the message. A Session with a Ticket or Feature keeps that Purpose and gets the line as an addition beside it, which the Scope check also reads. A Purpose from a Ticket or Feature follows the title in the Issue tracker; the user's text is never replaced. It is kept across restarts, and it is not the Session's title, which is the branch until the Agent names the Session.
+_Avoid_: goal, topic, scope, description, title
+
+**Scope check**:
+fh's question, before it sends a message the user typed, whether the message belongs to the Session's scope: the Purpose, or for a Session started from a Ticket its Feature's Spec and Tickets. The answer is in, out or unsure, with a one-line reason. A slash command is in without a check, and a Session with no Purpose is not checked. The classifier command of ADR 0010 answers, as its own kind of call; the Agent's last message goes with it, so a reply or "yes, do that" reads as in. Only out holds a message back, as a Refused message: a check that fails, runs out of time or is unsure lets it through. It runs only with both `scope_check = true` and a `[classifier]` table in `config.toml`, and only on a message typed into the composer: a Session's first prompt, a skill button's prompt and the prompts fh builds, such as Autopilot's, are never checked (ADR 0028).
+_Avoid_: topic filter, drift check, guard
+
+**Refused message**:
+A message the user typed that the Scope check called out. fh did not send it to the Agent and did not queue it; the Session keeps it, with the check's reason, and every tab shows it under the conversation until the user picks Start as new Session, which starts a Loose Session in a new Worktree with it as the first prompt, Do it here, which sends it as typed (or queues it while a turn runs), or Dismiss, which puts its text back in the composer. A Session has at most one: a newer one puts the older one's text back in the composer. It is kept while fh runs, not across a restart. The button the user picks is recorded with the check.
+_Avoid_: rejected message, blocked message, unsent message
+
+**Handoff note**:
+A short note the old Session's Agent writes for the Agent of a new Session, when the user ticks "with context" before Start as new Session. fh asks for it in one extra turn of the old Session with a fixed prompt, after any running turn; the Scope check never sees that prompt. The new Session's first prompt is the note, then the Refused message. Without a note (the turn failed, was cancelled or gave no text) the new Session starts with the message alone and says so (#577).
+_Avoid_: summary, context dump
 
 **Permission request**:
 A call that an Agent asks the user about before it runs it. It waits in the Inbox, and the Session is Waiting until the user answers. A call that the Project's Allow list covers is not a Permission request: the Agent runs it without asking.

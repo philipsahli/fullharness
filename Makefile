@@ -80,7 +80,7 @@ APP_TAGS  := app,production
 # the last tag's.
 APP_VERSION := $(shell echo "$(VERSION)" | grep -oE '^v?[0-9]+\.[0-9]+\.[0-9]+' | tr -d v || true)
 
-.PHONY: ui build app dev lint lint-go lint-web check-prep test load stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke web-deps install site
+.PHONY: ui build app dev lint lint-go lint-web check-prep test load stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke scope-replay web-deps install site
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci
@@ -260,6 +260,10 @@ endif
 
 smoke:
 	go run ./scripts/smoke
+
+# Calls the real classifier and spends tokens: not part of check (#572).
+scope-replay:
+	go run ./scripts/scopereplay
 
 site:
 	./scripts/build-site.sh

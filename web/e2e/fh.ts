@@ -44,7 +44,7 @@ export class Fh {
   // answers with those PRs (as `gh pr list --json` gives them); any other gh
   // command fails. verdict sets a fake turn-end classifier that answers
   // it for every turn (asking, done, stuck), so Autopilot never calls the
-  // real Claude Code. autopilotHistory seeds Autopilot's history in
+  // real Claude Code; every other classifier call fails. autopilotHistory seeds Autopilot's history in
   // state.json (internal/autopilot Event, oldest first), for screens that
   // draw a history no fake turn can reach quickly, such as a failed start.
   // autopilotActions seeds the steps Autopilot took (internal/autopilot
@@ -53,7 +53,10 @@ export class Fh {
   // is where fh asks for newer releases (releases.ts); without it fh starts
   // with update_check = false, so no test asks GitHub (#390). brew makes
   // the fake brew on fh's PATH one that has installed fh's cask (see
-  // installFakeBrew); without it, that brew knows no fh.
+  // installFakeBrew); without it, that brew knows no fh. scopeCheck sets
+  // scope_check = true and a [classifier] table, which the check needs, with
+  // a fake classifier that answers the Scope check
+  // per message (see fakeClassifier); turn ends then get verdict, or done.
   static async start({
     dev = false,
     beta = false,
@@ -65,6 +68,7 @@ export class Fh {
     autopilotActions = undefined as object[] | undefined,
     releasesURL = undefined as string | undefined,
     brew = false,
+    scopeCheck = false,
   } = {}): Promise<Fh> {
     const fh = new Fh(await freePort(), mkdtempSync(path.join(tmpdir(), "fh-e2e-")), dev, env);
     if (beta) fh.binary = betaBinary;
@@ -104,11 +108,12 @@ export class Fh {
     if (agentScript) {
       config += `[agents.claude]\ncommand = [${JSON.stringify(fakeAgent)}]\nenv = { FH_FAKE_SCRIPT = ${JSON.stringify(JSON.stringify(agentScript))} }\n`;
     }
-    if (verdict) {
+    if (scopeCheck) config = "scope_check = true\n" + config;
+    if (verdict || scopeCheck) {
       const classifier = path.join(fh.dir, "classifier");
       writeFileSync(
         classifier,
-        `#!/bin/sh\ncat >/dev/null\necho '{"is_error":false,"result":"${verdict}","total_cost_usd":0,"usage":{}}'\n`,
+        fakeClassifier(verdict ?? "done", scopeCheck ? fh.scopeCallsFile : undefined),
       );
       chmodSync(classifier, 0o755);
       config += `\n[classifier]\nname = "fake"\ncommand = [${JSON.stringify(classifier)}]\n`;
@@ -116,6 +121,25 @@ export class Fh {
     if (config) writeFileSync(path.join(fh.dir, "config.toml"), config);
     await fh.launch();
     return fh;
+  }
+
+  private get scopeCallsFile(): string {
+    return path.join(this.dir, "scope-calls");
+  }
+
+  // releaseScopeChecks lets the fake classifier answer the Scope checks of
+  // "[slow]" messages, which wait until then.
+  releaseScopeChecks(): void {
+    writeFileSync(`${this.scopeCallsFile}-gate`, "");
+  }
+
+  // scopeCalls is how many Scope checks the fake classifier answered.
+  scopeCalls(): number {
+    try {
+      return readFileSync(this.scopeCallsFile, "utf8").split("\n").filter(Boolean).length;
+    } catch {
+      return 0;
+    }
   }
 
   // guardCalls are the real Agent CLIs fh tried to run, each refused by the
@@ -254,6 +278,48 @@ function installAgentGuard(bin: string, searchPath: string): void {
     );
     chmodSync(guard, 0o755);
   }
+}
+
+// fakeClassifier is a classifier command that answers every turn-end call
+// verdict and, with scope, each Scope check by the user's new message: a
+// message that holds "[out]" is out, with the reason "asks about billing,
+// not the README"; any other is in. It reads only the part of its input
+// after "The user's new message:", so a marker in the Agent's last message
+// decides nothing. An "[out]" message is in once the scope names billing,
+// as a Purpose that Do it here widened does (#575). With scope, the call
+// that widens a Purpose answers the old Purpose with " and fix the billing
+// page" added, or "Fix the billing page" when there was none. Every other
+// call, such as the one that derives a Purpose (#573), fails, so no
+// Purpose or rail title becomes an answer. Each Scope check appends a line
+// to the file scopeCalls. The check of a message that holds "[slow]"
+// answers only once the file scopeCalls-gate exists (releaseScopeChecks).
+function fakeClassifier(verdict: string, scopeCalls?: string): string {
+  const scopeArm = scopeCalls
+    ? `  *"belongs to the work"*)
+    echo x >>${JSON.stringify(scopeCalls)}
+    msg=$(printf '%s\\n' "$input" | sed -n '/^The user.s new message:$/,$p')
+    case "$msg" in *"[slow]"*) while [ ! -e ${JSON.stringify(scopeCalls + "-gate")} ]; do sleep 0.05; done ;; esac
+    scope=$(printf '%s\\n' "$input" | sed -n '/^Scope:$/,/^The agent.s last message:$/p')
+    case "$msg" in
+      *"[out]"*) case "$scope" in
+          *billing*) answer 'in - the scope covers billing' ;;
+          *) answer 'out - asks about billing, not the README' ;;
+        esac ;;
+      *) answer 'in - about the Purpose' ;;
+    esac ;;
+  *"covers both"*)
+    old=$(printf '%s\\n' "$input" | sed -n '2p')
+    if [ "$old" = "(none)" ]; then answer 'Fix the billing page'; else answer "$old and fix the billing page"; fi ;;
+`
+    : "";
+  return `#!/bin/sh
+input=$(cat)
+answer() { printf '{"is_error":false,"result":"%s","total_cost_usd":0,"usage":{}}\\n' "$1"; }
+case "$*" in
+  *"end of its turn"*) answer ${verdict} ;;
+${scopeArm}  *) exit 1 ;;
+esac
+`;
 }
 
 // installFakeBrew writes a brew into bin, first on fh's PATH, so no test

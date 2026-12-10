@@ -4,6 +4,9 @@
        renderRail, awtRow, permCard ... Sessions.tsx (Session rail, Agent worktrees, permission card)
        renderRail (Projects part) ...... Projects.tsx
        renderSession, renderMsgs ....... Sessions.tsx (Session view, transcript, composer)
+       refusedMsg ...................... Sessions.tsx RefusedMessage (a message the Scope check held back, #574; Start as new Session, #576; with context, #577)
+       attachCtl ....................... Attach.tsx (Attach to a Feature… and Detach in the Session header, #571)
+       purposeLine, purposeOf .......... Purpose.tsx (the header's Purpose line, #510); events.ts railTitle (a Loose row's title)
        openNew, openStart, openTriage .. Sessions.tsx (New Session panel), Board.tsx (fills it)
        renderFactory ................... Board.tsx
        renderFeature ................... Feature.tsx (FeaturePage: its own screen, #509)
@@ -156,7 +159,22 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .main { min-width: 0; display: flex; flex-direction: column; }
 .mhead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 18px; border-bottom: 1px solid var(--line); }
 .mhead h2 { font-family: var(--f-display); font-size: 19px; letter-spacing: -.01em; }
+/* "Attach to a Feature…" and Detach in the Session header (#571): the button, or the picker with Cancel. */
+.attach { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.attach select { max-width: 36ch; }
 .crumb { color: var(--muted); font-size: 12.5px; }
+/* The Session's Purpose (#510): one line under the title; a click opens the field. Purpose.tsx, .purpose in styles.css. */
+.purpose { display: flex; gap: 8px; align-items: baseline; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; font: inherit; font-size: 13.5px; color: var(--fg); }
+button.purpose { cursor: pointer; }
+.purpose .k { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.purpose .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.purpose.none .v { color: var(--muted); }
+button.purpose:hover .v { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.purpose input { flex: 1; min-width: 0; max-width: 72ch; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font: inherit; background: var(--surface); color: var(--fg); }
+/* What Do it here added beside a Ticket's Purpose (#575): a quiet pill that opens its own field. .purpose-add in styles.css. */
+.purpose-line { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.purpose-add { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+button.purpose-add:hover { color: var(--fg); }
 /* span only: .msg.agent is an Agent message, not a chip */
 span.agent { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
 span.agent i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
@@ -176,6 +194,15 @@ span.agent i { width: 8px; height: 8px; border-radius: 2px; display: inline-bloc
 .tool pre { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); font-family: var(--f-mono); font-size: 12px; overflow-x: auto; color: var(--muted); }
 .perm { border: 1px solid var(--waiting); background: var(--waiting-soft); border-radius: 10px; padding: 12px 14px; max-width: 72ch; display: grid; gap: 8px; }
 .perm .q { font-weight: 600; color: var(--waiting); }
+/* The refused message (#574): a typed message the Scope check held back, under the conversation. Sessions.tsx RefusedMessage, .refused in styles.css. */
+.refused { border: 1px solid var(--waiting); background: var(--waiting-soft); border-radius: 8px; padding: 8px 12px; max-width: 72ch; display: grid; gap: 6px; }
+.refused .why { color: var(--waiting); font-weight: 600; font-size: 12px; }
+.refused p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.refused .reason { color: var(--muted); font-size: 13px; }
+/* "with context" (#577): ticked, the old Session writes a handoff note before the new one starts; .waitnote says fh waits for it. */
+.refused .withcontext { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.refused .waitnote { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.msg.user.fromfh .from { display: block; font-size: 11px; font-weight: 600; opacity: .7; margin-bottom: 2px; }
 .perm code { display: block; background: var(--surface); padding: 6px 10px; border-radius: 6px; color: var(--fg); overflow-x: auto; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 7px; padding: 5px 12px; font-weight: 500; }
@@ -1298,6 +1325,8 @@ let sessions = [
     ] },
   /* #289: a PR opened by hand from a Session (not Autopilot's), and an Autopilot Session whose PR still conflicts with main. */
   { id: "s13", title: "#16 Show each Worktree's base branch", project: "fh", wt: "16-base-branch", agent: "opencode", state: "idle", fid: "f-wt", ticket: 16,
+    // What Do it here added to the Ticket's scope (#575).
+    addition: "Add a CSV export of the Worktree list",
     acp: "ses_5e21…a90", started: "1 h ago", mode: "build", model: "GPT-6", usage: "27% context",
     git: { ahead: 2, behind: 0, files: [], pr: { n: 27, ci: "pass", checks: "4 of 4 passed", review: "Approved" } },
     msgs: [{ r: "user", t: "Show the base branch next to each Worktree, then open a PR." }, { r: "agent", t: "Opened PR #27. Its description says what changed; it doesn't close #16, because you asked for the PR only." }] },
@@ -1306,14 +1335,18 @@ let sessions = [
     msgs: [{ r: "user", t: "/implement #25" }, { r: "user", t: "Rebase onto main and resolve the conflicts" }, { r: "agent", t: "Rebased, but `internal/worktree/remove.go` conflicts again after main's #22 change. Stopping here." }] },
   { id: "s7", title: "/to-tickets Spec #15", project: "fh", wt: "fullharness", agent: "claude", state: "starting", fid: "f-board",
     acp: "—", started: "just now", git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: "/to-tickets #15" }] },
-  { id: "s4", title: "Why does TestReconcile flake?", project: "io", wt: "flaky-reconcile", agent: "claude", state: "waiting", turnDone: true,
+  { id: "s4", title: "Why does TestReconcile flake?", purpose: "Find why TestReconcileMissingCRD fails 1 run in 20", project: "io", wt: "flaky-reconcile", agent: "claude", state: "waiting", turnDone: true,
     acp: "sess_c019…e4a", started: "2 h ago", mode: "plan", model: "Opus 5.5", usage: "22% context · $0.61",
     git: { ahead: 0, behind: 0, files: [], pr: null },
     msgs: [
       { r: "user", t: "/diagnosing-bugs TestReconcileMissingCRD fails about 1 in 20 runs" },
       { r: "tool", k: "Run", d: "go test ./controllers/ -run TestReconcileMissingCRD -count=200", s: "ok", out: "--- FAIL: TestReconcileMissingCRD (0.02s) ×9\nok  \tinventory-operator/controllers\t4.12s" },
       { r: "agent", t: L("## Finding", "", "The test reads the requeue delay before the controller has written it. 9 of 200 runs fail.", "", "| Runs | Fails | With `-race` |", "|---:|---:|---|", "| 200 | 9 | data race in `backoff.Next` |", "", "### Fix options", "- Wait on the `Requeued` event instead of sleeping", "- Guard `backoff.next` with the reconciler's mutex", "", "Which one should I do? This is not part of a Feature yet.") },
-    ] },
+    ],
+    // A message the Scope check held back (#574).
+    // widened is the line Do it here makes the Purpose (#575).
+    refused: { text: "Also add a CSV export to the billing page", reason: "asks for a billing export, not the flaky reconcile test",
+      widened: "Fix the flaky reconcile test and add a billing CSV export" } },
   { id: "s5", title: "Grill: Onboarding flow", project: "hf", wt: "idea/onboarding", agent: "opencode", state: "exited", exit: "fh quit", canReopen: true, fid: "f-hf1",
     acp: "ses_9d41…07b", started: "yesterday", git: { ahead: 1, behind: 5, files: [["M","GLOSSARY.md"]], pr: null },
     msgs: [
@@ -1537,6 +1570,22 @@ function md(src) {
 }
 const diffView = d => `<div class="diff">${d.split("\n").map(l => `<div class="${l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : ""}">${esc(l) || " "}</div>`).join("")}</div>`;
 
+/* The Purpose of a Session (#510): what the user typed in the header (s.purpose), else "Ticket #N: <title>" for a Ticket's Session, else the title of its Feature or Idea. A Loose Session the user gave none has none yet. */
+function purposeOf(s) {
+  if (s.purpose) return s.purpose;
+  const fx = s.fid && feat(s.fid), tk = fx && s.ticket ? (fx.f.tickets || []).find(t => t.n === s.ticket) : null;
+  return tk ? `Ticket #${tk.n}: ${tk.t}` : fx ? fx.f.name : "";
+}
+/* The Session header's Purpose line: a button that opens a field; Save keeps the text as the user's edit, and an empty field takes the edit back.
+   Beside a Ticket's or Feature's Purpose, "+ <addition>": what Do it here added to its scope (#575); a click edits it, an empty field removes it. */
+function purposeLine(s) {
+  const now = purposeOf(s);
+  if (ui.additionEdit === s.id) return `<form class="purpose" data-additionform="${s.id}"><span class="k">Purpose +</span><input id="addition-input" type="text" maxlength="200" aria-label="Addition to the Purpose" placeholder="What else is this Session for?" value="${esc(s.addition || "")}"><button class="btn small" type="submit">Save</button><button class="btn small" type="button" data-purposecancel="1">Cancel</button></form>`;
+  const add = s.fid && s.addition ? `<button class="purpose-add" data-addition="${s.id}" title="Added by Do it here. Edit the addition">+ ${esc(s.addition)}</button>` : "";
+  if (ui.purposeEdit !== s.id) return `<div class="purpose-line"><button class="purpose${now ? "" : " none"}" data-purpose="${s.id}" title="${now ? "Edit the Purpose" : "Say what this Session is for"}"><span class="k">Purpose</span><span class="v">${now ? esc(now) : "None yet. Add one…"}</span></button>${add}</div>`;
+  return `<form class="purpose" data-purposeform="${s.id}"><span class="k">Purpose</span><input id="purpose-input" type="text" maxlength="200" aria-label="Purpose" placeholder="What is this Session for?" value="${esc(now)}"><button class="btn small" type="submit">Save</button><button class="btn small" type="button" data-purposecancel="1">Cancel</button></form>`;
+}
+
 /* ---------- rail ---------- */
 function sRow(s, child) {
   const cur = ui.view === "sessions" && ui.current === s.id;
@@ -1544,7 +1593,7 @@ function sRow(s, child) {
   const sub = child ? "Child Session · " : s.parent ? `<span class="pc">Parent closed</span> · ` : s.ticket ? `#${s.ticket} · ` : "";
   const fam = !child && (kidsOf(s.id).length || reqsOf(s.id).length) ? ` · ${pips(s.id)}` : "";
   return `<button class="srow${child ? " child" : ""}${s.landed ? " landed" : ""}" data-sid="${s.id}" aria-current="${cur}">
-    <span class="dot ${s.state}"></span><span class="t">${esc(s.title)}</span><span class="state ${s.state}">${STATE_LABEL[s.state]}</span>
+    <span class="dot ${s.state}"></span><span class="t">${esc(!s.fid && purposeOf(s) || s.title)}</span><span class="state ${s.state}">${STATE_LABEL[s.state]}</span>
     <span class="s">${sub}${agentTag(s.agent)}${fam}</span></button>`;
 }
 /* A Child hangs under its Parent; the Agent worktrees inside a Session's Worktree fold into one row under it (ADR 0019). */
@@ -1595,11 +1644,25 @@ function permCard(s) {
     <div class="acts"><button class="btn primary" data-allow="${s.id}">Allow</button><button class="btn" data-allow-always="${s.id}">Always allow</button><button class="btn" data-deny="${s.id}">Deny</button></div>
   </div>`;
 }
+/* The refused message (#574): with scope_check on, a typed message the Scope check calls outside the Purpose is not sent. Start as new Session (#576) starts a Loose Session with it as the first prompt, in a new Worktree, and shows it; Do it here sends it as typed; Dismiss puts it back in the composer. */
+/* "with context" (#577), not ticked by default: the old Session first runs one turn with a fixed prompt, shown as "Sent by fh", and the new Session's first prompt begins with its note. While fh waits for the note, every tab says so and no button can be clicked. */
+function refusedMsg(s) {
+  const r = s.refused;
+  if (!r) return "";
+  const off = r.writingNote ? " disabled" : "";
+  return `<div class="refused" role="status" aria-label="Refused message"><span class="why">Not sent: outside this Session's Purpose</span><p class="reason">${esc(r.reason)}</p><p>${esc(r.text)}</p>
+    ${r.writingNote ? `<p class="waitnote"><span class="bspin" aria-hidden="true"></span>Waiting for this Session's handoff note…</p>` : ""}
+    <div class="acts"><button class="btn small primary" data-refusednew="${s.id}"${off}>Start as new Session</button><label class="withcontext"><input type="checkbox" data-withcontext="${s.id}"${r.withContext ? " checked" : ""}${off}> with context</label><button class="btn small" data-refusedhere="${s.id}"${off}>Do it here</button><button class="btn small" data-refuseddismiss="${s.id}"${off}>Dismiss</button></div></div>`;
+}
 function renderMsgs(s) {
   if (s.state === "starting") return `<div class="skel" style="max-width:60ch"></div><p class="hint">Starting ${AGENTS[s.agent].name}… The first message is sent once it is ready.</p>`;
-  if (!s.msgs.length) return `<p class="empty-note">No messages yet.</p>`;
+  if (!s.msgs.length) return `<p class="empty-note">No messages yet.</p>${refusedMsg(s)}`;
+  return renderItems(s) + refusedMsg(s);
+}
+function renderItems(s) {
   return s.msgs.map(m => {
     if (m.r === "user") return `<div class="msg user">${inline(m.t)}</div>`;
+    if (m.r === "fh") return `<div class="msg user fromfh"><span class="from">Sent by fh</span>${inline(m.t)}</div>`;
     if (m.r === "agent") return `<div class="msg agent"><div class="who">${AGENTS[s.agent].name}</div>${md(m.t)}</div>`;
     if (m.r === "tool") return `<details class="tool"${m.diff ? " open" : ""}><summary><span class="k">${m.k}</span><code>${esc(m.d)}</code><span class="${m.s === "ok" ? "ok" : "run"}">${m.st || (m.s === "ok" ? "Done" : "Running…")}</span></summary>${m.diff ? diffView(m.diff) : `<pre>${esc(m.out)}</pre>`}</details>`;
     if (m.r === "perm") return permCard(s);
@@ -1639,14 +1702,23 @@ function branchLine(s) {
   const merge = tk && state === "open" && (ci === "pass" || pr.updating) ? ` ${mergeAct(s.fid, tk, pr, `Merge #${pr.n}`)}` : "";
   return `${branch} · <a class="ext" href="#">PR #${pr.n} ↗</a> ${PR_STATE[state]}${ci ? ` · checks <span class="ci ${ci}" title="checks ${ci}">${CI_MARK[ci]}</span>` : ""}${merge}`;
 }
+// Attach to a Feature… and Detach in the Session header (#571, Attach.tsx). A Loose Session gets Attach: the picker lists the Features of the Session's own Project that have a Spec and are not Shipped. Only a Session the user attached gets Detach; one started from a Ticket or a Spec keeps its Feature. Worktree and branch stay in both.
+function attachCtl(s) {
+  if (s.attached) return `<span class="attach"><button class="btn small" data-detach="${s.id}" title="Make this a Loose Session again. Its Worktree and branch stay.">Detach</button></span>`;
+  if (s.fid) return "";
+  if (ui.attach !== s.id) return `<span class="attach"><button class="btn small" data-attach="${s.id}">Attach to a Feature…</button></span>`;
+  const fs = (factory[s.project] || []).filter(f => f.ref.startsWith("Spec") && f.stage !== "Shipped");
+  return `<span class="attach">${fs.length ? `<select id="attach-pick" aria-label="Feature to attach to"><option value="" disabled selected>Pick a Feature…</option>${fs.map(f => `<option value="${f.id}">${f.ref.replace("Spec ", "")} ${esc(f.name)}</option>`).join("")}</select>` : `<span role="status">This Project has no open Feature.</span>`}<button class="btn small" data-attachcancel="1">Cancel</button></span>`;
+}
 function renderSession() {
   const s = sess(ui.current), p = proj(s.project), fx = s.fid && feat(s.fid);
-  const crumb = fx ? `<button class="btn small" data-feat="${s.fid}">${esc(fx.f.name)}</button>${s.ticket ? ` / Ticket #${s.ticket}` : ""}` : `${p.name} / Loose Session`;
+  const crumb = fx ? `<button class="btn small" data-feat="${s.fid}">${esc(fx.f.name)}</button>${s.ticket ? ` / Ticket #${s.ticket}` : s.attached ? " / attached" : ""}` : `${p.name} / Loose Session`;
   const controls = s.mode ? `<select aria-label="Mode"><option>${s.mode}</option><option>plan</option><option>auto-accept edits</option></select><select aria-label="Model"><option>${s.model}</option></select><span class="usage">${s.usage}</span>` : "";
   $("#main").innerHTML = `
     <div class="mhead">
-      <div style="display:grid;gap:2px;min-width:0"><span class="crumb">${crumb}</span><h2>${esc(s.title)}</h2><span class="crumb">${branchLine(s)}</span></div>
+      <div style="display:grid;gap:2px;min-width:0${ui.purposeEdit === s.id || ui.additionEdit === s.id ? ";flex:1 1 100%" : ""}"><span class="crumb">${crumb}</span><h2>${esc(s.title)}</h2>${purposeLine(s)}<span class="crumb">${branchLine(s)}</span></div>
       ${agentTag(s.agent)} <span class="state ${s.state}">${STATE_LABEL[s.state]}${s.exit ? ` · ${s.exit}` : ""}</span>
+      ${attachCtl(s)}
       ${s.state !== "exited" ? `<button class="btn small" style="margin-left:auto" data-closesess="${s.id}">Close Session</button>` : ""}
     </div>
     ${controls ? `<div class="mhead" style="padding-block:6px;gap:8px">${controls}</div>` : ""}
@@ -1671,7 +1743,7 @@ function renderSession() {
       ${tk && pr && pr.n && REVIEWS[rvKey(s.project, pr.n)] ? rvCard(rvKey(s.project, pr.n), { compact: true }) : ""}</section>
     ${gone ? "" : `<section><h3>Uncommitted · ${s.git.files.length}</h3>${files}</section>`}
     ${fx ? `<section><h3>${tk ? "Ticket" : "Feature"}</h3><div class="ticketcard">${tk ? `<span class="mono">#${tk.n}</span><strong>${esc(tk.t)}</strong>` : `<strong>${esc(fx.f.name)}</strong>`}<span class="crumb">${esc(fx.f.name)} · Stage: ${tk ? tk.stage : fx.f.stage}</span><button class="btn small" data-feat="${s.fid}" style="justify-self:start">Open Feature</button></div></section>`
-      : `<section><h3>Feature</h3><p class="hint" style="margin:0 0 6px">Not part of a Feature.</p><button class="btn small" data-toast="Pick a Feature, or file this as a new Idea">Attach to a Feature…</button></section>`}
+      : `<section><h3>Feature</h3><p class="hint" style="margin:0 0 6px">Not part of a Feature.</p><button class="btn small" data-attach="${s.id}">Attach to a Feature…</button></section>`}
     <section><h3>Session</h3><dl class="kv"><dt>Agent</dt><dd>${AGENTS[s.agent].name}</dd><dt>ACP id</dt><dd class="mono">${s.acp}</dd><dt>Started</dt><dd>${s.started}</dd></dl>
       ${gone ? "" : `<p class="hint" style="margin-top:10px"><button class="btn small" data-rmwt="${s.id}" ${pr && pr.state === "merged" ? "" : "disabled"}>Remove Worktree</button></p>
       <p class="hint">Offered once the branch is merged (fh fetches first), has no uncommitted changes, and the Session is closed. One click closes the Session and removes the Worktree.</p>`}</section>`;
@@ -3639,6 +3711,8 @@ document.addEventListener("click", e => {
   const d = b.dataset;
   if (d.close) return closeOverlay();
   if (d.sid) return go(d.sid);
+  if (d.purpose) { ui.purposeEdit = d.purpose; render(); const inp = $("#purpose-input"); inp.focus(); return inp.select(); }
+  if (d.purposecancel) { ui.purposeEdit = ""; ui.additionEdit = ""; return render(); }
   if (d.open) return go(d.open);
   if (d.feat) return openFeature(d.feat);
   if (d.tabgo) { ui.view = d.tabgo; return render(); }
@@ -3647,6 +3721,37 @@ document.addEventListener("click", e => {
   if (d.allowAlways) return answer(d.allowAlways, true, true);
   if (d.deny) return answer(d.deny, false);
   if (d.diff) { ui.open[d.diff] = !ui.open[d.diff]; return render(); }
+  if (d.refusedhere) {
+    const s = sess(d.refusedhere), r = s.refused;
+    s.msgs.push({ r: "user", t: r.text }); s.refused = null; s.state = "working"; s.turnDone = false;
+    // #575: the widened line arrives a moment later; the message did not wait for it. A Ticket's Session gets it as an addition.
+    const line = r.widened || `${purposeOf(s)} and ${r.text.charAt(0).toLowerCase()}${r.text.slice(1)}`;
+    setTimeout(() => { if (s.fid) s.addition = r.widened || r.text; else s.purpose = line; render(); }, 1200);
+    return render();
+  }
+  if (d.addition) { ui.additionEdit = d.addition; render(); const inp = $("#addition-input"); inp.focus(); return inp.select(); }
+  if (d.refusednew) {
+    const s = sess(d.refusednew), text = s.refused.text, id = "r" + Date.now();
+    const start = (note) => {
+      const branch = `loose/${text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40).replace(/-$/, "")}`;
+      proj(s.project).worktrees?.push({ path: branch, branch });
+      s.refused = null;
+      sessions.push({ id, title: branch, project: s.project, wt: branch, agent: s.agent, state: "working", acp: "—", started: "just now",
+        git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: note ? `${note}\n\n${text}` : text }] });
+      toast(`Started a new Session in ${branch}`); go(id);
+    };
+    if (!s.refused.withContext) return busyThen(b, "Starting…", () => start(""));
+    // The note turn: one turn of this Session with a fixed prompt that fh sends; the mockup waits 2.4 s in the Agent's place.
+    const note = "The README uses British spelling; the badges live in docs/badges.md.";
+    s.refused.writingNote = true;
+    s.msgs.push({ r: "fh", t: "The user moves a piece of work out of this Session into a new Session… Write a short note for the Agent of the new Session." });
+    render();
+    return setTimeout(() => { s.msgs.push({ r: "agent", t: note }); start(note); }, 2400);
+  }
+  if (d.refuseddismiss) { const s = sess(d.refuseddismiss), back = s.refused.text; s.refused = null; render(); const inp = $("#composer-input"); inp.value = inp.value.trim() ? `${inp.value} ${back}` : back; return inp.focus(); }
+  if (d.attach) { ui.attach = d.attach; return render(); }
+  if (d.attachcancel) { ui.attach = ""; return render(); }
+  if (d.detach) { const s = sess(d.detach), name = feat(s.fid).f.name; delete s.fid; delete s.attached; toast(`Detached from ${name} · Loose again, Worktree and branch stay`); return render(); }
   if (d.reopen) { const s = sess(d.reopen); s.state = "idle"; s.exit = null; s.msgs.push({ r: "agent", t: "Session reopened via `session/load`. History restored." }); toast("Session reopened"); return render(); }
   if (d.closesess) { const s = sess(d.closesess); if (kidsOf(s.id).length || reqsOf(s.id).length) return openCloseParent(s); return confirmModal(`Close “${esc(s.title)}”?`, `<p style="margin:0">${s.state === "exited" ? "" : `${AGENTS[s.agent].name} is stopped first. `}${s.folderGone ? `The Worktree's folder <span class="mono">${s.wt}</span> is already gone` : `The Worktree <span class="mono">${s.wt}</span> and its commits stay`}; ${AGENTS[s.agent].name} keeps its own history.</p>`, "Close Session",
       () => busyThen(document.querySelector(`[data-closesess="${s.id}"]`), "Closing…", () => { sessions = sessions.filter(x => x.id !== s.id); toast(`Closed ${s.title}`); ui.view = s.fid ? "feature" : "factory"; if (s.fid) ui.feature = s.fid; render(); }), true); }
@@ -3682,15 +3787,36 @@ document.addEventListener("click", e => {
   if (d.toast) return toast(d.toast);
   if (b.id === "jump-btn") return openPalette();
 });
+// The pick of "Attach to a Feature…" (#571): the Session moves into the Feature's group in the rail.
+document.addEventListener("change", e => {
+  if (e.target.id !== "attach-pick") return;
+  const s = sess(ui.attach); s.fid = e.target.value; s.attached = true; ui.attach = "";
+  toast(`Attached to ${feat(s.fid).f.name} · Worktree and branch stay`); render();
+});
+// "with context" on the refused message (#577).
+document.addEventListener("change", e => {
+  const id = e.target.dataset?.withcontext;
+  if (id && sess(id).refused) sess(id).refused.withContext = e.target.checked;
+});
 document.addEventListener("submit", e => {
+  // The Purpose field (#510): Save keeps the text as the user's edit; empty takes the edit back.
+  const pf = e.target.closest("[data-purposeform]");
+  if (pf) { e.preventDefault(); sess(pf.dataset.purposeform).purpose = $("#purpose-input").value.trim().replace(/\s+/g, " "); ui.purposeEdit = ""; return render(); }
+  // The addition beside a Ticket's Purpose (#575): Save keeps the edit; empty removes it.
+  const af = e.target.closest("[data-additionform]");
+  if (af) { e.preventDefault(); sess(af.dataset.additionform).addition = $("#addition-input").value.trim().replace(/\s+/g, " "); ui.additionEdit = ""; return render(); }
   const f = e.target.closest("[data-send]"); if (!f) return;
   e.preventDefault();
   const inp = $("#composer-input"), v = inp.value.trim(); if (!v) return;
-  const s = sess(f.dataset.send); s.msgs.push({ r: "user", t: v }); s.state = "working"; s.turnDone = false; render();
+  const s = sess(f.dataset.send);
+  // The Scope check (#574), faked: in a Session with a Purpose, a message about billing is out, until Do it here widened the scope to billing (#575). A slash command is never checked.
+  if (purposeOf(s) && !v.startsWith("/") && /billing/i.test(v) && !/billing/i.test(`${purposeOf(s)} ${s.addition || ""}`)) { s.refused = { text: v, reason: "asks about the billing page, not this Session's work" }; return render(); }
+  s.msgs.push({ r: "user", t: v }); s.state = "working"; s.turnDone = false; render();
 });
 document.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
   if (e.key === "Escape") closeOverlay();
+  if (e.key === "Escape" && (e.target.id === "purpose-input" || e.target.id === "addition-input")) { ui.purposeEdit = ""; ui.additionEdit = ""; return render(); }
   const tab = e.target.closest?.(".tab");
   if (tab && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
     const tabs = [...document.querySelectorAll(".tab")], i = tabs.indexOf(tab), n = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];

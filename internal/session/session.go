@@ -112,6 +112,15 @@ type Summary struct {
 	FolderGone bool `json:"folderGone,omitempty"`
 	// Title is the Worktree's branch until the Agent names the Session.
 	Title string `json:"title"`
+	// Purpose is one line that says what the Session is for (Spec #510),
+	// and PurposeSource where it comes from: one of the Purpose* constants.
+	// Both are empty for a Session that has no Purpose yet.
+	Purpose       string `json:"purpose,omitempty"`
+	PurposeSource string `json:"purposeSource,omitempty"`
+	// PurposeAddition is what Do it here added to the scope of a Session
+	// with a Feature (#575): one line beside the Ticket's or Feature's
+	// Purpose, which stays. Empty for every other Session.
+	PurposeAddition string `json:"purposeAddition,omitempty"`
 	// Tool is the title of the tool call the Agent is on in the running
 	// turn, such as "Read internal/acp/client.go"; empty between turns.
 	// Autopilot's live pulse shows it (#205).
@@ -121,7 +130,9 @@ type Summary struct {
 	Stderr []string `json:"stderr,omitempty"`
 	// Link is the Feature (and Ticket) the Session was started from on the
 	// board; nil for a Session started from New Session. An Idea's Session
-	// gets a link to its Spec once you confirm it (LinkSpec).
+	// gets a link to its Spec once you confirm it (LinkSpec). A Loose
+	// Session gets one, marked Attached, when the user attaches it to a
+	// Feature, and loses it on Detach (attach.go).
 	Link *tracker.Link `json:"link,omitempty"`
 	// Idea is the name of the Idea a Grill new idea Session is for (#14).
 	Idea string `json:"idea,omitempty"`
@@ -144,6 +155,9 @@ type Summary struct {
 	// was cancelled or failed, or the Agent exited. It goes back into the
 	// composer so it is never lost.
 	Unsent string `json:"unsent,omitempty"`
+	// Refused is the message the Scope check held back (refused.go); nil
+	// when there is none.
+	Refused *Refused `json:"refused,omitempty"`
 }
 
 // Usage is how much of the context window a Session uses and, when the
@@ -170,8 +184,11 @@ type Command struct {
 
 // Item is one entry of a conversation.
 type Item struct {
-	Type       string   `json:"type"` // user, agent, tool, permission or notice
-	Text       string   `json:"text,omitempty"`
+	Type string `json:"type"` // user, agent, tool, permission or notice
+	Text string `json:"text,omitempty"`
+	// From is FromFh on a user item whose prompt fh sent on its own (Ask),
+	// such as the handoff note's; empty for one the user sent.
+	From       string   `json:"from,omitempty"`
 	Tool       *Tool    `json:"tool,omitempty"`
 	Permission *Request `json:"permission,omitempty"`
 }
@@ -250,6 +267,11 @@ type Saved struct {
 	AutoApprove bool   `json:"autoApprove"`
 	Autopilot   bool   `json:"autopilot,omitempty"`
 	CanLoad     bool   `json:"canLoad"` // the Agent offered session/load
+	// Purpose and PurposeSource are Summary's; the source is kept so a
+	// Purpose the user typed is still theirs after a restart.
+	Purpose         string `json:"purpose,omitempty"`
+	PurposeSource   string `json:"purposeSource,omitempty"`
+	PurposeAddition string `json:"purposeAddition,omitempty"`
 	// Link is kept so a Ticket stays Implementing after a restart, and an
 	// Idea keeps its Spec.
 	Link *tracker.Link `json:"link,omitempty"`
@@ -393,6 +415,9 @@ type session struct {
 	// ones are in sum while the Agent has reported them (settingsLocked).
 	settings Settings
 	idea     Idea // empty for a Session that is no Idea
+	// asks are the turns fh asked for (Ask) that wait for the running turn
+	// to end; they go out before the Queued message.
+	asks []*ask
 }
 
 // pending is an open permission request: where its card is, which option
@@ -415,6 +440,15 @@ type Launch struct {
 	Link        *tracker.Link
 	// Idea is set for a Grill new idea Session.
 	Idea Idea
+	// Notice is shown first in the conversation, before the starting
+	// prompt; may be empty.
+	Notice string
+	// Purpose is the Session's Purpose as the Issue tracker gives it for
+	// Link, with PurposeSource PurposeTicket or PurposeFeature; both empty
+	// when there is no Link or the tracker couldn't be read. An Idea
+	// Session without them gets its Idea's name.
+	Purpose       string
+	PurposeSource string
 }
 
 // Start creates a Session as l says and launches its Agent.
@@ -443,8 +477,17 @@ func (m *Manager) Start(def agent.Definition, l Launch) (Summary, error) {
 		return Summary{}, ErrFolderGone
 	}
 	s := m.newSession(def, Summary{ID: newID(), Project: l.Project, Worktree: l.Worktree, Agent: def.ID,
-		State: Starting, Title: l.Branch, AutoApprove: l.AutoApprove, Autopilot: l.Autopilot, Link: l.Link})
+		State: Starting, Title: l.Branch, AutoApprove: l.AutoApprove, Autopilot: l.Autopilot, Link: l.Link,
+		Purpose: l.Purpose, PurposeSource: l.PurposeSource})
+	if s.sum.Purpose == "" && l.Idea.Name != "" {
+		s.sum.Purpose, s.sum.PurposeSource = l.Idea.Name, PurposeIdea
+	}
 	s.idea = l.Idea
+	if l.Notice != "" {
+		// No tab has the conversation yet, so no event: a tab gets it when it
+		// fetches the conversation.
+		s.transcript = append(s.transcript, Item{Type: "notice", Text: l.Notice})
+	}
 	m.sessions = append(m.sessions, s)
 	m.work.Add(1) // under the lock that checked closed; done when run returns
 	m.mu.Unlock()
@@ -541,14 +584,16 @@ func (m *Manager) Restore(saved []Saved, agentFor func(id string) (agent.Definit
 func (s *session) savedLocked() Saved {
 	return Saved{ID: s.sum.ID, ACPID: string(s.acpID), Agent: s.sum.Agent, Project: s.sum.Project,
 		Worktree: s.sum.Worktree, Title: s.sum.Title, AutoApprove: s.sum.AutoApprove, Autopilot: s.sum.Autopilot,
-		CanLoad: s.canLoad, Link: s.sum.Link, Idea: s.idea, Settings: s.settingsLocked()}
+		CanLoad: s.canLoad, Purpose: s.sum.Purpose, PurposeSource: s.sum.PurposeSource, PurposeAddition: s.sum.PurposeAddition,
+		Link: s.sum.Link, Idea: s.idea, Settings: s.settingsLocked()}
 }
 
 // summary is a restored Session's summary: Exited, because its Agent ended
 // with fh (ADR 0002).
 func (sv Saved) summary() Summary {
 	return Summary{ID: sv.ID, Project: sv.Project, Worktree: sv.Worktree, Agent: sv.Agent,
-		State: Exited, Reason: ReasonFhQuit, Title: sv.Title, AutoApprove: sv.AutoApprove, Autopilot: sv.Autopilot, Link: sv.Link}
+		State: Exited, Reason: ReasonFhQuit, Title: sv.Title, AutoApprove: sv.AutoApprove, Autopilot: sv.Autopilot, Link: sv.Link,
+		Purpose: sv.Purpose, PurposeSource: sv.PurposeSource, PurposeAddition: sv.PurposeAddition}
 }
 
 // restoreLocked sets what sv keeps outside the summary. canLoad is kept
@@ -829,7 +874,7 @@ func (m *Manager) Prompt(id, text string) error {
 	if started && m.track() {
 		go func() {
 			defer m.work.Done()
-			s.prompt(text)
+			s.prompt(text, nil)
 		}()
 	}
 	return nil
@@ -1169,6 +1214,13 @@ func (s *session) run(load bool, prompt string) {
 	// prompt would be dropped, or a second message let in before it.
 	// A message sent while Starting is the first turn when there is no
 	// starting prompt; otherwise it waits for that turn to end.
+	// A turn fh asked for (Ask) goes before it.
+	var a *ask
+	if prompt == "" {
+		if a = s.nextAskLocked(); a != nil {
+			prompt = a.text
+		}
+	}
 	if prompt == "" && s.sum.Queued != "" {
 		prompt, s.sum.Queued = s.sum.Queued, ""
 	}
@@ -1183,7 +1235,9 @@ func (s *session) run(load bool, prompt string) {
 	s.m.persist()
 	s.publish()
 	if prompt != "" && !exited {
-		s.prompt(prompt)
+		s.prompt(prompt, a)
+	} else {
+		a.answer("", ErrNotRunning)
 	}
 }
 
@@ -1389,7 +1443,9 @@ func (s *session) watch(proc *acp.Process) {
 // the prompt it is meant for.
 var beforePromptWrite func(id string)
 
-func (s *session) prompt(text string) {
+// prompt sends text as the running turn. a is the ask when fh asked for the
+// turn (Ask), else nil; it is answered before the next turn starts.
+func (s *session) prompt(text string, a *ask) {
 	s.mu.Lock()
 	proc, sid := s.proc, s.acpID
 	turn := s.turns
@@ -1398,8 +1454,13 @@ func (s *session) prompt(text string) {
 	// The log names what happened in a turn, never what was said in it
 	// (ADR 0022): no prompt text, no Agent text, no tool call title.
 	s.m.cfg.Log.Info("turn started", "session", s.sum.ID, "turn", turn)
-	s.addItem(Item{Type: "user", Text: text})
+	item := Item{Type: "user", Text: text}
+	if a != nil {
+		item.From = FromFh
+	}
+	s.addItem(item)
 	s.mu.Lock()
+	from := len(s.transcript) // the turn's Agent messages come after this
 	cancelled := s.cancelRequested
 	s.promptSent = !cancelled
 	s.mu.Unlock()
@@ -1407,6 +1468,7 @@ func (s *session) prompt(text string) {
 		// Cancelled before it went out (#56): end the turn as the Agent
 		// would have, without sending it.
 		s.addItem(Item{Type: "notice", Text: "Turn cancelled."})
+		a.answer("", ErrTurnCancelled)
 		s.finishTurn(turnCancelled, TurnEnd{Session: s.sum.ID, StopReason: string(sdk.StopReasonCancelled)})
 		return
 	}
@@ -1418,6 +1480,7 @@ func (s *session) prompt(text string) {
 	}
 	reason, err := proc.Prompt(context.Background(), sid, text)
 	if err != nil {
+		a.answer("", err)
 		select {
 		case <-proc.Done():
 			// watch reports the exit, and whether it was a failure: a
@@ -1447,6 +1510,17 @@ func (s *session) prompt(text string) {
 	cancelledTurn := reason == sdk.StopReasonCancelled
 	if cancelledTurn {
 		s.addItem(Item{Type: "notice", Text: "Turn cancelled."})
+		a.answer("", ErrTurnCancelled)
+	} else if a != nil {
+		s.mu.Lock()
+		// An Agent can end a cancelled turn with end_turn (EndAfterCancel).
+		note, cancelled := s.lastAgentTextLocked(from), s.cancelRequested
+		s.mu.Unlock()
+		if cancelled {
+			a.answer("", ErrTurnCancelled)
+		} else {
+			a.answer(note, nil)
+		}
 	}
 	// A turn you cancelled needs no second look; any other ending (end_turn,
 	// max_tokens, refusal) waits for you, unless a Queued message goes out.
@@ -1471,10 +1545,10 @@ func (s *session) finishTurn(end turnEnd, e TurnEnd) {
 		attrs = append(attrs, "stop", e.StopReason)
 	}
 	s.m.cfg.Log.Info("turn ended", append(attrs, "ms", ms, "tools", tools)...)
-	next := s.endTurn(end)
+	next, a := s.endTurn(end)
 	s.turnEnded(e)
 	if next != "" {
-		s.prompt(next)
+		s.prompt(next, a)
 	}
 }
 
@@ -1876,7 +1950,9 @@ const (
 // goes out as the next turn: then the Session stays Working, with no
 // "finished a turn" stop in between. A cancelled or failed turn moves the
 // Queued message to the unsent text instead, unless the cancel was "Send now".
-func (s *session) endTurn(end turnEnd) (next string) {
+// A turn fh asked for (Ask) goes out before the Queued message, after any
+// ending, unless the user clicked "Send now"; then a is its ask.
+func (s *session) endTurn(end turnEnd) (next string, a *ask) {
 	s.mu.Lock()
 	failed := end == turnFailed
 	cancelled := end == turnCancelled || s.cancelRequested
@@ -1885,8 +1961,13 @@ func (s *session) endTurn(end turnEnd) (next string) {
 	if q := s.sum.Queued; q != "" {
 		if failed || (cancelled && !s.sendNow) {
 			s.giveBackQueuedLocked()
-		} else {
+		} else if s.sendNow || len(s.asks) == 0 {
 			next, s.sum.Queued = q, ""
+		}
+	}
+	if next == "" {
+		if a = s.nextAskLocked(); a != nil {
+			next = a.text
 		}
 	}
 	s.sendNow = false
@@ -1899,7 +1980,7 @@ func (s *session) endTurn(end turnEnd) (next string) {
 	s.deriveLocked()
 	s.mu.Unlock()
 	s.publish()
-	return next
+	return next, a
 }
 
 // startTurnLocked marks a new turn as running; the caller holds s.mu and
@@ -1987,6 +2068,7 @@ func (s *session) exit(reason string, stderr []string) {
 	s.sum.State, s.sum.Waiting, s.sum.Since = Exited, "", time.Now()
 	s.sum.Reason, s.sum.Stderr = reason, stderr
 	s.giveBackQueuedLocked() // never lost: back to the composer
+	s.dropAsksLocked()
 	s.sendNow = false
 	if reason == ReasonLogin {
 		s.sum.Login = s.def.Login

@@ -3,6 +3,7 @@ package app_test
 import (
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -163,6 +164,18 @@ func TestARebaseTurnThatFixesTheConflictPutsThePRBackAtMerge(t *testing.T) {
 	g.setPRs([]map[string]any{o.onBranch(mergeablePR())})
 	o.openRebase()
 
+	// Wait for the history, not the status: the status is the status
+	// goroutine's cached round, which can still show the merge Stop point
+	// from before the rebase turn (#654). The merge Stop point after the
+	// turn is recorded in the look that read the PR free of conflicts and
+	// forgot its tries; a conflict set before that look would count as the
+	// same conflict's second try.
+	fixed := eventsOf(t, f.waitEvents(c, repo, "10", 8), "10", "kind", "skill", "round", "reason")
+	stop := map[string]any{"kind": "stop", "skill": "code-review", "reason": "merge"}
+	if len(fixed) != 8 || !reflect.DeepEqual(fixed[5], map[string]any{"kind": "skill", "skill": "fix-conflicts", "round": float64(1)}) ||
+		!slices.ContainsFunc(fixed[6:], func(e map[string]any) bool { return reflect.DeepEqual(e, stop) }) {
+		t.Fatalf("events %v, want the rebase turn, its verdict and %v", fixed, stop)
+	}
 	f.waitStatus(c, "waiting", "merge")
 	if n := f.rebaseTurns(c, o.session); n != 1 {
 		t.Errorf("%d rebase turns, want 1: the first one fixed it", n)

@@ -184,10 +184,9 @@ func TestAutopilotUpdatesTheBranchOfItsOwnBehindPR(t *testing.T) {
 		t.Errorf("gh merged %q: Autopilot never merges", got)
 	}
 	// The update is no Stop point and ends none: the Ticket still waits
-	// for the user's merge.
-	if st := statusIn(t, f.state(c), "autopilot", "10"); st["kind"] != "waiting" || st["reason"] != "merge" {
-		t.Errorf("Autopilot status %v, want waiting at merge", st)
-	}
+	// for the user's merge. The status is the cached result of the status
+	// goroutine's next round, so it can lag the history event (#592).
+	f.waitStatus(c, "waiting", "merge")
 
 	f.stop()
 	f = startFhWith(t, f.opts)

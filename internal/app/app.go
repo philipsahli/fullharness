@@ -31,6 +31,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/session"
 	"github.com/philipsahli/fullharness/internal/starter"
 	"github.com/philipsahli/fullharness/internal/state"
+	"github.com/philipsahli/fullharness/internal/tracker"
 	"github.com/philipsahli/fullharness/internal/version"
 	"github.com/philipsahli/fullharness/web"
 )
@@ -343,13 +344,19 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return fail(err)
 	}
 	registerClassifierRoutes(srv, classifier)
+	start := &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Purpose: boards.startPurpose, Log: log}
 	deps := sessionDeps{
 		projects: reg,
 		sessions: sessions,
 		state:    st,
-		start:    &starter.Starter{Projects: reg, Sessions: sessions, State: st, Agents: agents, Specs: boards.specs, Log: log},
+		start:    start,
 		updating: upd.upgrading,
-		log:      log,
+		purposes: &purposes{classifier: purposeClassifier(cfg, classifier), sessions: sessions, background: inst.goBackground, log: log},
+		scopes: &scopes{checker: scopeChecker(cfg, classifier), sessions: sessions, start: start,
+			classifier: purposeClassifier(cfg, classifier), background: inst.goBackground, log: log,
+			board: func(repo string) (tracker.Board, bool) { return boards.read(repo, false) }},
+		boards: boards,
+		log:    log,
 	}
 	registerSessionRoutes(srv, deps)
 	changes := newPRChanges()

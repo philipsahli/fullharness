@@ -5,7 +5,9 @@ package starter
 
 import (
 	"log/slog"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/philipsahli/fullharness/internal/agent"
@@ -25,7 +27,12 @@ type Starter struct {
 	// Specs lists a Project's Specs for a new Idea's record; ok is false
 	// when its tracker can't be read.
 	Specs func(project string) (ids []string, ok bool)
-	Log   *slog.Logger
+	// Purpose is the Purpose a new Session linked to a Feature or Ticket
+	// starts with, and its source (session.PurposeTicket or
+	// session.PurposeFeature); both empty when the tracker can't be read or
+	// doesn't have the link. Nil gives no linked Session a Purpose.
+	Purpose func(project string, link tracker.Link) (text, source string)
+	Log     *slog.Logger
 }
 
 // Request is a Session to start: in an existing Worktree, or in a new one
@@ -48,6 +55,8 @@ type Request struct {
 	// InAgentWorktree: the user picked Worktree, an Agent worktree, for this
 	// one Session (Ask the Agent to fix, #645), so fh starts it there.
 	InAgentWorktree bool
+	// Notice is shown first in the conversation; may be empty.
+	Notice string
 }
 
 // Why is the kind of request a Starter refuses.
@@ -94,7 +103,8 @@ func (s *Starter) Start(req Request) (session.Summary, error) {
 	if missing := def.Missing(); missing != "" {
 		return session.Summary{}, refused(AgentMissing, def.Name+" can't start: "+missing)
 	}
-	launch := session.Launch{Project: p.Path, Prompt: req.Prompt, AutoApprove: req.AutoApprove, Link: req.Link, Autopilot: req.Autopilot}
+	launch := session.Launch{Project: p.Path, Prompt: req.Prompt, AutoApprove: req.AutoApprove, Link: req.Link, Autopilot: req.Autopilot,
+		Notice: req.Notice}
 	if name := strings.TrimSpace(req.Idea); name != "" {
 		branch, ok := tracker.IdeaBranch(name)
 		switch {
@@ -145,7 +155,58 @@ func (s *Starter) Start(req Request) (session.Summary, error) {
 		return session.Summary{}, refused(BadLink, "a link names the Feature, and the Ticket if any")
 	}
 	launch.Worktree, launch.Branch = wtPath, branch
+	if req.Link != nil && s.Purpose != nil {
+		launch.Purpose, launch.PurposeSource = s.Purpose(p.Path, *req.Link)
+	}
 	return s.Sessions.Start(def, launch)
+}
+
+// StartLoose starts a Loose Session in Project project with Agent agent and
+// prompt as its first prompt, in a new Worktree on a branch fh picks
+// (Start as new Session, #576). The Session gets a new Session's defaults:
+// no link and no auto-approve.
+func (s *Starter) StartLoose(project, agent string, l Loose) (session.Summary, error) {
+	p, ok := s.Projects.Get(project)
+	if !ok {
+		return session.Summary{}, refused(NoProject, "no Project at "+project)
+	}
+	prompt := l.Message
+	if l.Note != "" {
+		prompt = l.Note + "\n\n" + l.Message
+	}
+	return s.Start(Request{Project: project, Branch: freeBranch(p.Path, tracker.LooseBranch(l.Message)), Agent: agent,
+		Prompt: prompt, Notice: l.Notice})
+}
+
+// Loose is the first prompt of a Loose Session that StartLoose starts.
+type Loose struct {
+	// Message is the user's message: it names the branch and ends the
+	// prompt.
+	Message string
+	// Note is the old Session's handoff note (#577), put before Message; may
+	// be empty.
+	Note string
+	// Notice is shown first in the conversation, such as why the note is
+	// missing; may be empty.
+	Notice string
+}
+
+// freeBranch is name, or name-2, name-3 and so on: the first that is no
+// branch, here or on origin, and whose Worktree folder does not exist, so
+// Create makes a new branch in a new folder. Two clicks at the same moment
+// can still pick the same name; then git refuses the second, and the
+// caller shows why.
+func freeBranch(repo, name string) string {
+	branch := name
+	for n := 2; worktree.HasBranch(repo, branch) || exists(worktree.NewPath(repo, branch)); n++ {
+		branch = name + "-" + strconv.Itoa(n)
+	}
+	return branch
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 // Agent finds an Agent definition by ID.

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { command, get } from "./api";
+import { AttachFeature } from "./Attach";
 import { BusyButton, useBusy } from "./Busy";
 import { Highlighted, languageOfPath, unfence } from "./Code";
 import { ChangeCounts, Diffs } from "./Diff";
@@ -7,12 +8,14 @@ import { LinkOrText } from "./LinkOrText";
 import { AgentMarkdown } from "./Markdown";
 import { optionIds } from "./optionIds";
 import { PRPart, useFixing } from "./PR";
+import { PurposeLine } from "./Purpose";
 import { MergeButton } from "./Merge";
 import {
   loadedConversation,
   loadingConversation,
   projectName,
   railGroups,
+  railTitle,
   stopLoadingConversation,
   tabID,
 } from "./events";
@@ -32,6 +35,7 @@ import type {
   PRItem,
   Project,
   RailGroup,
+  Refused,
   SessionState,
   SessionSummary,
   Snapshot,
@@ -87,7 +91,7 @@ export function SessionList(props: {
                 onClick={() => props.onOpen(s.id)}
               >
                 <span className={`dot ${s.state}`} aria-hidden="true" />
-                <span className="t">{s.title}</span>
+                <span className="t">{railTitle(s)}</span>
                 <StateBadge state={s.state} />
                 <span className="s">
                   {projectName(props.projects, s.project)} ·{" "}
@@ -651,12 +655,23 @@ export function Conversation(props: {
     }
   };
 
+  // With scope_check on, fh checks the message before it answers (#574),
+  // which takes seconds: the button spins meanwhile. A message it holds
+  // back leaves the composer too; it shows as the refused message. Only
+  // the sent text leaves: what was typed during the check stays.
   const send = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await command(`/api/sessions/${session.id}/prompt`, { text });
-    if (r.ok) setText("");
+    const sent = text;
+    const r = await run(`send ${session.id}`, () =>
+      command(`/api/sessions/${session.id}/prompt`, { text: sent }),
+    );
+    if (!r) return;
+    if (r.ok) setText((t) => withoutSent(t, sent));
     setError(r.ok ? "" : r.error);
   };
+  // Dismiss on the refused message puts its text back after what the
+  // composer holds.
+  const takeBackRefused = (back: string) => setText((t) => joinMessages(t, back));
 
   // Edit takes the Queued message (and any unsent text) back from fh into
   // the composer, after what is already typed.
@@ -741,14 +756,17 @@ export function Conversation(props: {
         >
           Close
         </BusyButton>
+        <PurposeLine key={session.id} session={session} />
         <span className="crumb" title={session.worktree}>
           {session.worktree}
           {session.idea && ` · Idea "${session.idea}"`}
           {session.link &&
             (session.idea
               ? ` → ${linkText(session.link)}`
-              : ` · started from ${linkText(session.link)}`)}
+              : ` · ${session.link.attached ? "attached to" : "started from"} ${linkText(session.link)}`)}
         </span>
+        {/* Its own key: PurposeLine, a sibling, has key={session.id}. */}
+        <AttachFeature key={`attach ${session.id}`} session={session} />
         <BranchLine
           project={session.project}
           worktree={props.snapshot.projects
@@ -813,6 +831,15 @@ export function Conversation(props: {
             </div>
           </div>
         )}
+        {session.refused && (
+          <RefusedMessage
+            key={session.refused.id}
+            session={session.id}
+            refused={session.refused}
+            onDismissed={takeBackRefused}
+            onError={setError}
+          />
+        )}
         <div ref={end} />
       </div>
       <form className="composer" onSubmit={(e) => void send(e)}>
@@ -874,9 +901,15 @@ export function Conversation(props: {
             }
           }}
         />
-        <button className="btn primary" type="submit" disabled={!canSend}>
+        <BusyButton
+          className="btn primary"
+          type="submit"
+          busy={busy === `send ${session.id}`}
+          during="Sending…"
+          disabled={!canSend}
+        >
           {queues ? "Queue" : "Send"}
-        </button>
+        </BusyButton>
         {queues && session.state !== "starting" && (
           <button
             className="btn"
@@ -922,10 +955,105 @@ function BranchLine({ worktree: w, project }: { worktree?: Worktree; project: st
   );
 }
 
+// RefusedMessage is a typed message the Scope check held back (#574): fh
+// did not send it. Do it here sends it as typed (queued while a turn
+// runs); Dismiss gives its text back to this tab's composer; Start as new
+// Session starts a Loose Session with it as its first prompt (#576) and
+// this tab shows that Session. With "with context" ticked, the old Session
+// first writes a handoff note for the new one (#577); while fh waits for
+// it, every tab says so and no button can be clicked. Every tab shows the
+// message until one of them picks a button.
+function RefusedMessage(props: {
+  session: string;
+  refused: Refused;
+  onDismissed: (text: string) => void;
+  onError: (error: string) => void;
+}) {
+  const { session, refused } = props;
+  const [busy, run] = useBusy();
+  const [withContext, setWithContext] = useState(false);
+  const waiting = !!refused.writingNote;
+  const act = async (action: "start-new-session" | "do-it-here" | "dismiss") => {
+    const body =
+      action === "start-new-session" && withContext
+        ? { id: refused.id, action, withContext: true }
+        : { id: refused.id, action };
+    const r = await run(action, () => command(`/api/sessions/${session}/refused`, body));
+    if (!r) return;
+    if (!r.ok) return props.onError(r.error);
+    props.onError("");
+    if (action === "start-new-session") {
+      navigate({ view: "sessions", session: (r.body as SessionSummary).id });
+      return;
+    }
+    const back = (r.body as { text?: string } | undefined)?.text;
+    if (action === "dismiss" && back) props.onDismissed(back);
+  };
+  return (
+    <div className="refused" role="status" aria-label="Refused message">
+      <span className="why">Not sent: outside this Session's Purpose</span>
+      <p className="reason">{refused.reason}</p>
+      <p className="text">{refused.text}</p>
+      {waiting && (
+        <p className="waitnote">
+          <span className="bspin" aria-hidden="true" />
+          Waiting for this Session's handoff note…
+        </p>
+      )}
+      <div className="row">
+        <BusyButton
+          className="btn small primary"
+          busy={busy === "start-new-session"}
+          during={withContext ? "Writing note…" : "Starting…"}
+          disabled={waiting || !!busy}
+          onClick={() => void act("start-new-session")}
+        >
+          Start as new Session
+        </BusyButton>
+        <label className="withcontext">
+          <input
+            type="checkbox"
+            checked={withContext}
+            disabled={waiting || !!busy}
+            onChange={(e) => setWithContext(e.target.checked)}
+          />
+          with context
+        </label>
+        <BusyButton
+          className="btn small"
+          busy={busy === "do-it-here"}
+          during="Sending…"
+          disabled={waiting || !!busy}
+          onClick={() => void act("do-it-here")}
+        >
+          Do it here
+        </BusyButton>
+        <BusyButton
+          className="btn small"
+          busy={busy === "dismiss"}
+          during="Dismissing…"
+          disabled={waiting || !!busy}
+          onClick={() => void act("dismiss")}
+        >
+          Dismiss
+        </BusyButton>
+      </div>
+    </div>
+  );
+}
+
 // joinMessages puts more after what the composer holds, a blank line apart,
 // as fh joins a Queued message.
 function joinMessages(held: string, more: string): string {
   return held.trim() ? `${held}\n\n${more}` : more;
+}
+
+// withoutSent is what the composer keeps once sent went out: the Scope
+// check takes seconds, and the composer stays editable meanwhile. Text
+// typed after sent stays; text that no longer starts with sent was
+// rewritten and stays whole.
+function withoutSent(held: string, sent: string): string {
+  return held.startsWith(sent) ? held.slice(sent.length).trimStart() : held;
 }
 
 // slashMatches lists the commands for a composer holding "/" and a partial
@@ -1022,6 +1150,13 @@ function money(amount: number, unit: string): string {
 function ItemView({ item, session }: { item: Item; session: string }) {
   switch (item.type) {
     case "user":
+      if (item.from === "fh")
+        return (
+          <div className="msg user fromfh">
+            <span className="from">Sent by fh</span>
+            {item.text}
+          </div>
+        );
       return <div className="msg user">{item.text}</div>;
     case "agent":
       return (

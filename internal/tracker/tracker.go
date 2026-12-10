@@ -272,10 +272,14 @@ func Derive(features []Feature, links []Link) {
 // on the board. Ticket is empty for a Session about the whole Feature.
 // AllTickets marks Implement spec, whose Session works on every open
 // Ticket; a Feature link without it (Make tickets, Retro) marks none.
+// Attached marks a link the user set with "Attach to a Feature…" on a Loose
+// Session (#571): it names the Feature alone, so it marks no Ticket, and it
+// is the only kind of link Detach clears.
 type Link struct {
 	Feature    string `json:"feature"`
 	Ticket     string `json:"ticket,omitempty"`
 	AllTickets bool   `json:"allTickets,omitempty"`
+	Attached   bool   `json:"attached,omitempty"`
 }
 
 // maxSlug bounds the slug part of a branch fh names after a title.
@@ -298,6 +302,17 @@ func branchName(n, title string) string {
 func IdeaBranch(name string) (branch string, ok bool) {
 	s := slug(name)
 	return "idea/" + s, s != ""
+}
+
+// LooseBranch is the branch fh names after a Loose Session's first prompt
+// when it picks the name itself (Start as new Session, #576):
+// "loose/<slug of prompt>", or "loose/session" for a prompt with no letters
+// or digits. The caller adds a suffix when the branch is taken.
+func LooseBranch(prompt string) string {
+	if s := slug(prompt); s != "" {
+		return "loose/" + s
+	}
+	return "loose/session"
 }
 
 // slug is text lowercased, every run of other characters one "-", cut at a

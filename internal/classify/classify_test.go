@@ -2,6 +2,7 @@ package classify_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -24,13 +25,18 @@ type fakeProvider struct {
 	answers map[string]string
 	calls   int
 	last    string // the last message it read
+	// lastInstruction and lastDeadline are what the last call came with.
+	lastInstruction string
+	lastDeadline    time.Time
 }
 
 func (p *fakeProvider) Name() string { return p.name }
 
-func (p *fakeProvider) Classify(_ context.Context, message string) (classify.Answer, error) {
+func (p *fakeProvider) Classify(ctx context.Context, instruction, message string) (classify.Answer, error) {
 	p.calls++
 	p.last = message
+	p.lastInstruction = instruction
+	p.lastDeadline, _ = ctx.Deadline()
 	if p.err != nil {
 		return classify.Answer{}, p.err
 	}
@@ -230,14 +236,14 @@ esac
 	}
 	p := classify.NewCommand("fake claude", []string{script})
 
-	a, err := p.Classify(context.Background(), "Should I open the PR?")
+	a, err := p.Classify(context.Background(), classify.Instruction, "Should I open the PR?")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a.Text != "asking" || a.InputTokens != 150 || a.OutputTokens != 2 || a.CostUSD != 0.00012 {
 		t.Errorf("answer %+v", a)
 	}
-	if _, err := p.Classify(context.Background(), "needs a login"); err == nil || !strings.Contains(err.Error(), "Invalid API key") {
+	if _, err := p.Classify(context.Background(), classify.Instruction, "needs a login"); err == nil || !strings.Contains(err.Error(), "Invalid API key") {
 		t.Errorf("error %v, want the CLI's message", err)
 	}
 }
@@ -261,7 +267,7 @@ echo "{\"is_error\":false,\"result\":\"$answer\",\"usage\":{}}"
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("ANTHROPIC_API_KEY", "your-api-key")
 
-	a, err := classify.NewClaude().Classify(context.Background(), "All done.")
+	a, err := classify.NewClaude().Classify(context.Background(), classify.Instruction, "All done.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +334,7 @@ func TestAHungCommandEndsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := classify.NewCommand("hangs", []string{script}).Classify(ctx, "All done.")
+	_, err := classify.NewCommand("hangs", []string{script}).Classify(ctx, classify.Instruction, "All done.")
 	if err == nil {
 		t.Fatal("a hung command answered")
 	}
@@ -354,7 +360,7 @@ echo "{\"is_error\":false,\"result\":\"$answer\",\"usage\":{}}"
 
 	// A [classifier] command with another model still runs claude.
 	p := classify.NewCommand("claude sonnet", []string{filepath.Join(bin, "claude"), "-p", "--model", "claude-sonnet-5-5"})
-	a, err := p.Classify(context.Background(), "All done.")
+	a, err := p.Classify(context.Background(), classify.Instruction, "All done.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,11 +382,317 @@ func TestACommandThatAnsweredIsNotFailedByAChildHoldingItsOutput(t *testing.T) {
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	a, err := classify.NewCommand("answers", []string{script}).Classify(context.Background(), "All done.")
+	a, err := classify.NewCommand("answers", []string{script}).Classify(context.Background(), classify.Instruction, "All done.")
 	if err != nil {
 		t.Fatalf("a command that exited cleanly failed: %v", err)
 	}
 	if a.Text != "done" {
 		t.Errorf("answer %q, want done", a.Text)
+	}
+}
+
+// fits is a second kind of call, as a later caller would define it.
+var fits = classify.Kind{
+	Name:        "fits",
+	Instruction: "Does the message fit the topic? Answer with exactly one word: in or out.",
+	Verdicts:    []classify.Verdict{"in", "out"},
+	Timeout:     5 * time.Second,
+}
+
+// records reads the calls in dir's record file, as the file holds them.
+func records(t *testing.T, dir string) []map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "classifier.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []map[string]any
+	for _, ln := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var rec struct {
+			Call map[string]any `json:"call"`
+		}
+		if err := json.Unmarshal([]byte(ln), &rec); err != nil {
+			t.Fatalf("record %q: %v", ln, err)
+		}
+		if rec.Call != nil {
+			out = append(out, rec.Call)
+		}
+	}
+	return out
+}
+
+func TestASecondKindRunsOnTheClassifierCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake command is a shell script")
+	}
+	script := filepath.Join(t.TempDir(), "fakeclaude")
+	// Answers by the instruction it was given, which is its last argument: a
+	// turn-end word for the turn-end instruction, "out" for the other kind.
+	body := `#!/bin/sh
+cat >/dev/null
+for a in "$@"; do instruction=$a; done
+case "$instruction" in
+  *"in or out"*) answer=out ;;
+  *) answer=done ;;
+esac
+echo "{\"is_error\":false,\"result\":\"$answer\",\"total_cost_usd\":0.0001,\"usage\":{\"input_tokens\":90,\"output_tokens\":1}}"
+`
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c, dir := newClassifier(t, classify.NewCommand("fake claude", []string{script}))
+
+	r, err := c.Ask(context.Background(), fits, "s1", "Also rename the config file.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Verdict != "out" || r.By != "fake claude" || r.ID == "" {
+		t.Errorf("result %+v, want out by the fake claude, with the record's ID", r)
+	}
+	if turnEnd := c.Classify(context.Background(), turn("All done.")); turnEnd.Verdict != classify.Done {
+		t.Errorf("turn-end verdict %q on the same command, want done", turnEnd.Verdict)
+	}
+
+	kinds := map[string]string{} // verdict by kind
+	for _, rec := range records(t, dir) {
+		kinds[rec["kind"].(string)] = rec["verdict"].(string)
+	}
+	if len(kinds) != 2 || kinds["fits"] != "out" || kinds["turn-end"] != "done" {
+		t.Errorf("recorded verdicts by kind %v, want fits: out and turn-end: done", kinds)
+	}
+	s, err := c.StatsOf(fits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Calls != 1 || s.InputTokens != 90 || s.MeanLatencyMS <= 0 {
+		t.Errorf("stats of the second kind %+v, want its 1 call, measured", s)
+	}
+}
+
+func TestAnAnswerOutsideTheKindsVerdictsIsAnError(t *testing.T) {
+	// "done" is a turn-end verdict, but not one of this kind's.
+	for _, answer := range []string{"done", "maybe", ""} {
+		p := &fakeProvider{name: "fake", text: answer}
+		c, _ := newClassifier(t, p)
+		r, err := c.Ask(context.Background(), fits, "s1", "Also rename the config file.")
+		if !errors.Is(err, classify.ErrAnswer) {
+			t.Errorf("answer %q: error %v, want ErrAnswer", answer, err)
+		}
+		if r.Verdict != classify.Unsure {
+			t.Errorf("answer %q: verdict %q, want unsure", answer, r.Verdict)
+		}
+		if p.lastInstruction != fits.Instruction {
+			t.Errorf("the provider got the instruction %q, want the kind's", p.lastInstruction)
+		}
+	}
+	// And the other way round: the turn-end call takes no "in".
+	c, _ := newClassifier(t, &fakeProvider{name: "fake", text: "in"})
+	if r := c.Classify(context.Background(), turn("I changed the form.")); r.Verdict != classify.Unsure {
+		t.Errorf("turn-end verdict %q for the answer \"in\", want unsure", r.Verdict)
+	}
+}
+
+func TestAFailedCallOfAKindIsAnError(t *testing.T) {
+	failure := errors.New("claude: not logged in")
+	c, _ := newClassifier(t, &fakeProvider{name: "fake", err: failure})
+	r, err := c.Ask(context.Background(), fits, "s1", "Also rename the config file.")
+	if !errors.Is(err, failure) || r.Verdict != classify.Unsure {
+		t.Errorf("verdict %q, error %v; want unsure and the provider's error", r.Verdict, err)
+	}
+	s, err := c.StatsOf(fits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Calls != 1 || s.Errors != 1 {
+		t.Errorf("stats %+v, want 1 call that failed", s)
+	}
+}
+
+func TestACallerSetsItsOwnTimeout(t *testing.T) {
+	p := &fakeProvider{name: "fake", text: "in"}
+	c, _ := newClassifier(t, p)
+	before := time.Now()
+	if _, err := c.Ask(context.Background(), fits, "s1", "Fix the typo."); err != nil {
+		t.Fatal(err)
+	}
+	if left := p.lastDeadline.Sub(before); left <= 0 || left > fits.Timeout+time.Second {
+		t.Errorf("the call had %v to answer, want the kind's %v", left, fits.Timeout)
+	}
+	// The turn-end call keeps its own, longer one.
+	before = time.Now()
+	c.Classify(context.Background(), turn("All done."))
+	if left := p.lastDeadline.Sub(before); left <= fits.Timeout+time.Second || left > classify.Timeout+time.Second {
+		t.Errorf("the turn-end call had %v to answer, want %v", left, classify.Timeout)
+	}
+}
+
+func TestTheTotalsCountTurnEndCallsOnly(t *testing.T) {
+	p := &fakeProvider{name: "fake", answers: map[string]string{"All done.": "done", "Fix the typo.": "in"}}
+	c, _ := newClassifier(t, p)
+	c.Classify(context.Background(), turn("All done."))
+	var other classify.Result
+	for range 3 {
+		var err error
+		if other, err = c.Ask(context.Background(), fits, "s1", "Fix the typo."); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An override is a turn-end verdict; a call of another kind takes none.
+	if err := c.Override(other.ID, classify.Asking); !errors.Is(err, classify.ErrNoCall) {
+		t.Errorf("override of a call of another kind: %v, want ErrNoCall", err)
+	}
+	s, err := c.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Calls != 1 || s.InputTokens != 120 || s.Unsure != 0 {
+		t.Errorf("totals %+v, want the 1 turn-end call with its 120 input tokens", s)
+	}
+	// A replay asks the turn-end question, so it takes turn-end records only.
+	rep, err := c.Replay(context.Background(), &fakeProvider{name: "other", text: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Cases) != 1 || rep.Cases[0].Message != "All done." {
+		t.Errorf("replay cases %+v, want the 1 turn-end record", rep.Cases)
+	}
+}
+
+// fitsWhy is fits with a reason after the verdict.
+var fitsWhy = classify.Kind{
+	Name:        "fits-why",
+	Instruction: "Does the message fit the topic? Answer in or out, then a dash and why.",
+	Verdicts:    []classify.Verdict{"in", "out"},
+	Reason:      true,
+}
+
+func TestAKindWithAReasonReadsTheVerdictAndTheReason(t *testing.T) {
+	cases := []struct {
+		answer string
+		want   classify.Verdict
+		reason string
+	}{
+		{"out - asks about the billing page", "out", "asks about the billing page"},
+		{"In: a fix of the form", "in", "a fix of the form"},
+		{"in — the same Ticket.", "in", "the same Ticket."},
+		{"OUT. Another topic\nand a second line", "out", "Another topic"},
+		{" in\n", "in", ""},
+		{"inside the scope", classify.Unsure, ""},
+		{"maybe - can't tell", classify.Unsure, ""},
+	}
+	for _, tc := range cases {
+		c, _ := newClassifier(t, &fakeProvider{name: "fake", text: tc.answer})
+		r, err := c.Ask(context.Background(), fitsWhy, "s1", "Fix the typo.")
+		if r.Verdict != tc.want || r.Reason != tc.reason {
+			t.Errorf("answer %q: verdict %q, reason %q; want %q, %q", tc.answer, r.Verdict, r.Reason, tc.want, tc.reason)
+		}
+		if (tc.want == classify.Unsure) != errors.Is(err, classify.ErrAnswer) {
+			t.Errorf("answer %q: error %v", tc.answer, err)
+		}
+	}
+	// A kind that takes unsure as an answer: a garbled answer is still
+	// ErrAnswer, an unsure one is not.
+	maybe := classify.Kind{Name: "maybe", Verdicts: []classify.Verdict{"in", "out", classify.Unsure}, Reason: true}
+	for answer, wantErr := range map[string]bool{"unsure - can't tell": false, "perhaps": true} {
+		c, _ := newClassifier(t, &fakeProvider{name: "fake", text: answer})
+		r, err := c.Ask(context.Background(), maybe, "s1", "Fix the typo.")
+		if r.Verdict != classify.Unsure || errors.Is(err, classify.ErrAnswer) != wantErr {
+			t.Errorf("answer %q: verdict %q, error %v; want unsure, ErrAnswer %v", answer, r.Verdict, err, wantErr)
+		}
+	}
+	// A kind without a reason still takes one word only.
+	c, _ := newClassifier(t, &fakeProvider{name: "fake", text: "out - another topic"})
+	if r, _ := c.Ask(context.Background(), fits, "s1", "Fix the typo."); r.Verdict != classify.Unsure {
+		t.Errorf("verdict %q for a reason the kind takes none of, want unsure", r.Verdict)
+	}
+}
+
+func TestARecordWithoutAKindIsATurnEndRecord(t *testing.T) {
+	dir := t.TempDir()
+	// A line as fh wrote it before records named their kind.
+	old := `{"kind":"call","call":{"id":"a1","time":"2026-11-02T10:00:00Z","session":"s1","provider":"fake","message":"All done.","answer":"done","verdict":"done","latencyMs":900,"inputTokens":150,"outputTokens":1,"costUsd":0.0001}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "classifier.jsonl"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := classify.New(&fakeProvider{name: "fake"}, dir, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Calls != 1 || s.MeanLatencyMS != 900 || s.InputTokens != 150 {
+		t.Errorf("totals %+v, want the old record counted as a turn-end call", s)
+	}
+	other, err := c.StatsOf(fits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Calls != 0 {
+		t.Errorf("stats of another kind %+v, want no calls", other)
+	}
+}
+
+// line is a kind without verdicts: it asks for a line of text (#573).
+var line = classify.Kind{Name: "line", Instruction: "Say in one line what the message asks for."}
+
+func TestAKindWithoutVerdictsTakesTheAnswerAsText(t *testing.T) {
+	c, dir := newClassifier(t, &fakeProvider{name: "fake", text: "  Tidy the README\n"})
+
+	r, err := c.Ask(context.Background(), line, "s1", "please tidy the readme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Text != "Tidy the README" || r.By != "fake" || r.ID == "" {
+		t.Errorf("result %+v, want the text without surrounding space, by fake, with the record's ID", r)
+	}
+	recs := records(t, dir)
+	if len(recs) != 1 || recs[0]["kind"] != "line" || recs[0]["answer"] != "  Tidy the README\n" {
+		t.Errorf("records %v, want the 1 call under its kind with the answer as given", recs)
+	}
+	s, err := c.StatsOf(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Calls != 1 || s.Unsure != 0 || s.CostUSD != 0.0001 || s.MeanLatencyMS <= 0 {
+		t.Errorf("stats %+v, want 1 measured call that is not unsure", s)
+	}
+}
+
+func TestAnEmptyAnswerToAKindWithoutVerdictsIsAnError(t *testing.T) {
+	c, _ := newClassifier(t, &fakeProvider{name: "fake", text: " \n"})
+
+	r, err := c.Ask(context.Background(), line, "s1", "please tidy the readme")
+	if !errors.Is(err, classify.ErrAnswer) || r.Verdict != classify.Unsure || r.Text != "" {
+		t.Errorf("result %+v, error %v; want unsure with no text and ErrAnswer", r, err)
+	}
+}
+
+func TestAButtonIsRecordedAgainstAnyKindsCallButNoUnknownOne(t *testing.T) {
+	c, dir := newClassifier(t, &fakeProvider{name: "fake", text: "out"})
+	r, err := c.Ask(context.Background(), fits, "s1", "Also rename the config file.")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := c.Button(r.ID, "dismiss"); err != nil {
+		t.Fatalf("button on the call: %v", err)
+	}
+	if err := c.Button("nosuch", "dismiss"); !errors.Is(err, classify.ErrNoCall) {
+		t.Errorf("button on no call: %v, want ErrNoCall", err)
+	}
+	// The call's record stays as written; the button is a line after it.
+	data, err := os.ReadFile(filepath.Join(dir, "classifier.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var last struct{ Kind, Of, Button string }
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 2 || last.Kind != "button" || last.Of != r.ID || last.Button != "dismiss" {
+		t.Errorf("record file %q, want the call and one button line for it", lines)
 	}
 }

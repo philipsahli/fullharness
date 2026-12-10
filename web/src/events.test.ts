@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { railGroups, type SessionState, type SessionSummary } from "./events";
+import { railGroups, railTitle, type SessionState, type SessionSummary } from "./events";
 
 // at is a time n minutes after a fixed start: a larger n is more recent.
 const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 12, n)).toISOString();
@@ -30,6 +30,29 @@ const onTicket = (feature: string, ticket: string) => ({ link: { feature, ticket
 // ids is each group's name and the ids of its Sessions, in order.
 const ids = (sessions: SessionSummary[]) =>
   railGroups(sessions).map((g) => [g.feature ?? "Loose", ...g.sessions.map((s) => s.id)]);
+
+describe("railTitle", () => {
+  test("a Loose Session with a Purpose shows the Purpose", () => {
+    const s = session("a", "idle", 1, { title: "try", purpose: "Try the new parser" });
+    expect(railTitle(s)).toBe("Try the new parser");
+  });
+
+  test("a Loose Session without a Purpose shows its title", () => {
+    expect(railTitle(session("a", "idle", 1, { title: "try" }))).toBe("try");
+  });
+
+  test("a Feature's Session shows its title: its group's header names the Feature", () => {
+    expect(
+      railTitle(
+        session("a", "idle", 1, {
+          title: "13-login-form",
+          purpose: "Ticket #13: Login form",
+          ...onTicket("12", "13"),
+        }),
+      ),
+    ).toBe("13-login-form");
+  });
+});
 
 describe("railGroups", () => {
   test("a Feature appears once, with the Sessions of its Tickets", () => {
