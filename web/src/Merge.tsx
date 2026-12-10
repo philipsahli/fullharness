@@ -139,7 +139,10 @@ const askBridgeMs = 15_000;
 // send the turn twice. A failure is fh's message as it came. fixing is
 // fh's word on the PR (useFixing).
 // worktree: the Agent worktree that holds the branch, which the user picked
-// for the Session (#645).
+// for the Session (#645). Without it, a refusal with reason agent-worktree
+// names that Worktree, and held is it from then on: the next click is Fix
+// in that Worktree (#665). The Inbox item knows it before the click; the
+// Ticket row and the Session header learn it from that refusal.
 export function useAskFix(
   project: string,
   number: number,
@@ -149,6 +152,8 @@ export function useAskFix(
   const fixing = useFixing()(project, number);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
+  const [refusedIn, setRefusedIn] = useState<string>();
+  const held = worktree ?? refusedIn;
   const bridge = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(bridge.current), []);
   // fh's word is there: the button is live again the moment the fix ends.
@@ -161,18 +166,27 @@ export function useAskFix(
     setError("");
     const r = await command(
       "/api/prs/fix-conflicts",
-      worktree ? { project, number, worktree } : { project, number },
+      held ? { project, number, worktree: held } : { project, number },
     );
     if (!r.ok) {
       setAsking(false);
       setError(r.error);
+      setRefusedIn(heldIn(r.body));
       return false;
     }
     bridge.current = setTimeout(() => setAsking(false), askBridgeMs);
     onAsked?.();
     return true;
   };
-  return { asking, fixing, error, ask: () => void ask(), send: ask };
+  return { asking, fixing, error, held, ask: () => void ask(), send: ask };
+}
+
+// heldIn is the Worktree a refusal of Ask the Agent to fix names when an
+// Agent worktree holds the branch (internal/app conflict_fix.go,
+// holdAgentWorktree), or undefined.
+function heldIn(body: unknown): string | undefined {
+  const b = body as { reason?: unknown; worktree?: unknown } | undefined;
+  return b?.reason === "agent-worktree" && typeof b.worktree === "string" ? b.worktree : undefined;
 }
 
 // AskFix is the button itself, as the mockup draws it: small and plain on
@@ -221,7 +235,7 @@ export const conflictPrompt = "Rebase onto main and resolve the conflicts";
 // AskFixButton is Ask the Agent to fix, in place of Merge, for a PR that
 // conflicts with main; while the Agent works on it, a note.
 function AskFixButton({ project, pr, onAsked }: { project: string; pr: PR; onAsked?: () => void }) {
-  const { asking, fixing, error, ask } = useAskFix(project, pr.number, onAsked);
+  const { asking, fixing, error, held, ask } = useAskFix(project, pr.number, onAsked);
   if (fixing)
     return (
       <span
@@ -233,7 +247,7 @@ function AskFixButton({ project, pr, onAsked }: { project: string; pr: PR; onAsk
     );
   return (
     <>
-      <AskFix small number={pr.number} asking={asking} onClick={ask} />
+      <AskFix small number={pr.number} asking={asking} held={held} onClick={ask} />
       {error && (
         <span className="error" role="alert">
           {error}
