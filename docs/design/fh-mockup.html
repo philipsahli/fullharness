@@ -2690,6 +2690,7 @@ $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Branch with no Sess
   ["res-road", "Roadmap: idle, #14 has a branch but no Session"], ["res-feat", "Feature page: the flow graph shows the resume of #14"],
   ["res-inbox", "Inbox: #14 has a branch but no Session, with Resume and Discard branch (#564, #565)"],
   ["res-discard", "Discard branch dialog: the commits #14's branch would lose (#565)"],
+  ["res-discard-session", "Discard branch dialog: it also closes the Exited Session in the Worktree (#565)"],
   ["res-openpr", "Inbox: #14 can't be discarded, an open PR uses the branch (#565)"],
 ].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`);
 var discardPR = 0; // the open PR on #14's branch, in the Show state res-openpr
@@ -2703,16 +2704,19 @@ $("#demo").addEventListener("change", e => {
   if (v === "res-feat") openFeature("f-wt");
   if (v === "res-inbox" || v === "res-openpr") { ui.view = "inbox"; render(); }
   if (v === "res-discard") { ui.view = "inbox"; render(); discardBranch(14); }
+  if (v === "res-discard-session") { ui.view = "inbox"; render(); discardBranch(14, true); }
 });
 /* Discard branch (#565, ADR 0017): fh reads the branch, its PRs and its Worktree again and lists the commits that are not in
    origin/main (git log origin/main..<branch>, short SHA and subject). On Discard, fh removes the Worktree and deletes the local
    branch, only at the head the dialog listed: a commit made since makes fh refuse and list the commits again. The branch on GitHub
-   stays. fh then steps the Project's Autopilot at once; the Ticket is Startable again. */
-function discardBranch(id) {
+   stays. An Exited Session in the Worktree (a live one would make it no Branch with no Session) is named in the dialog and closed
+   in the same step, as Remove Worktree does. fh then steps the Project's Autopilot at once; the Ticket is Startable again. */
+function discardBranch(id, exited) {
   const commits = [["4f2c9e1", "List Worktrees with their Session"], ["b81d03a", "Add the Worktree list endpoint"]];
   confirmModal("Discard 14-worktree-list?", `<p style="margin:0">fh removes the Worktree and the local branch <span class="mono">14-worktree-list</span>. These commits are not in origin/main and are lost on this machine:</p>
     <div class="running"><ul aria-label="Commits that would be lost">${commits.map(([sha, s]) => `<li><span class="mono">${sha}</span><b>${esc(s)}</b></li>`).join("")}</ul></div>
-    <p style="margin:0">The branch on GitHub stays.</p>`, "Discard", () => {
+    ${exited ? `<ul class="rm-notes"><li class="rm-session"><span class="dot exited" aria-hidden="true"></span><span>Closes the Session <b>14-worktree-list</b> (Exited)</span></li></ul>` : ""}
+    <p style="margin:0">The branch on GitHub stays.</p>`, exited ? "Close Session and discard" : "Discard", () => {
     keepAnswered($(`.ibox[data-stop="ns${id}"]`), "Discarded");
     resumed = 0;
     justNow.unshift({ visit: inboxVisit, id: "j" + Date.now(), fid: "f-wt", mark: "✕", text: "Discarded 14-worktree-list", what: `2 commits of #${id}; the branch on GitHub stays` });

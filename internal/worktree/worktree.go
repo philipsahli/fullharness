@@ -719,6 +719,13 @@ func BranchHead(repo, branch string) (string, error) {
 	return head, nil
 }
 
+// BranchAt reports whether local branch points at head now, read from git
+// and not from BranchHead's cache, for a check right before a write.
+func BranchAt(repo, branch, head string) bool {
+	out, err := run(repo, "rev-parse", "--verify", "-q", "refs/heads/"+branch)
+	return err == nil && strings.TrimSpace(string(out)) == head
+}
+
 func hasRef(repo, ref string) bool {
 	_, err := run(repo, "rev-parse", "--verify", "-q", ref)
 	return err == nil

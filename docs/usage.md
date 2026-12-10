@@ -503,8 +503,9 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - A branch checked out in an Agent worktree gets the item without Resume: it says "#N's branch is in an Agent worktree".
   - The item also goes once a PR is open on the branch, or once the branch is merged.
   - **Discard branch** opens a dialog that lists the commits on the branch that aren't in `origin/main`, with their short SHA and subject. **Discard** removes the branch's Worktree and deletes the local branch. The branch on GitHub stays. **Cancel** changes nothing.
-    - fh reads the branch, its PRs and its Worktree again before it acts. If a commit landed on the branch after the dialog opened, fh refuses and says so; open the dialog again to see the new list.
-    - fh refuses when an open PR uses the branch, when the Worktree has uncommitted files, when the branch is checked out in the main tree or in an Agent worktree, and while a Session, also an Exited one, is in the Worktree. The item says why, and the button is disabled.
+    - fh reads the branch, its PRs and its Worktree again before it acts, and checks the branch's head once more right before it removes the Worktree. If a commit landed on the branch after the dialog opened, fh refuses, keeps the Worktree and the branch, and says so; open the dialog again to see the new list.
+    - An Exited Session in the Worktree is named in the dialog, and **Close Session and discard** closes it in the same step, as Remove Worktree does.
+    - fh refuses when an open PR uses the branch, when the Worktree has uncommitted files or is locked (`git worktree lock`), and when the branch is checked out in the main tree or in an Agent worktree. The item says why, and the button is disabled.
     - Then fh steps the Project's Autopilot at once. The Ticket is Startable again.
 
 A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.

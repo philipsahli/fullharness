@@ -21,12 +21,21 @@ const (
 	holdOpenPR      = "open-pr"
 	holdUncommitted = "uncommitted"
 	holdMainTree    = "main-tree"
+	holdLocked      = "locked"
 	// holdMoved: the branch has a commit the dialog didn't list.
 	holdMoved = "moved"
-	// holdSession: a Session, also an Exited one, is linked to the
-	// branch's Worktree; closing it comes first, as for Remove Worktree.
+	// holdSession: a Session in the branch's Worktree is Starting or
+	// Working, or another removal of it is under way.
 	holdSession = "session"
+	// holdSessions: the Sessions in the branch's Worktree aren't the ones
+	// the dialog named; the answer lists them as they are now. Like
+	// holdMoved, it asks the user to look again rather than holding.
+	holdSessions = "sessions"
 )
+
+// errMoved is the discard's own check failing: the branch is no longer at
+// the head the dialog showed.
+var errMoved = errors.New("the branch moved since the dialog")
 
 // noDiscard is why a Branch with no Session can't be discarded: the item
 // shows it in place of Discard branch, and the route refuses with it.
@@ -37,8 +46,9 @@ type noDiscard struct {
 
 // whyNoDiscard says why fh won't discard branch in p, or nil when it
 // would: an open PR among prs uses it, or its Worktree is the main tree,
-// an Agent worktree, or has uncommitted files. It reads p's Worktrees as
-// the registry last read them.
+// an Agent worktree, locked, or has uncommitted files. It reads p's
+// Worktrees as the registry last read them. An Exited Session in the
+// Worktree doesn't hold: Discard closes it, as Remove Worktree does.
 func whyNoDiscard(p project.Project, branch string, prs []tracker.PR) *noDiscard {
 	for _, pr := range prs {
 		if pr.HeadRefName == branch && pr.Unmerged() {
@@ -54,6 +64,8 @@ func whyNoDiscard(p project.Project, branch string, prs []tracker.PR) *noDiscard
 			return &noDiscard{holdMainTree, branch + " is checked out in the main tree, which fh never removes"}
 		case w.Agent:
 			return &noDiscard{holdAgentWorktree, branch + " is in an Agent worktree, which fh never removes"}
+		case w.Locked:
+			return &noDiscard{holdLocked, w.Path + " is locked (git worktree lock), so git won't remove it"}
 		case w.Uncommitted > 0:
 			return &noDiscard{holdUncommitted, w.Path + " has " + worktree.UncommittedFiles(w.Uncommitted) + ", which Discard would lose"}
 		}
@@ -81,9 +93,12 @@ func registerDiscardRoute(srv *server.Server, m merger, remover worktreeRemover)
 			Branch  string `json:"branch"`
 			Head    string `json:"head"`
 			Confirm bool   `json:"confirm"`
+			// Sessions are the IDs of the Exited Sessions in the Worktree
+			// that the dialog named, which the discard closes.
+			Sessions []string `json:"sessions"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Feature == "" || req.Ticket == "" || req.Branch == "" {
-			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…", "ticket": "…", "branch": "…", "head": "…", "confirm": true}`)
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…", "ticket": "…", "branch": "…", "head": "…", "confirm": true, "sessions": ["…"]}`)
 			return
 		}
 		p, ok := m.reg.Get(req.Project)
@@ -143,27 +158,57 @@ func registerDiscardRoute(srv *server.Server, m merger, remover worktreeRemover)
 					wt = x.Path
 				}
 			}
+			// The Exited Sessions in the Worktree, which Discard closes as
+			// Remove Worktree does; a live one would make the branch no
+			// Branch with no Session.
+			linked := []linkedSession{} // [] rather than null
+			if wt != "" {
+				linked = linkedSessions(remover.sessions, wt)
+			}
 			if !req.Confirm {
-				server.WriteJSON(w, http.StatusOK, map[string]any{"branch": b.Branch, "worktree": wt, "head": b.Head, "commits": lost})
+				server.WriteJSON(w, http.StatusOK, map[string]any{"branch": b.Branch, "worktree": wt, "head": b.Head, "commits": lost, "sessions": linked})
 				return
 			}
-			if req.Head != b.Head {
+			moved := func() error {
+				// Read from git, not the cached head: a commit since must
+				// stop the discard before the Worktree goes, or the branch
+				// would be left without it.
+				if req.Head != b.Head || !worktree.BranchAt(p.Path, b.Branch, req.Head) {
+					return errMoved
+				}
+				return nil
+			}
+			refuseMoved := func() {
+				lost, _ := worktree.Lost(p.Path, b.Branch) // the list as it is now; on an error the dialog shows none
+				head, _ := worktree.BranchHead(p.Path, b.Branch)
 				server.WriteErrorWith(w, http.StatusConflict, b.Branch+" has commits the dialog didn't list; look again before you discard",
-					map[string]any{"reason": holdMoved, "head": b.Head, "commits": lost})
+					map[string]any{"reason": holdMoved, "head": head, "commits": lost})
+			}
+			if moved() != nil {
+				refuseMoved()
 				return
 			}
 			if wt != "" {
 				// From here no Session can start in the Worktree.
-				release, err := m.sessions.sessions.ReserveRemoval(wt, nil)
-				if errors.Is(err, session.ErrLinked) || errors.Is(err, session.ErrRemoving) {
+				release, err := remover.sessions.ReserveRemoval(wt, req.Sessions)
+				var busy session.BusyError
+				switch {
+				case errors.As(err, &busy), errors.Is(err, session.ErrRemoving):
 					writeHold(w, holdSession, err.Error())
 					return
-				} else if err != nil {
+				case errors.Is(err, session.ErrLinked):
+					server.WriteErrorWith(w, http.StatusConflict, "the Sessions in "+wt+" changed since the dialog; look again before you discard",
+						map[string]any{"reason": holdSessions, "sessions": linkedSessions(remover.sessions, wt)})
+					return
+				case err != nil:
 					server.WriteError(w, http.StatusInternalServerError, err.Error())
 					return
 				}
 				defer release()
-				if err := remover.remove(p.Path, wt, nil); err != nil {
+				if err := remover.remove(p.Path, wt, req.Sessions, moved); errors.Is(err, errMoved) {
+					refuseMoved()
+					return
+				} else if err != nil {
 					server.WriteError(w, http.StatusConflict, err.Error())
 					return
 				}

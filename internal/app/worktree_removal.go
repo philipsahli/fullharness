@@ -24,9 +24,18 @@ type worktreeRemover struct {
 // ReserveRemoval for path, so no Session starts in between. It first reads
 // again what makes git refuse the removal (a lock, uncommitted files), so
 // a refused removal leaves the Sessions open; a Session that went Starting
-// or Working since the reservation refuses too (a session.BusyError). An
-// error is the refusal's message, for a 409.
-func (r worktreeRemover) remove(repo, path string, closing []string) error {
+// or Working since the reservation refuses too (a session.BusyError).
+// still, when not nil, is the caller's own condition, checked before the
+// Sessions close and again right before git removes the Worktree; its
+// error refuses as it is. Any other error is the refusal's message, for a
+// 409.
+func (r worktreeRemover) remove(repo, path string, closing []string, still func() error) error {
+	if still == nil {
+		still = func() error { return nil }
+	}
+	if err := still(); err != nil {
+		return err
+	}
 	if err := worktree.Removable(repo, path); err != nil {
 		return err
 	}
@@ -35,6 +44,9 @@ func (r worktreeRemover) remove(repo, path string, closing []string) error {
 	}
 	if r.beforeRemove != nil {
 		r.beforeRemove()
+	}
+	if err := still(); err != nil {
+		return err
 	}
 	// Without --force: git refuses files that appeared since.
 	if err := worktree.Remove(repo, path); err != nil {

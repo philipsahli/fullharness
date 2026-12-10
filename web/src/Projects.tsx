@@ -266,7 +266,7 @@ function WorktreeItem({
 }
 
 // A linked Session the remove request closes, as its confirmation names it.
-type LinkedSession = { id: string; title: string; state: SessionState };
+export type LinkedSession = { id: string; title: string; state: SessionState };
 
 // RemoveWorktree is offered only on fh's own Worktrees, and works only once
 // nothing can be lost (#1, story 20); wt.removal says why not, from the
@@ -380,8 +380,9 @@ function RemoveWorktree({
 
 // RemoveDetails is the part of the Remove confirmation the probe adds: the
 // Session that removing closes, and git's message when the fetch before
-// the merged check failed.
-function RemoveDetails({
+// the merged check failed. The Discard branch dialog shows it too, for
+// the Exited Session it closes with the Worktree.
+export function RemoveDetails({
   sessions,
   fetchError,
 }: {

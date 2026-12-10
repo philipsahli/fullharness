@@ -22,6 +22,7 @@ import {
   useAskFix,
   useUpdateBranch,
 } from "./Merge";
+import { RemoveDetails, type LinkedSession } from "./Projects";
 import { openCloseSpec, specName } from "./SpecDialog";
 
 // The Inbox items fh works out for Ticket PRs (#292) and for Specs (#298,
@@ -161,17 +162,20 @@ function NoSession({
   // until the user leaves the Inbox, although that PR also ends the item.
   const [refused, setRefused] = useState<NoDiscard | undefined>();
   const noDiscard = item.noDiscard ?? refused;
-  const discardBody = (head?: string, confirm = false) => ({
+  const discardBody = (head?: string, confirm = false, sessions: LinkedSession[] = []) => ({
     project: item.project,
     feature: item.feature,
     ticket: n,
     branch: item.branch,
     head: head ?? "",
     confirm,
+    sessions: sessions.map((s) => s.id),
   });
   const refusal = (r: { ok: false; error: string; body?: unknown }) => {
     const reason = (r.body as { reason?: string } | undefined)?.reason;
-    if (!reason || reason === "moved") return setError(r.error);
+    // A new commit or a changed Session asks the user to look again; the
+    // other reasons hold until the item changes.
+    if (!reason || reason === "moved" || reason === "sessions") return setError(r.error);
     const why = { reason, message: r.error };
     setRefused(why);
     answering.keep({ ...item, noDiscard: why });
@@ -204,10 +208,11 @@ function NoSession({
               ))}
             </ul>
           </div>
+          <RemoveDetails sessions={lost.sessions} />
           <p>The branch on GitHub stays.</p>
         </>
       ),
-      action: "Discard",
+      action: lost.sessions.length ? "Close Session and discard" : "Discard",
       danger: true,
     });
     if (!go) return;
@@ -220,7 +225,7 @@ function NoSession({
         project: item.project,
         feature: item.feature,
       },
-      () => command("/api/branches/discard", discardBody(lost.head, true)),
+      () => command("/api/branches/discard", discardBody(lost.head, true, lost.sessions)),
     );
     if (done && !done.ok) refusal(done);
   };
@@ -318,6 +323,8 @@ type DiscardPreview = {
   worktree: string; // "" when the branch has no Worktree
   head: string;
   commits: { sha: string; subject: string }[];
+  // The Exited Sessions in the Worktree, which Discard closes with it.
+  sessions: LinkedSession[];
 };
 
 // ConflictPR is one "Conflicts with main" item: the PR can't merge until

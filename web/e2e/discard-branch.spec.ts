@@ -99,6 +99,53 @@ test("Discard branch lists the commits; Cancel keeps all, Discard removes the Wo
   }
 });
 
+test("the dialog names the Exited Session in the Worktree, and Discard closes it", async ({
+  page,
+}) => {
+  const { repo, wt } = shop();
+  const fh = await Fh.start({
+    env: { PATH: fakeGhPath(issues, { prs: [] }) },
+    agentScript: { onStart: [{ exit: 1 }] }, // the Session exits as it starts
+    createdWorktrees: [wt],
+  });
+  try {
+    const item = await openItem(page, fh, repo);
+    const id = await page.evaluate(
+      async ({ project, worktree }) => {
+        const r = await fetch("/api/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ project, worktree, agent: "claude" }),
+        });
+        return ((await r.json()) as { id: string }).id;
+      },
+      { project: repo, worktree: wt },
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(
+          async (id) => ((await (await fetch(`/api/sessions/${id}`)).json()) as { state: string }).state,
+          id,
+        ),
+      )
+      .toBe("exited");
+
+    await item.getByRole("button", { name: "Discard branch" }).click();
+    const dialog = page.getByRole("dialog", { name: "Discard 11-login-form?" });
+    await expect(dialog).toContainText("Closes the Session 11-login-form (Exited)");
+    await shot(page, "inbox-discard-branch-dialog-session");
+    await dialog.getByRole("button", { name: "Close Session and discard" }).click();
+
+    await expect(item.locator(".resolved")).toHaveText("Discarded");
+    expect(existsSync(wt)).toBe(false);
+    expect(hasBranch(repo, "11-login-form")).toBe(false);
+    const status = await page.evaluate(async (id) => (await fetch(`/api/sessions/${id}`)).status, id);
+    expect(status).toBe(404);
+  } finally {
+    await fh.dispose();
+  }
+});
+
 test("with an open PR on the branch, Discard branch is disabled and the item says why", async ({
   page,
 }) => {

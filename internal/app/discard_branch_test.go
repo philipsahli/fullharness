@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -109,6 +110,85 @@ func TestDiscardBranchListsTheCommitsThenRemovesTheWorktreeAndTheLocalBranch(t *
 	}
 }
 
+// Discard removes the Worktree as Remove Worktree does: an Exited Session
+// in it, which leaves the branch with no Session, is named in the dialog
+// and closed in the same step. A confirm that doesn't name it changes
+// nothing and asks again.
+func TestDiscardBranchClosesTheExitedSessionTheDialogNamed(t *testing.T) {
+	t.Parallel()
+	f := startAutopilotFh(t, script{"default": []any{map[string]any{"exit": 2}}}, "done")
+	c := f.authorisedClient()
+	repo, wt, _ := discardRepo(t, f, c)
+	tab := f.connectTab(c)
+	id := f.startSession(c, map[string]any{"project": repo, "worktree": wt, "agent": "claude"})
+	waitState(t, tab, id, "idle")
+	f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "crash"})
+	waitState(t, tab, id, "exited")
+	f.waitNoSessionItems(c, "11")
+
+	status, body := f.discard(c, repo, "10", "11", "11-form", "", false)
+	if status != http.StatusOK {
+		t.Fatalf("discard without confirm: status %d (%v), want 200", status, body)
+	}
+	if s := objects(t, body, "sessions"); len(s) != 1 || s[0]["id"] != id || s[0]["state"] != "exited" {
+		t.Fatalf("sessions %v, want the Exited Session %s", body["sessions"], id)
+	}
+	head, _ := body["head"].(string)
+
+	status, body = f.post(c, "/api/branches/discard", map[string]any{"project": repo, "feature": "10", "ticket": "11",
+		"branch": "11-form", "head": head, "confirm": true, "sessions": []string{}})
+	if status != http.StatusConflict || body["reason"] != "sessions" {
+		t.Errorf("confirm naming no Session: status %d (%v), want 409 sessions", status, body)
+	}
+	if _, err := os.Stat(wt); err != nil {
+		t.Fatalf("Worktree: %v, want it kept after the refused confirm", err)
+	}
+
+	status, body = f.post(c, "/api/branches/discard", map[string]any{"project": repo, "feature": "10", "ticket": "11",
+		"branch": "11-form", "head": head, "confirm": true, "sessions": []string{id}})
+
+	if status != http.StatusNoContent {
+		t.Fatalf("discard: status %d (%v), want 204", status, body)
+	}
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Errorf("Worktree %s still there (%v)", wt, err)
+	}
+	if hasRef(repo, "refs/heads/11-form") {
+		t.Error("local branch 11-form still there")
+	}
+	if ids := sessionIDs(t, f, c); slices.Contains(ids, id) {
+		t.Errorf("Session %s still listed, want it closed", id)
+	}
+}
+
+// A commit that lands on the branch while Discard works, after its check
+// of the head, stops it before the Worktree goes: the branch is never
+// left without its Worktree (#565 review).
+func TestDiscardBranchLeavesTheWorktreeWhenTheBranchMovesDuringTheDiscard(t *testing.T) {
+	t.Parallel()
+	var wt string
+	opts := autopilotOptions(t, t.TempDir(), script{"default": []any{map[string]any{"say": "ok"}}}, verdicts(t, "done"))
+	opts.BeforeWorktreeRemove = func() { commitFile(t, wt, "late.txt", "one more\n") }
+	f := startFhWith(t, opts)
+	c := f.authorisedClient()
+	repo, path, _ := discardRepo(t, f, c)
+	wt = path
+	_, body := f.discard(c, repo, "10", "11", "11-form", "", false)
+	shown, _ := body["head"].(string)
+
+	status, body := f.discard(c, repo, "10", "11", "11-form", shown, true)
+
+	if status != http.StatusConflict || body["reason"] != "moved" {
+		t.Errorf("discard: status %d (%v), want 409 moved", status, body)
+	}
+	if _, err := os.Stat(filepath.Join(wt, "late.txt")); err != nil {
+		t.Errorf("Worktree: %v, want it kept", err)
+	}
+	if !hasRef(repo, "refs/heads/11-form") {
+		t.Error("the local branch is gone")
+	}
+}
+
 // Discard refuses, with its reason, and changes nothing: when an open PR
 // uses the branch, when the Worktree has uncommitted files, when the
 // branch is checked out in the main tree, and in an Agent worktree.
@@ -128,6 +208,12 @@ func TestDiscardBranchRefusesAndChangesNothing(t *testing.T) {
 		"the Worktree has uncommitted files": {"uncommitted", func(t *testing.T, f *fh, c *http.Client) (string, string) {
 			repo, wt, _ := discardRepo(t, f, c)
 			writeFile(t, filepath.Join(wt, "notes.txt"), "not committed\n")
+			return repo, wt
+		}},
+		"the Worktree is locked": {"locked", func(t *testing.T, f *fh, c *http.Client) (string, string) {
+			repo, wt, _ := discardRepo(t, f, c)
+			git(t, repo, "worktree", "lock", wt)
+			f.post(c, "/api/projects/refresh", nil)
 			return repo, wt
 		}},
 		"the branch is in the main tree": {"main-tree", func(t *testing.T, f *fh, c *http.Client) (string, string) {

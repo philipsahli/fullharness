@@ -109,7 +109,7 @@ func registerWorktreeRoutes(srv *server.Server, d worktreeDeps) {
 		}
 		// A Session prompted during the fetch is Working now: it refuses,
 		// and nothing is closed.
-		if err := d.remover.remove(req.Project, req.Path, req.Sessions); err != nil {
+		if err := d.remover.remove(req.Project, req.Path, req.Sessions, nil); err != nil {
 			server.WriteError(w, http.StatusConflict, err.Error())
 			return
 		}
@@ -140,6 +140,16 @@ type linkedSession struct {
 	State string `json:"state"`
 }
 
+// linkedSessions lists the Sessions in the Worktree at path, for a
+// confirmation to name; [] rather than null when there is none.
+func linkedSessions(m *session.Manager, path string) []linkedSession {
+	list := []linkedSession{}
+	for _, s := range m.LinkedTo(path) {
+		list = append(list, linkedSession{ID: s.ID, Title: s.Title, State: s.State})
+	}
+	return list
+}
+
 // askToConfirm answers an unconfirmed removal with what it would delete
 // that git doesn't track, and the Sessions it would close. `git worktree
 // remove` takes ignored files such as .env or node_modules with the
@@ -150,12 +160,8 @@ func (d worktreeDeps) askToConfirm(w http.ResponseWriter, path string, extra map
 		server.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	sessions := []linkedSession{} // [] rather than null
-	for _, s := range d.sessions.LinkedTo(path) {
-		sessions = append(sessions, linkedSession{ID: s.ID, Title: s.Title, State: s.State})
-	}
 	extra["confirm"] = true
 	extra["ignored"] = append([]string{}, ignored...) // [] rather than null
-	extra["sessions"] = sessions
+	extra["sessions"] = linkedSessions(d.sessions, path)
 	server.WriteErrorWith(w, http.StatusConflict, "confirm to remove the Worktree", extra)
 }
