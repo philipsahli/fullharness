@@ -50,6 +50,13 @@ type merger struct {
 	fixes    *conflictFixes
 }
 
+// links are the Sessions' links to project's Tickets and Features, for
+// tracker.Derive.
+func (m merger) links(project string) []tracker.Link { return m.sessions.sessions.Links(project) }
+
+// sessionList is every Session's summary.
+func (m merger) sessionList() []session.Summary { return m.sessions.sessions.List() }
+
 // hold says why fh won't merge pr in p, with a message for the user;
 // reason is "" when it would. fresh reads the PR's changed files past the
 // cache, as the merge itself does.

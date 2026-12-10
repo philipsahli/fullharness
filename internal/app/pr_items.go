@@ -259,7 +259,7 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 // claim a branch, and neither can miss one.
 func (m merger) noSessionItems(p project.Project, features []tracker.Feature, prs []tracker.PR, sessions []session.Summary) []prItem {
 	// Stage and Linked come from the Sessions' links, as on the Board.
-	tracker.Derive(features, m.sessions.sessions.Links(p.Path))
+	tracker.Derive(features, m.links(p.Path))
 	waits := m.waitsForUser(p, features)
 	var out []prItem
 	for _, f := range features {
