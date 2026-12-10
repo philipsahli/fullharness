@@ -1,0 +1,455 @@
+package autopilot
+
+import (
+	"slices"
+	"time"
+
+	"github.com/philipsahli/fullharness/internal/classify"
+	"github.com/philipsahli/fullharness/internal/session"
+	"github.com/philipsahli/fullharness/internal/tracker"
+)
+
+// The Autopilot decision (ADR 0030): what Autopilot waits on, and why each
+// Feature is where it is, worked out once from one snapshot of values. It
+// is the only code that reads both the Actions and the Autopilot history.
+// The Autopilot status (package status) adds only the live layer on top:
+// the running tool call and an open permission request.
+
+// StatusKind is one of the six Autopilot statuses.
+type StatusKind string
+
+const (
+	StatusOff     StatusKind = "off"     // Autopilot is off for the Project, or the Feature is not in Now
+	StatusIdle    StatusKind = "idle"    // in Now, nothing to start yet
+	StatusRunning StatusKind = "running" // an Autopilot turn of the Feature runs
+	StatusWaiting StatusKind = "waiting" // at a Stop point, for the user
+	StatusFailed  StatusKind = "failed"  // a skill didn't start; Autopilot retries
+	StatusDone    StatusKind = "done"    // the Spec is closed and the retro turn ended done
+)
+
+// Reason says why an Autopilot status is waiting (the Stop point), off, or
+// idle (the idle reason). The Stop point reasons Autopilot records
+// (ReasonSpecApproval to ReasonNoSession) are Reasons too.
+type Reason string
+
+const (
+	ReasonAsking       Reason = Reason(classify.Asking)
+	ReasonStuck        Reason = Reason(classify.Stuck)
+	ReasonUnsure       Reason = Reason(classify.Unsure)
+	ReasonAutopilotOff Reason = "autopilot-off" // off: the Project has Autopilot off
+	ReasonNotInNow     Reason = "not-in-now"    // off: the Feature is not in Roadmap Now
+	// The idle reasons, in the order the first that applies is picked
+	// (GLOSSARY.md, Autopilot status; ADR-0017). A Feature with a
+	// Startable Ticket has ReasonProjectBusy right after
+	// ReasonMergeWaits (#675). ReasonNoSession sits after ReasonBlocked.
+	ReasonUpdating   Reason = "updating"    // fh is updating, so Autopilot starts no turn
+	ReasonMergeWaits Reason = "merge-waits" // PR #N waits for your merge
+	ReasonBlocked    Reason = "blocked"     // Ticket #N blocked by #M
+	// ReasonAgentWorktree: #N's branch is in an Agent worktree, so
+	// Autopilot never resumes it (ADR-0017). It sits right after
+	// ReasonNoSession.
+	ReasonAgentWorktree    Reason = "agent-worktree"
+	ReasonProjectBusy      Reason = "project-busy"       // Project busy with #N: other Features' turns take every turn slot
+	ReasonNothingToStart   Reason = "nothing-to-start"   // none of the above
+	ReasonAllTicketsClosed Reason = "all-tickets-closed" // nothing to start, and the Spec waits for its close
+	// ReasonPermission: the turn's Session waits on a permission request;
+	// the turn still runs (#561). Only the live layer sets it.
+	ReasonPermission Reason = "permission"
+)
+
+// WaitsAtReview reports whether a Stop point with reason r waits while
+// its Ticket is open at Review, whatever Autopilot does on the Feature's
+// other Tickets meanwhile: Screenshot review, merge, Stuck after rework
+// and a PR that still conflicts with main. Every other Stop point but
+// Approve spec waits only until something happens after it, since
+// Autopilot holds the Project there (ADR-0009).
+func (r Reason) WaitsAtReview() bool {
+	return r == ReasonScreenshot || r == ReasonMerge || r == ReasonRework || r == ReasonConflicts
+}
+
+// Why is one idle reason with the numbers it names.
+type Why struct {
+	Reason Reason `json:"reason"`
+	// Ticket is the Ticket whose PR waits for the merge, the one that is
+	// blocked, or the one with a branch but no Session; Blocker is the
+	// open Ticket a blocked one waits for.
+	Ticket  string `json:"ticket,omitempty"`
+	Blocker string `json:"blocker,omitempty"`
+	PR      int    `json:"pr,omitempty"` // the PR that waits for the merge
+	// Features are the Features whose turns take the Project's turn slots
+	// (project-busy).
+	Features []string `json:"features,omitempty"`
+}
+
+// Status is one Feature's Autopilot status. Fields that don't apply to its
+// Kind are empty. Decide leaves the live layer (Tool, Request, and a
+// permission wait) empty.
+type Status struct {
+	Project string     `json:"project"`
+	Feature string     `json:"feature"`
+	Kind    StatusKind `json:"kind"`
+	// Skill and Ticket are the step it runs, waits after, or failed to
+	// start; Ticket is empty for a step on the whole Feature.
+	Skill   string `json:"skill,omitempty"`
+	Ticket  string `json:"ticket,omitempty"`
+	Reason  Reason `json:"reason,omitempty"`
+	Session string `json:"session,omitempty"`
+	Error   string `json:"error,omitempty"` // why the skill didn't start
+	// Tool is the tool call a running turn's Session is on (the live
+	// pulse, #205), or the one a permission wait asks to run; empty for
+	// every other Autopilot status.
+	Tool string `json:"tool,omitempty"`
+	// Request is the Inbox item of a permission wait: the open request
+	// the badge links to.
+	Request string `json:"request,omitempty"`
+	// OutsideNow marks a running turn of a Feature that left Roadmap Now:
+	// the UI says "Session running outside Now" until the turn ends
+	// (ADR-0013).
+	OutsideNow bool `json:"outsideNow,omitempty"`
+	// Why is an idle Feature's idle reason, the one the badge and the
+	// Roadmap card show; Reason is its Reason. Reasons are every idle
+	// reason that applies, in order, for the Feature page; Why is the
+	// first. Both are empty for every other Kind.
+	Why     Why   `json:"why,omitzero"`
+	Reasons []Why `json:"reasons,omitempty"`
+	// Since is when this Autopilot status began; status.Stamp sets it.
+	Since time.Time `json:"since,omitzero"`
+}
+
+// Snapshot is what one Project's Autopilot decision is made from: values
+// only, so Decide makes no git, gh or Session call.
+type Snapshot struct {
+	Project string
+	On      bool // the Project's Autopilot switch
+	// Board is the Project's board with Stages derived. NoBoard: it can't
+	// be read; a turn that ended then still holds its turn slot.
+	Board   []tracker.Feature
+	NoBoard bool
+	// Actions and History are Autopilot's record, oldest first; entries of
+	// other Projects are skipped.
+	Actions  []Action
+	History  []Event
+	Sessions []session.Summary
+	// Updating: fh is updating and restarts in a moment, so Autopilot
+	// starts no turn; an idle Feature says so.
+	Updating bool
+	// NoSession is the Branches with no Session of the Features in Now
+	// (Runner.NoSessions, which reads git).
+	NoSession []NoSession
+	// TurnLimit is how many Autopilot turns the Project runs at once; 1
+	// today (ADR-0009), raised by #320. Below 1 counts as 1.
+	TurnLimit int
+}
+
+// Turn is one turn slot in use: the turn of Step in Session holds it.
+// Running is false once that turn ended at a Stop point or its Session
+// exited first: Autopilot waits for the user there.
+type Turn struct {
+	Step    Step
+	Session string
+	Running bool
+	// Reason is why an ended turn waits: its verdict, or ReasonExited when
+	// its Session exited first. Empty while it runs.
+	Reason Reason
+}
+
+// Decision is one Project's Autopilot decision.
+type Decision struct {
+	// Statuses is the Autopilot status of each Feature on the board, in its
+	// order, then of each other Feature in the history whose turn still
+	// runs: a running turn shows even when the board can't be read.
+	Statuses []Status
+	// Turns is the turn slots in use, newest first; nil when none is.
+	Turns []Turn
+}
+
+// Decide makes one Project's Autopilot decision from s.
+func Decide(s Snapshot) Decision {
+	sessions := map[string]session.Summary{}
+	for _, x := range s.Sessions {
+		sessions[x.ID] = x
+	}
+	d := Decision{Turns: s.turns(sessions)}
+	last := map[string]Event{}
+	var order []string
+	for _, e := range s.History {
+		// An Update branch leaves the Feature where it was.
+		if e.Project != s.Project || e.AsideFromSteps() {
+			continue
+		}
+		if _, ok := last[e.Feature]; !ok {
+			order = append(order, e.Feature)
+		}
+		last[e.Feature] = e
+	}
+
+	d.Statuses = []Status{}
+	listed := map[string]bool{}
+	for i := range s.Board {
+		f := &s.Board[i]
+		listed[f.ID] = true
+		var e *Event
+		if x, ok := last[f.ID]; ok {
+			e = &x
+		}
+		d.Statuses = append(d.Statuses, s.featureStatus(d.Turns, f.ID, f, e, sessions))
+	}
+	for _, id := range order {
+		if listed[id] {
+			continue
+		}
+		e := last[id]
+		if st := s.featureStatus(d.Turns, id, nil, &e, sessions); st.Kind == StatusRunning {
+			d.Statuses = append(d.Statuses, st)
+		}
+	}
+	return d
+}
+
+// turns is the turn slots in use: of the latest Action of each Feature,
+// newest first, the first TurnLimit, each while its turn holds. With a
+// limit of 1 that is the Project's latest Action, as the runner's hold
+// reads it (Runner.holding; #682 makes it read this decision).
+func (s Snapshot) turns(sessions map[string]session.Summary) []Turn {
+	seen := map[string]bool{}
+	var out []Turn
+	for i := len(s.Actions) - 1; i >= 0 && len(seen) < s.limit(); i-- {
+		a := s.Actions[i]
+		if a.Project != s.Project || seen[a.Feature] {
+			continue
+		}
+		seen[a.Feature] = true
+		if t, ok := s.holds(a, sessions); ok {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// limit is the TurnLimit, at least 1.
+func (s Snapshot) limit() int { return max(s.TurnLimit, 1) }
+
+// holds reports whether a's turn still takes a turn slot: its last turn
+// didn't end done. That covers a Session still working, one waiting on a
+// permission, a question to the user, and a Session that exited before its
+// turn ended: each waits for the user, across restarts. Closing that
+// Session hands the slot back.
+//
+// A Feature that left Roadmap Now holds only while its turn runs; once
+// that turn ended, the left-behind Session stays open for the user
+// (ADR-0013). The same goes for a turn whose Ticket is closed by now
+// (#674). A board that can't be read leaves an ended turn holding.
+func (s Snapshot) holds(a Action, sessions map[string]session.Summary) (Turn, bool) {
+	if a.Verdict == classify.Done || reviewFailed(a) {
+		return Turn{}, false
+	}
+	x, ok := sessions[a.Session]
+	if !ok {
+		return Turn{}, false // gone: the user closed it and took the step over
+	}
+	t := Turn{Step: a.Step, Session: a.Session}
+	switch {
+	case a.Verdict == "" && x.State != session.Exited:
+		t.Running = true
+		return t, true
+	case a.Verdict == "":
+		t.Reason = ReasonExited
+	default:
+		// This Action's own verdict: an earlier turn of the same step in
+		// the same Session (a revise) has its own Action.
+		t.Reason = Reason(a.Verdict)
+	}
+	if s.NoBoard {
+		return t, true
+	}
+	// The wait was for a Ticket finished outside its Session, e.g. its PR
+	// merged by hand (#674): nothing is left to answer there.
+	if ticketClosed(s.Board, a.Step) || !inNow(s.Board, a.Feature) {
+		return Turn{}, false
+	}
+	return t, true
+}
+
+// featureStatus is Feature id's Autopilot status, without the live layer.
+// held is the turn slots in use; f is nil when the board didn't list the
+// Feature; latest is its latest event, nil when it has none.
+func (s Snapshot) featureStatus(held []Turn, id string, f *tracker.Feature, latest *Event, sessions map[string]session.Summary) Status {
+	st := Status{Project: s.Project, Feature: id}
+	hasEvent := latest != nil
+	var e Event
+	if hasEvent {
+		e = *latest
+	}
+	// fromEvent is st with kind, for the step e names.
+	fromEvent := func(kind StatusKind, reason Reason) Status {
+		st.Kind, st.Reason, st.Skill, st.Ticket, st.Session = kind, reason, e.Skill, e.Ticket, e.Session
+		return st
+	}
+	x, open := sessions[e.Session]
+	open = hasEvent && open && e.Session != ""
+
+	// A turn that runs, runs on: neither the switch nor leaving Now stops
+	// it (ADR-0013).
+	if open && e.Kind == KindSkill && x.State != session.Exited {
+		st = fromEvent(StatusRunning, "")
+		st.OutsideNow = f != nil && f.Roadmap != tracker.RoadmapNow
+		return st
+	}
+	if f == nil {
+		st.Kind, st.Reason = StatusOff, ReasonNotInNow
+		return st
+	}
+	// Done is a fact about the Feature, so it holds outside Now too.
+	if f.Closed && hasEvent && e.Kind == KindClassified && e.Verdict == classify.Done && e.Skill == retroSkill() {
+		st.Kind = StatusDone
+		return st
+	}
+	if f.Roadmap != tracker.RoadmapNow {
+		st.Kind, st.Reason = StatusOff, ReasonNotInNow
+		return st
+	}
+	if !s.On {
+		st.Kind, st.Reason = StatusOff, ReasonAutopilotOff
+		return st
+	}
+	// A turn slot is held by the latest Action, which the Feature's latest
+	// history event need not be (#675): the hold wins, so the badge names
+	// the wait the Inbox's Resume item is about.
+	for _, t := range held {
+		if !t.Running && t.Step.Feature == id {
+			st.Kind, st.Skill, st.Ticket = StatusWaiting, t.Step.Skill, t.Step.Ticket
+			st.Session, st.Reason = t.Session, t.Reason
+			return st
+		}
+	}
+	if hasEvent {
+		switch e.Kind {
+		case KindSkill:
+			// Exited before its turn ended: Step records the wait on its
+			// next look.
+			if open && !ticketClosed(s.Board, e.Step) {
+				return fromEvent(StatusWaiting, ReasonExited)
+			}
+		case KindStop:
+			if stopHolds(f, e, open) {
+				return fromEvent(StatusWaiting, Reason(e.Reason))
+			}
+		case KindFailed:
+			st = fromEvent(StatusFailed, "")
+			st.Error = e.Error
+			return st
+		}
+	}
+	// An unapproved Spec waits for the user whether or not Step has
+	// recorded it yet.
+	if !f.Closed && f.Stage == tracker.StageSpec && !f.Approved {
+		if next := tracker.FeatureStep(tracker.StageSpec); next != nil {
+			st.Kind, st.Skill, st.Reason = StatusWaiting, next.Skill, ReasonSpecApproval
+			return st
+		}
+	}
+	st.Kind = StatusIdle
+	st.Reasons = s.idleReasons(f, held)
+	st.Why = st.Reasons[0]
+	st.Reason = st.Why.Reason
+	return st
+}
+
+// idleReasons are the idle reasons of f that apply, in order; never
+// empty. They say why nothing runs; they don't decide what Autopilot
+// starts.
+func (s Snapshot) idleReasons(f *tracker.Feature, held []Turn) []Why {
+	var out []Why
+	if s.Updating {
+		out = append(out, Why{Reason: ReasonUpdating})
+	}
+	// An Open PR whose checks passed, also one opened by hand: the same
+	// PRs that get a Merge PR #N Inbox item, less one that conflicts,
+	// which gets Conflicts with main instead.
+	for _, t := range f.Tickets {
+		for _, pr := range t.PRs {
+			if pr.State == tracker.PROpen && pr.Checks == tracker.ChecksPassed && pr.Merge != tracker.MergeDirty {
+				out = append(out, Why{Reason: ReasonMergeWaits, Ticket: t.Number, PR: pr.Number})
+			}
+		}
+	}
+	// Other Features' turns take every turn slot; a Feature isn't busy
+	// with itself.
+	var busy []Why
+	if len(held) >= s.limit() {
+		var others []string
+		for _, t := range held {
+			if t.Step.Feature != f.ID {
+				others = append(others, t.Step.Feature)
+			}
+		}
+		if len(others) > 0 {
+			busy = []Why{{Reason: ReasonProjectBusy, Features: others}}
+		}
+	}
+	// A Feature with a Startable Ticket would start it but for the hold,
+	// so the hold comes before its blocked Tickets and its branches with
+	// no Session (#675). Without one, a blocked Ticket still keeps it idle
+	// once the Project is free, so the hold comes after those.
+	startable := slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool { return t.Startable })
+	if startable {
+		out = append(out, busy...)
+	}
+	// A Ticket nobody has started that waits for an open blocker; the
+	// first open one is named.
+	for _, t := range f.Tickets {
+		if t.Closed || t.Stage != tracker.StageTickets {
+			continue
+		}
+		if i := slices.IndexFunc(t.Blockers, func(b tracker.Blocker) bool { return b.Open }); i >= 0 {
+			out = append(out, Why{Reason: ReasonBlocked, Ticket: t.Number, Blocker: t.Blockers[i].Number})
+		}
+	}
+	// A Ticket whose branch has work and nobody on it; one in an Agent
+	// worktree, which Autopilot never resumes, after the rest.
+	for _, agent := range []bool{false, true} {
+		for _, b := range s.NoSession {
+			switch {
+			case b.Feature != f.ID || b.Agent != agent:
+			case agent:
+				out = append(out, Why{Reason: ReasonAgentWorktree, Ticket: b.Ticket})
+			default:
+				out = append(out, Why{Reason: ReasonNoSession, Ticket: b.Ticket})
+			}
+		}
+	}
+	if !startable {
+		out = append(out, busy...)
+	}
+	if len(out) > 0 {
+		return out
+	}
+	allClosed := len(f.Tickets) > 0 && !slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool { return !t.Closed })
+	if allClosed && !f.Closed {
+		return []Why{{Reason: ReasonAllTicketsClosed}}
+	}
+	return []Why{{Reason: ReasonNothingToStart}}
+}
+
+// stopHolds reports whether the recorded Stop point e still waits: the
+// tracker answers for Approve spec and the Stop points at Review, the
+// Session for the rest, until the board shows its Ticket closed.
+func stopHolds(f *tracker.Feature, e Event, open bool) bool {
+	switch r := Reason(e.Reason); {
+	case r == ReasonSpecApproval:
+		return !f.Closed && f.Stage == tracker.StageSpec && !f.Approved
+	case r.WaitsAtReview():
+		return slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool {
+			return t.Number == e.Ticket && !t.Closed && t.Stage == tracker.StageReview
+		})
+	default:
+		return open && !ticketClosed([]tracker.Feature{*f}, e.Step)
+	}
+}
+
+func retroSkill() string {
+	if s := tracker.FeatureStep(tracker.StageShipped); s != nil {
+		return s.Skill
+	}
+	return ""
+}

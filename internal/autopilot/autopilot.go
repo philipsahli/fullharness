@@ -345,6 +345,24 @@ func (r *Runner) History(project string) []FeatureHistory {
 	return out
 }
 
+// Actions returns every Action Autopilot took in project, oldest first:
+// with History, the record the Autopilot decision reads (Decide).
+func (r *Runner) Actions(project string) []Action {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []Action{}
+	for _, a := range r.rec.Actions {
+		if a.Project == project {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// TurnLimit is how many Autopilot turns a Project runs at once (ADR-0009);
+// #320 makes it a setting of each Project.
+const TurnLimit = 1
+
 // Runner is Autopilot.
 type Runner struct {
 	d Deps
@@ -1026,18 +1044,7 @@ func (r *Runner) holding(project string, board func() ([]tracker.Feature, bool))
 	return held, by
 }
 
-// Holding reports the step that holds project, if one does, by the same
-// check Step makes before it starts a turn (holding), so the Autopilot
-// status and the runner can't disagree on who holds it (#562). running
-// is false once that turn ended (WaitsForUser), from the same read, so
-// the step and whether it runs can't come from two Actions (#675). It
-// reads only: the exited wait holding records is left to Step.
-func (r *Runner) Holding(project string, board func() ([]tracker.Feature, bool)) (by Step, held, running bool) {
-	held, by, running, _ = r.hold(project, board)
-	return by, held, running
-}
-
-// WaitsForUser reports whether project is held (Holding) by a turn that
+// WaitsForUser reports whether project is held (holding) by a turn that
 // no longer runs: it ended at a Stop point, or its Session exited first.
 // Autopilot takes no step there until the user answers or closes that
 // Session, so the Inbox offers Resume meanwhile (#564). It reads only.

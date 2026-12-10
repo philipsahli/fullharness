@@ -406,7 +406,7 @@ func TestEachFeatureHasItsOwnStatus(t *testing.T) {
 // Without the tracker (gh failed) a Feature with a running turn still
 // shows it.
 func TestARunningTurnShowsWithoutTheTracker(t *testing.T) {
-	got := status.Of(status.Input{Project: proj, On: true,
+	got := status.Of(status.Input{Project: proj, On: true, NoBoard: true,
 		History:  []autopilot.Event{skill("login", "11", "implement", "s1", t0)},
 		Sessions: []session.Summary{sess("s1", session.Working)},
 	})
@@ -512,6 +512,15 @@ var (
 	busyWithSearch = status.Why{Reason: status.ProjectBusy, Features: []string{"search"}}
 )
 
+// searchHolds gives Feature search a turn that still runs, the Project's
+// latest Action: it holds the Project.
+func searchHolds(in *status.Input) {
+	s := skill("search", "21", "implement", "s9", t0)
+	in.Actions = append(in.Actions, autopilot.Action{Step: s.Step, Time: t0, Session: "s9"})
+	in.History = append(in.History, s)
+	in.Sessions = append(in.Sessions, sess("s9", session.Working))
+}
+
 // prOpenedByHand puts Ticket 11 at Review with an Open PR #5 whose checks
 // passed. No Autopilot turn ran on it, so no Stop point holds it: the
 // user opened it by hand.
@@ -587,7 +596,7 @@ func TestTheIdleReasonIsTheFirstThatApplies(t *testing.T) {
 		{noSession11, func(in *status.Input) {
 			in.NoSession = append(in.NoSession, branchWithNoSession("login", "11", false))
 		}},
-		{busyWithSearch, func(in *status.Input) { in.Holding = []string{"search"} }},
+		{busyWithSearch, searchHolds},
 		{nothingToStart, func(*status.Input) {}},
 	}
 	for i, first := range reasons {
@@ -606,8 +615,10 @@ func TestTheIdleReasonIsTheFirstThatApplies(t *testing.T) {
 }
 
 func TestTheReasonsListEveryIdleReasonThatAppliesInOrder(t *testing.T) {
-	got := statusOf(t, "login", status.Input{On: true, Updating: true, Holding: []string{"search"},
-		Features: []tracker.Feature{feature("login", prOpenedByHand, ticket12BlockedBy11)}})
+	in := status.Input{On: true, Updating: true,
+		Features: []tracker.Feature{feature("login", prOpenedByHand, ticket12BlockedBy11)}}
+	searchHolds(&in)
+	got := statusOf(t, "login", in)
 	check(t, got, idle(updating, mergeWaits, blockedBy11, busyWithSearch))
 	if len(got.Reasons) == 0 || !reflect.DeepEqual(got.Reasons[0], got.Why) {
 		t.Errorf("first of the reasons %+v, want the idle reason %+v", got.Reasons, got.Why)
@@ -642,27 +653,22 @@ func TestStampSetsANewTimeWhenTheIdleReasonsChange(t *testing.T) {
 }
 
 // Project busy with #N (#562): another Feature's Autopilot step holds the
-// Project, so this one waits. Input.Holding comes from the check the
-// runner makes before it starts a turn (autopilot.Runner.Holding).
+// Project, so this one waits. Who holds it comes from the Actions, read by
+// the Autopilot decision (autopilot.Decide); the rows of its table test
+// cover the holder itself.
 
 func TestIdleSaysTheProjectIsBusyWithTheFeatureThatHoldsIt(t *testing.T) {
-	got := statusOf(t, "login", status.Input{On: true, Holding: []string{"search"},
-		Features: []tracker.Feature{feature("login"), feature("search")}})
-	check(t, got, idle(busyWithSearch))
-}
-
-// The Feature that holds the Project isn't busy with itself.
-func TestTheFeatureThatHoldsTheProjectIsNotBusyWithItself(t *testing.T) {
-	got := statusOf(t, "login", status.Input{On: true, Holding: []string{"login"},
-		Features: []tracker.Feature{feature("login")}})
-	check(t, got, idle(nothingToStart))
+	in := status.Input{On: true, Features: []tracker.Feature{feature("login"), feature("search")}}
+	searchHolds(&in)
+	check(t, statusOf(t, "login", in), idle(busyWithSearch))
 }
 
 // Only an idle Feature says the Project is busy: a Stop point stays as it
 // is.
 func TestProjectBusyIsOnlyAnIdleReason(t *testing.T) {
-	got := statusOf(t, "login", status.Input{On: true, Holding: []string{"search"},
-		Features: []tracker.Feature{feature("login", atSpec(false)), feature("search")}})
+	in := status.Input{On: true, Features: []tracker.Feature{feature("login", atSpec(false)), feature("search")}}
+	searchHolds(&in)
+	got := statusOf(t, "login", in)
 	if got.Kind != status.Waiting || got.Reasons != nil {
 		t.Errorf("got %+v, want waiting at Approve spec with no idle reasons", got)
 	}
@@ -675,10 +681,11 @@ func TestProjectBusyComesBeforeBlockedWhenATicketIsStartable(t *testing.T) {
 	startable13 := func(f *tracker.Feature) {
 		f.Tickets = append(f.Tickets, tracker.Ticket{Number: "13", Stage: tracker.StageTickets, Label: tracker.ReadyLabel, Startable: true})
 	}
-	got := statusOf(t, "login", status.Input{On: true, Holding: []string{"search"},
+	in := status.Input{On: true,
 		Features:  []tracker.Feature{feature("login", ticket12BlockedBy11, startable13), feature("search")},
-		NoSession: []autopilot.NoSession{branchWithNoSession("login", "11", false)}})
-	check(t, got, idle(busyWithSearch, blockedBy11, noSession11))
+		NoSession: []autopilot.NoSession{branchWithNoSession("login", "11", false)}}
+	searchHolds(&in)
+	check(t, statusOf(t, "login", in), idle(busyWithSearch, blockedBy11, noSession11))
 }
 
 // A turn that ended asking, or whose Session exited, no longer waits once
@@ -717,9 +724,9 @@ func TestAnEndedTurnOfATicketMissingFromTheBoardStillWaits(t *testing.T) {
 }
 
 // The Feature whose ended turn holds the Project waits there, as the
-// runner sees it (Runner.Holding, Runner.WaitsForUser): with that turn's
-// Session and why, even when its latest history event is about another
-// Ticket (#675).
+// runner sees it (the Project's latest Action, as Runner.holding reads
+// it): with that turn's Session and why, even when its latest history
+// event is about another Ticket (#675).
 func TestTheFeatureWhoseEndedTurnHoldsTheProjectWaitsWithItsSession(t *testing.T) {
 	review := skill("login", "11", "code-review", "s1", t0)
 	// A later Stop point of Ticket 12, which no longer holds: Ticket 12
@@ -728,18 +735,19 @@ func TestTheFeatureWhoseEndedTurnHoldsTheProjectWaitsWithItsSession(t *testing.T
 	for _, c := range []struct {
 		name    string
 		history []autopilot.Event
+		verdict classify.Verdict
 		reason  status.Reason
 	}{
-		{"asking", []autopilot.Event{review, classified(review, classify.Asking, t1), stop(review, string(classify.Asking), t1), later}, status.Asking},
-		{"exited", []autopilot.Event{review, later}, status.Exited},
+		{"asking", []autopilot.Event{review, classified(review, classify.Asking, t1), stop(review, string(classify.Asking), t1), later}, classify.Asking, status.Asking},
+		{"exited", []autopilot.Event{review, later}, "", status.Exited},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := feature("login")
 			f.Tickets = append(f.Tickets, tracker.Ticket{Number: "12", Closed: true, Stage: tracker.StageShipped})
 			got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{f},
 				History:  c.history,
-				Sessions: []session.Summary{sess("s1", session.Exited)},
-				Holding:  []string{"login"}, Held: &review.Step})
+				Actions:  []autopilot.Action{{Step: review.Step, Time: t0, Session: "s1", Verdict: c.verdict}},
+				Sessions: []session.Summary{sess("s1", session.Exited)}})
 			check(t, got, want(status.Waiting, func(s *status.Status) {
 				s.Skill, s.Ticket, s.Session, s.Reason = "code-review", "11", "s1", c.reason
 			}))
@@ -809,7 +817,7 @@ func TestABranchWithNoSessionComesAfterBlockedAndBeforeProjectBusy(t *testing.T)
 		{inAgentWorktree13, func(in *status.Input) {
 			in.NoSession = append(in.NoSession, branchWithNoSession("login", "13", true))
 		}},
-		{busyWithSearch, func(in *status.Input) { in.Holding = []string{"search"} }},
+		{busyWithSearch, searchHolds},
 	}
 	for i, first := range reasons {
 		for _, later := range reasons[i+1:] {

@@ -1,6 +1,8 @@
 package app_test
 
 import (
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -142,6 +144,46 @@ func TestARunningAutopilotStatusFollowsTheToolCalls(t *testing.T) {
 
 	if after := waitStatus(t, tab, "search", "waiting"); after["tool"] != nil {
 		t.Errorf("status after the turn %v, want no tool call", after)
+	}
+}
+
+// The status refresh runs the Autopilot decision on a fresh snapshot, so a
+// Session that exits between two of the runner's looks shows on the next
+// refresh, which the exit itself kicks (#681, ADR 0030). The runner looks
+// once, when the switch goes on, and not again for an hour: the exited
+// Stop point it records on its next look is not there yet, so the badge
+// can't have come from it. Search, Startable too, stays busy with login.
+func TestASessionThatExitsBetweenLooksShowsOnTheNextStatusRefresh(t *testing.T) {
+	t.Parallel()
+	gate, openGate := turnGate(t)
+	opts := autopilotOptions(t, t.TempDir(), script{"default": []any{map[string]any{"waitFile": gate}, map[string]any{"exit": 3}}}, verdicts(t, "done"))
+	opts.AutopilotInterval = time.Hour
+	f := startFhWith(t, opts)
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	scratch(t, repo, "login/spec.md", nowSpec("Login"))
+	scratch(t, repo, "login/issues/01-form.md", ticket("01", "Login form", "ready-for-agent", "None"))
+	scratch(t, repo, "search/spec.md", nowSpec("Search"))
+	scratch(t, repo, "search/issues/01-box.md", ticket("01", "Search box", "ready-for-agent", "None"))
+	f.addProject(c, repo)
+	tab := f.connectTab(c)
+	f.setAutopilot(c, repo, true)
+
+	id := f.waitAutopilotSessions(c, 1)[0]["id"].(string)
+	waitStatus(t, tab, "login", "running")
+	openGate()
+
+	st := waitStatus(t, tab, "login", "waiting")
+	if st["reason"] != "exited" || st["session"] != id || st["ticket"] != "01" {
+		t.Errorf("login %v, want waiting, exited, in Session %s on Ticket 01", st, id)
+	}
+	if got := busyWith(snapshotStatus(t, f, c, "search")); !slices.Equal(got, []any{"login"}) {
+		t.Errorf("search busy with %v, want [login]", got)
+	}
+	keys := []string{"kind", "ticket", "session", "reason"}
+	want := []map[string]any{{"kind": "skill", "ticket": "01", "session": id}}
+	if got := eventsOf(t, f.autopilotFeatures(c, repo), "login", keys...); !reflect.DeepEqual(got, want) {
+		t.Errorf("login's history %v, want only the skill: no look since the exit", got)
 	}
 }
 
