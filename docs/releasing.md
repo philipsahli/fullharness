@@ -30,10 +30,10 @@ ls dist/*.tar.gz bin/release/*.dmg
 cat dist/checksums.txt   # one line for the DMG and one for each archive
 ```
 
-To see the cask a release would get, run `scripts/cask` on the snapshot DMG with a release version. It refuses the snapshot's own version, which has no Release channel. `.fh/` is ignored by git:
+To see the cask a release would get, run `scripts/cask` on the newest snapshot DMG with a release version. It refuses the snapshot's own version, which has no Release channel. `.fh/` is ignored by git:
 
 ```bash
-go run ./scripts/cask -version 0.3.0-beta.1 -dmg bin/release/fh_0.2.2-SNAPSHOT-f655c0d.dmg -tap .fh/scratch/tap
+go run ./scripts/cask -version 0.3.0-beta.1 -dmg "$(ls -t bin/release/fh_*-SNAPSHOT-*.dmg | head -n 1)" -tap .fh/scratch/tap
 # .fh/scratch/tap/Casks/fh@beta.rb
 ```
 
@@ -89,6 +89,15 @@ Before each release, on your Mac:
    # ...
    # 🍺  fh was successfully installed!
    # fh 0.3.0
+   ```
+
+   For a beta release:
+
+   ```bash
+   brew update && brew install --cask philipsahli/tap/fh@beta && fh --version
+   # ...
+   # 🍺  fh@beta was successfully installed!
+   # fh 0.2.0-beta.1
    ```
 
 `make smoke` runs the ACP spike's checks against each real Agent, in a fresh scratch git repo, using fh's built-in Agent definitions:

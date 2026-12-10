@@ -14,7 +14,7 @@ cask "[[ .Name ]]" do
     skip "Generated on release"
   end
 
-  conflicts_with cask: "[[ .Other ]]"
+  conflicts_with cask: "[[ .Conflicting ]]"
   depends_on macos: ">= :sonoma"
 
   app "fh.app"

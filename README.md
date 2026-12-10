@@ -71,7 +71,9 @@ fh             # opens the fh window; fh.app is also in Applications
 fh --browser   # opens the UI in a browser tab instead
 ```
 
-The cask installs `fh.app` into Applications and puts the `fh` command on your `PATH`. fh starts its server on `127.0.0.1:4815` and shows the UI in its own window: add a Project, start a Session with an Agent, and open the Software factory for its board. Closing the window keeps fh running behind its menu-bar icon; **Quit fh** in that menu stops it. Running `fh` again shows the running fh instead of starting a second server. More in [The macOS app](docs/usage.md#the-macos-app).
+The cask installs `fh.app` into Applications and puts the `fh` command on your `PATH`. How the window, the menu-bar icon and **Quit fh** behave is in [The macOS app](docs/usage.md#the-macos-app).
+
+If you dragged `fh.app` from the DMG into Applications, `brew install --cask` stops at it; add `--force` to replace it.
 
 If you installed fh with Homebrew before it shipped as an app, `brew upgrade` swaps the bare `fh` for the app, and the `fh` command keeps working.
 

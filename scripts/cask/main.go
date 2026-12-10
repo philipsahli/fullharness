@@ -38,7 +38,7 @@ func main() {
 	dmg := flag.String("dmg", "", "the release's DMG, for its sha256")
 	tap := flag.String("tap", ".", "the checkout of the tap repo")
 	flag.Parse()
-	path, err := run(*v, *dmg, *tap)
+	path, err := Run(*v, *dmg, *tap)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cask:", err)
 		os.Exit(1)
@@ -46,15 +46,23 @@ func main() {
 	fmt.Println(path)
 }
 
-// run writes the cask for release v with the DMG at dmg into tap/Casks and
+// caskData fills cask.rb.tmpl.
+type caskData struct {
+	Name        string // the cask's token, fh or fh@beta
+	Conflicting string // the other channel's cask, which can't be installed beside it
+	Version     string
+	SHA256      string // of the DMG
+}
+
+// Run writes the cask for release v with the DMG at dmg into tap/Casks and
 // returns the file's path.
-func run(v, dmg, tap string) (string, error) {
+func Run(v, dmg, tap string) (string, error) {
 	v = strings.TrimPrefix(v, "v")
-	name, other := "fh", "fh@beta"
+	name, conflicting := "fh", "fh@beta"
 	switch version.ChannelOf(v) {
 	case version.Stable:
 	case version.Beta:
-		name, other = other, name
+		name, conflicting = conflicting, name
 	default:
 		// A tag like v0.3.0-beta-2: GoReleaser publishes it as a prerelease,
 		// but the fh it installs would follow no Release channel.
@@ -65,8 +73,8 @@ func run(v, dmg, tap string) (string, error) {
 		return "", err
 	}
 	var b bytes.Buffer
-	if err := cask.Execute(&b, map[string]string{
-		"Name": name, "Other": other, "Version": v, "SHA256": sum,
+	if err := cask.Execute(&b, caskData{
+		Name: name, Conflicting: conflicting, Version: v, SHA256: sum,
 	}); err != nil {
 		return "", err
 	}

@@ -1,10 +1,12 @@
-package main
+package main_test
 
 import (
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	cask "github.com/philipsahli/fullharness/scripts/cask"
 )
 
 // dmgSum is the sha256 of fakeDMG's content, from shasum -a 256.
@@ -21,7 +23,7 @@ func fakeDMG(t *testing.T) string {
 
 func TestAStableReleaseWritesTheFhCask(t *testing.T) {
 	tap := t.TempDir()
-	path, err := run("0.3.0", fakeDMG(t), tap)
+	path, err := cask.Run("0.3.0", fakeDMG(t), tap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +72,7 @@ end
 func TestABetaReleaseWritesTheFhBetaCask(t *testing.T) {
 	tap := t.TempDir()
 	// The tag, with its v, as release.yml may pass it.
-	path, err := run("v0.3.0-beta.2", fakeDMG(t), tap)
+	path, err := cask.Run("v0.3.0-beta.2", fakeDMG(t), tap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +103,7 @@ func TestABetaReleaseWritesTheFhBetaCask(t *testing.T) {
 func TestAVersionWithNoReleaseChannelWritesNoCask(t *testing.T) {
 	for _, v := range []string{"0.3.0-beta-2", "0.3.0-SNAPSHOT-f655c0d", "dev", ""} {
 		tap := t.TempDir()
-		if _, err := run(v, fakeDMG(t), tap); err == nil {
+		if _, err := cask.Run(v, fakeDMG(t), tap); err == nil {
 			t.Errorf("%q: no error", v)
 		}
 		if _, err := os.Stat(filepath.Join(tap, "Casks")); !os.IsNotExist(err) {

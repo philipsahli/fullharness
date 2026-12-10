@@ -67,4 +67,7 @@ jobs:
           git add Casks
           # A re-run of the same tag has nothing to commit.
           git diff --cached --quiet || git commit -m "Update $(basename "$cask" .rb) to ${TAG#v}"
+          # A beta and a stable tag pushed close together both push here; the
+          # later one would be rejected without the other's commit.
+          git pull --rebase
           git push
