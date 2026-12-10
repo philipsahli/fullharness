@@ -24,7 +24,8 @@ A PR that adds or changes a Go test also runs `make stress` before it is pushed,
 
 `.claude/settings.json` lists the calls that run without a Permission request (ADR 0025). Any other call waits until the user answers, which can be hours: the Session for #294 waited a night on one `cat > file <<EOF`.
 
-- **Change a file with the Edit or Write tool.** A shell call that writes a file (`cat >`, `sed -i`, a `python3` script) waits for the user.
+- **Change a file with the Edit or Write tool, never `sed -i`.** A shell call that writes a file (`cat >`, `sed -i`, a `python3` script) waits for the user: on 2026-12-10 three `sed -i` calls held the Session for #282 about 4 hours.
+- **Write scratch files with the Write tool in the Worktree, under `.fh/scratch/`** (git ignores `.fh/`). A write or a redirect (`> /tmp/x.log`) outside the Worktree waits for the user, and so does running a script you wrote (`bash x.sh`). To shorten long output, pipe it to `tail` or `grep` rather than redirecting it to a file.
 - **Run each command as its own call, written as on the list:** `make check`, `go test ./internal/app/`. A variable in front (`FOO=1 make check`), `git -C`, a pipe or a chain can make the call wait; a chain passes only when every part is on the list.
 
 ## UI changes
