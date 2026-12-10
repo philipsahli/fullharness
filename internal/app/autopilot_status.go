@@ -176,7 +176,12 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 			continue
 		}
 		listed[p.Path] = true
-		in := status.Input{Project: p.Path, On: p.Autopilot, Sessions: all, Inbox: inbox, Updating: updating}
+		// The Autopilot decision on a fresh snapshot each round, never the
+		// runner's last look: a Session that exited since shows at once
+		// (ADR 0030). Its Actions say who holds the Project, as they do
+		// for the runner's hold (Runner.holding, until #682).
+		in := status.Input{Project: p.Path, On: p.Autopilot, Sessions: all, Inbox: inbox, Updating: updating,
+			Actions: pilot.Actions(p.Path), TurnLimit: autopilot.TurnLimit}
 		for _, h := range pilot.History(p.Path) {
 			in.History = append(in.History, h.Events...)
 		}
@@ -191,16 +196,6 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 		}
 		tracker.Derive(board.Features, sessions.Links(p.Path))
 		in.Features = board.Features
-		// The runner's own check, on the board just read, so the status
-		// says busy exactly while the runner waits (#562).
-		if by, held, running := pilot.Holding(p.Path, func() ([]tracker.Feature, bool) { return board.Features, true }); held {
-			in.Holding = []string{by.Feature}
-			// The turn that holds it ended: its Feature waits there, as
-			// the Inbox's Resume item says (#564, #675).
-			if !running {
-				in.Held = &by
-			}
-		}
 		// The runner's own check too, for the Features whose idle reason
 		// it can be (#563).
 		if p.Autopilot {
