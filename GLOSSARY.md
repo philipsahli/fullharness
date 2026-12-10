@@ -13,7 +13,7 @@ One git repository the user has added to fullharness.
 _Avoid_: repo (in UI and docs), workspace
 
 **Worktree**:
-A git worktree of a Project; the working directory a Session runs in. An **Agent worktree** is one an Agent created itself (for example `/implement-spec`'s subagents); fullharness shows it but never starts a Session in it, stops anything in it or removes it. An Agent worktree whose folder lies inside a Session's Worktree (such as `.claude/worktrees/agent-*`) shows under that Session in the rail, collapsed. A Worktree's branch is **merged** when its PR is Merged (while the branch's head is still the PR's head commit) or when its commits are in `origin/main` as of the last fetch; fullharness runs `git fetch --prune` in each Project every 5 minutes (ADR 0017).
+A git worktree of a Project; the working directory a Session runs in. An **Agent worktree** is one an Agent created itself (for example `/implement-spec`'s subagents); fullharness shows it but never starts a Session in it, stops anything in it or removes it. A Session whose Agent moves into another Worktree of the Project (two git events in a row from there) takes that Worktree as its own: it is then one fullharness created, and the Session's old Worktree is left without a Session (#653). An Agent worktree whose folder lies inside a Session's Worktree (such as `.claude/worktrees/agent-*`) shows under that Session in the rail, collapsed. A Worktree's branch is **merged** when its PR is Merged (while the branch's head is still the PR's head commit) or when its commits are in `origin/main` as of the last fetch; fullharness runs `git fetch --prune` in each Project every 5 minutes (ADR 0017).
 _Avoid_: checkout, branch (a Worktree has a branch, but is not one)
 
 **Project docs**:
