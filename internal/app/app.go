@@ -412,12 +412,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	statusLog := newStatusLog(log)
 	inst.goBackground(func(ctx context.Context) {
 		statuses.run(ctx, pilotInterval, func(prev []status.Status) []status.Status {
-			next := computeAutopilotStatuses(reg, boards, sessions, pilot, titles, upd.upgrading(), prev)
-			statusLog.note(func(project string) bool {
-				p, ok := reg.Get(project)
-				return ok && p.Autopilot
-			}, next)
-			return next
+			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, upd.upgrading(), prev, statusLog)
 		}, func(ev any) {
 			srv.Broadcast(ev)
 			upd.kick() // "Update when nothing runs" may have waited for this Autopilot turn

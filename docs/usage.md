@@ -588,15 +588,15 @@ Autopilot is in the log by Feature. Each time a Feature's [Autopilot status](#au
 - `skill` and `ticket`: the step that runs, waits, or failed to start.
 - `session`: the Session of that step.
 - `reason`: the Stop point (`spec-approval`, `merge`, `asking`, …) or the idle reason (`project-busy`, `blocked`, `nothing-to-start`, …).
-- The numbers the idle reason names: `ticket`, `blocker` (the Ticket it waits for), `pr`, and `features`, the Features that hold the Project.
+- What the idle reason names: `ticket`, `blocker` (the Ticket it waits for), `pr`, and `features`, the Features that hold the Project.
 - `err`: why the skill did not start.
 
-A new tool call in a running turn is no change, so an Autopilot that finds nothing new adds no lines. After fh starts, each Feature in Now gets one line with its first status, so the log says what Autopilot found after a restart. A Feature outside Now, or in a Project with Autopilot off, gets no line.
+A new tool call in a running turn is no change, so an Autopilot that finds nothing new adds no lines. After fh starts, each Feature in Now gets one line with its first status once fh has read the Project's issues, so the log says what Autopilot found after a restart. A Feature outside Now, or in a Project with Autopilot off, gets no line, also while a turn of it runs on.
 
 ```text
-level=INFO msg="autopilot status" project=/Users/me/shop feature=search kind=idle reason=project-busy features=login
-level=INFO msg="autopilot status" project=/Users/me/shop feature=search kind=running skill=implement ticket=01 session=pknmivacuv
-level=INFO msg="autopilot status" project=/Users/me/shop feature=search kind=waiting skill=implement ticket=01 session=pknmivacuv reason=asking
+level=INFO msg="autopilot status" project=/path/to/shop feature=search kind=idle reason=project-busy features=login
+level=INFO msg="autopilot status" project=/path/to/shop feature=search kind=running skill=implement ticket=01 session=pknmivacuv
+level=INFO msg="autopilot status" project=/path/to/shop feature=search kind=waiting skill=implement ticket=01 session=pknmivacuv reason=asking
 ```
 
 With `--verbose`, fh also logs each read as a `request` line and every finished tool call as a `tool call` line.

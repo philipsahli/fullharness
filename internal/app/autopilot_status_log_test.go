@@ -12,13 +12,22 @@ import (
 
 const statusLine = "autopilot status"
 
+// field is the value of key in log line, or "".
+func field(line, key string) string {
+	_, rest, ok := strings.Cut(line, " "+key+"=")
+	if !ok {
+		return ""
+	}
+	return strings.Fields(rest)[0]
+}
+
 // nextStatus waits for the next "autopilot status" line of Feature id with
 // the Autopilot status kind, or of any kind for "".
 func nextStatus(t *testing.T, logs *logSink, id, kind string) string {
 	t.Helper()
 	for {
 		line := logs.next(t, statusLine)
-		if strings.Contains(line, " feature="+id+" kind="+kind) && (kind == "" || strings.Contains(line, " kind="+kind+" ")) {
+		if field(line, "feature") == id && (kind == "" || field(line, "kind") == kind) {
 			return line
 		}
 	}
@@ -28,7 +37,7 @@ func nextStatus(t *testing.T, logs *logSink, id, kind string) string {
 func statusLines(logs *logSink, id string) []string {
 	var out []string
 	for _, line := range strings.Split(logs.all(), "\n") {
-		if strings.Contains(line, `msg="`+statusLine+`"`) && strings.Contains(line, " feature="+id+" ") {
+		if strings.Contains(line, `msg="`+statusLine+`"`) && field(line, "feature") == id {
 			out = append(out, line)
 		}
 	}
@@ -91,9 +100,9 @@ func TestAFeatureLogsOneLinePerAutopilotStatusChange(t *testing.T) {
 	// that the UI shows too, so its line is allowed, once.
 	var kinds []string
 	for _, line := range statusLines(logs, "search") {
-		kind := strings.Fields(line[strings.Index(line, " kind=")+len(" kind="):])[0]
+		kind := field(line, "kind")
 		if kind == "idle" {
-			kind += " " + strings.Fields(line[strings.Index(line, " reason=")+len(" reason="):])[0]
+			kind += " " + field(line, "reason")
 		}
 		kinds = append(kinds, kind)
 	}
@@ -179,4 +188,45 @@ func TestAutopilotOffLogsNothingAndOnAgainLogsEachFeature(t *testing.T) {
 	if strings.Contains(logs.all(), " kind=off") {
 		t.Errorf("fh.log has an off status line:\n%s", logs.all())
 	}
+}
+
+// A running turn runs on when its Project turns Autopilot off or its
+// Feature leaves Now (ADR-0013), but fh.log no longer follows the Feature:
+// it forgets it, so the Feature logs its status again once it is back.
+func TestARunningTurnIsNotFollowedWithAutopilotOffOrOutsideNow(t *testing.T) {
+	t.Parallel()
+	logs := newLogSink()
+	opts := autopilotOptions(t, t.TempDir(), script{"default": []any{
+		map[string]any{"waitFile": worktreeGate},
+		map[string]any{"say": "Opened a PR."},
+	}}, verdicts(t, "asking"))
+	opts.Stderr = logs
+	f := startFhWith(t, opts)
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	scratch(t, repo, "login/spec.md", nowSpec("Login"))
+	scratch(t, repo, "login/issues/01-form.md", ticket("01", "Login form", "ready-for-agent", "None"))
+	scratch(t, repo, "search/spec.md", nowSpec("Search"))
+	f.addProject(c, repo)
+	tab := f.connectTab(c)
+	f.setAutopilot(c, repo, true)
+	login := f.waitAutopilotSessions(c, 1)[0]
+	nextStatus(t, logs, "login", "running")
+	waitStatus(t, tab, "search", "waiting") // past the off statuses from before the switch
+
+	// Autopilot off: login's turn runs on; search's off status says fh
+	// has looked since.
+	f.setAutopilot(c, repo, false)
+	waitStatus(t, tab, "search", "off")
+	f.setAutopilot(c, repo, true)
+	nextStatus(t, logs, "login", "running")
+
+	// Login leaves Now while its turn runs, and comes back.
+	scratch(t, repo, "login/spec.md", "# Login\n\n**Roadmap:** next\n")
+	if !waitOutsideNow(t, tab, "login", waitBudget) {
+		t.Fatal("login's turn never ran outside Now")
+	}
+	scratch(t, repo, "login/spec.md", nowSpec("Login"))
+	wantIn(t, nextStatus(t, logs, "login", "running"), "skill=implement", "ticket=01")
+	openWorktreeGate(t, login)
 }

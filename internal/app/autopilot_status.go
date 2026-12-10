@@ -3,9 +3,9 @@ package app
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -84,38 +84,51 @@ func (a *autopilotStatuses) run(ctx context.Context, interval time.Duration, com
 // Autopilot without the UI. It keeps the last line it logged of each
 // Feature; one that starts empty logs every Feature in Now once, which
 // answers "what did Autopilot find after the restart". Only the
-// autopilotStatuses goroutine calls note, so it takes no lock.
+// autopilotStatuses goroutine calls it, so it takes no lock.
 type statusLog struct {
 	log  *slog.Logger
-	last map[[2]string]string // project, feature: the attributes last logged
+	last map[featureKey][]any // the attributes last logged
 }
+
+type featureKey struct{ project, feature string }
 
 func newStatusLog(log *slog.Logger) *statusLog {
-	return &statusLog{log: log, last: map[[2]string]string{}}
+	return &statusLog{log: log, last: map[featureKey][]any{}}
 }
 
-// note logs each status in all whose line differs from the last one logged
-// for its Feature. on says whether a Project has Autopilot on. A Feature
-// whose Project has Autopilot off, or that is not in Now, logs nothing and
-// is forgotten, so its return logs again; so is one no longer listed.
-func (l *statusLog) note(on func(project string) bool, all []status.Status) {
-	seen := map[[2]string]bool{}
-	for _, s := range all {
-		if s.Kind == status.Off || s.OutsideNow || !on(s.Project) {
-			continue
-		}
-		key := [2]string{s.Project, s.Feature}
-		seen[key] = true
-		attrs := statusAttrs(s)
-		text := fmt.Sprint(attrs...)
-		if l.last[key] == text {
-			continue
-		}
-		l.last[key] = text
-		l.log.Info("autopilot status", attrs...)
+// note logs each of a Project's statuses whose line differs from the last
+// one logged for its Feature. It follows only the Features in Now on the
+// board just read, and only when on, the Project's Autopilot switch: from
+// the same read as the statuses, so the two can't disagree. A Feature it
+// doesn't follow, also one whose turn runs on outside Now or with
+// Autopilot off (ADR-0013), or one that is Done outside Now, logs nothing
+// and is forgotten, so its return logs again.
+func (l *statusLog) note(project string, on bool, board []tracker.Feature, statuses []status.Status) {
+	follow := map[string]bool{}
+	for _, f := range board {
+		follow[f.ID] = on && f.Roadmap == tracker.RoadmapNow
 	}
 	for key := range l.last {
-		if !seen[key] {
+		if key.project == project && !follow[key.feature] {
+			delete(l.last, key)
+		}
+	}
+	for _, s := range statuses {
+		key := featureKey{project, s.Feature}
+		attrs := statusAttrs(s)
+		if !follow[s.Feature] || slices.Equal(l.last[key], attrs) {
+			continue
+		}
+		l.last[key] = attrs
+		l.log.Info("autopilot status", attrs...)
+	}
+}
+
+// keep forgets the Features of every Project not in projects: one removed,
+// or whose folder is missing.
+func (l *statusLog) keep(projects map[string]bool) {
+	for key := range l.last {
+		if !projects[key.project] {
 			delete(l.last, key)
 		}
 	}
@@ -150,14 +163,19 @@ func statusAttrs(s status.Status) []any {
 // read (gh failed) keeps the Project's prev Autopilot statuses, rather than
 // dropping every badge until gh answers again. titles gets the title of each
 // Feature it reads (running.go). updating: brew runs for an update, so
-// Autopilot starts no turn (upgrade.go).
-func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *session.Manager, pilot *autopilot.Runner, titles *featureTitles, updating bool, prev []status.Status) []status.Status {
+// Autopilot starts no turn (upgrade.go). logged gets the statuses of each
+// board read, for fh.log; a Project whose board can't be read keeps the
+// lines it logged, like its statuses.
+func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *session.Manager, pilot *autopilot.Runner, titles *featureTitles, updating bool, prev []status.Status, logged *statusLog) []status.Status {
 	out := []status.Status{}
 	all, inbox := sessions.List(), sessions.Inbox()
+	listed := map[string]bool{}
+	defer func() { logged.keep(listed) }()
 	for _, p := range reg.List() {
 		if p.Missing {
 			continue
 		}
+		listed[p.Path] = true
 		in := status.Input{Project: p.Path, On: p.Autopilot, Sessions: all, Inbox: inbox, Updating: updating}
 		for _, h := range pilot.History(p.Path) {
 			in.History = append(in.History, h.Events...)
@@ -188,7 +206,9 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 			}
 		}
 		titles.set(p.Path, board.Features)
-		out = append(out, status.Of(in)...)
+		statuses := status.Of(in)
+		logged.note(p.Path, p.Autopilot, board.Features, statuses)
+		out = append(out, statuses...)
 	}
 	return out
 }
