@@ -1010,7 +1010,9 @@ func reviewFailed(a Action) bool {
 // runs, so a Project never has two Autopilot turns at once. Once that turn
 // ended, with any verdict, or its Session exited, the wait is no longer
 // Autopilot's: the next Feature in Now goes on, and the left-behind
-// Session stays open for the user (ADR-0013).
+// Session stays open for the user (ADR-0013). The same goes for a turn
+// whose Ticket is closed by now (#674); a turn that still runs holds the
+// Project either way.
 // board reads the Project's board; when it can't be read, the Project
 // stays held.
 // by is the step of the turn that holds it.
@@ -1078,7 +1080,25 @@ func (r *Runner) hold(project string, board func() ([]tracker.Feature, bool)) (h
 		return true, last.Step, true, nil // the turn still runs
 	}
 	features, ok := board()
+	if ok && ticketClosed(features, last.Step) {
+		// The wait was for a Ticket finished outside its Session, e.g. its
+		// PR merged by hand (#674): nothing is left to answer there.
+		return false, Step{}, false, nil
+	}
 	return !ok || inNow(features, last.Feature), last.Step, false, exited
+}
+
+// ticketClosed reports whether step's Ticket is closed on the board. A
+// Feature-level step (no Ticket) and a Ticket the board doesn't list are
+// not: their wait stays.
+func ticketClosed(features []tracker.Feature, step Step) bool {
+	if step.Ticket == "" {
+		return false
+	}
+	i := slices.IndexFunc(features, func(f tracker.Feature) bool { return f.ID == step.Feature })
+	return i >= 0 && slices.ContainsFunc(features[i].Tickets, func(t tracker.Ticket) bool {
+		return t.Number == step.Ticket && t.Closed
+	})
 }
 
 // inNow reports whether Feature id is in Roadmap Now on the board.

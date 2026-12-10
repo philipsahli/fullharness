@@ -422,6 +422,7 @@ An idle Feature in Now says why. Hover its Autopilot badge, or read the line und
 3. **Ticket #N blocked by #M**: a Ticket nobody has started waits for an open blocker.
 4. **#N has a branch but no Session**: the Ticket's branch has work nobody is on. Autopilot resumes it once the Project is free, or waits for a new commit after a resume that made none. **#N's branch is in an Agent worktree** comes right after it: Autopilot leaves that branch alone.
 5. **Project busy with #N**: Spec #N's Autopilot turn runs, or waits for you at a Stop point, and holds the Project. This Feature goes on once that Project is free. The badge stays idle.
+   - A turn of a Ticket that is closed by now, for example because you merged its PR, no longer holds the Project once the turn ended or its Session exited. Its Session stays open.
 6. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
 
 The Feature page lists every reason that applies, in that order.
