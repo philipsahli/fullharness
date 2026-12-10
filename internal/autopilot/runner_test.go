@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -66,7 +67,7 @@ func runner(t *testing.T, board []tracker.Feature, sessions []session.Summary, r
 		Sessions: ss,
 		Start: func(s autopilot.Start) (string, error) {
 			starts = append(starts, s)
-			id := "started-" + string(rune('0'+len(starts)))
+			id := "started-" + strconv.Itoa(len(starts))
 			ss.add(session.Summary{ID: id, Project: proj, State: session.Working, Autopilot: true,
 				Link: &tracker.Link{Feature: s.Link.Feature, Ticket: s.Link.Ticket}})
 			return id, nil

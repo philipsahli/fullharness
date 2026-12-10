@@ -488,10 +488,11 @@ func (r *Runner) Step(p Project, refresh bool) (look Look) {
 		delete(r.looking, p.Path)
 		r.mu.Unlock()
 	}()
+	// Read on every look, also while a turn runs: the decision's statuses
+	// need it. Through the board cache unless refresh.
 	features, ok := r.d.Board(p.Path, refresh)
-	board := func() ([]tracker.Feature, bool) { return features, ok }
 	// Last, so a Ticket whose next turn this look starts keeps its branch.
-	defer r.updateBranches(p, board)
+	defer r.updateBranches(p, features, ok)
 
 	s := r.snapshot(p.Path, features, ok)
 	if ok {
@@ -509,8 +510,12 @@ func (r *Runner) Step(p Project, refresh bool) (look Look) {
 			r.recordUnlessRepeated(Event{Step: t.Step, Kind: KindStop, Session: t.Session, Reason: ReasonExited})
 		}
 	}
-	held := len(look.Turns) >= s.limit()
-	r.setHeld(p.Path, held, look.Turns)
+	held := s.full(look.Decision)
+	var by Step
+	if held {
+		by = look.Turns[0].Step
+	}
+	r.setHeld(p.Path, held, by)
 	if held {
 		return look
 	}
@@ -538,6 +543,10 @@ func (r *Runner) Step(p Project, refresh bool) (look Look) {
 	return look
 }
 
+// full reports whether d, made from s, has every turn slot in use: the
+// runner starts no turn then.
+func (s Snapshot) full(d Decision) bool { return len(d.Turns) >= s.limit() }
+
 // snapshot is project's Autopilot snapshot on the board features (ok
 // false: it can't be read), with its record and Sessions as they are now.
 // It leaves NoSession, which reads git, to the caller. On is true: the
@@ -545,6 +554,8 @@ func (r *Runner) Step(p Project, refresh bool) (look Look) {
 // don't depend on the switch.
 func (r *Runner) snapshot(project string, features []tracker.Feature, ok bool) Snapshot {
 	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: TurnLimit}
+	// Both records under one lock, not through Runner.Actions and
+	// Runner.History, so no turn end lands between the two reads.
 	r.mu.Lock()
 	for _, a := range r.rec.Actions {
 		if a.Project == project {
@@ -866,12 +877,12 @@ func (r *Runner) fixConflicts(p Project, features []tracker.Feature) (sent, gone
 }
 
 // setHeld notes whether the Project's look found every turn slot in use,
-// by turns, newest first.
-func (r *Runner) setHeld(project string, held bool, turns []Turn) {
+// the newest by step by.
+func (r *Runner) setHeld(project string, held bool, by Step) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if held {
-		r.heldBy[project] = turns[0].Step
+		r.heldBy[project] = by
 	} else {
 		delete(r.heldBy, project)
 	}
@@ -979,13 +990,10 @@ func (r *Runner) conflictRounds(step Step) int {
 // A failed update is logged and tried again at the next look, as a failed
 // start is. It gets no event: the PR still shows Update branch, which
 // answers the user's click with gh's message.
-func (r *Runner) updateBranches(p Project, board func() ([]tracker.Feature, bool)) {
-	if r.d.UpdateBranch == nil || !r.workedOnTickets(p.Path) {
-		return // nothing of Autopilot's: a held Project reads no board for it
-	}
-	features, ok := board()
-	if !ok {
-		return
+// features and ok are the board the look read.
+func (r *Runner) updateBranches(p Project, features []tracker.Feature, ok bool) {
+	if r.d.UpdateBranch == nil || !ok || !r.workedOnTickets(p.Path) {
+		return // nothing of Autopilot's, or no board to read it from
 	}
 	for _, f := range features {
 		if f.Roadmap != tracker.RoadmapNow {
@@ -1089,7 +1097,7 @@ func (r *Runner) WaitsForUser(project string, board func() ([]tracker.Feature, b
 	features, ok := board()
 	s := r.snapshot(project, features, ok)
 	d := Decide(s)
-	return len(d.Turns) >= s.limit() && !slices.ContainsFunc(d.Turns, func(t Turn) bool { return t.Running })
+	return s.full(d) && !slices.ContainsFunc(d.Turns, func(t Turn) bool { return t.Running })
 }
 
 // Exclusive runs fn while no Step of project runs, and keeps the next Step
