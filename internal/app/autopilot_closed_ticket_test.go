@@ -22,10 +22,11 @@ func TestAQuestionForAClosedTicketNoLongerHoldsTheProject(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				last, verdict, ended := map[string]any{"say": "Opened a PR. Shall I merge it?"}, end, []string{"waiting", "idle"}
+				// endStates are the Session states once Login's turn ended.
+				last, verdict, endStates := map[string]any{"say": "Opened a PR. Shall I merge it?"}, end, []string{"waiting", "idle"}
 				if end == "exited" {
 					// The Agent exits mid-turn, so no turn end is classified.
-					last, verdict, ended = map[string]any{"exit": 3}, "done", []string{"exited"}
+					last, verdict, endStates = map[string]any{"exit": 3}, "done", []string{"exited"}
 				}
 				f := startAutopilotFh(t, script{"default": []any{last}}, verdict)
 				c := f.authorisedClient()
@@ -39,7 +40,7 @@ func TestAQuestionForAClosedTicketNoLongerHoldsTheProject(t *testing.T) {
 					t.Fatalf("Autopilot started %v first, want login", link)
 				}
 				id := login["id"].(string)
-				f.waitAutopilotState(c, id, ended...)
+				f.waitAutopilotState(c, id, endStates...)
 
 				// Search comes into Now with a Startable Ticket; Login's
 				// Ticket is closed meanwhile, or stays open.
