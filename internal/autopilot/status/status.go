@@ -301,8 +301,9 @@ func idleReasons(f *tracker.Feature, updating bool, holding []string, noSession 
 	// so the hold comes before its blocked Tickets and its branches with
 	// no Session (#675). Without one, a blocked Ticket still keeps it idle
 	// once the Project is free, so the hold comes after those.
-	if slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool { return t.Startable }) {
-		out, busy = append(out, busy...), nil
+	startable := slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool { return t.Startable })
+	if startable {
+		out = append(out, busy...)
 	}
 	// A Ticket nobody has started that waits for an open blocker; the
 	// first open one is named.
@@ -327,7 +328,9 @@ func idleReasons(f *tracker.Feature, updating bool, holding []string, noSession 
 			}
 		}
 	}
-	out = append(out, busy...)
+	if !startable {
+		out = append(out, busy...)
+	}
 	if len(out) > 0 {
 		return out
 	}

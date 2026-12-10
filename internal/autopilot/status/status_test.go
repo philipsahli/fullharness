@@ -669,14 +669,16 @@ func TestProjectBusyIsOnlyAnIdleReason(t *testing.T) {
 }
 
 // A Feature with a Startable Ticket would start it but for the hold, so
-// Project busy is its first reason, before a blocked Ticket (#675).
+// Project busy is its first reason, before a blocked Ticket and a branch
+// with no Session (#675).
 func TestProjectBusyComesBeforeBlockedWhenATicketIsStartable(t *testing.T) {
 	startable13 := func(f *tracker.Feature) {
 		f.Tickets = append(f.Tickets, tracker.Ticket{Number: "13", Stage: tracker.StageTickets, Label: tracker.ReadyLabel, Startable: true})
 	}
 	got := statusOf(t, "login", status.Input{On: true, Holding: []string{"search"},
-		Features: []tracker.Feature{feature("login", ticket12BlockedBy11, startable13), feature("search")}})
-	check(t, got, idle(busyWithSearch, blockedBy11))
+		Features:  []tracker.Feature{feature("login", ticket12BlockedBy11, startable13), feature("search")},
+		NoSession: []autopilot.NoSession{branchWithNoSession("login", "11", false)}})
+	check(t, got, idle(busyWithSearch, blockedBy11, noSession11))
 }
 
 // The Feature whose ended turn holds the Project waits there, as the

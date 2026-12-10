@@ -1026,11 +1026,13 @@ func (r *Runner) holding(project string, board func() ([]tracker.Feature, bool))
 
 // Holding reports the step that holds project, if one does, by the same
 // check Step makes before it starts a turn (holding), so the Autopilot
-// status and the runner can't disagree on who holds it (#562). It reads
-// only: the exited wait holding records is left to Step.
-func (r *Runner) Holding(project string, board func() ([]tracker.Feature, bool)) (by Step, held bool) {
-	held, by, _, _ = r.hold(project, board)
-	return by, held
+// status and the runner can't disagree on who holds it (#562). running
+// is false once that turn ended (WaitsForUser), from the same read, so
+// the step and whether it runs can't come from two Actions (#675). It
+// reads only: the exited wait holding records is left to Step.
+func (r *Runner) Holding(project string, board func() ([]tracker.Feature, bool)) (by Step, held, running bool) {
+	held, by, running, _ = r.hold(project, board)
+	return by, held, running
 }
 
 // WaitsForUser reports whether project is held (Holding) by a turn that
