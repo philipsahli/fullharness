@@ -533,8 +533,8 @@ fh status
 
 ```text
 shop  Autopilot on  (/path/to/shop)
-  #login Login: running /implement · #01
-  #search Search: idle · Project busy with #login
+  #login Login: Running /implement · #01
+  #search Search: Idle · Project busy with #login
   Session "Login form" running in /path/to/shop.worktrees/login-form
 ```
 

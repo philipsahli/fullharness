@@ -340,7 +340,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
 		// channel is the Release channel, "" for a source build.
-		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "prItems": prInbox.List(), "prFixing": prInbox.Fixing(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
+		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "reasonNames": status.Names(), "prItems": prInbox.List(), "prFixing": prInbox.Fixing(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
 	}, log)
 	reg.Relabel() // broadcasts, so only once srv exists
 	notes = newNotifier(srv, log, opts.Notify, opts.Osascript)

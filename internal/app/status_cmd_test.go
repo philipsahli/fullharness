@@ -193,8 +193,8 @@ func TestStatusPrintsWhatTheRoadmapCardShows(t *testing.T) {
 	text := out.String()
 	for _, want := range []string{
 		"shop  Autopilot on",
-		"#login Login: running /implement · #01\n",
-		"#search Search: idle · Project busy with #login\n",
+		"#login Login: Running /implement · #01\n",
+		"#search Search: Idle · Project busy with #login\n",
 		"running in " + login["worktree"].(string),
 	} {
 		if !strings.Contains(text, want) {
@@ -214,7 +214,7 @@ func TestStatusPrintsWhatTheRoadmapCardShows(t *testing.T) {
 		t.Fatalf("fh status --json = %+v, want shop with login, search and login's Session", rep)
 	}
 	for _, sf := range rep.Projects[0].Features {
-		if sf.Feature == "search" && (sf.Kind != "idle" || sf.Why == nil || sf.Why.Reason != "project-busy" || sf.Text != "idle · Project busy with #login") {
+		if sf.Feature == "search" && (sf.Kind != "idle" || sf.Why == nil || sf.Why.Reason != "project-busy" || sf.Text != "Idle · Project busy with #login") {
 			t.Errorf("search in --json = %+v, want idle, busy with login", sf)
 		}
 	}

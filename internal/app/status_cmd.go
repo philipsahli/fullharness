@@ -243,101 +243,18 @@ func PrintStatus(dir string, w io.Writer, asJSON bool) error {
 	return err
 }
 
-// reasonName is what the user reads for each Stop point and reason, as
-// web/src/Autopilot.tsx words it.
-var reasonName = map[status.Reason]string{
-	status.SpecApproval:     "Approve spec",
-	status.Screenshot:       "Screenshot review",
-	status.Merge:            "Merge",
-	status.Exited:           "Session exited",
-	status.Asking:           "Agent asking",
-	status.Stuck:            "Agent stuck",
-	status.Unsure:           "Agent unsure",
-	"changes":               "Agent found problems",
-	status.Rework:           "Stuck after rework",
-	status.AutopilotOff:     "Autopilot off",
-	status.NotInNow:         "Not in Now",
-	status.Updating:         "fh is updating",
-	status.Permission:       "Permission",
-	status.MergeWaits:       "A PR waits for your merge",
-	status.Blocked:          "A Ticket is blocked",
-	status.NoSession:        "Branch with no Session",
-	status.AgentWorktree:    "Branch in an Agent worktree",
-	status.ProjectBusy:      "Project busy",
-	status.NothingToStart:   "Nothing to start",
-	status.AllTicketsClosed: "All Tickets closed: close the Spec",
-	"close-spec":            "Close Spec",
-	status.Conflicts:        "Conflicts with main",
-}
-
-func nameOf(r status.Reason) string {
-	if n, ok := reasonName[r]; ok {
-		return n
-	}
-	return string(r)
-}
-
-// whyText is one idle reason with its numbers, as the Roadmap card words
-// it (whyText in web/src/Autopilot.tsx).
-func whyText(w status.Why) string {
-	switch w.Reason {
-	case status.MergeWaits:
-		return fmt.Sprintf("PR #%d waits for your merge", w.PR)
-	case status.Blocked:
-		return fmt.Sprintf("Ticket #%s blocked by #%s", w.Ticket, w.Blocker)
-	case status.NoSession:
-		return fmt.Sprintf("#%s has a branch but no Session", w.Ticket)
-	case status.AgentWorktree:
-		return fmt.Sprintf("#%s's branch is in an Agent worktree", w.Ticket)
-	case status.ProjectBusy:
-		fs := make([]string, len(w.Features))
-		for i, f := range w.Features {
-			fs[i] = "#" + f
-		}
-		return "Project busy with " + strings.Join(fs, ", ")
-	default:
-		return nameOf(w.Reason)
-	}
-}
-
-// statusText is one Autopilot status in the badge's words, with the idle
-// reason the Roadmap card shows under an idle badge.
+// statusText is one Autopilot status as the badge words it
+// (status.Status.Text), with what the UI shows next to the badge: the idle
+// reason the Roadmap card shows under it, and the note of a turn that runs
+// outside Now.
 func statusText(s status.Status) string {
-	switch s.Kind {
-	case status.Running:
-		t := "running /" + s.Skill
-		if s.Ticket != "" {
-			t += " · #" + s.Ticket
-		}
-		if s.OutsideNow {
-			t += " · Session running outside Now"
-		}
-		return t
-	case status.Waiting:
-		if s.Reason == status.Permission && s.Tool != "" {
-			return "waiting · allow " + s.Tool
-		}
-		return "waiting · " + nameOf(s.Reason)
-	case status.Failed:
-		t := "failed to start /" + s.Skill
-		if s.Error != "" {
-			t += ": " + s.Error
-		}
-		return t
-	case status.Idle:
-		if s.Why.Reason != "" {
-			return "idle · " + whyText(s.Why)
-		}
-		if s.Reason != "" {
-			return "idle · " + nameOf(s.Reason)
-		}
-		return "idle"
-	case status.Done:
-		return "done"
-	default:
-		if s.Reason != "" {
-			return nameOf(s.Reason)
-		}
-		return string(s.Kind)
+	t := s.Text()
+	switch {
+	case s.Kind == status.Idle && s.Why.Reason != "":
+		t += " · " + s.Why.Text()
+	case s.Kind == status.Running && s.OutsideNow:
+		t += " · Session running outside Now"
 	}
+	return t
 }
+

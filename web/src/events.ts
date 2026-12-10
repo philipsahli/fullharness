@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PR, PRFix } from "./PR";
 import { quitWarningAsked } from "./Quit";
+import { setReasonNames } from "./Autopilot";
 
 // Worktree and Project match the JSON from internal/worktree and
 // internal/project.
@@ -247,6 +248,11 @@ export type AutopilotStatus = {
   // order, for the Feature page. why is reasons[0].
   why?: IdleWhy;
   reasons?: IdleWhy[];
+  // text is the badge's words and reasonText the reason's name, as fh
+  // words them (internal/autopilot/status text.go, ADR 0013). A status the
+  // UI builds for an Inbox item's badge has neither.
+  text?: string;
+  reasonText?: string;
 };
 
 // IdleWhy matches status.Why: one idle reason with the numbers it names.
@@ -258,6 +264,7 @@ export type IdleWhy = {
   // project-busy: the Features whose Autopilot step holds the Project; one
   // today, several once more than one runs (#349).
   features?: string[];
+  text: string; // the reason with its numbers, as fh words it
 };
 
 // PRItem matches internal/app prItem: an Inbox item fh works out for a
@@ -382,6 +389,7 @@ export type Snapshot = {
   inbox: InboxItem[]; // open items, oldest first
   projects: Project[];
   autopilot: AutopilotStatus[]; // the Autopilot status of every Feature fh could read
+  reasonNames: Record<string, string>; // each Stop point's and reason's name, as fh words it
   prItems: PRItem[]; // the Inbox items fh works out from the tracker's PRs and Specs
   prFixing: PRFix[]; // the PRs whose conflicts the Agent is fixing: no item, and their row says so
   transcripts: Record<string, Item[]>;
@@ -506,6 +514,7 @@ export function useEventChannel(onNotify?: (n: Notify) => void): [Connection, Up
           else restarted();
           return;
         }
+        setReasonNames(snap.reasonNames ?? {});
         // A reconnect drops the cached conversations: events may have been
         // missed, and an open conversation fetches itself again.
         epoch++;

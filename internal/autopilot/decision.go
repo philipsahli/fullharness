@@ -33,9 +33,15 @@ const (
 type Reason string
 
 const (
-	ReasonAsking       Reason = Reason(classify.Asking)
-	ReasonStuck        Reason = Reason(classify.Stuck)
-	ReasonUnsure       Reason = Reason(classify.Unsure)
+	ReasonAsking Reason = Reason(classify.Asking)
+	ReasonStuck  Reason = Reason(classify.Stuck)
+	ReasonUnsure Reason = Reason(classify.Unsure)
+	// ReasonChanges: the review found problems; the flow graph names its
+	// Stop point.
+	ReasonChanges Reason = Reason(classify.Changes)
+	// ReasonCloseSpec: the flow graph's Stop point before the Spec is
+	// closed.
+	ReasonCloseSpec    Reason = "close-spec"
 	ReasonAutopilotOff Reason = "autopilot-off" // off: the Project has Autopilot off
 	ReasonNotInNow     Reason = "not-in-now"    // off: the Feature is not in Roadmap Now
 	// The idle reasons, in the order the first that applies is picked

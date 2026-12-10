@@ -42,6 +42,8 @@ const (
 	Asking                  = autopilot.ReasonAsking
 	Stuck                   = autopilot.ReasonStuck
 	Unsure                  = autopilot.ReasonUnsure
+	Changes                 = autopilot.ReasonChanges
+	CloseSpec               = autopilot.ReasonCloseSpec
 	AutopilotOff            = autopilot.ReasonAutopilotOff
 	NotInNow                = autopilot.ReasonNotInNow
 	Updating                = autopilot.ReasonUpdating
@@ -54,6 +56,10 @@ const (
 	AllTicketsClosed        = autopilot.ReasonAllTicketsClosed
 	Permission              = autopilot.ReasonPermission
 )
+
+// Names lists every reason's name as the user reads it, for the UI
+// (autopilot.ReasonNames).
+func Names() map[Reason]string { return autopilot.ReasonNames() }
 
 // Input is what one Project's Autopilot statuses are worked out from.
 type Input struct {
