@@ -52,10 +52,16 @@ func (r *Registry) fetch(repo string) {
 // remove request's merged check (#566). It returns git's message when the
 // fetch failed, "" when it worked or repo isn't fetched (no GitHub origin).
 // When a fetch of repo already runs, it waits for that one instead of
-// starting a second, and that one's result is the answer.
-func (r *Registry) FetchNow(repo string) string {
+// starting a second, and that one's result is the answer. A good fetch
+// that ended less than fresh ago is the answer too, with no new one: the
+// Remove dialog's request fetches, and its confirm seconds later needn't.
+func (r *Registry) FetchNow(repo string, fresh time.Duration) string {
 	r.mu.Lock()
 	if r.closed {
+		r.mu.Unlock()
+		return ""
+	}
+	if at, ok := r.fetchedOK[repo]; ok && r.gitFetching[repo] == nil && time.Since(at) < fresh {
 		r.mu.Unlock()
 		return ""
 	}
@@ -122,8 +128,10 @@ func (r *Registry) runFetch(repo string, done chan struct{}) {
 			goodAt = prev.goodAt // FETCH_HEAD is still empty from that failure
 		}
 		r.fetchFailure[repo] = fetchFailure{message: err.Error(), goodAt: goodAt}
+		delete(r.fetchedOK, repo)
 	} else {
 		delete(r.fetchFailure, repo)
+		r.fetchedOK[repo] = time.Now()
 	}
 	r.mu.Unlock()
 	r.reread(repo)

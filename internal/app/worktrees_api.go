@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/philipsahli/fullharness/internal/project"
 	"github.com/philipsahli/fullharness/internal/server"
@@ -22,6 +23,13 @@ type worktreeDeps struct {
 	// against the refs it has.
 	fetch bool
 }
+
+// removeFetchFresh is how old a good fetch of the Project may be for the
+// remove request to use it instead of fetching again: long enough to cover
+// the time from the dialog to the click, short enough that a merge on
+// GitHub before the dialog opened is in it. A branch merged then stays
+// merged, unless origin/main is force-pushed in those seconds.
+const removeFetchFresh = 30 * time.Second
 
 // registerWorktreeRoutes adds Remove Worktree. fh only removes a Worktree
 // when the user asks and confirms; nothing calls this on its own (#1,
@@ -74,10 +82,12 @@ func registerWorktreeRoutes(srv *server.Server, d worktreeDeps) {
 		// The branch may have been merged on GitHub since the last fetch,
 		// and the last refresh may be 10 s old: decide on what git says now.
 		// A failed fetch leaves the refs fh has; the answer carries git's
-		// message.
+		// message. The dialog's request fetches, because its sentence says
+		// whether the branch is merged; its confirm, seconds later, uses
+		// that fetch.
 		extra := map[string]any{}
 		if d.fetch {
-			if msg := d.projects.FetchNow(req.Project); msg != "" {
+			if msg := d.projects.FetchNow(req.Project, removeFetchFresh); msg != "" {
 				extra["fetchError"] = msg
 			}
 		}

@@ -92,6 +92,36 @@ func TestAWorktreeMergedOnOriginSinceTheLastFetchIsRemovedInOneRequestThatFetche
 	}
 }
 
+// The dialog asks first, and that request fetches so the dialog can say
+// whether the branch is merged; the confirm seconds later doesn't fetch
+// again. Before, each Remove fetched twice.
+func TestTheConfirmRightAfterTheDialogsFetchDoesNotFetchAgain(t *testing.T) {
+	t.Parallel()
+	repo, origin := fetchedRepo(t)
+	counter := newFetchCounter()
+	f := fetchingAgentFh(t, counter)
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+	wt, id := sessionWorktree(t, f, c, repo, "done", "idle")
+	commitFile(t, wt, "done.txt", "1\n")
+	git(t, wt, "push", "-q", origin, "done:main") // merged on GitHub
+
+	status, body := f.post(c, "/api/worktrees/remove", map[string]any{"project": repo, "path": wt})
+	if status != http.StatusConflict || body["confirm"] != true || body["merge"] != "merged" {
+		t.Fatalf("dialog: status %d %v, want 409 asking to confirm, merged after its fetch", status, body)
+	}
+	counter.waitStart(t)
+
+	status, body = f.removeClosing(c, repo, wt, id)
+
+	if status != http.StatusNoContent {
+		t.Fatalf("confirm: status %d %v, want 204", status, body)
+	}
+	if n := counter.count(); n != 0 {
+		t.Errorf("the confirm fetched %d more times, want none right after the dialog's fetch", n)
+	}
+}
+
 func TestTheUnconfirmedRemovalNamesTheSessionItWouldClose(t *testing.T) {
 	t.Parallel()
 	f := startFhWithAgent(t, script{})

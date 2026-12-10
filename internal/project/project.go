@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -105,6 +106,7 @@ type Registry struct {
 	beforeFetch  func(repo string)
 	gitFetching  map[string]chan struct{} // repo → its running git fetch, closed when it ends
 	fetchFailure map[string]fetchFailure  // repo → its last fetch, if it failed
+	fetchedOK    map[string]time.Time     // repo → when its last good fetch ended
 }
 
 // Linked reports whether a Session, live or Exited, is linked to the
@@ -129,7 +131,7 @@ type storedProject struct {
 func Open(dir string, created func(path string) bool, linked Linked, onChange func([]Project)) (*Registry, error) {
 	r := &Registry{file: filepath.Join(dir, fileName), onChange: onChange, created: created, linked: linked,
 		known: map[string][]tracker.PR{}, fetching: map[string]bool{}, again: map[string]bool{},
-		gitFetching: map[string]chan struct{}{}, fetchFailure: map[string]fetchFailure{}}
+		gitFetching: map[string]chan struct{}{}, fetchFailure: map[string]fetchFailure{}, fetchedOK: map[string]time.Time{}}
 	r.ctx, r.stop = context.WithCancel(context.Background())
 	var s stored
 	if _, err := toml.DecodeFile(r.file, &s); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -232,6 +234,7 @@ func (r *Registry) Remove(path string) error {
 	r.mu.Lock()
 	delete(r.known, path)
 	delete(r.fetchFailure, path)
+	delete(r.fetchedOK, path)
 	r.mu.Unlock()
 	return r.set(slices.Delete(list, i, i+1), true)
 }
