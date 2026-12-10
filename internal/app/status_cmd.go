@@ -257,4 +257,3 @@ func statusText(s status.Status) string {
 	}
 	return t
 }
-

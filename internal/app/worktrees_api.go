@@ -99,7 +99,7 @@ func registerWorktreeRoutes(srv *server.Server, d worktreeDeps) {
 		// After the fetch, only a reason this request settles may be left:
 		// a linked Session, which it closes. A branch still not merged
 		// refuses, though the list offered Remove to check it again.
-		if wt.Removal != "" && !(wt.Recheck && wt.IsMerged()) {
+		if wt.Removal != "" && (!wt.Recheck || !wt.IsMerged()) {
 			server.WriteErrorWith(w, http.StatusConflict, wt.Removal, extra)
 			return
 		}
