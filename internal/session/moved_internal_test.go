@@ -2,9 +2,26 @@ package session
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"testing"
 )
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestAFailedLogWriteDoesNotStopTheStderrCopy(t *testing.T) {
+	var cwds []string
+	w := &cwdWriter{w: failingWriter{}, cwd: func(c string) { cwds = append(cwds, c) }}
+	line := `Unexpected case: {"subtype":"vcs_state_changed","cwd":"/r/a"}` + "\n"
+	if n, err := w.Write([]byte(line)); n != len(line) || err != nil {
+		t.Errorf("Write = %d, %v; want %d, nil so io.Copy goes on", n, err, len(line))
+	}
+	if !slices.Equal(cwds, []string{"/r/a"}) {
+		t.Errorf("cwds %v, want the event read anyway", cwds)
+	}
+}
 
 func TestTheStderrCopyReadsVCSEventsSplitAcrossWritesAndKeepsEveryByte(t *testing.T) {
 	var log bytes.Buffer

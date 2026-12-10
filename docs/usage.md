@@ -77,7 +77,7 @@ fh keeps your Projects in `~/.config/fullharness/projects.toml`. Only fh writes 
 Each Project lists every git Worktree, with:
 
 - its branch;
-- a **main tree** tag for the Project's own folder, or an **Agent worktree** tag. fh shows an Agent worktree but never starts a Session in it or removes it. That's every Worktree fh didn't create itself, except one a Session moved into: when the Agent's git commands run twice in a row in another Worktree of the Project (not the main tree), fh moves the Session there and counts that Worktree as its own. The Session's old Worktree stays fh's, now without a Session;
+- a **main tree** tag for the Project's own folder, or an **Agent worktree** tag. fh shows an Agent worktree but never starts a Session in it or removes it. That's every Worktree fh didn't create itself, except one a Session moved into: when the Agent's git commands run twice in a row in another Worktree of the Project, fh moves the Session there and counts that Worktree as its own. The Session's old Worktree stays fh's, now without a Session. The main tree is never taken, nor a Worktree inside another one's folder, such as a Claude Code subagent's `.claude/worktrees/agent-*`;
 - its uncommitted files;
 - its commits ahead of and behind `origin/<default branch>`, or the local `main` (else `master`) when there's no remote.
 

@@ -45,8 +45,10 @@ type cwdWriter struct {
 	partial []byte // a line not yet ended by '\n'
 }
 
+// Write always takes all of p: a failed log write must not end the copy,
+// or the Agent's next stderr write would fail on the closed pipe.
 func (c *cwdWriter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
+	_, _ = c.w.Write(p) // a lost log line is the only loss, as when the Agent wrote to the log itself
 	c.partial = append(c.partial, p...)
 	for {
 		i := bytes.IndexByte(c.partial, '\n')
@@ -62,7 +64,7 @@ func (c *cwdWriter) Write(p []byte) (int, error) {
 	if len(c.partial) > 64<<10 {
 		c.partial = nil
 	}
-	return n, err
+	return len(p), nil
 }
 
 // moves counts vcs_state_changed events in a row from one other Worktree.
@@ -127,14 +129,28 @@ func (s *session) agentStderr(logFile *os.File) (*os.File, func() <-chan struct{
 	return w, func() <-chan struct{} {
 		_ = w.Close() // the Agent has its own copy; EOF comes when it exits
 		done := make(chan struct{})
+		// The events are read in a goroutine of their own: resolving one
+		// runs git, and the copy must keep draining the pipe meanwhile, or
+		// the Agent blocks on a full stderr. Events are a few per git push;
+		// one that finds the queue full is dropped.
+		cwds := make(chan string, 16)
 		go func() {
-			defer close(done)
-			defer func() { _ = r.Close(); _ = logCopy.Close() }()
 			var mv moves
-			_, _ = io.Copy(&cwdWriter{w: logCopy, cwd: func(cwd string) {
+			for cwd := range cwds {
 				sum := s.summary()
 				if wt := mv.seen(cwd, sum.Worktree, func(cwd string) string { return s.m.cfg.Worktree(sum.Project, cwd) }); wt != "" {
 					s.m.adopt(s, wt)
+				}
+			}
+		}()
+		go func() {
+			defer close(done)
+			defer close(cwds)
+			defer func() { _ = r.Close(); _ = logCopy.Close() }()
+			_, _ = io.Copy(&cwdWriter{w: logCopy, cwd: func(cwd string) {
+				select {
+				case cwds <- cwd:
+				default:
 				}
 			}}, r)
 		}()

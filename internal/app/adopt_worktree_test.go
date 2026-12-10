@@ -72,7 +72,10 @@ func TestASessionAdoptsNoWorktreeForOneEventOrForAFolderOutsideTheProjectsWorktr
 	f, tab, _, moved, own, id := movedFh(t, func(repo, moved string) map[string]any {
 		visit = filepath.Join(filepath.Dir(moved), "visit")
 		git(t, repo, "worktree", "add", "-q", "-b", "visit", visit)
+		sub := filepath.Join(repo, ".claude", "worktrees", "agent-a3f19c")
+		git(t, repo, "worktree", "add", "-q", "-b", "agent-a3f19c", sub)
 		return map[string]any{
+			"sub":     []any{vcsMoved(sub), vcsMoved(sub)},         // a subagent's Worktree, which Claude Code deletes
 			"once":    []any{vcsMoved(visit)},                      // one event, as from a Claude subagent's Worktree
 			"outside": []any{vcsMoved(outside), vcsMoved(outside)}, // not a Worktree of the Project
 			"main":    []any{vcsMoved(repo), vcsMoved(repo)},       // the main tree is never a Session's
@@ -87,7 +90,7 @@ func TestASessionAdoptsNoWorktreeForOneEventOrForAFolderOutsideTheProjectsWorktr
 			seen = append(seen, w)
 		}
 	}
-	for _, p := range []string{"once", "outside", "main"} {
+	for _, p := range []string{"once", "sub", "outside", "main"} {
 		if status, body := f.prompt(c, id, p); status != http.StatusAccepted {
 			t.Fatalf("prompt %s: status %d (%v)", p, status, body)
 		}

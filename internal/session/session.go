@@ -524,22 +524,16 @@ func (m *Manager) changed() {
 // old Worktree stays one fh created, now without a Session. A Worktree
 // another live Session runs in, or one being removed, is left alone.
 //
-// Config.Adopted records the Worktree as fh's before the link moves, so no
-// tab sees the Session in what still reads as an Agent worktree. It runs
-// without m.mu: it refreshes the Projects, which asks the Manager about its
-// Sessions. So the checks run again once it returned.
+// The check and the move happen under m.mu, so no Start or removal can take
+// the Worktree between them. Config.Adopted then records it as fh's, before
+// tabs hear of the move; it runs without m.mu because it refreshes the
+// Projects, which asks the Manager about its Sessions.
 func (m *Manager) adopt(s *session, worktree string) {
 	// Counted, so no adoption saves state after StopAll returned.
 	if !m.track() {
 		return
 	}
 	defer m.work.Done()
-	if !m.mayAdopt(s, worktree) {
-		return
-	}
-	if m.cfg.Adopted != nil {
-		m.cfg.Adopted(worktree)
-	}
 	m.mu.Lock()
 	if !m.mayAdoptLocked(s, worktree) {
 		m.mu.Unlock()
@@ -552,15 +546,12 @@ func (m *Manager) adopt(s *session, worktree string) {
 	m.mu.Unlock()
 
 	m.cfg.Log.Info("session moved to another worktree", "session", s.sum.ID, "from", old, "to", worktree)
+	if m.cfg.Adopted != nil {
+		m.cfg.Adopted(worktree)
+	}
 	m.persist()
 	s.publish()
 	m.changed()
-}
-
-func (m *Manager) mayAdopt(s *session, worktree string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.mayAdoptLocked(s, worktree)
 }
 
 // mayAdoptLocked: the caller holds m.mu.
