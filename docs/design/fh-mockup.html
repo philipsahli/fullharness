@@ -16,7 +16,8 @@
        renderRoadmap ................... Roadmap.tsx
        renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
        prItem, checkChips, gitGraph, ring PRItems.tsx (Merge PR #N, with Update branch while the PR is behind; Conflicts with main; Close Spec #N;
-                                        #N has a branch but no Session, with Resume, #564)
+                                        #N has a branch but no Session, with Resume, #564, and Discard branch, #565)
+       discardBranch ................... PRItems.tsx (NoSession: the Discard branch dialog, through Confirm.tsx)
        mergeAct, mState, updateBranch .. Merge.tsx (MergeButton, UpdateBranch, AskFix), PR.tsx (the behind main and conflicts with main chips)
        openShot ........................ ScreenshotReview.tsx (lightbox)
        openMerge ....................... Merge.tsx
@@ -2665,17 +2666,38 @@ $("#demo").addEventListener("change", e => {
 var resumed = 0; // var: flowNodes reads it, and may draw before this line runs
 $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Branch with no Session (#563)">${[
   ["res-road", "Roadmap: idle, #14 has a branch but no Session"], ["res-feat", "Feature page: the flow graph shows the resume of #14"],
-  ["res-inbox", "Inbox: #14 has a branch but no Session, with Resume (#564)"],
+  ["res-inbox", "Inbox: #14 has a branch but no Session, with Resume and Discard branch (#564, #565)"],
+  ["res-discard", "Discard branch dialog: the commits #14's branch would lose (#565)"],
+  ["res-openpr", "Inbox: #14 can't be discarded, an open PR uses the branch (#565)"],
 ].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`);
+var discardPR = 0; // the open PR on #14's branch, in the Show state res-openpr
 $("#demo").addEventListener("change", e => {
   const v = e.target.value;
   resumed = v.startsWith("res-") ? 14 : 0;
+  discardPR = v === "res-openpr" ? 15 : 0;
   if (!resumed) return;
   AP["f-wt"] = { st: "idle", idle: [{ t: "#14 has a branch but no Session" }, { t: "Project busy with #7" }] };
   if (v === "res-road") { ui.view = "roadmap"; render(); }
   if (v === "res-feat") openFeature("f-wt");
-  if (v === "res-inbox") { ui.view = "inbox"; render(); }
+  if (v === "res-inbox" || v === "res-openpr") { ui.view = "inbox"; render(); }
+  if (v === "res-discard") { ui.view = "inbox"; render(); discardBranch(14); }
 });
+/* Discard branch (#565, ADR 0017): fh reads the branch, its PRs and its Worktree again and lists the commits that are not in
+   origin/main (git log origin/main..<branch>, short SHA and subject). On Discard, fh removes the Worktree and deletes the local
+   branch, only at the head the dialog listed: a commit made since makes fh refuse and list the commits again. The branch on GitHub
+   stays. fh then steps the Project's Autopilot at once; the Ticket is Startable again. */
+function discardBranch(id) {
+  const commits = [["4f2c9e1", "List Worktrees with their Session"], ["b81d03a", "Add the Worktree list endpoint"]];
+  confirmModal("Discard 14-worktree-list?", `<p style="margin:0">fh removes the Worktree and the local branch <span class="mono">14-worktree-list</span>. These commits are not in origin/main and are lost on this machine:</p>
+    <div class="running"><ul aria-label="Commits that would be lost">${commits.map(([sha, s]) => `<li><span class="mono">${sha}</span><b>${esc(s)}</b></li>`).join("")}</ul></div>
+    <p style="margin:0">The branch on GitHub stays.</p>`, "Discard", () => {
+    keepAnswered($(`.ibox[data-stop="ns${id}"]`), "Discarded");
+    resumed = 0;
+    justNow.unshift({ visit: inboxVisit, id: "j" + Date.now(), fid: "f-wt", mark: "✕", text: "Discarded 14-worktree-list", what: `2 commits of #${id}; the branch on GitHub stays` });
+    toast("Removed the Worktree 14-worktree-list and deleted the local branch. #14 is Startable again");
+    render();
+  }, true);
+}
 /* Resume in the Inbox (#564, ADR 0017): the same start as Autopilot's resume, by the user's click. The Session starts in the
    branch's Worktree (or a new one on the branch), the item goes, and fh steps the Project's Autopilot at once. */
 function resumeBranch(id) {
@@ -2728,7 +2750,7 @@ function prItems() {
     }
     if (f.allClosed) out.push({ id: `cs${f.id}`, kind: "closespec", pid, fid: f.id });
     // #564: Autopilot's resume of #14 made no progress (the Show state "Branch with no Session"), so the Inbox offers Resume.
-    if (resumed && f.id === "f-wt") out.push({ id: `ns${resumed}`, kind: "nosession", pid, fid: f.id, n: resumed, branch: "14-worktree-list", wt: "14-worktree-list" });
+    if (resumed && f.id === "f-wt") out.push({ id: `ns${resumed}`, kind: "nosession", pid, fid: f.id, n: resumed, branch: "14-worktree-list", wt: "14-worktree-list", openPR: discardPR });
   }
   return out;
 }
@@ -2777,15 +2799,21 @@ function prItem(x) {
   }
   /* #N has a branch but no Session (#564, ADR 0017). Words this example data doesn't draw: with no Worktree on the branch, the last
      sentence ends "in a new Worktree on <branch>."; a branch in an Agent worktree says "#N's branch is in an Agent worktree. fh starts
-     no Session there, so it offers no Resume." and has no button. Discard branch comes next to Resume (Spec #313). */
+     no Session there, so it offers no Resume." and has no Resume button.
+     Discard branch (#565) sits left of Resume. When fh won't discard the branch, the item says why under the Resume line and the
+     button is disabled: an open PR uses the branch (the Show state below: a PR opened on GitHub since fh's last look, which fh
+     reads on the click; the item stays in place until the user leaves the Inbox), or the Worktree has uncommitted files, or it is
+     the main tree or an Agent worktree. */
   if (x.kind === "nosession") {
     const t = f.tickets.find(k => k.n === x.n);
+    const noDiscard = x.openPR ? `PR #${x.openPR} uses ${x.branch}, so fh keeps the branch` : "";
     return `<div class="ibox stop${still}" data-stop="${x.id}" data-kind="nosession" data-ap="waiting"><div>
       <div class="meta"><span>${p.name} · ${esc(f.name)} · #${x.n}</span>${openF}</div>
       <div class="kind"><strong>#${x.n} has a branch but no Session</strong><span class="mono">${esc(x.branch)}</span><span class="crumb">${esc(t.t)}</span></div>
       <div class="why"><span class="mono">${esc(x.branch)}</span> has commits that are not merged, and no Session works on it.</div>
-      <div class="goes2">Resume starts <span class="mono">/implement #${x.n}</span> with “continue from the commits already on this branch” and the Project's Agent, Claude Code, in the Worktree <span class="mono">${esc(x.wt)}</span>.</div></div>
-      <div class="acts"><button class="btn primary" data-resumebranch="${x.n}">Resume</button></div></div>`;
+      <div class="goes2">Resume starts <span class="mono">/implement #${x.n}</span> with “continue from the commits already on this branch” and the Project's Agent, Claude Code, in the Worktree <span class="mono">${esc(x.wt)}</span>.</div>
+      ${noDiscard ? `<div class="goes2 no-discard">Can't discard: ${esc(noDiscard)}.</div>` : ""}</div>
+      <div class="acts"><button class="btn" data-discardbranch="${x.n}"${noDiscard ? ` disabled title="${esc(noDiscard)}"` : ""}>Discard branch</button><button class="btn primary" data-resumebranch="${x.n}">Resume</button></div></div>`;
   }
   const { t, pr } = x, s = t.sid && sess(t.sid), key = `${x.fid}:${t.n}`, conflict = x.kind === "conflict";
   const who = pr.by === "hand" ? `<span class="pill-hand" title="Not opened by Autopilot">PR opened by hand</span>` : apBadge({ st: "waiting", stop: conflict ? "Conflicts with main" : "Merge" });
@@ -3767,6 +3795,7 @@ document.addEventListener("click", e => {
   if (d.merge) { const [fid, n] = d.merge.split(":"); return openMerge(fid, +n); }
   if (d.closespec) return openCloseSpec(d.closespec);
   if (d.resumebranch) return resumeBranch(+d.resumebranch);
+  if (d.discardbranch) return discardBranch(+d.discardbranch);
   if (d.reopenspec) return openReopenSpec(d.reopenspec);
   if (d.retro) { const { f } = feat(d.retro); f.retroDone = true; f.followups = [{ t: "Backoff limits should be configurable per CRD", filed: null }]; toast(`Session started: /retro for ${f.name}`); return render(); }
   if (d.fileup) { const [fid, i] = d.fileup.split(":"); const x = feat(fid).f.followups[+i]; x.filed = `Idea #${67 + +i}`; toast(`Issue ${x.filed} created · label idea`); return render(); }

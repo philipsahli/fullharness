@@ -68,6 +68,9 @@ type prItem struct {
 	// Session, so the item offers no Resume (ADR-0017).
 	Worktree      string `json:"worktree,omitempty"`
 	AgentWorktree bool   `json:"agentWorktree,omitempty"`
+	// NoDiscard, on a #N has a branch but no Session item, is why fh won't
+	// discard the branch; the item shows it in place of Discard branch.
+	NoDiscard *noDiscard `json:"noDiscard,omitempty"`
 	// Tried, on a Conflicts with main item: Autopilot sent its rebase
 	// turns, the PR still conflicts, and Autopilot stops here.
 	Tried bool `json:"tried,omitempty"`
@@ -231,7 +234,7 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 		// Without the PRs, a branch with an open PR would look like one
 		// with no Session: the Project keeps its prev items (above).
 		if hasPRs {
-			out = append(out, m.noSessionItems(p, board.Features, sessions)...)
+			out = append(out, m.noSessionItems(p, board.Features, prs, sessions)...)
 		}
 		// A PR of no Ticket has no item, but the Session header offers Ask
 		// the Agent to fix for it and says when the Agent works on it.
@@ -254,7 +257,7 @@ func (m merger) items(ctx context.Context, sessions []session.Summary, prev []pr
 // resume by itself. It reads the runner's own check (NoSessions), as the
 // Autopilot status does, so the item and Autopilot's resume can't both
 // claim a branch, and neither can miss one.
-func (m merger) noSessionItems(p project.Project, features []tracker.Feature, sessions []session.Summary) []prItem {
+func (m merger) noSessionItems(p project.Project, features []tracker.Feature, prs []tracker.PR, sessions []session.Summary) []prItem {
 	// Stage and Linked come from the Sessions' links, as on the Board.
 	tracker.Derive(features, m.sessions.sessions.Links(p.Path))
 	waits := m.waitsForUser(p, features)
@@ -277,6 +280,7 @@ func (m merger) noSessionItems(p project.Project, features []tracker.Feature, se
 					it.Worktree = w.Path
 				}
 			}
+			it.NoDiscard = whyNoDiscard(p, b.Branch, prs)
 			out = append(out, it)
 		}
 	}

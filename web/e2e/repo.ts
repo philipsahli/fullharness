@@ -109,3 +109,12 @@ export function withWorktree(repo: string, branch: string, dir: string): string 
   execFileSync("git", ["worktree", "add", "-q", "-b", branch, dir], { cwd: repo, env: gitEnv });
   return dir;
 }
+
+// withFhWorktree checks the existing branch out in a Worktree where fh puts
+// its own (<repo>.worktrees/<branch>) and returns its path. Pass it to
+// Fh.start's createdWorktrees so fh counts it as one it made.
+export function withFhWorktree(repo: string, branch: string): string {
+  const dir = path.join(path.dirname(repo), `${path.basename(repo)}.worktrees`, branch);
+  execFileSync("git", ["worktree", "add", "-q", dir, branch], { cwd: repo, env: gitEnv });
+  return dir;
+}

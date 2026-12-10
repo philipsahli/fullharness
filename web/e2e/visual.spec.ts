@@ -15,7 +15,7 @@ import {
   startWithAgentWorktrees,
 } from "./screens";
 
-// Local pixel tests (ADR 0012): thirty-five screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): thirty-six screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -914,6 +914,41 @@ for (const scheme of ["light", "dark"] as const) {
         ).toBeVisible();
         await expect(page).toHaveScreenshot(`inbox-branch-no-session-${scheme}.png`, {
           mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // The Discard branch dialog on that item (#565): the commits that
+    // would be lost, and that the branch on GitHub stays.
+    test("Discard branch dialog", async ({ page }) => {
+      const PATH = fakeGhPath(
+        [
+          { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
+          { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+        ],
+        { prs: [] },
+      );
+      const fh = await Fh.start({ env: { PATH }, agentScript: {} });
+      try {
+        const repo = withOrigin(
+          tempRepo("shop", fixed().parent),
+          "git@github.com:someone/shop.git",
+        );
+        withLeftoverBranch(repo, "11-login-form");
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        await page
+          .getByRole("group", { name: "#11 has a branch but no Session: Login form" })
+          .getByRole("button", { name: "Discard branch" })
+          .click();
+        const dialog = page.getByRole("dialog", { name: "Discard 11-login-form?" });
+        await expect(dialog).toContainText("Start the login form");
+        await expect(page).toHaveScreenshot(`discard-branch-dialog-${scheme}.png`, {
+          // The commit's SHA changes with the time it was made.
+          mask: [...dynamic(page), dialog.getByRole("list").locator(".mono")],
           animations: "disabled",
         });
       } finally {

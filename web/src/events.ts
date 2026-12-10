@@ -329,6 +329,16 @@ export type NoSessionItem = {
   starts: string; // the Agent Resume starts a Session with
   worktree?: string; // the Worktree the branch is in; unset: Resume creates one
   agentWorktree?: boolean; // that is an Agent worktree: no Resume
+  // Why fh won't discard the branch (#565): an open PR uses it, or its
+  // Worktree is the main tree, an Agent worktree or has uncommitted files.
+  noDiscard?: NoDiscard;
+};
+
+// NoDiscard is why fh refuses Discard branch (internal/app noDiscard).
+export type NoDiscard = {
+  reason: string; // open-pr, uncommitted, main-tree, agent-worktree, or one only the route gives
+
+  message: string;
 };
 
 // UpdateNotice says that fh's Release channel has a newer release (#390),

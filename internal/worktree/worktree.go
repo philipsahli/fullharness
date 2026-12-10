@@ -746,3 +746,46 @@ func Remove(repo, path string) error {
 	_, err := run(repo, "worktree", "remove", path)
 	return err
 }
+
+// Commit is one commit as the Discard branch dialog lists it.
+type Commit struct {
+	SHA     string `json:"sha"` // short
+	Subject string `json:"subject"`
+}
+
+// Lost lists the commits on the local branch that the Project's base
+// doesn't have, newest first: what deleting the branch loses on this
+// machine (`git log origin/main..<branch>`). Without a base it lists the
+// whole branch.
+func Lost(repo, branch string) ([]Commit, error) {
+	rng := "refs/heads/" + branch
+	if base := defaultBase(repo); base != "" {
+		rng = base + ".." + rng
+	}
+	out, err := run(repo, "log", "--format=%h%x00%s", rng, "--")
+	if err != nil {
+		return nil, err
+	}
+	commits := []Commit{}
+	for line := range strings.Lines(string(out)) {
+		if sha, subject, ok := strings.Cut(strings.TrimRight(line, "\n"), "\x00"); ok {
+			commits = append(commits, Commit{SHA: sha, Subject: subject})
+		}
+	}
+	return commits, nil
+}
+
+// DeleteBranch deletes the local branch, but only while it still points
+// at head, so a commit made after the user saw the list is never lost
+// unseen: `git update-ref -d` compares and deletes in one step, which `git
+// branch -D` can't. It then drops the branch's config section (its
+// upstream), as `git branch -D` does. The branch on origin stays.
+func DeleteBranch(repo, branch, head string) error {
+	if _, err := run(repo, "update-ref", "-d", "refs/heads/"+branch, head); err != nil {
+		return err
+	}
+	// A branch with no upstream has no section, and git fails on that;
+	// either way the branch is gone.
+	_, _ = run(repo, "config", "--remove-section", "branch."+branch)
+	return nil
+}

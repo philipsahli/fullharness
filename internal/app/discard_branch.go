@@ -1,0 +1,198 @@
+package app
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+
+	"github.com/philipsahli/fullharness/internal/autopilot"
+	"github.com/philipsahli/fullharness/internal/project"
+	"github.com/philipsahli/fullharness/internal/server"
+	"github.com/philipsahli/fullharness/internal/session"
+	"github.com/philipsahli/fullharness/internal/tracker"
+	"github.com/philipsahli/fullharness/internal/worktree"
+)
+
+// Why fh refuses Discard branch (#565, ADR-0017). holdAgentWorktree is
+// Ask the Agent to fix's reason, reused.
+const (
+	holdOpenPR      = "open-pr"
+	holdUncommitted = "uncommitted"
+	holdMainTree    = "main-tree"
+	// holdMoved: the branch has a commit the dialog didn't list.
+	holdMoved = "moved"
+	// holdSession: a Session, also an Exited one, is linked to the
+	// branch's Worktree; closing it comes first, as for Remove Worktree.
+	holdSession = "session"
+)
+
+// noDiscard is why a Branch with no Session can't be discarded: the item
+// shows it in place of Discard branch, and the route refuses with it.
+type noDiscard struct {
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+}
+
+// whyNoDiscard says why fh won't discard branch in p, or nil when it
+// would: an open PR among prs uses it, or its Worktree is the main tree,
+// an Agent worktree, or has uncommitted files. It reads p's Worktrees as
+// the registry last read them.
+func whyNoDiscard(p project.Project, branch string, prs []tracker.PR) *noDiscard {
+	for _, pr := range prs {
+		if pr.HeadRefName == branch && pr.Unmerged() {
+			return &noDiscard{holdOpenPR, "PR #" + strconv.Itoa(pr.Number) + " uses " + branch + ", so fh keeps the branch"}
+		}
+	}
+	for _, w := range p.Worktrees {
+		if w.Branch != branch || w.Missing {
+			continue
+		}
+		switch {
+		case w.Main:
+			return &noDiscard{holdMainTree, branch + " is checked out in the main tree, which fh never removes"}
+		case w.Agent:
+			return &noDiscard{holdAgentWorktree, branch + " is in an Agent worktree, which fh never removes"}
+		case w.Uncommitted > 0:
+			return &noDiscard{holdUncommitted, w.Path + " has " + plural(w.Uncommitted, "uncommitted file") + ", which Discard would lose"}
+		}
+	}
+	return nil
+}
+
+func plural(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return strconv.Itoa(n) + " " + what + "s"
+}
+
+// registerDiscardRoute adds Discard branch, the second button of the "#N
+// has a branch but no Session" Inbox item (#565, ADR-0017). Without
+// confirm it answers what would be lost: the branch's commits that
+// origin/main lacks, and its head. With confirm and that head, it removes
+// the branch's Worktree and deletes the local branch, never the one on
+// GitHub. Both read the board, the PRs and the Worktrees again first and
+// refuse, changing nothing, when an open PR uses the branch, its Worktree
+// is the main tree or an Agent worktree or has uncommitted files, or it
+// is no Branch with no Session any more. A branch that moved since the
+// dialog is refused with the new list. fh then steps the Project's
+// Autopilot at once, since the Ticket is Startable again.
+func registerDiscardRoute(srv *server.Server, m merger) {
+	srv.Handle("POST /api/branches/discard", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Project string `json:"project"`
+			Feature string `json:"feature"`
+			Ticket  string `json:"ticket"`
+			Branch  string `json:"branch"`
+			Head    string `json:"head"`
+			Confirm bool   `json:"confirm"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Feature == "" || req.Ticket == "" || req.Branch == "" {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…", "ticket": "…", "branch": "…", "head": "…", "confirm": true}`)
+			return
+		}
+		p, ok := m.reg.Get(req.Project)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		// A fresh read: a PR opened since the last look must stop the delete.
+		board, ok := m.boards.read(p.Path, true)
+		if !ok {
+			server.WriteError(w, http.StatusBadGateway, "can't read the tracker: "+board.Note)
+			return
+		}
+		var prs []tracker.PR
+		if readsGh(board.Tracker, p.Path) {
+			if prs, ok = m.boards.prs(r.Context(), p.Path); !ok {
+				server.WriteError(w, http.StatusBadGateway, "can't read the PRs from GitHub, so fh can't tell whether a PR uses "+req.Branch)
+				return
+			}
+		}
+		// The Worktrees' uncommitted files as git sees them now.
+		m.reg.Refresh()
+		if p, ok = m.reg.Get(req.Project); !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		if why := whyNoDiscard(p, req.Branch, prs); why != nil {
+			writeHold(w, why.Reason, why.Message)
+			return
+		}
+		tracker.Derive(board.Features, m.sessions.sessions.Links(p.Path))
+		i := slices.IndexFunc(board.Features, func(f tracker.Feature) bool { return f.ID == req.Feature })
+		if i < 0 {
+			server.WriteError(w, http.StatusNotFound, "no Feature "+req.Feature)
+			return
+		}
+		f := board.Features[i]
+		discarded := false
+		// Under the Project's step lock, so Autopilot can't resume the
+		// branch while fh deletes it.
+		m.pilot.Exclusive(p.Path, func() {
+			branches := m.pilot.NoSessions(p.Path, f, m.sessions.sessions.List())
+			j := slices.IndexFunc(branches, func(b autopilot.NoSession) bool { return b.Ticket == req.Ticket && b.Branch == req.Branch })
+			if j < 0 {
+				writeHold(w, holdNoBranch, "#"+req.Ticket+"'s "+req.Branch+" is no branch without a Session: a Session works on it, a PR is open, or it is merged")
+				return
+			}
+			b := branches[j]
+			lost, err := worktree.Lost(p.Path, b.Branch)
+			if err != nil {
+				server.WriteError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			wt := ""
+			for _, x := range p.Worktrees {
+				if x.Branch == b.Branch && !x.Missing {
+					wt = x.Path
+				}
+			}
+			if !req.Confirm {
+				server.WriteJSON(w, http.StatusOK, map[string]any{"branch": b.Branch, "worktree": wt, "head": b.Head, "commits": lost})
+				return
+			}
+			if req.Head != b.Head {
+				server.WriteErrorWith(w, http.StatusConflict, b.Branch+" has commits the dialog didn't list; look again before you discard",
+					map[string]any{"reason": holdMoved, "head": b.Head, "commits": lost})
+				return
+			}
+			if wt != "" {
+				// From here no Session can start in the Worktree.
+				release, err := m.sessions.sessions.ReserveRemoval(wt)
+				if errors.Is(err, session.ErrLinked) || errors.Is(err, session.ErrRemoving) {
+					writeHold(w, holdSession, err.Error())
+					return
+				} else if err != nil {
+					server.WriteError(w, http.StatusInternalServerError, err.Error())
+					return
+				}
+				defer release()
+				// Without --force: git refuses files that appeared since.
+				if err := worktree.Remove(p.Path, wt); err != nil {
+					server.WriteError(w, http.StatusConflict, err.Error())
+					return
+				}
+				if err := m.sessions.state.RemoveWorktree(wt); err != nil {
+					m.sessions.log.Warn("forget removed worktree", "project", p.Path, "path", wt, "err", err)
+				}
+			}
+			// Only at the head the user saw: a commit made since stays.
+			if err := worktree.DeleteBranch(p.Path, b.Branch, b.Head); err != nil {
+				server.WriteErrorWith(w, http.StatusConflict, err.Error(), map[string]any{"reason": holdMoved})
+				return
+			}
+			m.sessions.log.Info("branch discarded", "project", p.Path, "feature", f.ID, "ticket", b.Ticket, "branch", b.Branch,
+				"head", b.Head, "worktree", wt, "commits", len(lost))
+			w.WriteHeader(http.StatusNoContent)
+			discarded = true
+		})
+		if discarded {
+			m.reg.Refresh()
+			m.changed()
+			stepAtOnce(m.reg, m.pilot, m.background, p.Path)
+		}
+	})
+}

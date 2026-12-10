@@ -49,9 +49,15 @@ export type Shown<T> = { key: string; item: T; label?: string };
 
 type Answer<T> = { item: T; before: string[]; label: string; gone: boolean };
 
-// Answering is what a section hands to each item.
-export type Answering = {
+// Answering is what a section hands to each item; T is the section's item.
+export type Answering<T = unknown> = {
   label?: string;
+  // keep holds the item in place as item, with no answer, until the user
+  // leaves the Inbox, so a refusal it carries stays readable after fh's
+  // list drops it: a Discard branch refused because a PR was opened
+  // meanwhile, which also ends the item (#565). A method, so an
+  // Answering<PRItem> is an Answering.
+  keep(item: T): void;
   // begin keeps the item from now on, before fh answers: fh sends the new
   // Inbox before the answer's reply, so the next item would move up in
   // between. It is false when an answer for this item is already on its way.
@@ -71,7 +77,7 @@ export type Answering = {
 export function useAnswered<T>(
   items: T[],
   keyOf: (t: T) => string,
-): { shown: Shown<T>[]; answering: (key: string) => Answering } {
+): { shown: Shown<T>[]; answering: (key: string) => Answering<T> } {
   const visit = useContext(Visit);
   const [answers, setAnswers] = useState<Record<string, Answer<T>>>({});
   // Refuses a second answer before React has rendered the first.
@@ -95,8 +101,16 @@ export function useAnswered<T>(
     return { key, item, label: next[key]?.label };
   });
 
-  const answering = (key: string): Answering => {
+  const answering = (key: string): Answering<T> => {
     const at = shown.findIndex((s) => s.key === key);
+    const keep = (item: T) => {
+      if (at < 0) return;
+      const before = shown.slice(0, at).map((s) => s.key);
+      setAnswers((a) => ({
+        ...a,
+        [key]: { item, before, label: a[key]?.label ?? "", gone: a[key]?.gone ?? !here.has(key) },
+      }));
+    };
     const begin = () => {
       if (sending.current.has(key) || next[key]?.label || at < 0) return false;
       sending.current.add(key);
@@ -121,6 +135,7 @@ export function useAnswered<T>(
     };
     return {
       label: next[key]?.label,
+      keep,
       begin,
       finish,
       cancel,

@@ -169,7 +169,7 @@ When the Agent wants to edit a file or run a command, it asks first:
   - A **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
   - A **Conflicts with main** item for each Ticket PR that conflicts with `main`.
   - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
-  - A **#N has a branch but no Session** item, with **Resume**, for each Ticket branch with work that nobody is on and that Autopilot won't resume by itself.
+  - A **#N has a branch but no Session** item, with **Resume** and **Discard branch**, for each Ticket branch with work that nobody is on and that Autopilot won't resume by itself.
 - The Inbox count stays visible in the tab bar. It drops as soon as you answer an item.
 - Answering in the Inbox or in the Session is the same answer.
 - An item you answer in the Inbox stays where it is, marked with your answer ("Allowed", "Approved", "Merged" and so on), until you leave the Inbox. The next item never moves up under the pointer, so a double click answers one item only. When you come back, your answers are lines under **Just now**, at the bottom; fh keeps the newest 10 until you reload the page.
@@ -499,6 +499,10 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - When fh can't read the PRs from GitHub, Resume is refused: fh can't tell whether a PR is open on the branch.
   - A branch checked out in an Agent worktree gets the item without Resume: it says "#N's branch is in an Agent worktree".
   - The item also goes once a PR is open on the branch, or once the branch is merged.
+  - **Discard branch** opens a dialog that lists the commits on the branch that aren't in `origin/main`, with their short SHA and subject. **Discard** removes the branch's Worktree and deletes the local branch. The branch on GitHub stays. **Cancel** changes nothing.
+    - fh reads the branch, its PRs and its Worktree again before it acts. If a commit landed on the branch after the dialog opened, fh refuses and says so; open the dialog again to see the new list.
+    - fh refuses when an open PR uses the branch, when the Worktree has uncommitted files, when the branch is checked out in the main tree or in an Agent worktree, and while a Session, also an Exited one, is in the Worktree. The item says why, and the button is disabled.
+    - Then fh steps the Project's Autopilot at once. The Ticket is Startable again.
 
 A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.
 
