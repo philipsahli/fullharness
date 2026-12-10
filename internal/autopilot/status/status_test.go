@@ -574,7 +574,8 @@ func TestIdleSaysNothingToStartWhenNoOtherReasonApplies(t *testing.T) {
 }
 
 // One sub-test per pair pins the order: updating > merge waits > blocked
-// > branch with no Session > Project busy > nothing to start.
+// > branch with no Session > Project busy > nothing to start, for a
+// Feature with no Startable Ticket.
 func TestTheIdleReasonIsTheFirstThatApplies(t *testing.T) {
 	reasons := []struct {
 		why status.Why
@@ -667,6 +668,48 @@ func TestProjectBusyIsOnlyAnIdleReason(t *testing.T) {
 	}
 }
 
+// A Feature with a Startable Ticket would start it but for the hold, so
+// Project busy is its first reason, before a blocked Ticket (#675).
+func TestProjectBusyComesBeforeBlockedWhenATicketIsStartable(t *testing.T) {
+	startable13 := func(f *tracker.Feature) {
+		f.Tickets = append(f.Tickets, tracker.Ticket{Number: "13", Stage: tracker.StageTickets, Label: tracker.ReadyLabel, Startable: true})
+	}
+	got := statusOf(t, "login", status.Input{On: true, Holding: []string{"search"},
+		Features: []tracker.Feature{feature("login", ticket12BlockedBy11, startable13), feature("search")}})
+	check(t, got, idle(busyWithSearch, blockedBy11))
+}
+
+// The Feature whose ended turn holds the Project waits there, as the
+// runner sees it (Runner.Holding, Runner.WaitsForUser): with that turn's
+// Session and why, even when its latest history event is about another
+// Ticket (#675).
+func TestTheFeatureWhoseEndedTurnHoldsTheProjectWaitsWithItsSession(t *testing.T) {
+	review := skill("login", "11", "code-review", "s1", t0)
+	// A later Stop point of Ticket 12, which no longer holds: Ticket 12
+	// left Review. It is the Feature's latest history event.
+	later := stop(skill("login", "12", "code-review", "s2", t1), autopilot.ReasonMerge, t2)
+	for _, c := range []struct {
+		name    string
+		history []autopilot.Event
+		reason  status.Reason
+	}{
+		{"asking", []autopilot.Event{review, classified(review, classify.Asking, t1), stop(review, string(classify.Asking), t1), later}, status.Asking},
+		{"exited", []autopilot.Event{review, later}, status.Exited},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := feature("login")
+			f.Tickets = append(f.Tickets, tracker.Ticket{Number: "12", Closed: true, Stage: tracker.StageShipped})
+			got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{f},
+				History:  c.history,
+				Sessions: []session.Summary{sess("s1", session.Exited)},
+				Holding:  []string{"login"}, Held: &review.Step})
+			check(t, got, want(status.Waiting, func(s *status.Status) {
+				s.Skill, s.Ticket, s.Session, s.Reason = "code-review", "11", "s1", c.reason
+			}))
+		})
+	}
+}
+
 // A Branch with no Session (#563, ADR-0017): a Ticket whose branch has
 // commits that are not merged, with no live Session in its Worktree and no
 // open PR. Input.NoSession comes from the check the runner makes before it
@@ -715,7 +758,8 @@ func TestAResumeThatMadeNoProgressLeavesTheFeatureIdleWithTheNoSessionReason(t *
 }
 
 // One sub-test per pair pins the order: blocked > no Session > Project
-// busy, with the Agent worktree reason right after no Session.
+// busy, with the Agent worktree reason right after no Session, for a
+// Feature with no Startable Ticket.
 func TestABranchWithNoSessionComesAfterBlockedAndBeforeProjectBusy(t *testing.T) {
 	reasons := []struct {
 		why status.Why

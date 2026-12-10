@@ -424,7 +424,11 @@ An idle Feature in Now says why. Hover its Autopilot badge, or read the line und
 5. **Project busy with #N**: Spec #N's Autopilot turn runs, or waits for you at a Stop point, and holds the Project. This Feature goes on once that Project is free. The badge stays idle.
 6. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
 
+A Feature with a Startable Ticket would start it but for the hold, so **Project busy with #N** moves up to right after **PR #N waits for your merge**, before any blocked Ticket or branch with no Session.
+
 The Feature page lists every reason that applies, in that order.
+
+The Feature whose Autopilot turn holds the Project is not idle once that turn has ended: its badge reads waiting, with that turn's Session and why it waits. That is the Agent's verdict, such as asking, or exited when the Session exited before its turn ended. It says this even when the Feature's latest Autopilot step was on another Ticket.
 
 fh runs one Autopilot Session per Project at a time. It looks for new work every minute, and again when a turn of its own Session ends. It waits for you at these Stop points:
 

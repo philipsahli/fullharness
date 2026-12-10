@@ -44,7 +44,8 @@ const (
 	AutopilotOff Reason = "autopilot-off" // off: the Project has Autopilot off
 	NotInNow     Reason = "not-in-now"    // off: the Feature is not in Roadmap Now
 	// The idle reasons, in the order the first that applies is picked
-	// (GLOSSARY.md, Autopilot status; ADR-0017).
+	// (GLOSSARY.md, Autopilot status; ADR-0017). A Feature with a
+	// Startable Ticket has ProjectBusy right after MergeWaits (#675).
 	Updating   Reason = "updating"                // fh is updating, so Autopilot starts no turn
 	MergeWaits Reason = "merge-waits"             // PR #N waits for your merge
 	Blocked    Reason = "blocked"                 // Ticket #N blocked by #M
@@ -131,6 +132,10 @@ type Input struct {
 	// (autopilot.Runner.Holding), so the two can't disagree. At most one
 	// today.
 	Holding []string
+	// Held is the step whose turn holds the Project once that turn no
+	// longer runs: it ended at a Stop point, or its Session exited
+	// (autopilot.Runner.WaitsForUser). nil while it runs or nothing holds.
+	Held *autopilot.Step
 	// NoSession is the Branches with no Session of the Features in Now,
 	// from the check the runner makes before it resumes one
 	// (autopilot.Runner.NoSessions), so the two can't disagree.
@@ -223,6 +228,14 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 		st.Kind, st.Reason = Off, AutopilotOff
 		return st
 	}
+	// The runner holds the Project by its latest Action, which the
+	// Feature's latest history event need not be (#675): the hold wins,
+	// so the badge names the wait the Inbox's Resume item is about.
+	if h := in.Held; h != nil && h.Project == in.Project && h.Feature == id {
+		st.Kind, st.Skill, st.Ticket = Waiting, h.Skill, h.Ticket
+		st.Session, st.Reason = heldTurn(in.History, *h)
+		return st
+	}
 	if hasEvent {
 		switch e.Kind {
 		case autopilot.KindSkill:
@@ -272,6 +285,25 @@ func idleReasons(f *tracker.Feature, updating bool, holding []string, noSession 
 			}
 		}
 	}
+	// Another Feature's Autopilot step holds the Project; a Feature isn't
+	// busy with itself.
+	var busy []Why
+	var others []string
+	for _, id := range holding {
+		if id != f.ID {
+			others = append(others, id)
+		}
+	}
+	if len(others) > 0 {
+		busy = []Why{{Reason: ProjectBusy, Features: others}}
+	}
+	// A Feature with a Startable Ticket would start it but for the hold,
+	// so the hold comes before its blocked Tickets and its branches with
+	// no Session (#675). Without one, a blocked Ticket still keeps it idle
+	// once the Project is free, so the hold comes after those.
+	if slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool { return t.Startable }) {
+		out, busy = append(out, busy...), nil
+	}
 	// A Ticket nobody has started that waits for an open blocker; the
 	// first open one is named.
 	for _, t := range f.Tickets {
@@ -295,17 +327,7 @@ func idleReasons(f *tracker.Feature, updating bool, holding []string, noSession 
 			}
 		}
 	}
-	// Another Feature's Autopilot step holds the Project; a Feature isn't
-	// busy with itself.
-	var others []string
-	for _, id := range holding {
-		if id != f.ID {
-			others = append(others, id)
-		}
-	}
-	if len(others) > 0 {
-		out = append(out, Why{Reason: ProjectBusy, Features: others})
-	}
+	out = append(out, busy...)
 	if len(out) > 0 {
 		return out
 	}
@@ -340,6 +362,24 @@ func stopHolds(f *tracker.Feature, e autopilot.Event, open bool) bool {
 	default:
 		return open
 	}
+}
+
+// heldTurn is the Session of step's latest turn in history and why it
+// holds: the verdict it ended with, or Exited when it has none, as the
+// runner reads it (autopilot.Runner.WaitsForUser: a turn with no verdict
+// holds there only once its Session exited).
+func heldTurn(history []autopilot.Event, step autopilot.Step) (string, Reason) {
+	id, reason := "", Exited
+	for _, e := range history {
+		switch {
+		case e.Step != step:
+		case e.Kind == autopilot.KindSkill:
+			id, reason = e.Session, Exited
+		case e.Kind == autopilot.KindClassified:
+			reason = Reason(e.Verdict)
+		}
+	}
+	return id, reason
 }
 
 // oldestRequest is Session id's first open permission request in inbox,

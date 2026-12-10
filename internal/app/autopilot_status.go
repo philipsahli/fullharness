@@ -193,8 +193,14 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 		in.Features = board.Features
 		// The runner's own check, on the board just read, so the status
 		// says busy exactly while the runner waits (#562).
-		if by, held := pilot.Holding(p.Path, func() ([]tracker.Feature, bool) { return board.Features, true }); held {
+		read := func() ([]tracker.Feature, bool) { return board.Features, true }
+		if by, held := pilot.Holding(p.Path, read); held {
 			in.Holding = []string{by.Feature}
+			// The turn that holds it ended: its Feature waits there, as
+			// the Inbox's Resume item says (#564, #675).
+			if pilot.WaitsForUser(p.Path, read) {
+				in.Held = &by
+			}
 		}
 		// The runner's own check too, for the Features whose idle reason
 		// it can be (#563).

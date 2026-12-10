@@ -200,7 +200,8 @@ export type AutopilotReason =
   // The idle reasons, in the order fh picks the first (GLOSSARY.md,
   // Autopilot status; #560): updating, merge-waits, blocked, no-session,
   // agent-worktree, project-busy, then nothing-to-start or
-  // all-tickets-closed.
+  // all-tickets-closed. A Feature with a Startable Ticket has project-busy
+  // right after merge-waits (#675).
   | "updating" // fh is updating, so Autopilot starts no turn
   | "merge-waits" // PR #N waits for your merge
   | "blocked" // Ticket #N blocked by #M
