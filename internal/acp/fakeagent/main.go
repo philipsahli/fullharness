@@ -117,6 +117,9 @@ type script struct {
 	// EndAfterCancel ends a cancelled turn with end_turn instead of
 	// cancelled, like an Agent that doesn't follow ACP there.
 	EndAfterCancel bool `json:"endAfterCancel"`
+	// TellCancel answers each session/cancel with the Agent message
+	// "cancel received", so a test knows the cancel got here (#300).
+	TellCancel bool `json:"tellCancel"`
 	// NoLoad leaves out the loadSession capability.
 	NoLoad bool `json:"noLoad"`
 	// History is replayed on session/load, as a real Agent replays a
@@ -468,7 +471,12 @@ func (a *agent) Authenticate(context.Context, acp.AuthenticateRequest) (acp.Auth
 func (a *agent) Logout(context.Context, acp.LogoutRequest) (acp.LogoutResponse, error) {
 	return acp.LogoutResponse{}, nil
 }
-func (a *agent) Cancel(context.Context, acp.CancelNotification) error { return nil }
+func (a *agent) Cancel(ctx context.Context, p acp.CancelNotification) error {
+	if !a.script.TellCancel {
+		return nil
+	}
+	return a.conn.SessionUpdate(ctx, acp.SessionNotification{SessionId: p.SessionId, Update: acp.UpdateAgentMessageText("cancel received")})
+}
 func (a *agent) CloseSession(context.Context, acp.CloseSessionRequest) (acp.CloseSessionResponse, error) {
 	return acp.CloseSessionResponse{}, nil
 }

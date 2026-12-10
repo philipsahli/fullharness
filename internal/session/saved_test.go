@@ -35,7 +35,7 @@ func TestASavedSessionSurvivesASaveAndRestore(t *testing.T) {
 		LogDir:       t.TempDir(),
 		Broadcast:    func(any) {},
 		Log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
-		StartTimeout: 10 * time.Second,
+		StartTimeout: waitBudget,
 		Persist:      func(s []session.Saved) { saves <- s },
 	})
 	m.Restore([]session.Saved{kept, {ID: "s-closed", Agent: "fake", Worktree: "/other"}}, func(id string) (agent.Definition, bool) {
@@ -46,7 +46,12 @@ func TestASavedSessionSurvivesASaveAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := <-saves
+	var got []session.Saved
+	select {
+	case got = <-saves:
+	case <-time.After(waitBudget):
+		t.Fatal("closing a Session saved nothing")
+	}
 	if len(got) != 1 || !reflect.DeepEqual(got[0], kept) {
 		t.Errorf("saved after Restore:\n%+v\nwant:\n%+v", got, []session.Saved{kept})
 	}

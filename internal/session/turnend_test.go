@@ -45,11 +45,12 @@ func TestEachTurnEndCallsTheHookWithItsSessionAndStopReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	ends := make(chan session.TurnEnd, 4)
+	broadcast, readySignal := readyBroadcast(nil)
 	m := session.New(session.Config{
 		LogDir:       t.TempDir(),
-		Broadcast:    func(any) {},
+		Broadcast:    broadcast,
 		Log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
-		StartTimeout: 10 * time.Second,
+		StartTimeout: waitBudget,
 		TurnEnded:    func(e session.TurnEnd) { ends <- e },
 	})
 	t.Cleanup(m.StopAll)
@@ -64,22 +65,16 @@ func TestEachTurnEndCallsTheHookWithItsSessionAndStopReason(t *testing.T) {
 		select {
 		case e := <-ends:
 			return e
-		case <-time.After(10 * time.Second):
-			t.Fatal("no turn end within 10 s")
+		case <-time.After(waitBudget):
+			t.Fatal("no turn end")
 			return session.TurnEnd{}
 		}
 	}
+	// The hook can run before the turn has ended in the Session's state; a
+	// Prompt then would join the Queued message instead of starting a turn.
 	prompt := func(text string) {
 		t.Helper()
-		// Prompt is refused until the Session is Idle again after the hook.
-		for deadline := time.Now().Add(5 * time.Second); ; {
-			if err := m.Prompt(sum.ID, text); err == nil {
-				return
-			} else if time.Now().After(deadline) {
-				t.Fatalf("prompt %q: %v", text, err)
-			}
-			time.Sleep(10 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
-		}
+		promptWhenReady(t, m, sum.ID, text, readySignal)
 	}
 
 	if e := next(); e.Session != sum.ID || e.StopReason != "end_turn" || e.Err != nil {
