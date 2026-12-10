@@ -1,6 +1,6 @@
 // Package worktree reads a Project's git Worktrees by running git and parsing
-// its porcelain output. Only Create and Remove change a repo, and only when
-// the user asked.
+// its porcelain output. Only Create and Remove change a repo's files or
+// branches, and only when the user asked; Fetch updates its origin/* refs.
 package worktree
 
 import (
@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,11 +49,14 @@ type Worktree struct {
 	// Missing means git still lists the Worktree but its folder is gone
 	// (`git worktree prune` would drop it). Its counts stay zero.
 	Missing bool `json:"missing"`
+	// Locked: `git worktree lock` holds it, and git refuses to remove it.
+	Locked bool `json:"locked,omitempty"`
 	// Uncommitted counts changed, staged and untracked files.
 	Uncommitted int `json:"uncommitted"`
 	// Ahead and Behind count commits against Base: origin's default branch
-	// when the repo has a remote, else the local default branch. fh never
-	// fetches, so with a remote they are only as fresh as FetchedAt.
+	// when the repo has a remote, else the local default branch. With a
+	// remote they are only as fresh as FetchedAt: fh fetches a GitHub
+	// Project every 5 minutes, not on each read.
 	Ahead  int    `json:"ahead"`
 	Behind int    `json:"behind"`
 	Base   string `json:"base"` // empty when no default branch was found
@@ -62,6 +66,11 @@ type Worktree struct {
 	// Removal is why fh won't remove the Worktree, or "" when it would.
 	// Package project fills it in, because it depends on Sessions.
 	Removal string `json:"removal"`
+	// Recheck says the remove request settles Removal itself, so Remove
+	// is offered: the branch isn't merged as of the last fetch (the request
+	// fetches and checks again), or a linked Session blocks it that the
+	// request closes (#566).
+	Recheck bool `json:"recheck,omitempty"`
 	// FetchedAt is the last `git fetch` in this repo, nil if never.
 	FetchedAt *time.Time `json:"fetchedAt"`
 }
@@ -86,25 +95,12 @@ const (
 // List returns every Worktree of the repo at repo, main tree first.
 // created reports whether fh created the Worktree at a path.
 func List(repo string, created func(path string) bool) ([]Worktree, error) {
-	out, err := run(repo, "worktree", "list", "--porcelain")
+	wts, err := listed(repo)
 	if err != nil {
 		return nil, err
 	}
-	var wts []Worktree
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	for sc.Scan() {
-		line := sc.Text()
-		switch {
-		case strings.HasPrefix(line, "worktree "):
-			wts = append(wts, Worktree{Path: strings.TrimPrefix(line, "worktree ")})
-		case strings.HasPrefix(line, "HEAD ") && len(wts) > 0:
-			wts[len(wts)-1].Head = strings.TrimPrefix(line, "HEAD ")
-		case strings.HasPrefix(line, "branch ") && len(wts) > 0:
-			wts[len(wts)-1].Branch = strings.TrimPrefix(line, "branch refs/heads/")
-		}
-	}
 	base := defaultBase(repo)
-	fetchedAt := lastFetch(repo)
+	fetchedAt := LastFetch(repo)
 	// Two git calls per Worktree, plus one or two for the merge check of
 	// fh's own Worktrees (more when HEAD or the base moved); run Worktrees in
 	// parallel so a refresh of 20 stays well under #3's 1 s target (measured
@@ -159,6 +155,32 @@ func List(repo string, created func(path string) bool) ([]Worktree, error) {
 	return wts, nil
 }
 
+// listed reads `git worktree list --porcelain`: each Worktree's path,
+// head, branch and lock, main tree first.
+func listed(repo string) ([]Worktree, error) {
+	out, err := run(repo, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	var wts []Worktree
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		line := sc.Text()
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			wts = append(wts, Worktree{Path: strings.TrimPrefix(line, "worktree ")})
+		case len(wts) == 0:
+		case strings.HasPrefix(line, "HEAD "):
+			wts[len(wts)-1].Head = strings.TrimPrefix(line, "HEAD ")
+		case strings.HasPrefix(line, "branch "):
+			wts[len(wts)-1].Branch = strings.TrimPrefix(line, "branch refs/heads/")
+		case line == "locked" || strings.HasPrefix(line, "locked "):
+			wts[len(wts)-1].Locked = true
+		}
+	}
+	return wts, nil
+}
+
 // parallelGit caps concurrent git processes per repo.
 const parallelGit = 8
 
@@ -198,14 +220,16 @@ func readDefaultBase(repo string) (string, error) {
 	return "", nil
 }
 
-// lastFetch is FETCH_HEAD's time in the repo's shared git folder.
-func lastFetch(repo string) *time.Time {
+// LastFetch is FETCH_HEAD's time in the repo's shared git folder, nil when
+// there is none. git empties FETCH_HEAD when a fetch fails, so an empty one
+// is no fetch: the refs are from an earlier one, whose time is gone.
+func LastFetch(repo string) *time.Time {
 	dir, err := gitcache.CommonDir(repo)
 	if err != nil {
 		return nil
 	}
 	info, err := os.Stat(filepath.Join(dir, "FETCH_HEAD"))
-	if err != nil {
+	if err != nil || info.Size() == 0 {
 		return nil
 	}
 	t := info.ModTime().UTC()
@@ -291,82 +315,152 @@ func mergedAhead(repo, dir, head, base string) (key string, merged bool) {
 	if err != nil {
 		return "", false
 	}
-	key = strings.Join(strings.Fields(string(out)), " ")
+	commits := strings.Fields(string(out))
+	if len(commits) != 2 {
+		return "", false
+	}
+	key = strings.Join(commits, " ")
 	if v, ok := mergeCache.get(repo, key); ok {
 		return key, v
 	}
-	merged = baseHasWork(dir, head, base)
+	merged = baseHasWork(dir, commits[0], commits[1])
 	mergeCache.put(repo, key, merged)
 	return key, merged
 }
 
 // baseHasWork reports whether base has head's work although head is ahead
-// of it: as rebased copies, or as one squash commit.
+// of it: as rebased copies, or as one squash commit. head and base are
+// commits, not names, so the answer belongs to the pair a cache keeps it
+// under even when a ref moves meanwhile.
 func baseHasWork(dir, head, base string) bool {
-	return rebaseMerged(dir, head, base) || squashMerged(dir, head, base)
+	return checkBase(dir, head, base).merged
 }
 
-// rebaseMerged reports whether every commit on head has a copy with the
-// same patch on base, which is what GitHub's "Rebase and merge" leaves:
-// `git cherry` marks those "-" and the rest "+".
-func rebaseMerged(dir, head, base string) bool {
-	out, err := run(dir, "cherry", base, head)
-	if err != nil || len(bytes.TrimSpace(out)) == 0 {
-		return false
+// baseCheck is what checking a head against a base commit found. For a
+// head that isn't merged it keeps what a later base must add for it to
+// be, so a base that moves on is checked only for its new commits
+// (readBranchesAhead).
+type baseCheck struct {
+	base   string // the base commit checked against
+	merged bool
+	// own lists head's commits that base lacks, as `git cherry` listed
+	// them; nil when that read failed, and then only a full check will do.
+	own []string
+	// unmatched lists those of own with no copy on base.
+	unmatched []string
+	// unmatchedIDs are their patch IDs (--stable), read once the base
+	// moves; a commit with none (a merge, an empty commit) has no entry.
+	unmatchedIDs map[string]string
+	// squashID is the patch ID of all of head's work together, "" when
+	// there is none to compare.
+	squashID string
+}
+
+// checkBase checks head against base in full: rebased copies through
+// `git cherry`, then one squash commit through patch IDs.
+func checkBase(dir, head, base string) baseCheck {
+	c := baseCheck{base: base}
+	c.own, c.unmatched = cherry(dir, head, base)
+	if len(c.own) > 0 && len(c.unmatched) == 0 {
+		c.merged = true
+		return c
 	}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if strings.HasPrefix(line, "+") {
-			return false
+	c.squashID, c.merged = squashMerged(dir, head, base)
+	return c
+}
+
+// cherry lists head's commits that base lacks and, of those, the ones with
+// no copy with the same patch on base. GitHub's "Rebase and merge" leaves
+// a copy of each: `git cherry` marks those "-" and the rest "+". own is
+// nil when git fails.
+func cherry(dir, head, base string) (own, unmatched []string) {
+	out, err := run(dir, "cherry", base, head)
+	if err != nil {
+		return nil, nil
+	}
+	own = []string{}
+	for line := range strings.Lines(string(out)) {
+		mark, sha, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok {
+			continue
+		}
+		own = append(own, sha)
+		if mark == "+" {
+			unmatched = append(unmatched, sha)
 		}
 	}
-	return true
+	return own, unmatched
 }
+
+// plainDiff keeps the user's diff settings out of a patch: no external
+// diff tool, textconv filter, colour or signature lines.
+var plainDiff = []string{"--no-ext-diff", "--no-textconv", "--no-color", "--no-show-signature"}
 
 // squashMerged reports whether a commit on base since head branched off has
 // the same patch as all of head's work together, which is what a squash
-// merge (GitHub's "Squash and merge") leaves behind. Patch IDs are compared
-// without writing to the repo; a squash commit that also changed other
-// files, or resolved a conflict, doesn't match.
-func squashMerged(dir, head, base string) bool {
+// merge (GitHub's "Squash and merge") leaves behind, and returns that
+// patch's ID. Patch IDs are compared without writing to the repo; a squash
+// commit that also changed other files, or resolved a conflict, doesn't
+// match.
+func squashMerged(dir, head, base string) (id string, merged bool) {
 	mb, err := run(dir, "merge-base", base, head)
 	if err != nil {
-		return false
+		return "", false
 	}
 	fork := strings.TrimSpace(string(mb))
-	// The user's diff settings must not change the patch: no external
-	// diff tool, textconv filter, colour or signature lines.
-	plain := []string{"--no-ext-diff", "--no-textconv", "--no-color"}
-	diff, err := run(dir, append(append([]string{"diff"}, plain...), fork, head)...)
+	diff, err := run(dir, append([]string{"diff", "--no-ext-diff", "--no-textconv", "--no-color"}, fork, head)...)
 	if err != nil || len(diff) == 0 {
-		return false
+		return "", false
 	}
 	own, err := runStdin(dir, diff, "patch-id", "--stable")
 	if err != nil {
-		return false
+		return "", false
 	}
-	id, _, _ := strings.Cut(strings.TrimSpace(string(own)), " ")
+	id, _, _ = strings.Cut(strings.TrimSpace(string(own)), " ")
 	if id == "" {
-		return false
+		return "", false
 	}
-	log, err := run(dir, append(append([]string{"log", "-p", "--no-merges", "--no-show-signature", "--format=commit %H"}, plain...), fork+".."+base)...)
+	theirs, err := patchIDs(dir, fork+".."+base)
+	return id, err == nil && slices.Contains(slices.Collect(maps.Values(theirs)), id)
+}
+
+// patchIDs reads the patch ID (--stable) of each commit that git log args
+// lists, merges left out, keyed by commit. Two git calls whatever the
+// number of commits.
+func patchIDs(dir string, args ...string) (map[string]string, error) {
+	log, err := run(dir, append(append([]string{"log", "-p", "--no-merges", "--format=commit %H"}, plainDiff...), args...)...)
 	if err != nil {
-		return false
+		return nil, err
 	}
-	theirs, err := runStdin(dir, log, "patch-id", "--stable")
+	out, err := runStdin(dir, log, "patch-id", "--stable")
 	if err != nil {
-		return false
+		return nil, err
 	}
-	for _, line := range strings.Split(string(theirs), "\n") {
-		if other, _, _ := strings.Cut(line, " "); other == id {
-			return true
+	ids := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		if id, commit, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
+			ids[commit] = id
 		}
 	}
-	return false
+	return ids, nil
 }
 
 // mergeCache holds mergedAhead's answers per repo. List keeps only the
 // keys it read, so entries for commits no Worktree is on any more go.
 var mergeCache = &answerCache{byRepo: map[string]map[string]bool{}}
+
+// branchChecks holds readBranchesAhead's last check of each branch head
+// against base, per repo and head, apart from mergeCache: each drops what
+// its own reader didn't use, so one shared map would lose the other's
+// entries on every read. readBranchesAhead swaps a repo's map in and out
+// under branchChecksMu, and works on it under the repo's branchReads mutex.
+var (
+	branchChecks   = map[string]map[string]baseCheck{}
+	branchChecksMu sync.Mutex
+)
+
+// branchReads holds one mutex per repo for readBranchesAhead.
+var branchReads sync.Map
 
 type answerCache struct {
 	mu     sync.Mutex
@@ -625,6 +719,13 @@ func BranchHead(repo, branch string) (string, error) {
 	return head, nil
 }
 
+// BranchAt reports whether local branch points at head now, read from git
+// and not from BranchHead's cache, for a check right before a write.
+func BranchAt(repo, branch, head string) bool {
+	out, err := run(repo, "rev-parse", "--verify", "-q", "refs/heads/"+branch)
+	return err == nil && strings.TrimSpace(string(out)) == head
+}
+
 func hasRef(repo, ref string) bool {
 	_, err := run(repo, "rev-parse", "--verify", "-q", ref)
 	return err == nil
@@ -679,15 +780,47 @@ type aheadBranch struct {
 }
 
 func readBranchesAhead(repo, base string) ([]aheadBranch, error) {
-	var ahead []aheadBranch
-	add := func(name, head string) {
-		ahead = append(ahead, aheadBranch{name: name, head: head, merged: baseHasWork(repo, head, base)})
+	// The list is read again after any ref change and at least every
+	// gitcache.MaxAge, and a read of many old branches can take longer than
+	// MaxAge, so the list alone was never reused. The check against base
+	// costs about six git calls per branch, among them a `git log -p` of
+	// base since the fork, so it is kept per head and base commit pair,
+	// which can't change (#663). One read per repo at a time: board reads
+	// often come at once (at start, after a ref change), and each would
+	// check the same new pairs.
+	mu, _ := branchReads.LoadOrStore(repo, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	out, err := run(repo, "rev-parse", base)
+	if err != nil {
+		return nil, err
 	}
+	baseCommit := strings.TrimSpace(string(out))
+	ahead, failed := listAhead(repo, baseCommit)
+	if ahead == nil && failed != nil {
+		return nil, failed
+	}
+	branchChecksMu.Lock()
+	last := branchChecks[repo]
+	branchChecksMu.Unlock()
+	checks := checkAhead(repo, baseCommit, ahead, last)
+	branchChecksMu.Lock()
+	branchChecks[repo] = checks // only the heads this read used
+	branchChecksMu.Unlock()
+	for i := range ahead {
+		ahead[i].merged = checks[ahead[i].head].merged
+	}
+	return ahead, failed
+}
+
+// listAhead lists repo's local branches with commits base doesn't have.
+func listAhead(repo, base string) ([]aheadBranch, error) {
+	ahead := []aheadBranch{}
 	if out, err := run(repo, "for-each-ref", "--format=%(refname:short) %(objectname) %(ahead-behind:"+base+")", "refs/heads/"); err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 			// "<branch> <head> <ahead> <behind>"
 			if f := strings.Fields(line); len(f) == 4 && f[2] != "0" {
-				add(f[0], f[1])
+				ahead = append(ahead, aheadBranch{name: f[0], head: f[1]})
 			}
 		}
 		return ahead, nil
@@ -710,10 +843,155 @@ func readBranchesAhead(repo, base string) ([]aheadBranch, error) {
 			continue
 		}
 		if strings.TrimSpace(string(n)) != "0" {
-			add(f[0], f[1])
+			ahead = append(ahead, aheadBranch{name: f[0], head: f[1]})
 		}
 	}
 	return ahead, failed
+}
+
+// checkAhead checks each branch of ahead against base, a commit, and
+// returns the checks by head. last holds the checks of the read before:
+//   - a head last checked against base keeps its answer;
+//   - when base has moved on from the base a head was checked against,
+//     with new commits and no merge commit among them, a merged head
+//     stays merged, and one that wasn't is checked only against the new
+//     commits' patch IDs, read once for all heads (#663 review: a fetch
+//     every 5 minutes otherwise checked every branch ahead in full, about
+//     six git calls each);
+//   - any other head is checked in full, also after a base that dropped
+//     commits.
+func checkAhead(repo, base string, ahead []aheadBranch, last map[string]baseCheck) map[string]baseCheck {
+	checks := map[string]baseCheck{}
+	moved := map[string][]string{} // old base → heads checked against it
+	for _, b := range ahead {
+		if _, done := checks[b.head]; done {
+			continue // two branches at one head
+		}
+		c, ok := last[b.head]
+		switch {
+		case ok && c.base == base:
+			checks[b.head] = c
+		case ok && (c.merged || c.own != nil):
+			moved[c.base] = append(moved[c.base], b.head)
+			checks[b.head] = c
+		default:
+			checks[b.head] = checkBase(repo, b.head, base)
+		}
+	}
+	for from, heads := range moved {
+		move, ok := readBaseMove(repo, from, base)
+		if ok {
+			ok = addUnmatchedIDs(repo, heads, checks)
+		}
+		for _, h := range heads {
+			c := checks[h]
+			if ok && c.merged {
+				c.base = base
+				checks[h] = c
+				continue
+			}
+			if !ok || slices.ContainsFunc(c.own, func(sha string) bool { return move.commits[sha] }) {
+				// The new commits share history with head, so its fork
+				// point moved: only a full check tells.
+				checks[h] = checkBase(repo, h, base)
+				continue
+			}
+			checks[h] = c.movedTo(base, move.ids)
+		}
+	}
+	return checks
+}
+
+// baseMove is what a base gained since an earlier base commit: its new
+// commits and their patch IDs.
+type baseMove struct {
+	commits map[string]bool
+	ids     map[string]bool
+}
+
+// readBaseMove reads what base has that from lacks, in four git calls.
+// ok is false when the move can't be checked commit by commit: from is no
+// ancestor of base (history was rewritten), or a new commit is a merge,
+// which may bring a branch's own commits in.
+func readBaseMove(repo, from, base string) (baseMove, bool) {
+	if _, err := run(repo, "merge-base", "--is-ancestor", from, base); err != nil {
+		return baseMove{}, false
+	}
+	out, err := run(repo, "log", "--format=%H %P", from+".."+base)
+	if err != nil {
+		return baseMove{}, false
+	}
+	m := baseMove{commits: map[string]bool{}, ids: map[string]bool{}}
+	for line := range strings.Lines(string(out)) {
+		f := strings.Fields(line)
+		if len(f) > 2 {
+			return baseMove{}, false
+		}
+		if len(f) > 0 {
+			m.commits[f[0]] = true
+		}
+	}
+	ids, err := patchIDs(repo, from+".."+base)
+	if err != nil {
+		return baseMove{}, false
+	}
+	for _, id := range ids {
+		m.ids[id] = true
+	}
+	return m, true
+}
+
+// addUnmatchedIDs reads the patch IDs of the unmatched commits of heads
+// that don't have them yet, in one log for all of them.
+func addUnmatchedIDs(repo string, heads []string, checks map[string]baseCheck) bool {
+	var shas []string
+	for _, h := range heads {
+		if c := checks[h]; !c.merged && c.unmatchedIDs == nil {
+			shas = append(shas, c.unmatched...)
+		}
+	}
+	ids := map[string]string{}
+	if len(shas) > 0 {
+		var err error
+		if ids, err = patchIDs(repo, append([]string{"--no-walk=unsorted"}, shas...)...); err != nil {
+			return false
+		}
+	}
+	for _, h := range heads {
+		c := checks[h]
+		if c.merged || c.unmatchedIDs != nil {
+			continue
+		}
+		c.unmatchedIDs = map[string]string{}
+		for _, sha := range c.unmatched {
+			if id, ok := ids[sha]; ok {
+				c.unmatchedIDs[sha] = id
+			}
+		}
+		checks[h] = c
+	}
+	return true
+}
+
+// movedTo is c carried over to base, whose commits since c.base have the
+// patch IDs ids. head's fork point is the same, so base has its work when
+// a new commit is its squash, or when the new commits copy every one of
+// its commits that had no copy yet.
+func (c baseCheck) movedTo(base string, ids map[string]bool) baseCheck {
+	c.base = base
+	if c.squashID != "" && ids[c.squashID] {
+		c.merged = true
+		return c
+	}
+	var left []string
+	for _, sha := range c.unmatched {
+		if id, ok := c.unmatchedIDs[sha]; !ok || !ids[id] {
+			left = append(left, sha)
+		}
+	}
+	c.unmatched = left
+	c.merged = len(c.own) > 0 && len(left) == 0
+	return c
 }
 
 // Ignored lists the top-level entries in the Worktree at path that git
@@ -739,10 +1017,91 @@ func Ignored(path string) ([]string, error) {
 	return top, nil
 }
 
+// ReasonLocked is why fh won't remove a Worktree that `git worktree lock`
+// holds: git refuses it without --force, which fh never passes.
+const ReasonLocked = "it is locked (git worktree lock); unlock it first"
+
+// UncommittedFiles is "1 uncommitted file" or "N uncommitted files".
+func UncommittedFiles(n int) string {
+	if n == 1 {
+		return "1 uncommitted file"
+	}
+	return fmt.Sprintf("%d uncommitted files", n)
+}
+
+// Removable reads again what makes Remove fail, so a caller can refuse
+// before it closes the Worktree's Sessions (#566): a lock, or uncommitted
+// or untracked files. It returns a RefusedError with the reason, nil when
+// git would remove the Worktree.
+func Removable(repo, path string) error {
+	wts, err := listed(repo)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(wts, func(w Worktree) bool { return w.Path == path })
+	if i < 0 {
+		return &RefusedError{Reason: path + " is not a Worktree of " + repo}
+	}
+	if wts[i].Locked {
+		return &RefusedError{Reason: ReasonLocked}
+	}
+	n, err := uncommitted(path)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return &RefusedError{Reason: "it has " + UncommittedFiles(n)}
+	}
+	return nil
+}
+
 // Remove runs `git worktree remove` on the Worktree at path, without
 // --force, so git itself refuses one with uncommitted or untracked files
 // even if they appeared after fh's checks. The branch stays.
 func Remove(repo, path string) error {
 	_, err := run(repo, "worktree", "remove", path)
 	return err
+}
+
+// Commit is one commit as the Discard branch dialog lists it.
+type Commit struct {
+	SHA     string `json:"sha"` // short
+	Subject string `json:"subject"`
+}
+
+// Lost lists the commits on the local branch that the Project's base
+// doesn't have, newest first: what deleting the branch loses on this
+// machine (`git log origin/main..<branch>`). Without a base it lists the
+// whole branch.
+func Lost(repo, branch string) ([]Commit, error) {
+	rng := "refs/heads/" + branch
+	if base := defaultBase(repo); base != "" {
+		rng = base + ".." + rng
+	}
+	out, err := run(repo, "log", "--format=%h%x00%s", rng, "--")
+	if err != nil {
+		return nil, err
+	}
+	commits := []Commit{}
+	for line := range strings.Lines(string(out)) {
+		if sha, subject, ok := strings.Cut(strings.TrimRight(line, "\n"), "\x00"); ok {
+			commits = append(commits, Commit{SHA: sha, Subject: subject})
+		}
+	}
+	return commits, nil
+}
+
+// DeleteBranch deletes the local branch, but only while it still points
+// at head, so a commit made after the user saw the list is never lost
+// unseen: `git update-ref -d` compares and deletes in one step, which `git
+// branch -D` can't. It then drops the branch's config section (its
+// upstream), as `git branch -D` does. The branch on origin stays.
+func DeleteBranch(repo, branch, head string) error {
+	if _, err := run(repo, "update-ref", "-d", "refs/heads/"+branch, head); err != nil {
+		return err
+	}
+	// A branch with no upstream has no section, and git fails on that;
+	// either way the branch is gone.
+	_, _ = run(repo, "config", "--remove-section", "branch."+branch)
+	return nil
 }

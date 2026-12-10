@@ -61,7 +61,7 @@ func registerResumeRoute(srv *server.Server, m merger) {
 				return
 			}
 		}
-		tracker.Derive(board.Features, m.sessions.sessions.Links(p.Path))
+		tracker.Derive(board.Features, m.links(p.Path))
 		i := slices.IndexFunc(board.Features, func(f tracker.Feature) bool { return f.ID == req.Feature })
 		if i < 0 {
 			server.WriteError(w, http.StatusNotFound, "no Feature "+req.Feature)
@@ -75,7 +75,7 @@ func registerResumeRoute(srv *server.Server, m merger) {
 				server.WriteError(w, http.StatusNotFound, "no such Project")
 				return
 			}
-			branches := m.pilot.NoSessions(p.Path, f, m.sessions.sessions.List())
+			branches := m.pilot.NoSessions(p.Path, f, m.sessionList())
 			j := slices.IndexFunc(branches, func(b autopilot.NoSession) bool { return b.Ticket == req.Ticket })
 			if j < 0 {
 				writeHold(w, holdNoBranch, "#"+req.Ticket+" has no branch without a Session: a Session works on it, a PR is open, or it is merged")

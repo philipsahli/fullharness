@@ -6,51 +6,26 @@ import { navigate, toAddress } from "./navigation";
 // ADR-0013). fh works the Autopilot status out; this only words and
 // colours it.
 
-// What the user reads for each Stop point, and for why Autopilot is off;
-// the flow graph (Flow.tsx) names its Stop points the same way.
-export const reasonName: Record<AutopilotReason, string> = {
-  "spec-approval": "Approve spec",
-  "screenshot-review": "Screenshot review",
-  merge: "Merge",
-  exited: "Session exited",
-  asking: "Agent asking",
-  stuck: "Agent stuck",
-  unsure: "Agent unsure",
-  changes: "Agent found problems",
-  "stuck-after-rework": "Stuck after rework",
-  "autopilot-off": "Autopilot off",
-  "not-in-now": "Not in Now",
-  updating: "fh is updating",
-  permission: "Permission",
-  "merge-waits": "A PR waits for your merge",
-  blocked: "A Ticket is blocked",
-  "no-session": "Branch with no Session",
-  "agent-worktree": "Branch in an Agent worktree",
-  "project-busy": "Project busy",
-  "nothing-to-start": "Nothing to start",
-  "all-tickets-closed": "All Tickets closed: close the Spec",
-  "close-spec": "Close Spec",
-  conflicts: "Conflicts with main",
-};
+// What the user reads for each Stop point and reason comes from fh
+// (internal/autopilot/status text.go, ADR 0013), so fh status and every
+// screen use the same words. Each snapshot brings the names; they are
+// kept here, not in React state, because a badge the UI builds for an
+// Inbox item and the flow graph name Stop points too, and every status
+// they name arrives with or after the snapshot.
+let names: Record<string, string> = {};
 
-// whyText is one idle reason as the user reads it, with its numbers.
-export function whyText(w: IdleWhy): string {
-  switch (w.reason) {
-    case "merge-waits":
-      return `PR #${w.pr ?? ""} waits for your merge`;
-    case "blocked":
-      return `Ticket #${w.ticket ?? ""} blocked by #${w.blocker ?? ""}`;
-    case "no-session":
-      return `#${w.ticket ?? ""} has a branch but no Session`;
-    case "agent-worktree":
-      return `#${w.ticket ?? ""}'s branch is in an Agent worktree`;
-    case "project-busy":
-      // One Feature today; "#N, #M" once several run at once (#353).
-      return `Project busy with ${(w.features ?? []).map((f) => `#${f}`).join(", ")}`;
-    default:
-      return reasonName[w.reason];
-  }
+export function setReasonNames(n: Record<string, string>) {
+  names = n;
 }
+
+// reasonName is r as the user reads it; an unknown reason reads as itself.
+export function reasonName(r: AutopilotReason | string): string {
+  return names[r] ?? r;
+}
+
+// whyText is one idle reason as the user reads it, with its numbers, as fh
+// words it.
+const whyText = (w: IdleWhy): string => w.text;
 
 // The ids of the Inbox items an idle reason opens (PRItems.tsx): Merge
 // PR #N and Close Spec #N.
@@ -135,7 +110,7 @@ type Words = {
 };
 
 const skill = (s: AutopilotStatus) => <b className="mono">/{s.skill}</b>;
-const reason = (s: AutopilotStatus) => (s.reason ? reasonName[s.reason] : "");
+const reason = (s: AutopilotStatus) => (s.reason ? (s.reasonText ?? reasonName(s.reason)) : "");
 
 // One entry per Autopilot status kind.
 const words: Record<AutopilotKind, Words> = {

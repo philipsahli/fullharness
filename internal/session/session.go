@@ -326,8 +326,9 @@ type Config struct {
 	// Sessions reports them (available_commands_update), for skill
 	// resolution (#13).
 	Commands func(agentID string, names []string)
-	// Changed runs after a Session is added or closed, so Worktrees can say
-	// whether a Session is linked to them.
+	// Changed runs after a Session is added, closed or changes state, so
+	// Worktrees can say whether a Session is linked to them and whether
+	// it is busy.
 	Changed func()
 	// Worktree maps a folder the Agent's git commands ran in to the
 	// Worktree of project that holds it, or "" when none does or it is the
@@ -404,10 +405,13 @@ type session struct {
 	closed          bool                 // removed from fh; nothing more is published
 	viewers         map[string]time.Time // tab ID → when it last said it's looking
 	lastPublished   string               // state and why it waits, as last sent to tabs
-	proc            *acp.Process
-	acpID           sdk.SessionId
-	stopping        bool
-	logPath         string
+	// lastBusy is whether the state last sent was Starting or Working,
+	// which refuses its Worktree's removal (#566).
+	lastBusy bool
+	proc     *acp.Process
+	acpID    sdk.SessionId
+	stopping bool
+	logPath  string
 	// sendNow is set by "Send now": the turn is being cancelled so that the
 	// Queued message goes out at once instead of back to the composer.
 	sendNow bool
@@ -570,25 +574,70 @@ func (m *Manager) mayAdoptLocked(s *session, worktree string) bool {
 	return !s.closed && s.sum.Worktree != worktree
 }
 
-// Linked reports whether a Session, live or Exited, runs in worktree.
-func (m *Manager) Linked(worktree string) bool {
-	return slices.ContainsFunc(m.all(), func(s *session) bool { return s.summary().Worktree == worktree })
+// BusyError is why a removal can't close a Session linked to its Worktree:
+// the Session is Starting or Working, and fh never cancels a turn to remove
+// a Worktree (#566). It counts as ErrLinked.
+type BusyError struct{ State string }
+
+func (e BusyError) Error() string { return "its Session is " + e.State + "; wait until it is idle" }
+func (e BusyError) Unwrap() error { return ErrLinked }
+
+// busy is the BusyError for sum, nil when a removal may close it.
+func busy(sum Summary) error {
+	if sum.State == Starting || sum.State == Working {
+		return BusyError{State: sum.State}
+	}
+	return nil
+}
+
+// Linked reports whether a Session, live or Exited, runs in worktree, and
+// as a BusyError whether one of them is Starting or Working.
+func (m *Manager) Linked(worktree string) (linked bool, busyErr error) {
+	for _, sum := range m.LinkedTo(worktree) {
+		linked = true
+		if err := busy(sum); err != nil {
+			return true, err
+		}
+	}
+	return linked, nil
+}
+
+// LinkedTo lists the Sessions, live or Exited, that run in worktree.
+func (m *Manager) LinkedTo(worktree string) []Summary {
+	var list []Summary
+	for _, s := range m.all() {
+		if sum := s.summary(); sum.Worktree == worktree {
+			list = append(list, sum)
+		}
+	}
+	return list
 }
 
 // ReserveRemoval stops Start from using worktree until release is called,
-// for removing it. It fails when a Session is linked to the Worktree or a
-// removal is already under way; both checks and the reservation happen
-// under one lock, so no Session can slip in between.
-func (m *Manager) ReserveRemoval(worktree string) (release func(), err error) {
+// for removing it. The Sessions linked to the Worktree must be exactly
+// closing, the ones the user confirmed to close, and none may be Starting
+// or Working (a BusyError); else it fails with ErrLinked, or with
+// ErrRemoving when a removal is already under way. The checks and the
+// reservation happen under one lock, so no Session can start in between;
+// the caller then closes closing.
+func (m *Manager) ReserveRemoval(worktree string, closing []string) (release func(), err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.removing[worktree] {
 		return nil, ErrRemoving
 	}
+	var linked []string
 	for _, s := range m.sessions {
-		if s.summary().Worktree == worktree {
-			return nil, ErrLinked
+		if sum := s.summary(); sum.Worktree == worktree {
+			if err := busy(sum); err != nil {
+				return nil, err
+			}
+			linked = append(linked, sum.ID)
 		}
+	}
+	slices.Sort(linked)
+	if !slices.Equal(linked, slices.Compact(slices.Sorted(slices.Values(closing)))) {
+		return nil, ErrLinked
 	}
 	if m.removing == nil {
 		m.removing = map[string]bool{}
@@ -599,6 +648,68 @@ func (m *Manager) ReserveRemoval(worktree string) (release func(), err error) {
 		defer m.mu.Unlock()
 		delete(m.removing, worktree)
 	}, nil
+}
+
+// CloseForRemoval closes ids, the Sessions of worktree that ReserveRemoval
+// let its removal close. The removal fetches first, for up to a minute,
+// and a prompt in that time can turn an Idle Session Working; fh never
+// closes a Working Session (#566). So each Session's state is checked
+// again and the Sessions are marked closed in one hold of their locks,
+// the lock a prompt takes to start a turn: a Session that went Starting
+// or Working refuses with a BusyError and none is closed. An id that is
+// gone or runs in another Worktree is skipped.
+func (m *Manager) CloseForRemoval(worktree string, ids []string) error {
+	m.mu.Lock()
+	var list []*session
+	for _, s := range m.sessions {
+		if slices.Contains(ids, s.sum.ID) {
+			list = append(list, s)
+		}
+	}
+	for _, s := range list {
+		s.mu.Lock()
+	}
+	var err error
+	var closing []*session
+	for _, s := range list {
+		sum := s.summaryLocked()
+		if sum.Worktree != worktree {
+			continue
+		}
+		if err = busy(sum); err != nil {
+			break
+		}
+		closing = append(closing, s)
+	}
+	type stop struct {
+		s    *session
+		live bool
+		proc *acp.Process
+	}
+	var stops []stop
+	if err == nil {
+		for _, s := range closing {
+			s.closed, s.stopping = true, true
+			stops = append(stops, stop{s, s.sum.State != Exited, s.proc})
+		}
+		m.sessions = slices.DeleteFunc(m.sessions, func(o *session) bool { return slices.Contains(closing, o) })
+	}
+	for _, s := range list {
+		s.mu.Unlock()
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	for _, c := range stops {
+		m.finishClose(c.s, c.live, c.proc)
+	}
+	if len(stops) > 0 {
+		m.publishInbox()
+		m.persist()
+		m.changed()
+	}
+	return nil
 }
 
 func (m *Manager) newSession(def agent.Definition, sum Summary) *session {
@@ -696,6 +807,14 @@ func (m *Manager) Links(project string) []tracker.Link {
 // happen under the Manager's lock, so two Reopens, or a Reopen and a
 // Close or quit, can't both go ahead.
 func (m *Manager) Reopen(id string) error {
+	err := m.reopen(id)
+	if err == nil {
+		m.changed() // now Starting, which refuses its Worktree's removal (#566)
+	}
+	return err
+}
+
+func (m *Manager) reopen(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
@@ -759,6 +878,7 @@ func (s *session) resetRunLocked() {
 	s.settings = s.settingsLocked()
 	s.sum.Commands, s.sum.Mode, s.sum.Modes, s.sum.Options = nil, "", nil, nil
 	s.lastPublished = ""
+	s.lastBusy = true // Starting; Reopen calls changed once m.mu is free
 }
 
 // settingsLocked returns the mode and option values to keep: the Agent's
@@ -796,16 +916,22 @@ func (m *Manager) Close(id string, confirm bool) error {
 	m.mu.Lock()
 	m.sessions = slices.DeleteFunc(m.sessions, func(o *session) bool { return o == s })
 	m.mu.Unlock()
-	if live && proc != nil {
-		proc.Stop()
-	}
-	s.settleAll(StatusExited)
-	m.cfg.Log.Info("session closed", "session", id)
-	m.cfg.Broadcast(map[string]any{"type": "closed", "session": id})
+	m.finishClose(s, live, proc)
 	m.publishInbox()
 	m.persist()
 	m.changed()
 	return nil
+}
+
+// finishClose stops the Agent of s, which is marked closed and out of
+// m.sessions, and tells the tabs; the caller then saves and publishes.
+func (m *Manager) finishClose(s *session, live bool, proc *acp.Process) {
+	if live && proc != nil {
+		proc.Stop()
+	}
+	s.settleAll(StatusExited)
+	m.cfg.Log.Info("session closed", "session", s.sum.ID)
+	m.cfg.Broadcast(map[string]any{"type": "closed", "session": s.sum.ID})
 }
 
 // logKeep is how long the log of a Session that is gone stays readable
@@ -2197,6 +2323,9 @@ func (s *session) publish() {
 	key := sum.State + "/" + sum.Waiting
 	entered := sum.State == Waiting && key != s.lastPublished
 	s.lastPublished = key
+	nowBusy := busy(sum) != nil
+	flipped := nowBusy != s.lastBusy
+	s.lastBusy = nowBusy
 	what, viewed := "", false
 	if entered {
 		what, viewed = s.waitingForLocked(), s.viewedLocked()
@@ -2204,6 +2333,12 @@ func (s *session) publish() {
 	s.mu.Unlock()
 	s.m.cfg.Broadcast(map[string]any{"type": "session", "session": sum})
 	s.pubMu.Unlock()
+	if flipped {
+		// A Working Session refuses its Worktree's removal, an Idle one
+		// doesn't (#566). Reopen, which publishes under m.mu, sets
+		// lastBusy first and calls changed itself once it let go.
+		s.m.changed()
+	}
 	if entered && s.m.cfg.EnteredWaiting != nil {
 		s.m.cfg.EnteredWaiting(sum, what, viewed)
 	}

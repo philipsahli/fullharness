@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { get } from "./api";
 import { reasonName } from "./Autopilot";
-import type { AutopilotReason, AutopilotStatus } from "./events";
+import type { AutopilotStatus } from "./events";
 
 // The flow graph (#206, ADR-0013), as the mockup draws it: the Stages on a
 // main line, each Ticket's Worktree as a branch that merges back, and a dot
@@ -108,7 +108,7 @@ const X = { idea: 40, spec: 125, approve: 202, tickets: 280 };
 
 function stopLabel(n: FlowNode): string {
   const r = n.kind === "stop" ? n.name : (n.reason ?? "");
-  return reasonName[r as AutopilotReason] ?? r;
+  return reasonName(r);
 }
 
 function nodeWords(n: FlowNode, ticket?: string): string {

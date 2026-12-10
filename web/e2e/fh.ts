@@ -49,6 +49,7 @@ export class Fh {
   // draw a history no fake turn can reach quickly, such as a failed start.
   // autopilotActions seeds the steps Autopilot took (internal/autopilot
   // Action), such as work on a Feature, whose retro it then runs.
+  // createdWorktrees seeds the Worktree paths fh counts as its own.
   // beta runs the fh stamped as the beta release betaVersion. releasesURL
   // is where fh asks for newer releases (releases.ts); without it fh starts
   // with update_check = false, so no test asks GitHub (#390). brew makes
@@ -66,6 +67,7 @@ export class Fh {
     verdict = undefined as string | undefined,
     autopilotHistory = undefined as object[] | undefined,
     autopilotActions = undefined as object[] | undefined,
+    createdWorktrees = [] as string[],
     releasesURL = undefined as string | undefined,
     brew = false,
     scopeCheck = false,
@@ -73,11 +75,11 @@ export class Fh {
     const fh = new Fh(await freePort(), mkdtempSync(path.join(tmpdir(), "fh-e2e-")), dev, env);
     if (beta) fh.binary = betaBinary;
     fh.releasesURL = releasesURL;
-    if (autopilotHistory || autopilotActions) {
+    if (autopilotHistory || autopilotActions || createdWorktrees.length) {
       writeFileSync(
         path.join(fh.dir, "state.json"),
         JSON.stringify({
-          createdWorktrees: [],
+          createdWorktrees,
           autopilot: { actions: autopilotActions ?? [], history: autopilotHistory ?? [] },
         }),
       );

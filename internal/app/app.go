@@ -109,6 +109,18 @@ type Options struct {
 	// the removal is reserved; tests use it to hold a removal open. nil
 	// means nothing runs.
 	BeforeWorktreeRemove func()
+	// NoFetch: fh never runs `git fetch`. The Go tests set it unless they
+	// test the fetch, so none reaches GitHub, and a Project's fetch changes
+	// nothing a test counts.
+	NoFetch bool
+	// FetchTicks replaces the timer that runs `git fetch` in each Project
+	// every FetchInterval; tests send on it instead of waiting 5 minutes.
+	// nil means the timer.
+	FetchTicks <-chan time.Time
+	// BeforeFetch runs right before git fetches a Project, in the fetch's
+	// own goroutine; tests use it to count fetches and to hold one open.
+	// nil means nothing runs.
+	BeforeFetch func(repo string)
 	// Now is the clock that ages a Project's cached gh read (ADR 0015);
 	// tests set it to make a read 60 s or 6 min old without waiting. nil
 	// means time.Now.
@@ -123,6 +135,11 @@ const DefaultAgentStartTimeout = 2 * time.Minute
 // needs, at a few git calls per Worktree per tick (#3).
 const DefaultRefreshInterval = 10 * time.Second
 
+// FetchInterval is how often fh runs `git fetch` in each GitHub Project. A
+// constant, not a setting (Spec #313): often enough that a PR merged on
+// GitHub reads merged soon, rare enough that a dozen Projects cost little.
+const FetchInterval = 5 * time.Minute
+
 // DefaultAutopilotInterval is how often Autopilot looks for new work in the
 // tracker, next to looking whenever a turn of its own ends.
 const DefaultAutopilotInterval = time.Minute
@@ -132,8 +149,11 @@ const DefaultAutopilotInterval = time.Minute
 type Instance struct {
 	dir   string
 	token string
-	dev   bool           // keep the launch file on Close, for the next launch's token
-	srv   *server.Server // nil when the launch handed off to a running instance
+	// reader is the read-only credential of fh status (ADR 0031); Close
+	// removes its file, also in Dev mode.
+	reader string
+	dev    bool           // keep the launch file on Close, for the next launch's token
+	srv    *server.Server // nil when the launch handed off to a running instance
 
 	sessions *session.Manager
 	projects *project.Registry // waited on at Close for its PR fetches
@@ -241,7 +261,12 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	// sessions doesn't exist yet when Open reads the Projects; a Relabel
 	// once sessions are restored fills in the Session rule.
 	var sessions *session.Manager
-	linked := func(path string) bool { return sessions != nil && sessions.Linked(path) }
+	linked := func(path string) (bool, error) {
+		if sessions == nil {
+			return false, nil
+		}
+		return sessions.Linked(path)
+	}
 	reg, err := project.Open(opts.Dir, st.CreatedWorktree, linked, func(ps []project.Project) {
 		srv.Broadcast(map[string]any{"type": "projects", "projects": ps})
 		statuses.Kick() // the Autopilot switch, or a Project added or removed
@@ -324,7 +349,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	srv = server.New(ln, token, web.Dist(), func() map[string]any {
 		// dev tells the tab to reload on a restart instead of stopping.
 		// channel is the Release channel, "" for a source build.
-		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "prItems": prInbox.List(), "prFixing": prInbox.Fixing(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
+		return map[string]any{"projects": reg.List(), "sessions": sessions.List(), "inbox": sessions.Inbox(), "autopilot": statuses.List(), "reasonNames": status.Names(), "prItems": prInbox.List(), "prFixing": prInbox.Fixing(), "dev": opts.Dev, "version": ver, "channel": channel, "update": upd.notice()}
 	}, log)
 	reg.Relabel() // broadcasts, so only once srv exists
 	notes = newNotifier(srv, log, opts.Notify, opts.Osascript)
@@ -347,7 +372,8 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerTrackerWrites(srv, reg, boards, statuses.Kick)
 	registerRoadmapRoutes(srv, reg, boards, sessions)
 	registerSwitcherRoutes(srv, reg, boards)
-	registerWorktreeRoutes(srv, worktreeDeps{projects: reg, sessions: sessions, state: st, log: log, beforeRemove: opts.BeforeWorktreeRemove})
+	remover := worktreeRemover{sessions: sessions, state: st, log: log, beforeRemove: opts.BeforeWorktreeRemove}
+	registerWorktreeRoutes(srv, worktreeDeps{projects: reg, sessions: sessions, remover: remover, log: log, fetch: !opts.NoFetch})
 	classifier, err := classify.New(cfg.Classifier.provider(), opts.Dir, log)
 	if err != nil {
 		return fail(err)
@@ -395,6 +421,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerMergeRoutes(srv, merges)
 	registerFixRoute(srv, merges)
 	registerResumeRoute(srv, merges)
+	registerDiscardRoute(srv, merges, remover)
 	registerSpecRoutes(srv, specWriter{reg: reg, boards: boards, sessions: sessions, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
 		closed: func(project, feature string) {
 			if left, changed := prInbox.dropCloseSpec(project, feature); changed {
@@ -405,6 +432,10 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	titles := &featureTitles{}
 	inst.running = func() Running { return runningNow(reg, sessions, statuses, titles) }
 	registerRunningRoute(srv, inst.running)
+	inst.reader, err = registerStatusRoute(srv, opts.Dir, port, func() StatusReport { return statusReport(reg, sessions, statuses, titles) })
+	if err != nil {
+		return fail(err)
+	}
 	if opts.Quit != nil {
 		registerQuitRoute(srv, opts.Quit, log)
 	}
@@ -420,6 +451,10 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		interval = DefaultRefreshInterval
 	}
 	go refreshLoop(reg, srv, interval, inst.stop)
+	reg.BeforeFetch(opts.BeforeFetch)
+	if !opts.NoFetch {
+		inst.goBackground(func(ctx context.Context) { fetchLoop(ctx, reg, opts.FetchTicks) })
+	}
 	pilotInterval := opts.AutopilotInterval
 	if pilotInterval == 0 {
 		pilotInterval = DefaultAutopilotInterval
@@ -492,6 +527,26 @@ func refreshLoop(reg *project.Registry, srv *server.Server, interval time.Durati
 	}
 }
 
+// fetchLoop fetches every Project once at start and then on each tick,
+// whether a tab is open or not: Autopilot reads branches without one.
+// ticks nil means a FetchInterval timer.
+func fetchLoop(ctx context.Context, reg *project.Registry, ticks <-chan time.Time) {
+	if ticks == nil {
+		t := time.NewTicker(FetchInterval)
+		defer t.Stop()
+		ticks = t.C
+	}
+	reg.FetchAll()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticks:
+			reg.FetchAll()
+		}
+	}
+}
+
 // Wait blocks until the server stops.
 func (i *Instance) Wait() error {
 	<-i.done
@@ -520,6 +575,9 @@ func (i *Instance) Close() error {
 		i.projects.Close()
 		i.bg.Wait()
 		defer func() { _ = i.logFile.Close() }() // nothing left to log the error to
+		if rmErr := removeReaderFile(i.dir, i.reader); err == nil {
+			err = rmErr
+		}
 		if i.dev {
 			return // the next dev launch reuses the token from this file
 		}

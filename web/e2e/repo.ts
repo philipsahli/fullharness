@@ -109,3 +109,37 @@ export function withWorktree(repo: string, branch: string, dir: string): string 
   execFileSync("git", ["worktree", "add", "-q", "-b", branch, dir], { cwd: repo, env: gitEnv });
   return dir;
 }
+
+// withFhWorktree checks the existing branch out in a Worktree where fh puts
+// its own (<repo>.worktrees/<branch>) and returns its path. Pass it to
+// Fh.start's createdWorktrees so fh counts it as one it made.
+export function withFhWorktree(repo: string, branch: string): string {
+  const dir = path.join(path.dirname(repo), `${path.basename(repo)}.worktrees`, branch);
+  execFileSync("git", ["worktree", "add", "-q", dir, branch], { cwd: repo, env: gitEnv });
+  return dir;
+}
+
+// fetchedRepos makes two Projects whose origin names GitHub, while git
+// fetches them elsewhere through url.<path>.insteadOf, so no test reaches
+// GitHub (#559): good fetches from a local bare copy of itself; broken from
+// /no-such-origin, so its fetch fails with the same message of git on every
+// run (a visual baseline shows it). broken
+// has origin/main all the same, as if an earlier fetch had worked. parent is
+// the folder they are made in.
+export function fetchedRepos(parent?: string): { good: string; broken: string } {
+  const good = tempRepo("shop", parent);
+  const root = path.dirname(good);
+  const broken = tempRepo("tools", path.join(root, "tools-parent"));
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env: gitEnv });
+  const bare = path.join(root, "shop-origin.git");
+  git(root, "clone", "-q", "--bare", good, bare);
+  for (const [dir, url, target] of [
+    [good, "git@github.com:someone/shop.git", bare],
+    [broken, "git@github.com:someone/tools.git", "/no-such-origin/tools.git"],
+  ]) {
+    git(dir, "remote", "add", "origin", url);
+    git(dir, "config", `url.${target}.insteadOf`, url);
+  }
+  git(broken, "update-ref", "refs/remotes/origin/main", "main");
+  return { good, broken };
+}

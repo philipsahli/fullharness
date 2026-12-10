@@ -1,9 +1,12 @@
 package app_test
 
 import (
+	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -165,6 +168,137 @@ func TestImplementingFollowsTheTicketBranchAndTheBase(t *testing.T) {
 		if got := implementing(); got != s.want {
 			t.Fatalf("after %s: Implementing = %v, want %v", s.what, got, s.want)
 		}
+	}
+}
+
+// logGitCalls puts a git first on PATH that logs each call's arguments, one
+// line each, and runs the real git. It sets PATH for the whole process, so
+// the test can't run in parallel; it returns the calls logged so far.
+func logGitCalls(t *testing.T) func() []string {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(bin, "calls")
+	writeFile(t, filepath.Join(bin, "git"), "#!/bin/sh\necho \"$*\" >> \""+log+"\"\nexec \""+real+"\" \"$@\"\n")
+	if err := os.Chmod(filepath.Join(bin, "git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() []string {
+		b, _ := os.ReadFile(log) // no file yet means no calls
+		return strings.Split(strings.TrimSpace(string(b)), "\n")
+	}
+}
+
+// A board read checks each branch ahead for a rebase or squash merge into
+// the base once per branch head and base commit: those can't change. Before
+// #663 every read after a ref change (or 10 s) checked every branch again,
+// which kept an idle fh with 40 branches busy.
+func TestABoardReadChecksEachBranchAheadOncePerHeadAndBase(t *testing.T) {
+	calls := logGitCalls(t) // sets PATH: not parallel
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	scratch(t, repo, "search/spec.md", "# Search\n")
+	var heads []string
+	for _, b := range []string{"1-a", "2-b", "3-c"} {
+		git(t, repo, "checkout", "-q", "-b", b, "main")
+		commitFile(t, repo, b+".txt", b+"\n")
+		heads = append(heads, git(t, repo, "rev-parse", "HEAD"))
+	}
+	git(t, repo, "checkout", "-q", "main")
+	f.addProject(c, repo)
+	f.board(c, repo)
+
+	// A new branch changes refs/heads, so the list of branches ahead is read
+	// again; only the new branch has a head not checked yet.
+	git(t, repo, "branch", "4-d", "1-a")
+	git(t, repo, "checkout", "-q", "4-d")
+	commitFile(t, repo, "4-d.txt", "4-d\n")
+	git(t, repo, "checkout", "-q", "main")
+	before := len(calls())
+	f.board(c, repo)
+
+	var cherries []string
+	for _, call := range calls()[before:] {
+		if strings.HasPrefix(call, "cherry ") {
+			cherries = append(cherries, call)
+		}
+	}
+	if len(cherries) == 0 {
+		t.Fatal("the second board read checked no branch; the new branch 4-d needs one check")
+	}
+	for _, call := range cherries {
+		for _, h := range heads {
+			if strings.Contains(call, h) {
+				t.Errorf("the second board read checked %s again: git %s", h[:7], call)
+			}
+		}
+	}
+}
+
+// aheadBranches is how many branches with one commit each, next to the two
+// Ticket branches, the base move test keeps ahead.
+const aheadBranches = 12
+
+// When the base moves on, as after each fetch, a board read checks only
+// the base's new commits against the branches it found not merged before:
+// their patch IDs, read once for all branches. Before, every branch ahead
+// was checked again in full, about six git calls each (#663 review: 227
+// calls for 40 branches every 5 minutes). A branch squash- or
+// rebase-merged in the new commits still reads merged.
+func TestABaseMoveChecksOnlyTheNewBaseCommits(t *testing.T) {
+	calls := logGitCalls(t) // sets PATH: not parallel
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	scratch(t, repo, "login/spec.md", nowSpec("Login"))
+	scratch(t, repo, "login/issues/01-form.md", ticket("01", "Login form", "ready-for-agent", "None"))
+	scratch(t, repo, "login/issues/02-list.md", ticket("02", "Login list", "ready-for-agent", "None"))
+	for _, b := range []string{"01-form", "02-list"} {
+		git(t, repo, "checkout", "-q", "-b", b, "main")
+		commitFile(t, repo, b+"-1.txt", "1\n")
+		commitFile(t, repo, b+"-2.txt", "2\n")
+	}
+	for i := range aheadBranches {
+		b := fmt.Sprintf("x-%d", i)
+		git(t, repo, "checkout", "-q", "-b", b, "main")
+		commitFile(t, repo, b+".txt", b+"\n")
+	}
+	git(t, repo, "checkout", "-q", "main")
+	f.addProject(c, repo)
+	stages := func() (string, string) {
+		login := featureByID(t, f.board(c, repo), "login")
+		return ticketByNumber(t, login, "01")["stage"].(string), ticketByNumber(t, login, "02")["stage"].(string)
+	}
+	if a, b := stages(); a != "implementing" || b != "implementing" {
+		t.Fatalf("before the merges: 01 %s, 02 %s, want both implementing", a, b)
+	}
+	// main moves on: 01-form squash-merged, 02-list rebase-merged, one more
+	// commit of its own.
+	git(t, repo, "merge", "-q", "--squash", "01-form")
+	git(t, repo, "commit", "-q", "-m", "Login form (#1)")
+	git(t, repo, "cherry-pick", "main..02-list")
+	commitFile(t, repo, "other.txt", "main moved on\n")
+	before := len(calls())
+
+	a, b := stages()
+
+	read := calls()[before:]
+	t.Logf("git calls of the board read after the base move, %d branches ahead: %d", aheadBranches+2, len(read))
+	if a != "tickets" || b != "tickets" {
+		t.Errorf("after the merges: 01 %s, 02 %s, want both back at tickets", a, b)
+	}
+	for _, call := range read {
+		if strings.HasPrefix(call, "cherry ") || strings.HasPrefix(call, "diff ") {
+			t.Errorf("the read after the base move checked a branch in full: git %s", call)
+		}
+	}
+	if len(read) >= aheadBranches {
+		t.Errorf("%d git calls after the base move, want fewer than one per branch ahead (%d)", len(read), aheadBranches)
 	}
 }
 

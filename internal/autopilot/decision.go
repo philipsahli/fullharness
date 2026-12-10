@@ -33,9 +33,15 @@ const (
 type Reason string
 
 const (
-	ReasonAsking       Reason = Reason(classify.Asking)
-	ReasonStuck        Reason = Reason(classify.Stuck)
-	ReasonUnsure       Reason = Reason(classify.Unsure)
+	ReasonAsking Reason = Reason(classify.Asking)
+	ReasonStuck  Reason = Reason(classify.Stuck)
+	ReasonUnsure Reason = Reason(classify.Unsure)
+	// ReasonChanges: the review found problems; the flow graph names its
+	// Stop point.
+	ReasonChanges Reason = Reason(classify.Changes)
+	// ReasonCloseSpec: the flow graph's Stop point before the Spec is
+	// closed.
+	ReasonCloseSpec    Reason = "close-spec"
 	ReasonAutopilotOff Reason = "autopilot-off" // off: the Project has Autopilot off
 	ReasonNotInNow     Reason = "not-in-now"    // off: the Feature is not in Roadmap Now
 	// The idle reasons, in the order the first that applies is picked
@@ -208,8 +214,8 @@ func Decide(s Snapshot) Decision {
 
 // turns is the turn slots in use: of the latest Action of each Feature,
 // newest first, the first TurnLimit, each while its turn holds. With a
-// limit of 1 that is the Project's latest Action, as the runner's hold
-// reads it (Runner.holding; #682 makes it read this decision).
+// limit of 1 that is the Project's latest Action. The runner holds the
+// Project while every turn slot is in use (Runner.Step).
 func (s Snapshot) turns(sessions map[string]session.Summary) []Turn {
 	seen := map[string]bool{}
 	var out []Turn

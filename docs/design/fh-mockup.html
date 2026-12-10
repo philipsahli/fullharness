@@ -16,7 +16,8 @@
        renderRoadmap ................... Roadmap.tsx
        renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
        prItem, checkChips, gitGraph, ring PRItems.tsx (Merge PR #N, with Update branch while the PR is behind; Conflicts with main; Close Spec #N;
-                                        #N has a branch but no Session, with Resume, #564)
+                                        #N has a branch but no Session, with Resume, #564, and Discard branch, #565)
+       discardBranch ................... PRItems.tsx (NoSession: the Discard branch dialog, through Confirm.tsx)
        mergeAct, mState, updateBranch .. Merge.tsx (MergeButton, UpdateBranch, AskFix), PR.tsx (the behind main and conflicts with main chips)
        openShot ........................ ScreenshotReview.tsx (lightbox)
        openMerge ....................... Merge.tsx
@@ -24,9 +25,11 @@
        openCloseSpec, openReopenSpec ... SpecDialog.tsx; their callouts in renderFeature are in Board.tsx (#297)
        openPalette ..................... Switcher.tsx
        confirmModal .................... Confirm.tsx
+       rmwtLine, the rmwt confirm ...... Projects.tsx RemoveWorktree (Remove Worktree in one confirm that names the Session it closes, #566)
        quitWarning ..................... Quit.tsx, Running.tsx
        updateBanner, updateDialog ...... Update.tsx
        openUiPaths ..................... Projects.tsx
+       fetchLine ....................... Projects.tsx LastFetch (a Project's last fetch, and git's message when it failed, #559)
        showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
        renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
        busyThen ........................ Busy.tsx (a button while its command runs: Start Session, Close Session)
@@ -153,6 +156,14 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .wt { display: grid; grid-template-columns: 10px minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 3px 8px; font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
 .wt span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag { font-family: var(--f-body); font-size: 10.5px; padding: 0 6px; border-radius: 4px; background: var(--sunken); color: var(--muted); white-space: nowrap; }
+/* A Project's last fetch (fh fetches every 5 minutes, #559), and git's first line when that fetch failed; the whole message is the tooltip. */
+.lastfetch { margin: 2px 0 0; padding: 0 16px; font-size: 11px; color: var(--muted); }
+.fetcherr { margin: 2px 16px 4px; font-size: 11.5px; color: var(--waiting); overflow-wrap: anywhere; }
+/* Remove Worktree's one confirm (#566): the Session it closes, with its state dot; git's message when the fetch before the merged check failed. */
+.rm-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.rm-notes li { display: flex; align-items: center; gap: 8px; }
+.rm-notes .dot { flex: none; }
+.rm-notes .warning, .hint.warning { color: var(--waiting); }
 .addp { margin: 0 8px; border: 1px dashed var(--line); background: transparent; border-radius: 7px; padding: 6px; color: var(--muted); }
 
 /* main */
@@ -1237,7 +1248,7 @@ const STATE_ORDER = { waiting: 0, working: 1, starting: 2, idle: 3, exited: 4 };
 const STATE_LABEL = { waiting: "Waiting", working: "Working", starting: "Starting", idle: "Idle", exited: "Exited" };
 
 const projects = [
-  { id: "fh", name: "fullharness", tracker: "GitHub", url: "https://github.com/example/fullharness", worktrees: [
+  { id: "fh", name: "fullharness", tracker: "GitHub", url: "https://github.com/example/fullharness", fetched: "10:42", worktrees: [
     { path: "fullharness", branch: "main", url: "https://github.com/example/fullharness/tree/main" },
     { path: "idea/acp-inbox", branch: "idea/acp-inbox" },
     { path: "10-permission-card", branch: "10-permission-card", url: "https://github.com/example/fullharness/tree/10-permission-card" },
@@ -1252,7 +1263,8 @@ const projects = [
     { path: "10-permission-card/.claude/worktrees/agent-a3f19c", branch: "worktree-agent-a3f19c", agentWt: true, in: "10-permission-card" },
     { path: "10-permission-card/.claude/worktrees/agent-7b20e4", branch: "worktree-agent-7b20e4", agentWt: true, in: "10-permission-card" },
   ]},
-  { id: "io", name: "inventory-operator", tracker: "GitHub", url: "https://github.com/example/inventory-operator", worktrees: [
+  { id: "io", name: "inventory-operator", tracker: "GitHub", url: "https://github.com/example/inventory-operator", fetched: "09:17",
+    fetchError: "fatal: unable to access 'https://github.com/example/inventory-operator/': Could not resolve host: github.com", worktrees: [
     { path: "inventory-operator", branch: "main" },
     { path: "flaky-reconcile", branch: "flaky-reconcile" },
     { path: "97-drift-metrics", branch: "97-drift-metrics" },
@@ -1623,7 +1635,7 @@ function renderRail() {
     return `<div class="rgroup"><button class="rfeat" data-feat="${fid}" aria-current="${ui.view === "feature" && ui.feature === fid}"><span>${num}${esc(f.name)}</span><small>${count(list)}</small></button>
       <ul class="slist">${sTree(list)}</ul></div>`; }).join("");
   $("#ptree").innerHTML = projects.map(p => `
-    <li class="proj"><div>${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.name}</a>` : p.name}${apSwitch(p)}<small>${p.tracker ?? "no tracker"}</small></div>${uiPathsLine(p)}
+    <li class="proj"><div>${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.name}</a>` : p.name}${apSwitch(p)}<small>${p.tracker ?? "no tracker"}</small></div>${fetchLine(p)}${uiPathsLine(p)}
       <ul class="wts">${p.worktrees.filter(w => !w.in).map(w => {
         // The most urgent state of the Worktree's Sessions; faint with none (#167).
         const st = sessions.filter(x => x.project === p.id && x.wt === w.path).map(x => x.state).sort((a, b) => STATE_ORDER[a] - STATE_ORDER[b])[0];
@@ -1745,9 +1757,18 @@ function renderSession() {
     ${fx ? `<section><h3>${tk ? "Ticket" : "Feature"}</h3><div class="ticketcard">${tk ? `<span class="mono">#${tk.n}</span><strong>${esc(tk.t)}</strong>` : `<strong>${esc(fx.f.name)}</strong>`}<span class="crumb">${esc(fx.f.name)} · Stage: ${tk ? tk.stage : fx.f.stage}</span><button class="btn small" data-feat="${s.fid}" style="justify-self:start">Open Feature</button></div></section>`
       : `<section><h3>Feature</h3><p class="hint" style="margin:0 0 6px">Not part of a Feature.</p><button class="btn small" data-attach="${s.id}">Attach to a Feature…</button></section>`}
     <section><h3>Session</h3><dl class="kv"><dt>Agent</dt><dd>${AGENTS[s.agent].name}</dd><dt>ACP id</dt><dd class="mono">${s.acp}</dd><dt>Started</dt><dd>${s.started}</dd></dl>
-      ${gone ? "" : `<p class="hint" style="margin-top:10px"><button class="btn small" data-rmwt="${s.id}" ${pr && pr.state === "merged" ? "" : "disabled"}>Remove Worktree</button></p>
-      <p class="hint">Offered once the branch is merged (fh fetches first), has no uncommitted changes, and the Session is closed. One click closes the Session and removes the Worktree.</p>`}</section>`;
+      ${gone ? "" : rmwtLine(s)}</section>`;
   const chat = $("#chat"); if (chat) chat.scrollTop = chat.scrollHeight;
+}
+/* Remove Worktree in one confirm (#566, #189). Offered while the branch is merged, or not merged only as of the last fetch (the
+   request fetches and checks again), and while the linked Session is Waiting, Idle or Exited: the one confirm names that Session,
+   and fh closes it and removes the Worktree in one step on the server. Refused, with the reason under the button, for uncommitted
+   files and while the Session is Working or Starting. In the app the button sits on the Worktree's row in the Projects rail. */
+function rmwtLine(s) {
+  const dirty = s.git.files.length, busy = s.state === "working" || s.state === "starting";
+  const why = dirty ? `it has ${dirty} uncommitted ${dirty === 1 ? "file" : "files"}` : busy ? `its Session is ${s.state}; wait until it is idle` : "";
+  return `<p class="hint" style="margin-top:10px"><button class="btn small" data-rmwt="${s.id}" ${why ? `aria-disabled="true" title="Can't remove: ${why}"` : ""}>Remove Worktree</button></p>
+    ${why ? `<p class="hint warning" role="status">Can't remove: ${why}</p>` : `<p class="hint">fh fetches, checks the merge again, and asks once. The confirm closes this Session too.</p>`}`;
 }
 
 /* ---------- Software factory board ---------- */
@@ -2250,6 +2271,8 @@ document.addEventListener("click", e => {
    fh adds an item when Autopilot waits at Approve spec or Screenshot review. Acting on one writes through the
    tracker write path (#192), records the action in the Autopilot history as yours, and steps that Project at once. */
 const UI_PATHS = { fh: ["web/src/**"], io: ["web/src/**"], hf: ["web/src/**"] }; // per Project; web/src/** is the default (#199, 2026-11-27)
+// fetchLine: when fh last fetched a GitHub Project, and git's first line when the last fetch failed (#559). A Project fh doesn't fetch shows none.
+const fetchLine = p => p.url ? `<p class="lastfetch">${p.fetched ? `Last fetch <time>${p.fetched}</time>` : "Not fetched yet"}</p>${p.fetchError ? `<p class="fetcherr" role="status" title="${esc(p.fetchError)}">Fetch failed: ${esc(p.fetchError.split("\n")[0])}</p>` : ""}` : "";
 const uiPathsLine = p => p.tracker ? `<button class="uipaths" data-uipaths="${p.id}" title="A PR that touches one of these paths stops at Screenshot review">UI paths <span class="mono">${esc(UI_PATHS[p.id].join(", "))}</span></button>` : "";
 const SHOTS = [
   { file: ".fh/screenshots/permission-card.png", dark: false },
@@ -2665,17 +2688,42 @@ $("#demo").addEventListener("change", e => {
 var resumed = 0; // var: flowNodes reads it, and may draw before this line runs
 $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Branch with no Session (#563)">${[
   ["res-road", "Roadmap: idle, #14 has a branch but no Session"], ["res-feat", "Feature page: the flow graph shows the resume of #14"],
-  ["res-inbox", "Inbox: #14 has a branch but no Session, with Resume (#564)"],
+  ["res-inbox", "Inbox: #14 has a branch but no Session, with Resume and Discard branch (#564, #565)"],
+  ["res-discard", "Discard branch dialog: the commits #14's branch would lose (#565)"],
+  ["res-discard-session", "Discard branch dialog: it also closes the Exited Session in the Worktree (#565)"],
+  ["res-openpr", "Inbox: #14 can't be discarded, an open PR uses the branch (#565)"],
 ].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`);
+var discardPR = 0; // the open PR on #14's branch, in the Show state res-openpr
 $("#demo").addEventListener("change", e => {
   const v = e.target.value;
   resumed = v.startsWith("res-") ? 14 : 0;
+  discardPR = v === "res-openpr" ? 15 : 0;
   if (!resumed) return;
   AP["f-wt"] = { st: "idle", idle: [{ t: "#14 has a branch but no Session" }, { t: "Project busy with #7" }] };
   if (v === "res-road") { ui.view = "roadmap"; render(); }
   if (v === "res-feat") openFeature("f-wt");
-  if (v === "res-inbox") { ui.view = "inbox"; render(); }
+  if (v === "res-inbox" || v === "res-openpr") { ui.view = "inbox"; render(); }
+  if (v === "res-discard") { ui.view = "inbox"; render(); discardBranch(14); }
+  if (v === "res-discard-session") { ui.view = "inbox"; render(); discardBranch(14, true); }
 });
+/* Discard branch (#565, ADR 0017): fh reads the branch, its PRs and its Worktree again and lists the commits that are not in
+   origin/main (git log origin/main..<branch>, short SHA and subject). On Discard, fh removes the Worktree and deletes the local
+   branch, only at the head the dialog listed: a commit made since makes fh refuse and list the commits again. The branch on GitHub
+   stays. An Exited Session in the Worktree (a live one would make it no Branch with no Session) is named in the dialog and closed
+   in the same step, as Remove Worktree does. fh then steps the Project's Autopilot at once; the Ticket is Startable again. */
+function discardBranch(id, exited) {
+  const commits = [["4f2c9e1", "List Worktrees with their Session"], ["b81d03a", "Add the Worktree list endpoint"]];
+  confirmModal("Discard 14-worktree-list?", `<p style="margin:0">fh removes the Worktree and the local branch <span class="mono">14-worktree-list</span>. These commits are not in origin/main and are lost on this machine:</p>
+    <div class="running"><ul aria-label="Commits that would be lost">${commits.map(([sha, s]) => `<li><span class="mono">${sha}</span><b>${esc(s)}</b></li>`).join("")}</ul></div>
+    ${exited ? `<ul class="rm-notes"><li class="rm-session"><span class="dot exited" aria-hidden="true"></span><span>Closes the Session <b>14-worktree-list</b> (Exited)</span></li></ul>` : ""}
+    <p style="margin:0">The branch on GitHub stays.</p>`, exited ? "Close Session and discard" : "Discard", () => {
+    keepAnswered($(`.ibox[data-stop="ns${id}"]`), "Discarded");
+    resumed = 0;
+    justNow.unshift({ visit: inboxVisit, id: "j" + Date.now(), fid: "f-wt", mark: "✕", text: "Discarded 14-worktree-list", what: `2 commits of #${id}; the branch on GitHub stays` });
+    toast("Removed the Worktree 14-worktree-list and deleted the local branch. #14 is Startable again");
+    render();
+  }, true);
+}
 /* Resume in the Inbox (#564, ADR 0017): the same start as Autopilot's resume, by the user's click. The Session starts in the
    branch's Worktree (or a new one on the branch), the item goes, and fh steps the Project's Autopilot at once. */
 function resumeBranch(id) {
@@ -2728,7 +2776,7 @@ function prItems() {
     }
     if (f.allClosed) out.push({ id: `cs${f.id}`, kind: "closespec", pid, fid: f.id });
     // #564: Autopilot's resume of #14 made no progress (the Show state "Branch with no Session"), so the Inbox offers Resume.
-    if (resumed && f.id === "f-wt") out.push({ id: `ns${resumed}`, kind: "nosession", pid, fid: f.id, n: resumed, branch: "14-worktree-list", wt: "14-worktree-list" });
+    if (resumed && f.id === "f-wt") out.push({ id: `ns${resumed}`, kind: "nosession", pid, fid: f.id, n: resumed, branch: "14-worktree-list", wt: "14-worktree-list", openPR: discardPR });
   }
   return out;
 }
@@ -2777,15 +2825,21 @@ function prItem(x) {
   }
   /* #N has a branch but no Session (#564, ADR 0017). Words this example data doesn't draw: with no Worktree on the branch, the last
      sentence ends "in a new Worktree on <branch>."; a branch in an Agent worktree says "#N's branch is in an Agent worktree. fh starts
-     no Session there, so it offers no Resume." and has no button. Discard branch comes next to Resume (Spec #313). */
+     no Session there, so it offers no Resume." and has no Resume button.
+     Discard branch (#565) sits left of Resume. When fh won't discard the branch, the item says why under the Resume line and the
+     button is disabled: an open PR uses the branch (the Show state below: a PR opened on GitHub since fh's last look, which fh
+     reads on the click; the item stays in place until the user leaves the Inbox), or the Worktree has uncommitted files, or it is
+     the main tree or an Agent worktree. */
   if (x.kind === "nosession") {
     const t = f.tickets.find(k => k.n === x.n);
+    const noDiscard = x.openPR ? `PR #${x.openPR} uses ${x.branch}, so fh keeps the branch` : "";
     return `<div class="ibox stop${still}" data-stop="${x.id}" data-kind="nosession" data-ap="waiting"><div>
       <div class="meta"><span>${p.name} · ${esc(f.name)} · #${x.n}</span>${openF}</div>
       <div class="kind"><strong>#${x.n} has a branch but no Session</strong><span class="mono">${esc(x.branch)}</span><span class="crumb">${esc(t.t)}</span></div>
       <div class="why"><span class="mono">${esc(x.branch)}</span> has commits that are not merged, and no Session works on it.</div>
-      <div class="goes2">Resume starts <span class="mono">/implement #${x.n}</span> with “continue from the commits already on this branch” and the Project's Agent, Claude Code, in the Worktree <span class="mono">${esc(x.wt)}</span>.</div></div>
-      <div class="acts"><button class="btn primary" data-resumebranch="${x.n}">Resume</button></div></div>`;
+      <div class="goes2">Resume starts <span class="mono">/implement #${x.n}</span> with “continue from the commits already on this branch” and the Project's Agent, Claude Code, in the Worktree <span class="mono">${esc(x.wt)}</span>.</div>
+      ${noDiscard ? `<div class="goes2 no-discard">Can't discard: ${esc(noDiscard)}.</div>` : ""}</div>
+      <div class="acts"><button class="btn" data-discardbranch="${x.n}"${noDiscard ? ` disabled title="${esc(noDiscard)}"` : ""}>Discard branch</button><button class="btn primary" data-resumebranch="${x.n}">Resume</button></div></div>`;
   }
   const { t, pr } = x, s = t.sid && sess(t.sid), key = `${x.fid}:${t.n}`, conflict = x.kind === "conflict";
   const who = pr.by === "hand" ? `<span class="pill-hand" title="Not opened by Autopilot">PR opened by hand</span>` : apBadge({ st: "waiting", stop: conflict ? "Conflicts with main" : "Merge" });
@@ -3758,7 +3812,10 @@ document.addEventListener("click", e => {
   if (d.reopen) { const s = sess(d.reopen); s.state = "idle"; s.exit = null; s.msgs.push({ r: "agent", t: "Session reopened via `session/load`. History restored." }); toast("Session reopened"); return render(); }
   if (d.closesess) { const s = sess(d.closesess); if (kidsOf(s.id).length || reqsOf(s.id).length) return openCloseParent(s); return confirmModal(`Close “${esc(s.title)}”?`, `<p style="margin:0">${s.state === "exited" ? "" : `${AGENTS[s.agent].name} is stopped first. `}${s.folderGone ? `The Worktree's folder <span class="mono">${s.wt}</span> is already gone` : `The Worktree <span class="mono">${s.wt}</span> and its commits stay`}; ${AGENTS[s.agent].name} keeps its own history.</p>`, "Close Session",
       () => busyThen(document.querySelector(`[data-closesess="${s.id}"]`), "Closing…", () => { sessions = sessions.filter(x => x.id !== s.id); toast(`Closed ${s.title}`); ui.view = s.fid ? "feature" : "factory"; if (s.fid) ui.feature = s.fid; render(); }), true); }
-  if (d.rmwt) { const s = sess(d.rmwt); return confirmModal("Remove Worktree?", `<p style="margin:0">Closes the Session and deletes <span class="mono">${s.wt}</span>. The branch is merged, so nothing is lost. Ignored files deleted with it: <span class="mono">.env.local</span></p>`, "Remove Worktree", () => toast(`Removed ${s.wt}`), true); }
+  if (d.rmwt) { const s = sess(d.rmwt); if (b.getAttribute("aria-disabled") === "true") return toast(b.title);
+    return confirmModal("Remove Worktree?", `<p style="margin:0">Deletes <span class="mono">${s.wt}</span>. It is merged into origin/main. Its branch <span class="mono">${s.wt}</span> stays. Ignored files deleted with it: <span class="mono">.env.local</span></p>
+      <ul class="rm-notes"><li class="rm-session"><span class="dot ${s.state}" aria-hidden="true"></span><span>Closes the Session <b>${esc(s.title)}</b> (${STATE_LABEL[s.state]})</span></li></ul>`,
+      "Close Session and remove Worktree", () => { sessions = sessions.filter(x => x.id !== s.id); toast(`Closed ${s.title} and removed ${s.wt}`); ui.view = "factory"; render(); }, true); }
   if (d.fproj) { ui.factoryProject = d.fproj; ui.view = "factory"; return render(); }
   if (d.start) { const [fid, n] = d.start.split(":"); return openStart(fid, +n); }
   if (d.triagetoggle) { ui.triageOpen[d.triagetoggle] = b.getAttribute("aria-expanded") !== "true"; return render(); }
@@ -3767,6 +3824,7 @@ document.addEventListener("click", e => {
   if (d.merge) { const [fid, n] = d.merge.split(":"); return openMerge(fid, +n); }
   if (d.closespec) return openCloseSpec(d.closespec);
   if (d.resumebranch) return resumeBranch(+d.resumebranch);
+  if (d.discardbranch) return discardBranch(+d.discardbranch);
   if (d.reopenspec) return openReopenSpec(d.reopenspec);
   if (d.retro) { const { f } = feat(d.retro); f.retroDone = true; f.followups = [{ t: "Backoff limits should be configurable per CRD", filed: null }]; toast(`Session started: /retro for ${f.name}`); return render(); }
   if (d.fileup) { const [fid, i] = d.fileup.split(":"); const x = feat(fid).f.followups[+i]; x.filed = `Idea #${67 + +i}`; toast(`Issue ${x.filed} created · label idea`); return render(); }

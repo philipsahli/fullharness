@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PR, PRFix } from "./PR";
 import { quitWarningAsked } from "./Quit";
+import { setReasonNames } from "./Autopilot";
 
 // Worktree and Project match the JSON from internal/worktree and
 // internal/project.
@@ -28,6 +29,10 @@ export type Worktree = {
   // tell those two apart).
   merge: "" | "merged" | "no-own-commits" | "in-base";
   removal: string; // why fh won't remove it, "" when it would
+  // Remove is offered all the same: removal is only "not merged as of the
+  // last fetch" or a linked Session, which the remove request settles by
+  // fetching again and closing that Session (#566).
+  recheck?: boolean;
   fetchedAt: string | null; // last git fetch; null if never
 };
 
@@ -36,6 +41,9 @@ export type Project = {
   name: string;
   missing: boolean; // folder not found
   url?: string; // the repo's GitHub page; absent when origin isn't on GitHub
+  // git's message when fh's last `git fetch` of the Project failed; absent
+  // after one that worked. Worktree.fetchedAt says when the last good one was.
+  fetchError?: string;
   worktrees: Worktree[];
   // Autopilot: fh starts the next step of Features in Roadmap Now itself
   // (ADR-0009). agent is the Agent it starts; absent means Claude Code.
@@ -240,6 +248,11 @@ export type AutopilotStatus = {
   // order, for the Feature page. why is reasons[0].
   why?: IdleWhy;
   reasons?: IdleWhy[];
+  // text is the badge's words and reasonText the reason's name, as fh
+  // words them (internal/autopilot/status text.go, ADR 0013). A status the
+  // UI builds for an Inbox item's badge has neither.
+  text?: string;
+  reasonText?: string;
 };
 
 // IdleWhy matches status.Why: one idle reason with the numbers it names.
@@ -251,6 +264,7 @@ export type IdleWhy = {
   // project-busy: the Features whose Autopilot step holds the Project; one
   // today, several once more than one runs (#349).
   features?: string[];
+  text: string; // the reason with its numbers, as fh words it
 };
 
 // PRItem matches internal/app prItem: an Inbox item fh works out for a
@@ -329,6 +343,16 @@ export type NoSessionItem = {
   starts: string; // the Agent Resume starts a Session with
   worktree?: string; // the Worktree the branch is in; unset: Resume creates one
   agentWorktree?: boolean; // that is an Agent worktree: no Resume
+  // Why fh won't discard the branch (#565): an open PR uses it, or its
+  // Worktree is the main tree, an Agent worktree or has uncommitted files.
+  noDiscard?: NoDiscard;
+};
+
+// NoDiscard is why fh refuses Discard branch (internal/app noDiscard).
+export type NoDiscard = {
+  reason: string; // open-pr, uncommitted, main-tree, agent-worktree, or one only the route gives
+
+  message: string;
 };
 
 // UpdateNotice says that fh's Release channel has a newer release (#390),
@@ -365,6 +389,7 @@ export type Snapshot = {
   inbox: InboxItem[]; // open items, oldest first
   projects: Project[];
   autopilot: AutopilotStatus[]; // the Autopilot status of every Feature fh could read
+  reasonNames: Record<string, string>; // each Stop point's and reason's name, as fh words it
   prItems: PRItem[]; // the Inbox items fh works out from the tracker's PRs and Specs
   prFixing: PRFix[]; // the PRs whose conflicts the Agent is fixing: no item, and their row says so
   transcripts: Record<string, Item[]>;
@@ -489,6 +514,7 @@ export function useEventChannel(onNotify?: (n: Notify) => void): [Connection, Up
           else restarted();
           return;
         }
+        setReasonNames(snap.reasonNames ?? {});
         // A reconnect drops the cached conversations: events may have been
         // missed, and an open conversation fetches itself again.
         epoch++;

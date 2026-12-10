@@ -210,6 +210,17 @@ test("while one Feature's Autopilot turn runs, the other Feature in Now says Pro
     await expect(searchBadge).toHaveAttribute("data-ap", "idle");
     await expect(searchBadge).toHaveAccessibleDescription("Project busy with #10");
     await expect(search.locator(".ap-why")).toHaveText("Project busy with #10");
+    // The badge reads as fh words the status (ADR 0013), the words fh
+    // status prints: the UI draws only its bold parts around fh's names.
+    const words = await page.evaluate(async () => {
+      const snap = (await (await fetch("/api/state")).json()) as {
+        autopilot: { feature: string; text: string }[];
+      };
+      return Object.fromEntries(snap.autopilot.map((s) => [s.feature, s.text]));
+    });
+    expect(words).toMatchObject({ "10": "Running /implement · #11", "20": "Idle" });
+    await expect(login.locator(":scope > span").first()).toHaveText(words["10"]);
+    await expect(searchBadge.locator(":scope > span").first()).toHaveText(words["20"]);
     await shot(page, "roadmap-project-busy");
 
     await search.getByRole("button", { name: "Open" }).click();

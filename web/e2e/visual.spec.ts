@@ -1,9 +1,20 @@
 import { test, expect, type Page } from "@playwright/test";
 import { Fh } from "./fh";
-import { mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { shopRepo, tempRepo, tempRepoWith, ticket, withLeftoverBranch, withOrigin } from "./repo";
+import {
+  fetchedRepos,
+  gitEnv,
+  shopRepo,
+  tempRepo,
+  tempRepoWith,
+  ticket,
+  withFhWorktree,
+  withLeftoverBranch,
+  withOrigin,
+} from "./repo";
 import { fakeGhPath } from "./gh";
 import { FakeReleases } from "./releases";
 import { Reads, boardReads, open, roadmapReads, threePolls } from "./reads";
@@ -15,7 +26,7 @@ import {
   startWithAgentWorktrees,
 } from "./screens";
 
-// Local pixel tests (ADR 0012): thirty-five screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): thirty-eight screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -647,6 +658,26 @@ for (const scheme of ["light", "dark"] as const) {
         await fh.dispose();
       }
     });
+
+    // The last fetch of each Project (#559): shop fetched at start, tools'
+    // fetch failed with git's message.
+    test("Projects rail with a failed fetch", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        const { good, broken } = fetchedRepos(fixed().parent);
+        await open(page, fh, good, broken);
+        await fh.restart(); // fh fetches the Projects it has at start
+        await page.goto(fh.launchURL);
+        const projects = page.getByRole("region", { name: "Projects" });
+        await expect(projects.getByRole("status", { name: "Fetch of tools failed" })).toBeVisible();
+        await expect(projects.locator(".lastfetch time")).toBeVisible();
+        await expect(projects).toHaveScreenshot(`projects-fetch-failed-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
     // The banner under the header (#390): fh 0.3.0-beta.2 and a Releases
     // server on 127.0.0.1 that lists v0.3.0.
     test("Update notice", async ({ page }) => {
@@ -913,6 +944,138 @@ for (const scheme of ["light", "dark"] as const) {
             .getByRole("button", { name: "Resume" }),
         ).toBeVisible();
         await expect(page).toHaveScreenshot(`inbox-branch-no-session-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // The Discard branch dialog on that item (#565): the commits that
+    // would be lost, and that the branch on GitHub stays.
+    test("Discard branch dialog", async ({ page }) => {
+      const PATH = fakeGhPath(
+        [
+          { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
+          { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+        ],
+        { prs: [] },
+      );
+      const fh = await Fh.start({ env: { PATH }, agentScript: {} });
+      try {
+        const repo = withOrigin(
+          tempRepo("shop", fixed().parent),
+          "git@github.com:someone/shop.git",
+        );
+        withLeftoverBranch(repo, "11-login-form");
+        await open(page, fh, repo);
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        await page
+          .getByRole("group", { name: "#11 has a branch but no Session: Login form" })
+          .getByRole("button", { name: "Discard branch" })
+          .click();
+        const dialog = page.getByRole("dialog", { name: "Discard 11-login-form?" });
+        await expect(dialog).toContainText("Start the login form");
+        await expect(page).toHaveScreenshot(`discard-branch-dialog-${scheme}.png`, {
+          // The commit's SHA changes with the time it was made.
+          mask: [...dynamic(page), dialog.getByRole("list").locator(".mono")],
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // The same dialog when an Exited Session is in the branch's Worktree:
+    // it names the Session, and Discard closes it as Remove Worktree does.
+    test("Discard branch dialog with an Exited Session", async ({ page }) => {
+      const PATH = fakeGhPath(
+        [
+          { number: 10, title: "Login", labels: ["ready-for-agent"], subIssues: [11] },
+          { number: 11, title: "Login form", labels: ["ready-for-agent"], parent: 10 },
+        ],
+        { prs: [] },
+      );
+      const repo = withOrigin(tempRepo("shop", fixed().parent), "git@github.com:someone/shop.git");
+      withLeftoverBranch(repo, "11-login-form");
+      const wt = withFhWorktree(repo, "11-login-form");
+      const fh = await Fh.start({
+        env: { PATH },
+        agentScript: { onStart: [{ exit: 1 }] }, // the Session exits as it starts
+        createdWorktrees: [wt],
+      });
+      try {
+        await open(page, fh, repo);
+        const id = await page.evaluate(
+          async ({ project, worktree }) => {
+            const r = await fetch("/api/sessions", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ project, worktree, agent: "claude" }),
+            });
+            return ((await r.json()) as { id: string }).id;
+          },
+          { project: repo, worktree: wt },
+        );
+        await expect
+          .poll(() =>
+            page.evaluate(
+              async (id) =>
+                ((await (await fetch(`/api/sessions/${id}`)).json()) as { state: string }).state,
+              id,
+            ),
+          )
+          .toBe("exited");
+        await page.getByRole("tab", { name: /^Inbox/ }).click();
+        await page
+          .getByRole("group", { name: "#11 has a branch but no Session: Login form" })
+          .getByRole("button", { name: "Discard branch" })
+          .click();
+        const dialog = page.getByRole("dialog", { name: "Discard 11-login-form?" });
+        await expect(dialog).toContainText("Closes the Session 11-login-form (Exited)");
+        await expect(page).toHaveScreenshot(`discard-branch-dialog-session-${scheme}.png`, {
+          // The commit's SHA changes with the time it was made.
+          mask: [...dynamic(page), dialog.getByRole("list").first().locator(".mono")],
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // Remove Worktree on a merged Worktree with an Idle Session (#566): the
+    // one confirm names the Session it closes.
+    test("Remove Worktree dialog", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [], agentScript: {} });
+      try {
+        const repo = tempRepo("shop", fixed().parent);
+        await open(page, fh, repo);
+        const status = await page.evaluate(async (project) => {
+          const r = await fetch("/api/sessions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ project, branch: "7-login", agent: "claude" }),
+          });
+          return r.status;
+        }, repo);
+        expect(status).toBe(201);
+        const wt = path.join(path.dirname(repo), "shop.worktrees", "7-login");
+        const git = (cwd: string, ...args: string[]) =>
+          execFileSync("git", args, { cwd, env: gitEnv });
+        writeFileSync(path.join(wt, "login.txt"), "login\n");
+        git(wt, "add", "login.txt");
+        git(wt, "commit", "-q", "-m", "Login form");
+        git(repo, "merge", "-q", "--ff-only", "7-login");
+        const row = page
+          .getByRole("region", { name: "Projects" })
+          .locator(".wt")
+          .filter({ hasText: "7-login" });
+        await expect(row.locator(".dot")).toHaveAccessibleName("Idle");
+        await row.getByRole("button", { name: /^Remove Worktree / }).click();
+        const dialog = page.getByRole("dialog", { name: "Remove Worktree?" });
+        await expect(dialog).toContainText("Closes the Session 7-login (Idle)");
+        await expect(page).toHaveScreenshot(`remove-worktree-dialog-${scheme}.png`, {
           mask: dynamic(page),
           animations: "disabled",
         });

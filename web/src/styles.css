@@ -532,6 +532,16 @@ h3 {
   color: var(--bad);
   font-size: 12px;
 }
+/* An error on its own line under its button (#665): flex-basis for the
+   Ticket row (a wrapping flex row), block and normal wrapping for the
+   Session header's crumb, which is nowrap with an ellipsis. */
+.error.below {
+  display: block;
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .hint {
   margin: 8px 0 4px;
   color: var(--muted);
@@ -3238,6 +3248,11 @@ svg.flow .fl-node[role="button"]:hover circle {
 .ibox.stop .acts {
   align-self: start;
   padding-top: 4px;
+  /* The mockup's .acts: buttons side by side, 8px apart (Discard branch
+     and Resume, #565). */
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .justnow {
   margin: 4px 0 12px;
@@ -3395,6 +3410,41 @@ svg.flow .fl-node[role="button"]:hover circle {
     transform: scale(0.96);
     opacity: 0;
   }
+}
+
+/* A Project's last fetch line in the rail (#559), and git's message when
+   that fetch failed. */
+.lastfetch {
+  margin: 2px 0 0;
+  padding: 0 16px; /* in line with the Autopilot switch above it */
+  font-size: 11px;
+  color: var(--muted);
+}
+.fetcherr {
+  margin: 2px 16px 4px;
+  font-size: 11.5px;
+}
+/* Remove Worktree's one confirm (#566), the mockup's .rm-notes: the
+   Session it closes, with its state dot, and git's message when the fetch
+   before the merged check failed. */
+.rm-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.rm-notes li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rm-notes .dot {
+  flex: none;
+}
+.rm-notes .warning {
+  margin: 0;
 }
 
 /* A Project's UI paths line in the rail (#226), and its dialog. */
