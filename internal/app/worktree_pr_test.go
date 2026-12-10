@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -214,5 +215,53 @@ func TestQuittingFhCancelsARunningPRFetch(t *testing.T) {
 	// (#220) and still tells the two apart.
 	if d := time.Since(start); d > 15*time.Second {
 		t.Errorf("Close took %v with gh held, want it to cancel the fetch", d)
+	}
+}
+
+// The board read and the Worktree refresh share one cache entry, whose lock
+// is held during a fetch. Here the board read starts `gh pr list` first, so
+// the Worktree refresh waits behind it; Close must cancel the board's fetch
+// too, or it waits for gh's own 30 s timeout (#282).
+func TestQuittingFhCancelsAPRFetchThatABoardReadStarted(t *testing.T) {
+	t.Parallel()
+	g := newFakeGh(t, nil, []map[string]any{ghPR(7, "form", "OPEN")}, true)
+	// Releases gh only after the test, so fh's Close below can't wait for it.
+	t.Cleanup(g.release)
+	f, repo, paths := prRepo(t, "form")
+	c := f.authorisedClient()
+	tab := f.connectTab(c)
+	f.addProject(c, repo)
+	waitPR(t, tab, paths["form"], 7)
+
+	g.hold()
+	// A board refresh always makes a new gh read; its answer comes only
+	// after Close, so nothing here waits for it.
+	go func() {
+		if resp, err := c.Get(f.origin() + "/api/board?refresh=1&project=" + url.QueryEscape(repo)); err == nil {
+			_ = resp.Body.Close() // the answer doesn't matter; fh is closing
+		}
+	}()
+	// The first `gh pr list` was the add's Worktree refresh; the second is
+	// the board's, or an Autopilot board read's, which shares the entry too.
+	deadline := time.Now().Add(waitBudget)
+	for g.prListCalls() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("a board read's gh pr list never started")
+		}
+		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // polling the fake's call log; gh runs in its own process
+	}
+	// The Worktree refresh now waits for the board's fetch.
+	if status, body := f.post(c, "/api/projects/refresh", nil); status != http.StatusNoContent {
+		t.Fatalf("refresh: status %d (%v)", status, body)
+	}
+
+	start := time.Now()
+	if err := f.inst.Close(); err != nil {
+		t.Fatalf("stop fh: %v", err)
+	}
+	// As in TestQuittingFhCancelsARunningPRFetch: 30 s means Close waited
+	// for gh; 15 s leaves room for a loaded machine (#220).
+	if d := time.Since(start); d > 15*time.Second {
+		t.Errorf("Close took %v with gh held, want it to cancel the board's fetch", d)
 	}
 }
