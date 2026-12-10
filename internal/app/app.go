@@ -261,7 +261,12 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	// sessions doesn't exist yet when Open reads the Projects; a Relabel
 	// once sessions are restored fills in the Session rule.
 	var sessions *session.Manager
-	linked := func(path string) bool { return sessions != nil && sessions.Linked(path) }
+	linked := func(path string) (bool, error) {
+		if sessions == nil {
+			return false, nil
+		}
+		return sessions.Linked(path)
+	}
 	reg, err := project.Open(opts.Dir, st.CreatedWorktree, linked, func(ps []project.Project) {
 		srv.Broadcast(map[string]any{"type": "projects", "projects": ps})
 		statuses.Kick() // the Autopilot switch, or a Project added or removed
@@ -358,7 +363,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerTrackerWrites(srv, reg, boards, statuses.Kick)
 	registerRoadmapRoutes(srv, reg, boards, sessions)
 	registerSwitcherRoutes(srv, reg, boards)
-	registerWorktreeRoutes(srv, worktreeDeps{projects: reg, sessions: sessions, state: st, log: log, beforeRemove: opts.BeforeWorktreeRemove})
+	registerWorktreeRoutes(srv, worktreeDeps{projects: reg, sessions: sessions, state: st, log: log, beforeRemove: opts.BeforeWorktreeRemove, fetch: !opts.NoFetch})
 	classifier, err := classify.New(cfg.Classifier.provider(), opts.Dir, log)
 	if err != nil {
 		return fail(err)

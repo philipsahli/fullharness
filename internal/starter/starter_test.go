@@ -70,7 +70,7 @@ func newStarter(t *testing.T) (s *starter.Starter, repo, agentWT string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg, err := project.Open(dir, st.CreatedWorktree, func(string) bool { return false }, func([]project.Project) {})
+	reg, err := project.Open(dir, st.CreatedWorktree, func(string) (bool, error) { return false, nil }, func([]project.Project) {})
 	if err != nil {
 		t.Fatal(err)
 	}

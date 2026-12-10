@@ -467,11 +467,14 @@ function MergeDialog({
 
   const clean = async (worktree: string, sessions: string[]) => {
     setCleanup({ at: "run" });
-    for (const id of sessions) {
-      const r = await command(`/api/sessions/${id}/close`, { confirm: true });
-      if (!r.ok) return setCleanup({ at: "fail", error: r.error });
-    }
-    const r = await command("/api/worktrees/remove", { project, path: worktree, confirm: true });
+    // One server step closes the Sessions and removes the Worktree, so no
+    // Session can start in it in between (#566).
+    const r = await command("/api/worktrees/remove", {
+      project,
+      path: worktree,
+      confirm: true,
+      sessions,
+    });
     setCleanup(r.ok ? { at: "done" } : { at: "fail", error: r.error });
   };
 

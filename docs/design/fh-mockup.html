@@ -25,6 +25,7 @@
        openCloseSpec, openReopenSpec ... SpecDialog.tsx; their callouts in renderFeature are in Board.tsx (#297)
        openPalette ..................... Switcher.tsx
        confirmModal .................... Confirm.tsx
+       rmwtLine, the rmwt confirm ...... Projects.tsx RemoveWorktree (Remove Worktree in one confirm that names the Session it closes, #566)
        quitWarning ..................... Quit.tsx, Running.tsx
        updateBanner, updateDialog ...... Update.tsx
        openUiPaths ..................... Projects.tsx
@@ -158,6 +159,11 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 /* A Project's last fetch (fh fetches every 5 minutes, #559), and git's first line when that fetch failed; the whole message is the tooltip. */
 .lastfetch { margin: 2px 0 0; padding: 0 16px; font-size: 11px; color: var(--muted); }
 .fetcherr { margin: 2px 16px 4px; font-size: 11.5px; color: var(--waiting); overflow-wrap: anywhere; }
+/* Remove Worktree's one confirm (#566): the Session it closes, with its state dot; git's message when the fetch before the merged check failed. */
+.rm-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.rm-notes li { display: flex; align-items: center; gap: 8px; }
+.rm-notes .dot { flex: none; }
+.rm-notes .warning, .hint.warning { color: var(--waiting); }
 .addp { margin: 0 8px; border: 1px dashed var(--line); background: transparent; border-radius: 7px; padding: 6px; color: var(--muted); }
 
 /* main */
@@ -1751,9 +1757,18 @@ function renderSession() {
     ${fx ? `<section><h3>${tk ? "Ticket" : "Feature"}</h3><div class="ticketcard">${tk ? `<span class="mono">#${tk.n}</span><strong>${esc(tk.t)}</strong>` : `<strong>${esc(fx.f.name)}</strong>`}<span class="crumb">${esc(fx.f.name)} · Stage: ${tk ? tk.stage : fx.f.stage}</span><button class="btn small" data-feat="${s.fid}" style="justify-self:start">Open Feature</button></div></section>`
       : `<section><h3>Feature</h3><p class="hint" style="margin:0 0 6px">Not part of a Feature.</p><button class="btn small" data-attach="${s.id}">Attach to a Feature…</button></section>`}
     <section><h3>Session</h3><dl class="kv"><dt>Agent</dt><dd>${AGENTS[s.agent].name}</dd><dt>ACP id</dt><dd class="mono">${s.acp}</dd><dt>Started</dt><dd>${s.started}</dd></dl>
-      ${gone ? "" : `<p class="hint" style="margin-top:10px"><button class="btn small" data-rmwt="${s.id}" ${pr && pr.state === "merged" ? "" : "disabled"}>Remove Worktree</button></p>
-      <p class="hint">Offered once the branch is merged (fh fetches first), has no uncommitted changes, and the Session is closed. One click closes the Session and removes the Worktree.</p>`}</section>`;
+      ${gone ? "" : rmwtLine(s)}</section>`;
   const chat = $("#chat"); if (chat) chat.scrollTop = chat.scrollHeight;
+}
+/* Remove Worktree in one confirm (#566, #189). Offered while the branch is merged, or not merged only as of the last fetch (the
+   request fetches and checks again), and while the linked Session is Waiting, Idle or Exited: the one confirm names that Session,
+   and fh closes it and removes the Worktree in one step on the server. Refused, with the reason under the button, for uncommitted
+   files and while the Session is Working or Starting. In the app the button sits on the Worktree's row in the Projects rail. */
+function rmwtLine(s) {
+  const dirty = s.git.files.length, busy = s.state === "working" || s.state === "starting";
+  const why = dirty ? `it has ${dirty} uncommitted ${dirty === 1 ? "file" : "files"}` : busy ? `its Session is ${s.state}; wait until it is idle` : "";
+  return `<p class="hint" style="margin-top:10px"><button class="btn small" data-rmwt="${s.id}" ${why ? `aria-disabled="true" title="Can't remove: ${why}"` : ""}>Remove Worktree</button></p>
+    ${why ? `<p class="hint warning" role="status">Can't remove: ${why}</p>` : `<p class="hint">fh fetches, checks the merge again, and asks once. The confirm closes this Session too.</p>`}`;
 }
 
 /* ---------- Software factory board ---------- */
@@ -3793,7 +3808,10 @@ document.addEventListener("click", e => {
   if (d.reopen) { const s = sess(d.reopen); s.state = "idle"; s.exit = null; s.msgs.push({ r: "agent", t: "Session reopened via `session/load`. History restored." }); toast("Session reopened"); return render(); }
   if (d.closesess) { const s = sess(d.closesess); if (kidsOf(s.id).length || reqsOf(s.id).length) return openCloseParent(s); return confirmModal(`Close “${esc(s.title)}”?`, `<p style="margin:0">${s.state === "exited" ? "" : `${AGENTS[s.agent].name} is stopped first. `}${s.folderGone ? `The Worktree's folder <span class="mono">${s.wt}</span> is already gone` : `The Worktree <span class="mono">${s.wt}</span> and its commits stay`}; ${AGENTS[s.agent].name} keeps its own history.</p>`, "Close Session",
       () => busyThen(document.querySelector(`[data-closesess="${s.id}"]`), "Closing…", () => { sessions = sessions.filter(x => x.id !== s.id); toast(`Closed ${s.title}`); ui.view = s.fid ? "feature" : "factory"; if (s.fid) ui.feature = s.fid; render(); }), true); }
-  if (d.rmwt) { const s = sess(d.rmwt); return confirmModal("Remove Worktree?", `<p style="margin:0">Closes the Session and deletes <span class="mono">${s.wt}</span>. The branch is merged, so nothing is lost. Ignored files deleted with it: <span class="mono">.env.local</span></p>`, "Remove Worktree", () => toast(`Removed ${s.wt}`), true); }
+  if (d.rmwt) { const s = sess(d.rmwt); if (b.getAttribute("aria-disabled") === "true") return toast(b.title);
+    return confirmModal("Remove Worktree?", `<p style="margin:0">Deletes <span class="mono">${s.wt}</span>. It is merged into origin/main. Its branch <span class="mono">${s.wt}</span> stays. Ignored files deleted with it: <span class="mono">.env.local</span></p>
+      <ul class="rm-notes"><li class="rm-session"><span class="dot ${s.state}" aria-hidden="true"></span><span>Closes the Session <b>${esc(s.title)}</b> (${STATE_LABEL[s.state]})</span></li></ul>`,
+      "Close Session and remove Worktree", () => { sessions = sessions.filter(x => x.id !== s.id); toast(`Closed ${s.title} and removed ${s.wt}`); ui.view = "factory"; render(); }, true); }
   if (d.fproj) { ui.factoryProject = d.fproj; ui.view = "factory"; return render(); }
   if (d.start) { const [fid, n] = d.start.split(":"); return openStart(fid, +n); }
   if (d.triagetoggle) { ui.triageOpen[d.triagetoggle] = b.getAttribute("aria-expanded") !== "true"; return render(); }

@@ -21,20 +21,27 @@ type worktreeDeps struct {
 	log      *slog.Logger
 	// beforeRemove is Options.BeforeWorktreeRemove; nil runs nothing.
 	beforeRemove func()
+	// fetch is false with Options.NoFetch: the request then checks merged
+	// against the refs it has.
+	fetch bool
 }
 
 // registerWorktreeRoutes adds Remove Worktree. fh only removes a Worktree
 // when the user asks and confirms; nothing calls this on its own (#1,
-// stories 20 and 21).
+// stories 20 and 21). One confirm also closes the linked Sessions the
+// confirmation named, when none is Starting or Working (#566).
 func registerWorktreeRoutes(srv *server.Server, d worktreeDeps) {
 	srv.Handle("POST /api/worktrees/remove", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Project string `json:"project"`
 			Path    string `json:"path"`
 			Confirm bool   `json:"confirm"`
+			// Sessions are the IDs of the linked Sessions the confirmation
+			// named, which the removal closes.
+			Sessions []string `json:"sessions"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Path == "" {
-			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "path": "…", "confirm": true}`)
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "path": "…", "confirm": true, "sessions": ["…"]}`)
 			return
 		}
 		wt, status, reason := d.find(req.Project, req.Path)
@@ -46,30 +53,58 @@ func registerWorktreeRoutes(srv *server.Server, d worktreeDeps) {
 			server.WriteError(w, http.StatusBadRequest, wt.Removal)
 			return
 		}
-		// From here until the removal is done no Session can start in the
-		// Worktree, and none is linked to it.
-		release, err := d.sessions.ReserveRemoval(req.Path)
-		if errors.Is(err, session.ErrLinked) || errors.Is(err, session.ErrRemoving) {
-			server.WriteError(w, http.StatusConflict, err.Error())
-			return
-		} else if err != nil {
-			server.WriteError(w, http.StatusInternalServerError, err.Error())
-			return
+		if req.Confirm {
+			// From here until the removal is done no Session can start in
+			// the Worktree, and the ones linked to it are those the user
+			// confirmed to close.
+			release, err := d.sessions.ReserveRemoval(req.Path, req.Sessions)
+			var busy session.BusyError
+			switch {
+			case errors.As(err, &busy), errors.Is(err, session.ErrRemoving):
+				server.WriteError(w, http.StatusConflict, err.Error())
+				return
+			case errors.Is(err, session.ErrLinked):
+				// A Session started or went since the confirmation: ask
+				// again, naming the Sessions as they are now.
+				req.Confirm = false
+			case err != nil:
+				server.WriteError(w, http.StatusInternalServerError, err.Error())
+				return
+			default:
+				defer release()
+			}
 		}
-		defer release()
-		// The last refresh may be 10 s old; decide on what git says now.
+		// The branch may have been merged on GitHub since the last fetch,
+		// and the last refresh may be 10 s old: decide on what git says now.
+		// A failed fetch leaves the refs fh has; the answer carries git's
+		// message.
+		extra := map[string]any{}
+		if d.fetch {
+			if msg := d.projects.FetchNow(req.Project); msg != "" {
+				extra["fetchError"] = msg
+			}
+		}
 		d.projects.Refresh()
 		if wt, status, reason = d.find(req.Project, req.Path); reason != "" {
-			server.WriteError(w, status, reason)
+			server.WriteErrorWith(w, status, reason, extra)
 			return
 		}
-		if wt.Removal != "" {
-			server.WriteError(w, http.StatusConflict, wt.Removal)
+		if wt.Removal != "" && wt.Removal != project.ReasonLinked {
+			server.WriteErrorWith(w, http.StatusConflict, wt.Removal, extra)
 			return
 		}
 		if !req.Confirm {
-			d.askToConfirm(w, req.Path)
+			// The merge as just read, for the confirmation's sentence: the
+			// tab's may be from before the fetch.
+			extra["merge"], extra["base"] = wt.Merge, wt.Base
+			d.askToConfirm(w, req.Path, extra)
 			return
+		}
+		for _, id := range req.Sessions {
+			if err := d.sessions.Close(id, true); err != nil && !errors.Is(err, session.ErrNotFound) {
+				server.WriteError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
 		}
 		if d.beforeRemove != nil {
 			d.beforeRemove()
@@ -81,7 +116,7 @@ func registerWorktreeRoutes(srv *server.Server, d worktreeDeps) {
 		if err := d.state.RemoveWorktree(req.Path); err != nil {
 			d.log.Warn("forget removed worktree", "project", req.Project, "path", req.Path, "err", err)
 		}
-		d.log.Info("worktree removed", "project", req.Project, "path", req.Path)
+		d.log.Info("worktree removed", "project", req.Project, "path", req.Path, "sessionsClosed", len(req.Sessions))
 		d.projects.Refresh()
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -100,17 +135,30 @@ func (d worktreeDeps) find(projectPath, path string) (worktree.Worktree, int, st
 	return p.Worktrees[i], 0, ""
 }
 
+// linkedSession is a Session the confirmation names: removing the
+// Worktree closes it.
+type linkedSession struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	State string `json:"state"`
+}
+
 // askToConfirm answers an unconfirmed removal with what it would delete
-// that git doesn't track: `git worktree remove` takes ignored files such as
-// .env or node_modules with the folder, and the confirmation names them.
-func (d worktreeDeps) askToConfirm(w http.ResponseWriter, path string) {
+// that git doesn't track, and the Sessions it would close. `git worktree
+// remove` takes ignored files such as .env or node_modules with the
+// folder, and the confirmation names them. extra goes into the answer too.
+func (d worktreeDeps) askToConfirm(w http.ResponseWriter, path string, extra map[string]any) {
 	ignored, err := worktree.Ignored(path)
 	if err != nil {
 		server.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	server.WriteErrorWith(w, http.StatusConflict, "confirm to remove the Worktree", map[string]any{
-		"confirm": true,
-		"ignored": append([]string{}, ignored...), // [] rather than null
-	})
+	sessions := []linkedSession{} // [] rather than null
+	for _, s := range d.sessions.LinkedTo(path) {
+		sessions = append(sessions, linkedSession{ID: s.ID, Title: s.Title, State: s.State})
+	}
+	extra["confirm"] = true
+	extra["ignored"] = append([]string{}, ignored...) // [] rather than null
+	extra["sessions"] = sessions
+	server.WriteErrorWith(w, http.StatusConflict, "confirm to remove the Worktree", extra)
 }

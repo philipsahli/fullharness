@@ -41,48 +41,92 @@ func (r *Registry) FetchAll() {
 func (r *Registry) fetch(repo string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed || r.gitFetching[repo] {
+	if r.closed || r.gitFetching[repo] != nil {
 		return
 	}
-	r.gitFetching[repo] = true
-	r.fetches.Add(1)
-	before := r.beforeFetch
-	go func() {
-		defer r.fetches.Done()
-		// The configured URL, not the one insteadOf rewrites to: a GitHub
-		// origin reached through a mirror is still the user's GitHub repo.
-		// Another host may ask for credentials fh can't give, so it is left
-		// alone.
-		if _, ok := gitremote.ParseGitHub(worktree.ConfiguredOrigin(repo)); !ok {
-			r.mu.Lock()
-			delete(r.gitFetching, repo)
-			r.mu.Unlock()
-			return
-		}
-		if before != nil {
-			before(repo)
-		}
-		goodAt := worktree.LastFetch(repo)
-		err := worktree.Fetch(r.ctx, repo)
-		r.mu.Lock()
-		// The flag drops before the Project is read again, so a reader that
-		// sees this fetch's result can count on the next tick fetching.
-		delete(r.gitFetching, repo)
-		if r.ctx.Err() != nil {
-			r.mu.Unlock()
-			return // fh is stopping: the fetch was cut short, not failed
-		}
-		if err != nil {
-			if prev, ok := r.fetchFailure[repo]; ok {
-				goodAt = prev.goodAt // FETCH_HEAD is still empty from that failure
-			}
-			r.fetchFailure[repo] = fetchFailure{message: err.Error(), goodAt: goodAt}
-		} else {
-			delete(r.fetchFailure, repo)
-		}
+	done := r.startFetchLocked(repo)
+	go r.runFetch(repo, done)
+}
+
+// FetchNow fetches repo as FetchAll does, but before it returns, for the
+// remove request's merged check (#566). It returns git's message when the
+// fetch failed, "" when it worked or repo isn't fetched (no GitHub origin).
+// When a fetch of repo already runs, it waits for that one instead of
+// starting a second, and that one's result is the answer.
+func (r *Registry) FetchNow(repo string) string {
+	r.mu.Lock()
+	if r.closed {
 		r.mu.Unlock()
-		r.reread(repo)
-	}()
+		return ""
+	}
+	if running := r.gitFetching[repo]; running != nil {
+		r.mu.Unlock()
+		select {
+		case <-running:
+		case <-r.ctx.Done():
+			return ""
+		}
+	} else {
+		done := r.startFetchLocked(repo)
+		r.mu.Unlock()
+		r.runFetch(repo, done)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.fetchFailure[repo].message
+}
+
+// startFetchLocked marks a fetch of repo as running and returns the channel
+// runFetch closes when it ends; r.mu is held.
+func (r *Registry) startFetchLocked(repo string) chan struct{} {
+	done := make(chan struct{})
+	r.gitFetching[repo] = done
+	r.fetches.Add(1)
+	return done
+}
+
+// runFetch runs the fetch startFetchLocked marked and records its result.
+func (r *Registry) runFetch(repo string, done chan struct{}) {
+	defer r.fetches.Done()
+	// The configured URL, not the one insteadOf rewrites to: a GitHub
+	// origin reached through a mirror is still the user's GitHub repo.
+	// Another host may ask for credentials fh can't give, so it is left
+	// alone.
+	if _, ok := gitremote.ParseGitHub(worktree.ConfiguredOrigin(repo)); !ok {
+		r.mu.Lock()
+		delete(r.gitFetching, repo)
+		close(done)
+		r.mu.Unlock()
+		return
+	}
+	r.mu.Lock()
+	before := r.beforeFetch
+	r.mu.Unlock()
+	if before != nil {
+		before(repo)
+	}
+	goodAt := worktree.LastFetch(repo)
+	err := worktree.Fetch(r.ctx, repo)
+	r.mu.Lock()
+	// The flag drops before the Project is read again, so a reader that
+	// sees this fetch's result can count on the next tick fetching. A
+	// FetchNow waiting on done reads the result under this same lock.
+	delete(r.gitFetching, repo)
+	close(done)
+	if r.ctx.Err() != nil {
+		r.mu.Unlock()
+		return // fh is stopping: the fetch was cut short, not failed
+	}
+	if err != nil {
+		if prev, ok := r.fetchFailure[repo]; ok {
+			goodAt = prev.goodAt // FETCH_HEAD is still empty from that failure
+		}
+		r.fetchFailure[repo] = fetchFailure{message: err.Error(), goodAt: goodAt}
+	} else {
+		delete(r.fetchFailure, repo)
+	}
+	r.mu.Unlock()
+	r.reread(repo)
 }
 
 // reread reads the Project at repo from git again and tells onChange if it

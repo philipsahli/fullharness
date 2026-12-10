@@ -83,11 +83,13 @@ Each Project lists every git Worktree, with:
 
 fh runs `git fetch --prune origin` in each Project whose `origin` is on GitHub when it starts and then every 5 minutes, so ahead/behind is at most 5 minutes old. It never asks for a password and gives up after a minute. A fetch only updates the `origin/*` refs; your local branches stay as they are. Under the Project's name, **Last fetch** shows when the last fetch was. When a fetch failed, git's message shows below it (the whole message in its tooltip), and fh goes on with the refs it has. A Project without a GitHub `origin` is not fetched. The list refreshes every 10 seconds while a tab is open, or right away with **Refresh**; neither fetches.
 
-A Worktree fh created has a **Remove** button. It runs `git worktree remove` and keeps the branch. The button works only when all of these hold:
+A Worktree fh created has a **Remove** button. It runs `git worktree remove` and keeps the branch. When you click it, fh fetches the Project first (as above, only with a GitHub `origin`), so a branch merged on GitHub since the last fetch counts as merged. The removal goes ahead only when all of these hold:
 
 - its branch is merged into the default branch, or it has no commits of its own;
 - it has no uncommitted or untracked files;
-- no Session is linked to it, live or Exited. Close the Session first.
+- no Session linked to it is Working or Starting. Wait until it is Idle.
+
+The confirmation names each Session linked to the Worktree that is Waiting, Idle or Exited. **Close Session and remove Worktree** closes those Sessions and removes the Worktree in one step; no new Session can start in the Worktree in between. When the fetch failed, the confirmation shows git's message and fh checks the merge against the refs it has.
 
 fh counts a branch as merged when the default branch has its work in any of these forms:
 

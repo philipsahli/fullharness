@@ -9,7 +9,7 @@ import {
   type SessionSummary,
   type Worktree,
 } from "./events";
-import { WorktreeDot, mostUrgent } from "./Chips";
+import { WorktreeDot, mostUrgent, stateNames } from "./Chips";
 import { useConfirm } from "./Confirm";
 import { LinkOrText } from "./LinkOrText";
 
@@ -265,9 +265,14 @@ function WorktreeItem({
   );
 }
 
+// A linked Session the remove request closes, as its confirmation names it.
+type LinkedSession = { id: string; title: string; state: SessionState };
+
 // RemoveWorktree is offered only on fh's own Worktrees, and works only once
 // nothing can be lost (#1, story 20); wt.removal says why not, from the
-// server. fh asks first and never removes one on its own (story 21).
+// server. fh asks first and never removes one on its own (story 21). With
+// wt.recheck it is offered anyway: the request fetches, checks merged
+// again, and the one confirm names the linked Session it closes (#566).
 function RemoveWorktree({
   project,
   wt,
@@ -279,34 +284,46 @@ function RemoveWorktree({
 }) {
   const name = wt.branch || wt.path;
   const state = mergeNote(wt);
+  const refused = wt.removal !== "" && !wt.recheck;
   const [ask, confirmDialog] = useConfirm();
-  // Two waits, one each side of the question: fh reads git for the probe,
-  // and again around git worktree remove.
+  // Two waits, one each side of the question: fh fetches and reads git for
+  // the probe, and again around git worktree remove.
   const [busy, run] = useBusy();
   const remove = async () => {
     // The button stays focusable when refused, so the reason is reachable
     // by keyboard and screen reader, not only as a hover tooltip.
-    if (wt.removal) {
+    if (refused) {
       onError(`Can't remove: ${wt.removal}`);
       return;
     }
     // Asking without confirm returns what removal would delete that git
-    // doesn't track, for the question below.
+    // doesn't track and the Sessions it would close, for the question below.
     const probe = await run("check", () =>
       command("/api/worktrees/remove", { project, path: wt.path }),
     );
     if (!probe) return;
     const body = (probe.ok ? undefined : probe.body) as
-      { confirm?: boolean; ignored?: string[] } | undefined;
+      | {
+          confirm?: boolean;
+          ignored?: string[];
+          sessions?: LinkedSession[];
+          fetchError?: string;
+          merge?: Worktree["merge"];
+          base?: string;
+        }
+      | undefined;
     if (!probe.ok && !body?.confirm) {
       onError(probe.error);
       return;
     }
+    const sessions = body?.sessions ?? [];
+    // The merge as fh read it after its fetch, not as this tab last saw it.
+    const fresh = mergeNote({ ...wt, merge: body?.merge ?? wt.merge, base: body?.base ?? wt.base });
     const ok = await ask({
       title: "Remove Worktree?",
       body: (
         <>
-          Deletes <span className="mono">{wt.path}</span>. {state} Its branch{" "}
+          Deletes <span className="mono">{wt.path}</span>. {fresh} Its branch{" "}
           <span className="mono">{name}</span> stays.
           {body?.ignored?.length ? (
             <>
@@ -316,14 +333,26 @@ function RemoveWorktree({
           ) : null}
         </>
       ),
-      action: "Remove Worktree",
+      details: <RemoveDetails sessions={sessions} fetchError={body?.fetchError} />,
+      action: sessions.length ? "Close Session and remove Worktree" : "Remove Worktree",
       danger: true,
     });
     if (!ok) return;
     const r = await run("remove", () =>
-      command("/api/worktrees/remove", { project, path: wt.path, confirm: true }),
+      command("/api/worktrees/remove", {
+        project,
+        path: wt.path,
+        confirm: true,
+        sessions: sessions.map((s) => s.id),
+      }),
     );
-    if (r) onError(r.ok ? "" : r.error);
+    if (!r) return;
+    // A confirm that is asked again means a Session started or went since
+    // the dialog named them.
+    const again = !r.ok && (r.body as { confirm?: boolean } | undefined)?.confirm;
+    onError(
+      r.ok ? "" : again ? "Its Sessions changed since you confirmed; remove it again" : r.error,
+    );
   };
   return (
     <>
@@ -331,13 +360,15 @@ function RemoveWorktree({
         className="btn small"
         busy={busy !== ""}
         during={busy === "check" ? "Checking…" : "Removing…"}
-        aria-disabled={wt.removal !== ""}
+        aria-disabled={refused}
         onClick={() => void remove()}
         aria-label={`Remove Worktree ${name}`}
         title={
-          wt.removal
+          refused
             ? `Can't remove: ${wt.removal}`
-            : `${state} Run git worktree remove; the branch stays`
+            : wt.recheck
+              ? recheckNote(wt)
+              : `${state} Run git worktree remove; the branch stays`
         }
       >
         Remove
@@ -345,6 +376,48 @@ function RemoveWorktree({
       {confirmDialog}
     </>
   );
+}
+
+// RemoveDetails is the part of the Remove confirmation the probe adds: the
+// Session that removing closes, and git's message when the fetch before
+// the merged check failed.
+function RemoveDetails({
+  sessions,
+  fetchError,
+}: {
+  sessions: LinkedSession[];
+  fetchError?: string;
+}) {
+  if (!sessions.length && !fetchError) return null;
+  return (
+    <ul className="rm-notes">
+      {sessions.map((s) => (
+        <li key={s.id} className="rm-session">
+          <span className={`dot ${s.state}`} aria-hidden="true" />
+          <span>
+            Closes the Session <b>{s.title || s.id}</b> ({stateNames[s.state]})
+          </span>
+        </li>
+      ))}
+      {fetchError && (
+        <li className="warning" title={fetchError}>
+          Fetch failed: {fetchError.split("\n")[0]}. fh checked against the last fetch.
+        </li>
+      )}
+    </ul>
+  );
+}
+
+// linkedReason is project.ReasonLinked: only a linked Session keeps the
+// Worktree, and Remove closes it.
+const linkedReason = "a Session is linked to it; Remove closes the Session";
+
+// recheckNote is the Remove tooltip when the request settles wt.removal
+// itself.
+function recheckNote(wt: Worktree): string {
+  return wt.removal === linkedReason
+    ? "A Session is linked to it; the confirmation names it, and Remove closes it"
+    : `Not merged into ${wt.base} as of the last fetch; fh fetches and checks again first`;
 }
 
 // mergeNote says, for the confirmation and tooltip, why nothing on the

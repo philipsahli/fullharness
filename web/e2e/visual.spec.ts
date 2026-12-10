@@ -1,10 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
 import { Fh } from "./fh";
-import { mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   fetchedRepos,
+  gitEnv,
   shopRepo,
   tempRepo,
   tempRepoWith,
@@ -23,7 +25,7 @@ import {
   startWithAgentWorktrees,
 } from "./screens";
 
-// Local pixel tests (ADR 0012): thirty-six screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): thirty-seven screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -977,6 +979,46 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(page).toHaveScreenshot(`discard-branch-dialog-${scheme}.png`, {
           // The commit's SHA changes with the time it was made.
           mask: [...dynamic(page), dialog.getByRole("list").locator(".mono")],
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // Remove Worktree on a merged Worktree with an Idle Session (#566): the
+    // one confirm names the Session it closes.
+    test("Remove Worktree dialog", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [], agentScript: {} });
+      try {
+        const repo = tempRepo("shop", fixed().parent);
+        await open(page, fh, repo);
+        const status = await page.evaluate(async (project) => {
+          const r = await fetch("/api/sessions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ project, branch: "7-login", agent: "claude" }),
+          });
+          return r.status;
+        }, repo);
+        expect(status).toBe(201);
+        const wt = path.join(path.dirname(repo), "shop.worktrees", "7-login");
+        const git = (cwd: string, ...args: string[]) =>
+          execFileSync("git", args, { cwd, env: gitEnv });
+        writeFileSync(path.join(wt, "login.txt"), "login\n");
+        git(wt, "add", "login.txt");
+        git(wt, "commit", "-q", "-m", "Login form");
+        git(repo, "merge", "-q", "--ff-only", "7-login");
+        const row = page
+          .getByRole("region", { name: "Projects" })
+          .locator(".wt")
+          .filter({ hasText: "7-login" });
+        await expect(row.locator(".dot")).toHaveAccessibleName("Idle");
+        await row.getByRole("button", { name: /^Remove Worktree / }).click();
+        const dialog = page.getByRole("dialog", { name: "Remove Worktree?" });
+        await expect(dialog).toContainText("Closes the Session 7-login (Idle)");
+        await expect(page).toHaveScreenshot(`remove-worktree-dialog-${scheme}.png`, {
+          mask: dynamic(page),
           animations: "disabled",
         });
       } finally {

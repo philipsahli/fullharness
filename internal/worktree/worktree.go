@@ -63,6 +63,11 @@ type Worktree struct {
 	// Removal is why fh won't remove the Worktree, or "" when it would.
 	// Package project fills it in, because it depends on Sessions.
 	Removal string `json:"removal"`
+	// Recheck says the remove request settles Removal itself, so Remove
+	// is offered: the branch isn't merged as of the last fetch (the request
+	// fetches and checks again), or a linked Session blocks it that the
+	// request closes (#566).
+	Recheck bool `json:"recheck,omitempty"`
 	// FetchedAt is the last `git fetch` in this repo, nil if never.
 	FetchedAt *time.Time `json:"fetchedAt"`
 }

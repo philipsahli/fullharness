@@ -28,6 +28,10 @@ export type Worktree = {
   // tell those two apart).
   merge: "" | "merged" | "no-own-commits" | "in-base";
   removal: string; // why fh won't remove it, "" when it would
+  // Remove is offered all the same: removal is only "not merged as of the
+  // last fetch" or a linked Session, which the remove request settles by
+  // fetching again and closing that Session (#566).
+  recheck?: boolean;
   fetchedAt: string | null; // last git fetch; null if never
 };
 

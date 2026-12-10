@@ -3414,6 +3414,28 @@ svg.flow .fl-node[role="button"]:hover circle {
   margin: 2px 16px 4px;
   font-size: 11.5px;
 }
+/* Remove Worktree's one confirm (#566), the mockup's .rm-notes: the
+   Session it closes, with its state dot, and git's message when the fetch
+   before the merged check failed. */
+.rm-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.rm-notes li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rm-notes .dot {
+  flex: none;
+}
+.rm-notes .warning {
+  margin: 0;
+}
 
 /* A Project's UI paths line in the rail (#226), and its dialog. */
 .uipaths {

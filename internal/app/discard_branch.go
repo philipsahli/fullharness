@@ -161,7 +161,7 @@ func registerDiscardRoute(srv *server.Server, m merger) {
 			}
 			if wt != "" {
 				// From here no Session can start in the Worktree.
-				release, err := m.sessions.sessions.ReserveRemoval(wt)
+				release, err := m.sessions.sessions.ReserveRemoval(wt, nil)
 				if errors.Is(err, session.ErrLinked) || errors.Is(err, session.ErrRemoving) {
 					writeHold(w, holdSession, err.Error())
 					return

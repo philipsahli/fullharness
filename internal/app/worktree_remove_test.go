@@ -142,7 +142,7 @@ func TestAWorktreeWithUncommittedChangesIsNotRemoved(t *testing.T) {
 	}
 }
 
-func TestAWorktreeWithALiveSessionIsNotRemoved(t *testing.T) {
+func TestAWorktreeWithALinkedSessionSaysRemoveClosesIt(t *testing.T) {
 	t.Parallel()
 	f := startFhWithAgent(t, script{})
 	c := f.authorisedClient()
@@ -153,34 +153,11 @@ func TestAWorktreeWithALiveSessionIsNotRemoved(t *testing.T) {
 	id := f.startSession(c, map[string]any{"project": repo, "worktree": wt, "agent": "claude"})
 	waitState(t, tab, id, "idle")
 
-	status, msg := f.removeWorktree(c, repo, wt, true)
+	// The snapshot says so without waiting for a refresh tick (#566).
+	w := worktreeAt(t, projects(t, f.state(c))[0], wt)
 
-	if status != http.StatusConflict || msg != "a Session is linked to it; close the Session first" {
-		t.Errorf("status %d %q, want 409 naming the Session", status, msg)
-	}
-	// The snapshot says so too, without waiting for a refresh tick.
-	if w := worktreeAt(t, projects(t, f.state(c))[0], wt); w["removal"] != "a Session is linked to it; close the Session first" {
-		t.Errorf("removal = %q, want the Session reason", w["removal"])
-	}
-}
-
-func TestAWorktreeWithAnExitedSessionIsNotRemoved(t *testing.T) {
-	t.Parallel()
-	f := startFhWithAgent(t, script{"default": []any{map[string]any{"exit": 2}}})
-	c := f.authorisedClient()
-	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
-	f.addProject(c, repo)
-	wt := mergedWorktree(t, f, c, repo)
-	tab := f.connectTab(c)
-	id := f.startSession(c, map[string]any{"project": repo, "worktree": wt, "agent": "claude"})
-	waitState(t, tab, id, "idle")
-	f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "crash"})
-	waitState(t, tab, id, "exited")
-
-	status, msg := f.removeWorktree(c, repo, wt, true)
-
-	if status != http.StatusConflict || msg != "a Session is linked to it; close the Session first" {
-		t.Errorf("status %d %q, want 409: an Exited Session still counts", status, msg)
+	if w["removal"] != "a Session is linked to it; Remove closes the Session" || w["recheck"] != true {
+		t.Errorf("removal %q recheck %v, want the Session reason and Remove offered", w["removal"], w["recheck"])
 	}
 }
 
