@@ -165,7 +165,9 @@ func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *bo
 		board, read := b.read(p.Path, false)
 		if !read && board.Tracker == tracker.KindGitHub {
 			// gh failed the read, so the board has no Features; the answer
-			// is gh's error, not a bad ref (#275), as for Approve spec.
+			// is gh's error, not a bad ref (#275). Unlike Approve spec, a
+			// Project with no tracker or an unsupported one still gets 400:
+			// no gh ran, and the user can't write a Roadmap group there.
 			server.WriteError(w, http.StatusBadGateway, board.Note)
 			return
 		}
