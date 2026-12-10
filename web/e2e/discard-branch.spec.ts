@@ -124,7 +124,8 @@ test("the dialog names the Exited Session in the Worktree, and Discard closes it
     await expect
       .poll(() =>
         page.evaluate(
-          async (id) => ((await (await fetch(`/api/sessions/${id}`)).json()) as { state: string }).state,
+          async (id) =>
+            ((await (await fetch(`/api/sessions/${id}`)).json()) as { state: string }).state,
           id,
         ),
       )
@@ -139,7 +140,10 @@ test("the dialog names the Exited Session in the Worktree, and Discard closes it
     await expect(item.locator(".resolved")).toHaveText("Discarded");
     expect(existsSync(wt)).toBe(false);
     expect(hasBranch(repo, "11-login-form")).toBe(false);
-    const status = await page.evaluate(async (id) => (await fetch(`/api/sessions/${id}`)).status, id);
+    const status = await page.evaluate(
+      async (id) => (await fetch(`/api/sessions/${id}`)).status,
+      id,
+    );
     expect(status).toBe(404);
   } finally {
     await fh.dispose();
