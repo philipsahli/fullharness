@@ -31,6 +31,9 @@ func main() {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "status" {
+		return runStatus(os.Args[2:])
+	}
 	port := flag.Int("port", 0, fmt.Sprintf("port to listen on (default: config.toml's port, else %d)", app.DefaultPort))
 	noOpen := flag.Bool("no-open", false, "print the URL instead of opening the browser")
 	browser := flag.Bool("browser", false, "open the UI in a browser tab, also when this fh is the macOS app")
@@ -92,6 +95,26 @@ func run() error {
 			return u
 		},
 	})
+}
+
+// runStatus is "fh status": it prints Autopilot's status from the fh that
+// runs for --dir and changes nothing there (#662, ADR 0030). With no fh
+// running it returns an error, so fh exits non-zero.
+func runStatus(args []string) error {
+	fs := flag.NewFlagSet("fh status", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print the status as JSON")
+	dir := fs.String("dir", "", "config and state folder of the fh to read (default ~/.config/fullharness)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *dir == "" {
+		d, err := app.DefaultDir()
+		if err != nil {
+			return err
+		}
+		*dir = d
+	}
+	return app.PrintStatus(*dir, os.Stdout, *asJSON)
 }
 
 // launchConfig is what either way to show the UI needs: a browser tab

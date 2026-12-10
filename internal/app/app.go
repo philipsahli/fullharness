@@ -132,8 +132,11 @@ const DefaultAutopilotInterval = time.Minute
 type Instance struct {
 	dir   string
 	token string
-	dev   bool           // keep the launch file on Close, for the next launch's token
-	srv   *server.Server // nil when the launch handed off to a running instance
+	// reader is the read-only credential of fh status (ADR 0030); Close
+	// removes its file, also in Dev mode.
+	reader string
+	dev    bool           // keep the launch file on Close, for the next launch's token
+	srv    *server.Server // nil when the launch handed off to a running instance
 
 	sessions *session.Manager
 	projects *project.Registry // waited on at Close for its PR fetches
@@ -397,6 +400,10 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	titles := &featureTitles{}
 	inst.running = func() Running { return runningNow(reg, sessions, statuses, titles) }
 	registerRunningRoute(srv, inst.running)
+	inst.reader, err = registerStatusRoute(srv, opts.Dir, port, func() StatusReport { return statusReport(reg, sessions, statuses, titles) })
+	if err != nil {
+		return fail(err)
+	}
 	if opts.Quit != nil {
 		registerQuitRoute(srv, opts.Quit, log)
 	}
@@ -512,6 +519,9 @@ func (i *Instance) Close() error {
 		i.projects.Close()
 		i.bg.Wait()
 		defer func() { _ = i.logFile.Close() }() // nothing left to log the error to
+		if rmErr := removeReaderFile(i.dir, i.reader); err == nil {
+			err = rmErr
+		}
 		if i.dev {
 			return // the next dev launch reuses the token from this file
 		}

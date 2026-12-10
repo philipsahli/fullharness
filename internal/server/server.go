@@ -33,6 +33,9 @@ type Server struct {
 	state     func() map[string]any // extra snapshot fields, e.g. "projects"
 	onConnect func()                // runs when a tab opens its event channel
 	log       *slog.Logger          // one line per request, see logRequests
+	// readOnly maps the path of each read-only route to the credential it
+	// takes instead of the token (HandleReadOnly).
+	readOnly map[string]string
 
 	mu    sync.Mutex
 	conns map[*websocket.Conn]bool // open event channels → the tab can show notifications
@@ -60,9 +63,10 @@ func New(ln net.Listener, token string, ui fs.FS, state func() map[string]any, l
 			fmt.Sprintf("http://127.0.0.1:%d", port): true,
 			fmt.Sprintf("http://localhost:%d", port): true,
 		},
-		conns: map[*websocket.Conn]bool{},
-		state: state,
-		log:   log,
+		conns:    map[*websocket.Conn]bool{},
+		state:    state,
+		log:      log,
+		readOnly: map[string]string{},
 	}
 	mux := http.NewServeMux()
 	s.mux = mux
@@ -77,6 +81,15 @@ func New(ln net.Listener, token string, ui fs.FS, state func() map[string]any, l
 // Handle adds a route behind the token check. Call it before Serve.
 func (s *Server) Handle(pattern string, h http.HandlerFunc) {
 	s.mux.HandleFunc(pattern, h)
+}
+
+// HandleReadOnly adds a GET route at path that answers only to credential,
+// sent as "Authorization: Bearer <credential>", and not to the token (ADR
+// 0030). The credential opens no other route: requireToken checks it only
+// for path. Call it before Serve.
+func (s *Server) HandleReadOnly(path, credential string, h http.HandlerFunc) {
+	s.readOnly[path] = credential
+	s.mux.HandleFunc("GET "+path, h)
 }
 
 // Broadcast sends ev to every open event channel. A tab that can't take it
@@ -223,6 +236,15 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) requireToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if credential, ok := s.readOnly[r.URL.Path]; ok {
+			got, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(credential)) != 1 {
+				WriteError(w, http.StatusUnauthorized, "not authorised; this route needs fh's read-only credential")
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
 		api := strings.HasPrefix(r.URL.Path, "/api/")
 		if !s.authorised(r) {
 			if api {

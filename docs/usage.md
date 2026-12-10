@@ -519,6 +519,31 @@ To read it, open `/api/autopilot?project=<path>` in the browser where fh runs (s
   { "kind": "stop", "ticket": "01", "skill": "implement", "reason": "asking" } ] } ] }
 ```
 
+### Reading Autopilot's status from a terminal
+
+`fh status` prints Autopilot's status from the fh that runs, for a terminal, a script or a coding agent next to fh. It changes nothing in fh.
+
+```bash
+fh status
+```
+
+```text
+shop  Autopilot on  (/path/to/shop)
+  #login Login: running /implement · #01
+  #search Search: idle · Project busy with #login
+  Session "Login form" running in /path/to/shop.worktrees/login-form
+```
+
+- Each Project with Autopilot on, or with a live Session, gets a block.
+- Each Feature in Now gets a line with its Autopilot status in the badge's words: running and its step, waiting and its Stop point, or idle and the idle reason the Roadmap card shows.
+- Each live Session gets a line with its title, whether it runs or waits, and its Worktree.
+- `fh status --json` prints the same as JSON. Each Feature has its `kind`, `skill`, `ticket`, `reason`, the idle reason with its numbers as `why`, and the line above as `text`.
+- `--dir PATH` reads the fh that runs with that config and state folder.
+
+When no fh runs, `fh status` prints `fh: no fh is running for <folder>` and exits with status 1.
+
+`fh status` does not use the tab's token. fh writes a read-only credential to `~/.config/fullharness/status-reader.json` at each start, readable only by you, and removes the file when it stops. The credential opens `GET /api/status` and no other route ([ADR 0030](adr/0030-fh-status-reads-with-its-own-read-only-credential.md)).
+
 ### Loop
 
 The **Loop** tab draws that history: one flow graph per Feature in Roadmap Now, grouped by Project. It is the graph the Feature page shows.
