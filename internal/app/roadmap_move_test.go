@@ -47,7 +47,7 @@ func TestMovingAGitHubFeatureSwapsItsRoadmapLabelAndTheNextReadShowsIt(t *testin
 	f := startFh(t, t.TempDir())
 	c := f.authorisedClient()
 	f.addProject(c, repo)
-	if got := f.roadmap(c).groups()["shop/10"]; got != "next" {
+	if got := f.roadmap(c).group(t, "shop/10"); got != "next" {
 		t.Fatalf("#10 in %q before, want next", got)
 	}
 	g.afterEdit(regrouped(10, "now"))
@@ -64,7 +64,7 @@ func TestMovingAGitHubFeatureSwapsItsRoadmapLabelAndTheNextReadShowsIt(t *testin
 		t.Errorf("labels created = %q, want none: roadmap:now exists", l)
 	}
 	// No refresh: the write itself must have expired the cached read.
-	if got := f.roadmap(c).groups()["shop/10"]; got != "now" {
+	if got := f.roadmap(c).group(t, "shop/10"); got != "now" {
 		t.Errorf("#10 in %q after, want now", got)
 	}
 }
@@ -86,7 +86,7 @@ func TestMovingAFeatureWithNoGroupOnlyAddsTheLabel(t *testing.T) {
 	if e := strings.TrimSpace(g.edits()); e != "issue edit 20 --add-label roadmap:next" {
 		t.Errorf("gh edits = %q, want only the add: #20 had no roadmap label", e)
 	}
-	if got := f.roadmap(c).groups()["shop/20"]; got != "next" {
+	if got := f.roadmap(c).group(t, "shop/20"); got != "next" {
 		t.Errorf("#20 in %q after, want next", got)
 	}
 }
@@ -113,7 +113,7 @@ func TestTheFirstMoveToAGroupCreatesItsLabel(t *testing.T) {
 	if last := edits[len(edits)-1]; last != "issue edit 10 --add-label roadmap:now --remove-label roadmap:next" {
 		t.Errorf("last gh edit = %q, want the move run again once the label exists", last)
 	}
-	if got := f.roadmap(c).groups()["shop/10"]; got != "now" {
+	if got := f.roadmap(c).group(t, "shop/10"); got != "now" {
 		t.Errorf("#10 in %q after, want now", got)
 	}
 }
@@ -138,8 +138,32 @@ func TestAFailedMoveAnswersWithGhsOwnErrorAndLeavesTheGroup(t *testing.T) {
 	if l := g.labelsCreated(); l != "" {
 		t.Errorf("labels created = %q, want none for an error that isn't a missing label", l)
 	}
-	if got := f.roadmap(c).groups()["shop/10"]; got != "next" {
+	if got := f.roadmap(c).group(t, "shop/10"); got != "next" {
 		t.Errorf("#10 in %q after a failed move, want next", got)
+	}
+}
+
+// A move reads the board to find the Feature's old group. When gh fails
+// that read, the answer is gh's error, not "not a Spec or Ticket" (#275).
+func TestAMoveWhoseBoardReadFailsAnswersWithGhsError(t *testing.T) {
+	t.Parallel()
+	repo := githubRepo(t)
+	g := newFakeGh(t, roadmapIssues, nil, true)
+	g.failGraphql(true)
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+
+	status, body := f.moveRoadmap(c, repo, "#10", "now")
+
+	if status != http.StatusBadGateway {
+		t.Errorf("status %d, want 502", status)
+	}
+	if e, _ := body["error"].(string); !strings.Contains(e, "Server Error (HTTP 502)") {
+		t.Errorf("error = %q, want gh's stderr in it", e)
+	}
+	if e := g.edits(); e != "" {
+		t.Errorf("gh edits = %q, want none without a board", e)
 	}
 }
 
@@ -205,10 +229,10 @@ func TestMovingALocalFeatureRewritesOnlyItsRoadmapLine(t *testing.T) {
 			t.Errorf("%s/spec.md = %q\nwant %q", name, b, want.after)
 		}
 	}
-	groups := f.roadmap(c).groups()
+	r := f.roadmap(c)
 	for name := range files {
-		if groups["notes/"+name] != "now" {
-			t.Errorf("%s in %q after, want now", name, groups["notes/"+name])
+		if got := r.group(t, "notes/"+name); got != "now" {
+			t.Errorf("%s in %q after, want now", name, got)
 		}
 	}
 }

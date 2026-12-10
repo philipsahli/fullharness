@@ -55,6 +55,27 @@ func (r roadmap) groups() map[string]string {
 	return g
 }
 
+// group is the Roadmap group of "project-name/feature-id". A missing
+// Feature fails the test with each Project's Note, which says why a board
+// came back empty, such as gh's error (#275).
+func (r roadmap) group(t *testing.T, key string) string {
+	t.Helper()
+	g, ok := r.groups()[key]
+	if !ok {
+		t.Fatalf("no Feature %s on the Roadmap %s (notes %s)", key, asJSON(r.groups()), r.notes())
+	}
+	return g
+}
+
+// notes maps each Project's name to its Note.
+func (r roadmap) notes() string {
+	n := map[string]string{}
+	for _, p := range r.Projects {
+		n[p.Name] = p.Note
+	}
+	return asJSON(n)
+}
+
 func TestTheRoadmapListsTheOpenFeaturesOfEveryProjectInTheirGroups(t *testing.T) {
 	t.Parallel()
 	gh := githubRepo(t) // named shop
@@ -97,7 +118,7 @@ func TestTheRoadmapListsTheOpenFeaturesOfEveryProjectInTheirGroups(t *testing.T)
 	}
 	got := r.groups()
 	if asJSON(got) != asJSON(want) {
-		t.Errorf("groups = %s\nwant %s", asJSON(got), asJSON(want))
+		t.Errorf("groups = %s\nwant %s (notes %s)", asJSON(got), asJSON(want), r.notes())
 	}
 	var chips []string
 	for _, p := range r.Projects {
@@ -134,7 +155,7 @@ func TestARoadmapLabelInAnyCaseNamesItsGroup(t *testing.T) {
 
 	want := map[string]string{"shop/50": "now", "shop/60": "next"}
 	if got := r.groups(); asJSON(got) != asJSON(want) {
-		t.Errorf("groups = %s\nwant %s", asJSON(got), asJSON(want))
+		t.Errorf("groups = %s\nwant %s (notes %s)", asJSON(got), asJSON(want), r.notes())
 	}
 }
 

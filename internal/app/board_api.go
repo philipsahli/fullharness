@@ -162,7 +162,13 @@ func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *bo
 			server.WriteError(w, http.StatusNotFound, "no such Project")
 			return
 		}
-		board, _ := b.read(p.Path, false)
+		board, read := b.read(p.Path, false)
+		if !read && board.Tracker == tracker.KindGitHub {
+			// gh failed the read, so the board has no Features; the answer
+			// is gh's error, not a bad ref (#275), as for Approve spec.
+			server.WriteError(w, http.StatusBadGateway, board.Note)
+			return
+		}
 		from, found := "", false
 		for _, f := range board.Features {
 			if f.Ref == req.Ref {
