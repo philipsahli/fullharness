@@ -50,13 +50,10 @@ func TestARoadmapMoveOutOfNowMarksTheRunningTurnAtOnce(t *testing.T) {
 
 	f.setAutopilot(c, repo, true)
 	req := waitInbox(t, inbox, 1)[0] // the turn now waits for the user
-	// The Session's change to Waiting kicks a recompute of its own; let it
-	// land before the move, so only the move can bring the next one. A
-	// read that times out closes its tab, so a fresh tab follows the move.
-	for nextEvent(t, tab, time.Second) != nil {
-	}
-	tab = f.connectTab(c)
-	if s := statusIn(t, snapshotOf(tab), "autopilot", "search"); s == nil || s["kind"] != "waiting" || s["reason"] != "permission" || s["outsideNow"] == true {
+	// The Session's change to Waiting kicks a recompute of its own. Wait
+	// for its event rather than for a quiet second, which a busy machine
+	// can outlast (#614).
+	if s := waitStatus(t, tab, "search", "waiting"); s["reason"] != "permission" || s["outsideNow"] == true {
 		t.Fatalf("status before the move %v, want waiting on the permission, in Now", s)
 	}
 
@@ -65,8 +62,11 @@ func TestARoadmapMoveOutOfNowMarksTheRunningTurnAtOnce(t *testing.T) {
 	}); status != http.StatusNoContent {
 		t.Fatalf("move: status %d (%v), want 204", status, body)
 	}
-	if !waitOutsideNow(t, tab, "search", 5*time.Second) {
-		t.Fatal("no status outside Now within 5 s of the move")
+	// Within the wait budget and still "at once": Autopilot's look and the
+	// statuses' own round both come once an hour here, so only the move's
+	// recompute can mark the turn.
+	if !waitOutsideNow(t, tab, "search", waitBudget) {
+		t.Fatal("no status outside Now after the move")
 	}
 
 	// The turn ends: outside Now and nothing runs, so the Feature is off.
@@ -97,11 +97,4 @@ func waitOutsideNow(t *testing.T, tab *websocket.Conn, id string, d time.Duratio
 		}
 	}
 	return false
-}
-
-// snapshotOf is the snapshot connectTab read for tab.
-func snapshotOf(tab *websocket.Conn) map[string]any {
-	snap, _ := snapshots.Load(tab)
-	m, _ := snap.(map[string]any)
-	return m
 }

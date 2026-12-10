@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/philipsahli/fullharness/internal/autopilot"
 )
 
 // Rework rounds (#113, ADR-0009): a review that found problems goes back
@@ -14,7 +16,7 @@ import (
 
 func TestAReviewThatKeepsFindingProblemsIsStuckAfterTwoReworkRounds(t *testing.T) {
 	t.Parallel()
-	calls, _, setPRs := fakeGhLogged(t, []ghIssue{
+	_, _, setPRs := fakeGhLogged(t, []ghIssue{
 		{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"roadmap:now", "ready-for-agent"}, SubIssues: []int{11}},
 		{Number: 11, Title: "Form", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
 	}, nil, true)
@@ -26,13 +28,8 @@ func TestAReviewThatKeepsFindingProblemsIsStuckAfterTwoReworkRounds(t *testing.T
 	c := f.authorisedClient()
 	repo := githubRepo(t)
 	f.addProject(c, repo)
-	tab, _, err := f.dialWS(c, f.origin())
-	if err != nil {
-		t.Fatal(err)
-	}
-	readEvent(t, tab) // the snapshot
 	f.setAutopilot(c, repo, true)
-	s := f.waitAutopilotSessions(c, 1)[0]
+	s := f.runningSession(c, repo)
 	id := s["id"].(string)
 	setPRs([]map[string]any{{"number": 5, "headRefName": s["title"], "state": "OPEN"}})
 	openGate()
@@ -55,7 +52,7 @@ func TestAReviewThatKeepsFindingProblemsIsStuckAfterTwoReworkRounds(t *testing.T
 	}
 	f.waitEvents(c, repo, "10", len(want))
 	// Two more looks start nothing and add no second stop.
-	f.waitLooks(c, repo, calls, 2)
+	f.idleLooks(repo, 2)
 	if got := eventsOf(t, f.autopilotFeatures(c, repo), "10", keys...); !reflect.DeepEqual(got, want) {
 		t.Fatalf("events\n%v\nwant\n%v", got, want)
 	}
@@ -66,13 +63,8 @@ func TestAReviewThatKeepsFindingProblemsIsStuckAfterTwoReworkRounds(t *testing.T
 	if n := len(f.autopilotSessions(c)); n != 1 {
 		t.Errorf("%d Autopilot Sessions, want every round in the Ticket's own", n)
 	}
-	st := waitStatus(t, tab, "10", "waiting")
-	for st["reason"] != "stuck-after-rework" && st["reason"] != nil {
-		// An earlier wait can come first: only the last one counts here.
-		st = waitStatus(t, tab, "10", "waiting")
-	}
-	if st["reason"] != "stuck-after-rework" || st["ticket"] != "11" || st["session"] != id {
-		t.Errorf("Autopilot status %v, want waiting at rework on Ticket 11 with its Session", st)
+	if st := f.waitsAt(repo, "10", autopilot.ReasonRework); st.Ticket != "11" || st.Session != id {
+		t.Errorf("Autopilot status %+v, want waiting at rework on Ticket 11 with its Session", st)
 	}
 }
 
@@ -113,25 +105,5 @@ func TestChangesAfterAnythingButAReviewIsAStopPoint(t *testing.T) {
 	}
 	if next["kind"] != "skill" || next["ticket"] != "02" || at.Before(closed) {
 		t.Errorf("next event %v, want Ticket 02 started after the close at %s", next, closed.Format(time.RFC3339Nano))
-	}
-}
-
-// waitLooks waits until n looks at project have ended. It triggers n+1
-// looks, each past the board cache, and waits for their n+1 GitHub board
-// reads (calls counts them). A look reads the board once, under the
-// Project's lock, so the last read starts only after the n looks before it
-// ended.
-func (f *fh) waitLooks(c *http.Client, project string, calls func() int, n int) {
-	f.t.Helper()
-	from := calls()
-	for range n + 1 {
-		f.setAutopilot(c, project, true) // steps the Project, past the board cache
-	}
-	deadline := time.Now().Add(waitBudget)
-	for calls() < from+n+1 {
-		if time.Now().After(deadline) {
-			f.t.Fatalf("%d board reads after %d looks, want one each", calls()-from, n+1)
-		}
-		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
 	}
 }
