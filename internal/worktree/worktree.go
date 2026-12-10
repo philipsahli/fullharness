@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -314,87 +315,149 @@ func mergedAhead(repo, dir, head, base string) (key string, merged bool) {
 	if err != nil {
 		return "", false
 	}
-	key = strings.Join(strings.Fields(string(out)), " ")
+	commits := strings.Fields(string(out))
+	if len(commits) != 2 {
+		return "", false
+	}
+	key = strings.Join(commits, " ")
 	if v, ok := mergeCache.get(repo, key); ok {
 		return key, v
 	}
-	merged = baseHasWork(dir, head, base)
+	merged = baseHasWork(dir, commits[0], commits[1])
 	mergeCache.put(repo, key, merged)
 	return key, merged
 }
 
 // baseHasWork reports whether base has head's work although head is ahead
-// of it: as rebased copies, or as one squash commit.
+// of it: as rebased copies, or as one squash commit. head and base are
+// commits, not names, so the answer belongs to the pair a cache keeps it
+// under even when a ref moves meanwhile.
 func baseHasWork(dir, head, base string) bool {
-	return rebaseMerged(dir, head, base) || squashMerged(dir, head, base)
+	return checkBase(dir, head, base).merged
 }
 
-// rebaseMerged reports whether every commit on head has a copy with the
-// same patch on base, which is what GitHub's "Rebase and merge" leaves:
-// `git cherry` marks those "-" and the rest "+".
-func rebaseMerged(dir, head, base string) bool {
-	out, err := run(dir, "cherry", base, head)
-	if err != nil || len(bytes.TrimSpace(out)) == 0 {
-		return false
+// baseCheck is what checking a head against a base commit found. For a
+// head that isn't merged it keeps what a later base must add for it to
+// be, so a base that moves on is checked only for its new commits
+// (readBranchesAhead).
+type baseCheck struct {
+	base   string // the base commit checked against
+	merged bool
+	// own lists head's commits that base lacks, as `git cherry` listed
+	// them; nil when that read failed, and then only a full check will do.
+	own []string
+	// unmatched lists those of own with no copy on base.
+	unmatched []string
+	// unmatchedIDs are their patch IDs (--stable), read once the base
+	// moves; a commit with none (a merge, an empty commit) has no entry.
+	unmatchedIDs map[string]string
+	// squashID is the patch ID of all of head's work together, "" when
+	// there is none to compare.
+	squashID string
+}
+
+// checkBase checks head against base in full: rebased copies through
+// `git cherry`, then one squash commit through patch IDs.
+func checkBase(dir, head, base string) baseCheck {
+	c := baseCheck{base: base}
+	c.own, c.unmatched = cherry(dir, head, base)
+	if len(c.own) > 0 && len(c.unmatched) == 0 {
+		c.merged = true
+		return c
 	}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if strings.HasPrefix(line, "+") {
-			return false
+	c.squashID, c.merged = squashMerged(dir, head, base)
+	return c
+}
+
+// cherry lists head's commits that base lacks and, of those, the ones with
+// no copy with the same patch on base. GitHub's "Rebase and merge" leaves
+// a copy of each: `git cherry` marks those "-" and the rest "+". own is
+// nil when git fails.
+func cherry(dir, head, base string) (own, unmatched []string) {
+	out, err := run(dir, "cherry", base, head)
+	if err != nil {
+		return nil, nil
+	}
+	own = []string{}
+	for line := range strings.Lines(string(out)) {
+		mark, sha, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok {
+			continue
+		}
+		own = append(own, sha)
+		if mark == "+" {
+			unmatched = append(unmatched, sha)
 		}
 	}
-	return true
+	return own, unmatched
 }
+
+// plainDiff keeps the user's diff settings out of a patch: no external
+// diff tool, textconv filter, colour or signature lines.
+var plainDiff = []string{"--no-ext-diff", "--no-textconv", "--no-color", "--no-show-signature"}
 
 // squashMerged reports whether a commit on base since head branched off has
 // the same patch as all of head's work together, which is what a squash
-// merge (GitHub's "Squash and merge") leaves behind. Patch IDs are compared
-// without writing to the repo; a squash commit that also changed other
-// files, or resolved a conflict, doesn't match.
-func squashMerged(dir, head, base string) bool {
+// merge (GitHub's "Squash and merge") leaves behind, and returns that
+// patch's ID. Patch IDs are compared without writing to the repo; a squash
+// commit that also changed other files, or resolved a conflict, doesn't
+// match.
+func squashMerged(dir, head, base string) (id string, merged bool) {
 	mb, err := run(dir, "merge-base", base, head)
 	if err != nil {
-		return false
+		return "", false
 	}
 	fork := strings.TrimSpace(string(mb))
-	// The user's diff settings must not change the patch: no external
-	// diff tool, textconv filter, colour or signature lines.
-	plain := []string{"--no-ext-diff", "--no-textconv", "--no-color"}
-	diff, err := run(dir, append(append([]string{"diff"}, plain...), fork, head)...)
+	diff, err := run(dir, append([]string{"diff", "--no-ext-diff", "--no-textconv", "--no-color"}, fork, head)...)
 	if err != nil || len(diff) == 0 {
-		return false
+		return "", false
 	}
 	own, err := runStdin(dir, diff, "patch-id", "--stable")
 	if err != nil {
-		return false
+		return "", false
 	}
-	id, _, _ := strings.Cut(strings.TrimSpace(string(own)), " ")
+	id, _, _ = strings.Cut(strings.TrimSpace(string(own)), " ")
 	if id == "" {
-		return false
+		return "", false
 	}
-	log, err := run(dir, append(append([]string{"log", "-p", "--no-merges", "--no-show-signature", "--format=commit %H"}, plain...), fork+".."+base)...)
+	theirs, err := patchIDs(dir, fork+".."+base)
+	return id, err == nil && slices.Contains(slices.Collect(maps.Values(theirs)), id)
+}
+
+// patchIDs reads the patch ID (--stable) of each commit that git log args
+// lists, merges left out, keyed by commit. Two git calls whatever the
+// number of commits.
+func patchIDs(dir string, args ...string) (map[string]string, error) {
+	log, err := run(dir, append(append([]string{"log", "-p", "--no-merges", "--format=commit %H"}, plainDiff...), args...)...)
 	if err != nil {
-		return false
+		return nil, err
 	}
-	theirs, err := runStdin(dir, log, "patch-id", "--stable")
+	out, err := runStdin(dir, log, "patch-id", "--stable")
 	if err != nil {
-		return false
+		return nil, err
 	}
-	for _, line := range strings.Split(string(theirs), "\n") {
-		if other, _, _ := strings.Cut(line, " "); other == id {
-			return true
+	ids := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		if id, commit, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
+			ids[commit] = id
 		}
 	}
-	return false
+	return ids, nil
 }
 
 // mergeCache holds mergedAhead's answers per repo. List keeps only the
 // keys it read, so entries for commits no Worktree is on any more go.
 var mergeCache = &answerCache{byRepo: map[string]map[string]bool{}}
 
-// branchCache holds readBranchesAhead's checks against base per repo, apart
-// from mergeCache: each drops the keys its own reader didn't use, so one
-// shared map would lose the other's keys on every read.
-var branchCache = &answerCache{byRepo: map[string]map[string]bool{}}
+// branchChecks holds readBranchesAhead's last check of each branch head
+// against base, per repo and head, apart from mergeCache: each drops what
+// its own reader didn't use, so one shared map would lose the other's
+// entries on every read. readBranchesAhead swaps a repo's map in and out
+// under branchChecksMu, and works on it under the repo's branchReads mutex.
+var (
+	branchChecks   = map[string]map[string]baseCheck{}
+	branchChecksMu sync.Mutex
+)
 
 // branchReads holds one mutex per repo for readBranchesAhead.
 var branchReads sync.Map
@@ -726,29 +789,36 @@ func readBranchesAhead(repo, base string) ([]aheadBranch, error) {
 		return nil, err
 	}
 	baseCommit := strings.TrimSpace(string(out))
-	used := map[string]bool{}
-	defer func() { branchCache.keep(repo, used) }()
-	var ahead []aheadBranch
-	add := func(name, head string) {
-		key := head + " " + baseCommit
-		used[key] = true
-		merged, ok := branchCache.get(repo, key)
-		if !ok {
-			merged = baseHasWork(repo, head, base)
-			branchCache.put(repo, key, merged)
-		}
-		ahead = append(ahead, aheadBranch{name: name, head: head, merged: merged})
+	ahead, failed := listAhead(repo, baseCommit)
+	if ahead == nil && failed != nil {
+		return nil, failed
 	}
+	branchChecksMu.Lock()
+	last := branchChecks[repo]
+	branchChecksMu.Unlock()
+	checks := checkAhead(repo, baseCommit, ahead, last)
+	branchChecksMu.Lock()
+	branchChecks[repo] = checks // only the heads this read used
+	branchChecksMu.Unlock()
+	for i := range ahead {
+		ahead[i].merged = checks[ahead[i].head].merged
+	}
+	return ahead, failed
+}
+
+// listAhead lists repo's local branches with commits base doesn't have.
+func listAhead(repo, base string) ([]aheadBranch, error) {
+	ahead := []aheadBranch{}
 	if out, err := run(repo, "for-each-ref", "--format=%(refname:short) %(objectname) %(ahead-behind:"+base+")", "refs/heads/"); err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 			// "<branch> <head> <ahead> <behind>"
 			if f := strings.Fields(line); len(f) == 4 && f[2] != "0" {
-				add(f[0], f[1])
+				ahead = append(ahead, aheadBranch{name: f[0], head: f[1]})
 			}
 		}
 		return ahead, nil
 	}
-	out, err = run(repo, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/")
+	out, err := run(repo, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/")
 	if err != nil {
 		return nil, err
 	}
@@ -766,10 +836,155 @@ func readBranchesAhead(repo, base string) ([]aheadBranch, error) {
 			continue
 		}
 		if strings.TrimSpace(string(n)) != "0" {
-			add(f[0], f[1])
+			ahead = append(ahead, aheadBranch{name: f[0], head: f[1]})
 		}
 	}
 	return ahead, failed
+}
+
+// checkAhead checks each branch of ahead against base, a commit, and
+// returns the checks by head. last holds the checks of the read before:
+//   - a head last checked against base keeps its answer;
+//   - when base has moved on from the base a head was checked against,
+//     with new commits and no merge commit among them, a merged head
+//     stays merged, and one that wasn't is checked only against the new
+//     commits' patch IDs, read once for all heads (#663 review: a fetch
+//     every 5 minutes otherwise checked every branch ahead in full, about
+//     six git calls each);
+//   - any other head is checked in full, also after a base that dropped
+//     commits.
+func checkAhead(repo, base string, ahead []aheadBranch, last map[string]baseCheck) map[string]baseCheck {
+	checks := map[string]baseCheck{}
+	moved := map[string][]string{} // old base → heads checked against it
+	for _, b := range ahead {
+		if _, done := checks[b.head]; done {
+			continue // two branches at one head
+		}
+		c, ok := last[b.head]
+		switch {
+		case ok && c.base == base:
+			checks[b.head] = c
+		case ok && (c.merged || c.own != nil):
+			moved[c.base] = append(moved[c.base], b.head)
+			checks[b.head] = c
+		default:
+			checks[b.head] = checkBase(repo, b.head, base)
+		}
+	}
+	for from, heads := range moved {
+		move, ok := readBaseMove(repo, from, base)
+		if ok {
+			ok = addUnmatchedIDs(repo, heads, checks)
+		}
+		for _, h := range heads {
+			c := checks[h]
+			if ok && c.merged {
+				c.base = base
+				checks[h] = c
+				continue
+			}
+			if !ok || slices.ContainsFunc(c.own, func(sha string) bool { return move.commits[sha] }) {
+				// The new commits share history with head, so its fork
+				// point moved: only a full check tells.
+				checks[h] = checkBase(repo, h, base)
+				continue
+			}
+			checks[h] = c.movedTo(base, move.ids)
+		}
+	}
+	return checks
+}
+
+// baseMove is what a base gained since an earlier base commit: its new
+// commits and their patch IDs.
+type baseMove struct {
+	commits map[string]bool
+	ids     map[string]bool
+}
+
+// readBaseMove reads what base has that from lacks, in four git calls.
+// ok is false when the move can't be checked commit by commit: from is no
+// ancestor of base (history was rewritten), or a new commit is a merge,
+// which may bring a branch's own commits in.
+func readBaseMove(repo, from, base string) (baseMove, bool) {
+	if _, err := run(repo, "merge-base", "--is-ancestor", from, base); err != nil {
+		return baseMove{}, false
+	}
+	out, err := run(repo, "log", "--format=%H %P", from+".."+base)
+	if err != nil {
+		return baseMove{}, false
+	}
+	m := baseMove{commits: map[string]bool{}, ids: map[string]bool{}}
+	for line := range strings.Lines(string(out)) {
+		f := strings.Fields(line)
+		if len(f) > 2 {
+			return baseMove{}, false
+		}
+		if len(f) > 0 {
+			m.commits[f[0]] = true
+		}
+	}
+	ids, err := patchIDs(repo, from+".."+base)
+	if err != nil {
+		return baseMove{}, false
+	}
+	for _, id := range ids {
+		m.ids[id] = true
+	}
+	return m, true
+}
+
+// addUnmatchedIDs reads the patch IDs of the unmatched commits of heads
+// that don't have them yet, in one log for all of them.
+func addUnmatchedIDs(repo string, heads []string, checks map[string]baseCheck) bool {
+	var shas []string
+	for _, h := range heads {
+		if c := checks[h]; !c.merged && c.unmatchedIDs == nil {
+			shas = append(shas, c.unmatched...)
+		}
+	}
+	ids := map[string]string{}
+	if len(shas) > 0 {
+		var err error
+		if ids, err = patchIDs(repo, append([]string{"--no-walk=unsorted"}, shas...)...); err != nil {
+			return false
+		}
+	}
+	for _, h := range heads {
+		c := checks[h]
+		if c.merged || c.unmatchedIDs != nil {
+			continue
+		}
+		c.unmatchedIDs = map[string]string{}
+		for _, sha := range c.unmatched {
+			if id, ok := ids[sha]; ok {
+				c.unmatchedIDs[sha] = id
+			}
+		}
+		checks[h] = c
+	}
+	return true
+}
+
+// movedTo is c carried over to base, whose commits since c.base have the
+// patch IDs ids. head's fork point is the same, so base has its work when
+// a new commit is its squash, or when the new commits copy every one of
+// its commits that had no copy yet.
+func (c baseCheck) movedTo(base string, ids map[string]bool) baseCheck {
+	c.base = base
+	if c.squashID != "" && ids[c.squashID] {
+		c.merged = true
+		return c
+	}
+	var left []string
+	for _, sha := range c.unmatched {
+		if id, ok := c.unmatchedIDs[sha]; !ok || !ids[id] {
+			left = append(left, sha)
+		}
+	}
+	c.unmatched = left
+	c.merged = len(c.own) > 0 && len(left) == 0
+	return c
 }
 
 // Ignored lists the top-level entries in the Worktree at path that git
