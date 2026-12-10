@@ -8,7 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/philipsahli/fullharness/internal/autopilot"
 )
 
 // reviewed runs Autopilot on a GitHub Feature with one Ticket until
@@ -32,7 +33,7 @@ func reviewed(t *testing.T, files []string, body string, uiPaths []string) (*fh,
 		f.setUIPaths(c, repo, uiPaths)
 	}
 	f.setAutopilot(c, repo, true)
-	s := f.waitAutopilotSessions(c, 1)[0]
+	s := f.runningSession(c, repo)
 	g.setPRs([]map[string]any{{"number": 5, "headRefName": s["title"], "state": "OPEN", "url": "https://github.com/someone/shop/pull/5"}})
 	openGate()
 	return f, c, repo, g, s
@@ -45,18 +46,19 @@ func (f *fh) setUIPaths(c *http.Client, project string, paths []string) {
 	}
 }
 
-// lastStop waits until Feature 10's history ends with a Stop point after
-// the code review ended done, and returns its reason.
+// lastStop waits until the code review of Ticket #11 ended, and returns
+// the Stop point Feature 10 then waits at, once Autopilot has nothing
+// left to do. Feature 10's history ends with that Stop point: skill
+// implement, classified done, skill code-review, classified done, stop.
 func (f *fh) lastStop(c *http.Client, project string) string {
 	f.t.Helper()
-	// skill implement, classified done, skill code-review, classified done, stop
-	f.waitEvents(c, project, "10", 5)
+	f.waitVerdict(c, project, "10", "code-review", 1)
+	st := lookStatus(f.t, f.settle(project), "10")
 	events := eventsOf(f.t, f.autopilotFeatures(c, project), "10", "kind", "reason")
-	last := events[len(events)-1]
-	if last["kind"] != "stop" {
-		f.t.Fatalf("events %v, want them to end with a Stop point", events)
+	if last := events[len(events)-1]; st.Kind != autopilot.StatusWaiting || last["kind"] != "stop" || last["reason"] != string(st.Reason) {
+		f.t.Fatalf("Autopilot status %+v and events %v, want them to end at the same Stop point", st, events)
 	}
-	return last["reason"].(string)
+	return string(st.Reason)
 }
 
 func TestAPRThatChangesAScreenStopsAtScreenshotReview(t *testing.T) {
@@ -65,7 +67,7 @@ func TestAPRThatChangesAScreenStopsAtScreenshotReview(t *testing.T) {
 	if got := f.lastStop(c, repo); got != "screenshot-review" {
 		t.Errorf("Stop point %q, want screenshot-review before the merge", got)
 	}
-	time.Sleep(300 * time.Millisecond) //nolint:forbidigo // #533: more looks add no second Stop point
+	f.idleLooks(repo, 2) // more looks add no second Stop point
 	events := eventsOf(t, f.autopilotFeatures(c, repo), "10", "kind", "reason")
 	if n := strings.Count(asJSON(events), `"stop"`); n != 1 {
 		t.Errorf("events %v, want one Stop point", events)

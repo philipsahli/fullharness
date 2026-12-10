@@ -367,7 +367,7 @@ const TurnLimit = 1
 type Runner struct {
 	d Deps
 
-	mu       sync.Mutex // guards rec, heldBy and looking
+	mu       sync.Mutex // guards rec, heldBy, looking and ending
 	rec      Record
 	stepping map[string]*sync.Mutex // Project → held while it steps
 	// heldBy: the Project's latest look found every turn slot in use, the
@@ -377,6 +377,9 @@ type Runner struct {
 	// looking: the events the running look at a Project recorded so far,
 	// for its Look. Absent: no look at it runs.
 	looking map[string][]Event
+	// ending: Session → its turn ends that TurnEnding noted and TurnEnded
+	// hasn't recorded yet.
+	ending map[string]int
 }
 
 // Look is one look at a Project (GLOSSARY.md): the Autopilot decision it
@@ -392,7 +395,7 @@ type Look struct {
 
 // New returns a Runner with its record loaded.
 func New(d Deps) (*Runner, error) {
-	r := &Runner{d: d, stepping: map[string]*sync.Mutex{}, heldBy: map[string]Step{}, looking: map[string][]Event{}}
+	r := &Runner{d: d, stepping: map[string]*sync.Mutex{}, heldBy: map[string]Step{}, looking: map[string][]Event{}, ending: map[string]int{}}
 	if err := d.Load(&r.rec); err != nil {
 		return nil, err
 	}
@@ -416,12 +419,43 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
+// TurnEnding notes at once that a turn of Session id ended; fh calls it
+// before TurnEnded, which classifies the turn in its own goroutine. Until
+// TurnEnded records the verdict, the Ticket of id's latest Action is not
+// at rest (ticketAtRest): a turn the user started there has no Action of
+// its own, so that Action still carries the verdict of the turn before,
+// and a look in between would act on it (#654). Only the runner's own
+// acts read this, not Decide: the decision has no rule for a turn whose
+// verdict is pending (ADR 0030).
+func (r *Runner) TurnEnding(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ending[id]++
+}
+
+// turnRecorded undoes one TurnEnding of Session id. The caller holds r.mu.
+func (r *Runner) turnRecorded(id string) {
+	if r.ending[id] <= 1 {
+		delete(r.ending, id) // also when TurnEnding wasn't called
+		return
+	}
+	r.ending[id]--
+}
+
 // TurnEnded classifies a turn of an Autopilot Session that ended at at. Done
 // moves the Project on at once; anything else is a Stop point, and the
 // Project waits until the user's answer ends another turn. Once ctx ends
 // (fh is closing) it records nothing: the verdict would be about fh
 // quitting, not about the turn.
 func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time) {
+	recorded := false
+	defer func() {
+		if !recorded {
+			r.mu.Lock()
+			r.turnRecorded(e.Session)
+			r.mu.Unlock()
+		}
+	}()
 	d, err := r.d.Sessions.Get(e.Session)
 	if err != nil || !d.Autopilot {
 		return
@@ -438,6 +472,10 @@ func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time)
 	}
 
 	r.mu.Lock()
+	// Under the lock that records the verdict, so no look sees the
+	// Ticket at rest on the verdict before it.
+	r.turnRecorded(e.Session)
+	recorded = true
 	if i := r.lastActionOf(e.Session); i >= 0 && !r.rec.Actions[i].VerdictAt.After(at) {
 		a := &r.rec.Actions[i]
 		a.Verdict, a.VerdictAt = verdict, at
@@ -1033,7 +1071,8 @@ func (r *Runner) workedOnTickets(project string) bool {
 // whether one runs, so a turn the user started there counts too: it is
 // Starting, Working, or Waiting on a permission request. A Session that
 // exited or is closed runs none. Else the latest turn must have its
-// verdict, and no fix the user asked for may wait.
+// verdict, and no fix the user asked for may wait. A turn that ended in
+// that Session and has no verdict yet counts as running (TurnEnding).
 func (r *Runner) ticketAtRest(project, feature, ticket string) bool {
 	r.mu.Lock()
 	var last *Action
@@ -1043,8 +1082,9 @@ func (r *Runner) ticketAtRest(project, feature, ticket string) bool {
 			break
 		}
 	}
+	classifying := last != nil && r.ending[last.Session] > 0
 	r.mu.Unlock()
-	if last == nil || r.revising(project, feature, ticket) {
+	if last == nil || classifying || r.revising(project, feature, ticket) {
 		return false
 	}
 	d, err := r.d.Sessions.Get(last.Session)

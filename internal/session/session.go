@@ -330,6 +330,13 @@ type Config struct {
 	// Worktrees can say whether a Session is linked to them and whether
 	// it is busy.
 	Changed func()
+	// Worktree maps a folder the Agent's git commands ran in to the
+	// Worktree of project that holds it, or "" when none does or it is the
+	// main tree. Nil: a Session never adopts another Worktree (#653).
+	Worktree func(project, cwd string) string
+	// Adopted runs when a Session has moved into worktree and fh now
+	// counts it as one it created.
+	Adopted func(worktree string)
 }
 
 // Manager holds all Sessions.
@@ -515,6 +522,56 @@ func (m *Manager) changed() {
 	if m.cfg.Changed != nil {
 		m.cfg.Changed()
 	}
+}
+
+// adopt links s to worktree, a Worktree its Agent moved into (#653). The
+// old Worktree stays one fh created, now without a Session. A Worktree
+// another live Session runs in, or one being removed, is left alone.
+//
+// The check and the move happen under m.mu, so no Start or removal can take
+// the Worktree between them. Config.Adopted then records it as fh's, before
+// tabs hear of the move; it runs without m.mu because it refreshes the
+// Projects, which asks the Manager about its Sessions.
+func (m *Manager) adopt(s *session, worktree string) {
+	// Counted, so no adoption saves state after StopAll returned.
+	if !m.track() {
+		return
+	}
+	defer m.work.Done()
+	m.mu.Lock()
+	if !m.mayAdoptLocked(s, worktree) {
+		m.mu.Unlock()
+		return
+	}
+	s.mu.Lock()
+	old := s.sum.Worktree
+	s.sum.Worktree = worktree
+	s.mu.Unlock()
+	m.mu.Unlock()
+
+	m.cfg.Log.Info("session moved to another worktree", "session", s.sum.ID, "from", old, "to", worktree)
+	if m.cfg.Adopted != nil {
+		m.cfg.Adopted(worktree)
+	}
+	m.persist()
+	s.publish()
+	m.changed()
+}
+
+// mayAdoptLocked: the caller holds m.mu.
+func (m *Manager) mayAdoptLocked(s *session, worktree string) bool {
+	if m.removing[worktree] {
+		return false
+	}
+	for _, o := range m.sessions {
+		if sum := o.summary(); o != s && sum.Worktree == worktree && sum.State != Exited {
+			m.cfg.Log.Info("session not moved: the Worktree has another Session", "session", s.sum.ID, "worktree", worktree, "other", sum.ID)
+			return false
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.closed && s.sum.Worktree != worktree
 }
 
 // BusyError is why a removal can't close a Session linked to its Worktree:
@@ -1270,8 +1327,10 @@ func (s *session) run(load bool, prompt string) {
 	}
 	defer func() { _ = logFile.Close() }() // the process holds its own copy of the descriptor
 
-	proc, err := acp.Start(s.def.Command, s.def.Environ(s.summary().AutoApprove), s.summary().Worktree, logFile,
+	stderr, started := s.agentStderr(logFile)
+	proc, err := acp.Start(s.def.Command, s.def.Environ(s.summary().AutoApprove), s.summary().Worktree, stderr,
 		s.m.cfg.Log.With("session", s.sum.ID), s)
+	copied := started()
 	if err != nil {
 		s.exit(ReasonCrashed, []string{err.Error()})
 		return
@@ -1280,7 +1339,7 @@ func (s *session) run(load bool, prompt string) {
 	s.proc = proc
 	stopping := s.stopping
 	s.mu.Unlock()
-	s.m.work.Go(func() { s.watch(proc) }) // run is counted, so this Add comes before StopAll's Wait ends
+	s.m.work.Go(func() { s.watch(proc, copied) }) // run is counted, so this Add comes before StopAll's Wait ends
 	if stopping {
 		// fh began quitting while this Agent was being launched; StopAll
 		// saw no process to stop, so stop it here (ADR 0002).
@@ -1547,7 +1606,9 @@ func (m *Manager) live(id string) (*session, *acp.Process, sdk.SessionId, error)
 }
 
 // watch turns an unexpected process exit into Exited "Agent crashed".
-func (s *session) watch(proc *acp.Process) {
+//
+// copied closes once the Agent's stderr is all in the Session log.
+func (s *session) watch(proc *acp.Process, copied <-chan struct{}) {
 	<-proc.Done()
 	s.mu.Lock()
 	stopping, login := s.stopping, s.loginNeeded
@@ -1561,6 +1622,12 @@ func (s *session) watch(proc *acp.Process) {
 		return
 	}
 	s.m.cfg.Log.Error("agent exited", "session", s.sum.ID, "err", proc.ExitErr())
+	// The tail must hold the Agent's last words. A process that outlived
+	// the Agent can keep its stderr open, so the wait is bounded.
+	select {
+	case <-copied:
+	case <-time.After(time.Second):
+	}
 	s.exit(ReasonCrashed, lastLines(s.logPath, stderrTail))
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,18 +17,8 @@ import (
 // Working and before session/prompt is written. Over HTTP and WebSocket that
 // moment can't be hit on purpose, only by chance (#56).
 
-// waitBudget only guards against a hang. A wait in this file is for an event
-// (a Broadcast, a turn end) and goes on the moment it comes, so a passing
-// test never waits the budget out, and a slow machine fails one only past
-// 60 s (#258). It is also the StartTimeout, so the product's own start
-// deadline can't fail a slow start first. Same value as waitBudget in
-// internal/app/fh_test.go and internal/server/requestlog_test.go. Two timings
-// are left: the fixed sleep in the overtaking test (#533) and the 2 s hold in
-// the #239 test (#602).
-const waitBudget = 60 * time.Second
-
 // startHooked starts a Session of the fake Agent running script and waits
-// until it is Idle. It calls onItem from the Broadcast hook for each item
+// until it is ready for a turn. It calls onItem from the Broadcast hook for each item
 // the Session emits. It returns the Manager, the Session ID, and the channel
 // of turn ends.
 func startHooked(t *testing.T, script map[string]any, onItem func(m *session.Manager, id string, it session.Item)) (*session.Manager, string, chan session.TurnEnd) {
@@ -38,30 +29,18 @@ func startHooked(t *testing.T, script map[string]any, onItem func(m *session.Man
 	}
 	var m *session.Manager
 	ends := make(chan session.TurnEnd, 4)
-	// The hook runs on the Session's goroutines, also after the wait below
-	// is over: it must never block, so it drops an Idle nobody waits for.
-	idle := make(chan struct{}, 1)
+	broadcast, readySignal := readyBroadcast(func(ev any) {
+		e, _ := ev.(map[string]any)
+		// The ID comes from the event: Start hasn't returned it yet when
+		// the start-up items are emitted.
+		if it, ok := e["item"].(session.Item); ok && e["type"] == "item" {
+			id, _ := e["session"].(string)
+			onItem(m, id, it)
+		}
+	})
 	m = session.New(session.Config{
-		LogDir: t.TempDir(),
-		Broadcast: func(ev any) {
-			e, _ := ev.(map[string]any)
-			switch e["type"] {
-			case "session":
-				if sum, ok := e["session"].(session.Summary); ok && sum.State == session.Idle {
-					select {
-					case idle <- struct{}{}:
-					default:
-					}
-				}
-			case "item":
-				// The ID comes from the event: Start hasn't returned it yet
-				// when the start-up items are emitted.
-				if it, ok := e["item"].(session.Item); ok {
-					id, _ := e["session"].(string)
-					onItem(m, id, it)
-				}
-			}
-		},
+		LogDir:       t.TempDir(),
+		Broadcast:    broadcast,
 		Log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
 		StartTimeout: waitBudget,
 		TurnEnded:    func(e session.TurnEnd) { ends <- e },
@@ -73,12 +52,8 @@ func startHooked(t *testing.T, script map[string]any, onItem func(m *session.Man
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Prompt queues while Starting; wait for Idle so "go" starts a turn.
-	select {
-	case <-idle:
-	case <-time.After(waitBudget):
-		t.Fatalf("Session never became Idle: %v", detail(t, m, sum.ID).State)
-	}
+	// Prompt queues while Starting; wait so "go" starts a turn.
+	waitReady(t, m, sum.ID, readySignal)
 	return m, sum.ID, ends
 }
 
@@ -205,12 +180,29 @@ func TestSendNowBeforeThePromptIsSentSendsTheQueuedMessage(t *testing.T) {
 // must resend it so the turn still ends (#56, #155).
 func TestACancelThatOvertakesThePromptStillEndsTheTurn(t *testing.T) {
 	cancelled := make(chan error, 1)
-	m, id, ends := startHooked(t, map[string]any{"default": []any{map[string]any{"waitCancel": true}}},
-		func(*session.Manager, string, session.Item) {})
+	// The Agent says "cancel received" for each cancel it gets; resent
+	// cancels can say it again, so the signal drops all but the first.
+	received := make(chan struct{}, 1)
+	m, id, ends := startHooked(t, map[string]any{"tellCancel": true, "default": []any{map[string]any{"waitCancel": true}}},
+		func(_ *session.Manager, _ string, it session.Item) {
+			if it.Type == "agent" && strings.HasPrefix(it.Text, "cancel received") {
+				select {
+				case received <- struct{}{}:
+				default:
+				}
+			}
+		})
 	session.SetBeforePromptWrite(t, func(string) {
 		cancelled <- m.Cancel(id)
-		// Give the cancel time to reach the Agent before the prompt does.
-		time.Sleep(50 * time.Millisecond) //nolint:forbidigo // #533
+		// Write the prompt only once the cancel has reached the Agent, so
+		// the cancel overtakes it for sure. This runs on fh's prompt
+		// goroutine, where t.Fatal can't be called; a lost cancel fails
+		// below instead.
+		select {
+		case <-received:
+		case <-time.After(waitBudget):
+			t.Error("the cancel never reached the Agent")
+		}
 	})
 	if err := m.Prompt(id, "go"); err != nil {
 		t.Fatal(err)

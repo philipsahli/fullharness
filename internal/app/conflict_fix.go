@@ -433,7 +433,22 @@ func registerFixRoute(srv *server.Server, m merger) {
 			writeHold(w, holdFixing, "the Agent is already fixing PR #"+strconv.Itoa(pr.Number))
 			return
 		}
-		id, started, err := m.askFix(p, pr, false, req.Worktree)
+		// While no look runs: a look that found the Ticket at rest before
+		// the turn began would otherwise record the Stop point again after
+		// the user's answer, while the user's turn runs (#654).
+		var id string
+		var started bool
+		m.pilot.Exclusive(p.Path, func() {
+			if id, started, err = m.askFix(p, pr, false, req.Worktree); err != nil {
+				return
+			}
+			// At Autopilot's Stop point the click is the user's answer.
+			if feature, t, ok, _ := m.ticketOf(p.Path, pr.Number); ok {
+				if stop, waits := m.pilot.ConflictStop(p.Path, feature, t.Number); waits {
+					m.pilot.Answered(stop.Step, autopilot.AnswerAskFix)
+				}
+			}
+		})
 		if err != nil {
 			m.fixes.drop(key)
 		}
@@ -450,12 +465,6 @@ func registerFixRoute(srv *server.Server, m merger) {
 			return
 		}
 		m.fixes.sent(key, id)
-		// At Autopilot's Stop point the click is the user's answer.
-		if feature, t, ok, _ := m.ticketOf(p.Path, pr.Number); ok {
-			if stop, waits := m.pilot.ConflictStop(p.Path, feature, t.Number); waits {
-				m.pilot.Answered(stop.Step, autopilot.AnswerAskFix)
-			}
-		}
 		server.WriteJSON(w, http.StatusAccepted, map[string]any{"session": id, "started": started, "branch": pr.HeadRefName})
 		m.changed()
 		stepAtOnce(m.reg, m.pilot, m.background, p.Path)

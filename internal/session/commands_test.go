@@ -30,33 +30,34 @@ func TestTheAgentsCommandsAreSavedBeforeTheSummaryWithThemIsPublished(t *testing
 	var saved []string // what Commands last saved: the cache skill resolution reads
 	var early [][]string
 	lists := make(chan []string, 8)
+	broadcast, readySignal := readyBroadcast(func(e any) {
+		ev, ok := e.(map[string]any)
+		if !ok || ev["type"] != "session" {
+			return
+		}
+		sum := ev["session"].(session.Summary)
+		if len(sum.Commands) == 0 {
+			return
+		}
+		var names []string
+		for _, c := range sum.Commands {
+			names = append(names, c.Name)
+		}
+		mu.Lock()
+		if !slices.Equal(names, saved) {
+			early = append(early, names)
+		}
+		mu.Unlock()
+		select {
+		case lists <- names:
+		default:
+		}
+	})
 	m := session.New(session.Config{
-		LogDir: t.TempDir(),
-		Broadcast: func(e any) {
-			ev, ok := e.(map[string]any)
-			if !ok || ev["type"] != "session" {
-				return
-			}
-			sum := ev["session"].(session.Summary)
-			if len(sum.Commands) == 0 {
-				return
-			}
-			var names []string
-			for _, c := range sum.Commands {
-				names = append(names, c.Name)
-			}
-			mu.Lock()
-			if !slices.Equal(names, saved) {
-				early = append(early, names)
-			}
-			mu.Unlock()
-			select {
-			case lists <- names:
-			default:
-			}
-		},
+		LogDir:       t.TempDir(),
+		Broadcast:    broadcast,
 		Log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
-		StartTimeout: 10 * time.Second,
+		StartTimeout: waitBudget,
 		Commands: func(_ string, names []string) {
 			mu.Lock()
 			saved = slices.Clone(names)
@@ -72,28 +73,20 @@ func TestTheAgentsCommandsAreSavedBeforeTheSummaryWithThemIsPublished(t *testing
 	}
 	waitList := func(n int) {
 		t.Helper()
-		deadline := time.After(20 * time.Second) // bounds the wait only
 		for {
 			select {
 			case l := <-lists:
 				if len(l) == n {
 					return
 				}
-			case <-deadline:
+			case <-time.After(waitBudget):
 				t.Fatalf("no summary with %d commands", n)
 			}
 		}
 	}
 	waitList(2)
-	// Prompt is refused until the Session is Idle.
-	for deadline := time.Now().Add(20 * time.Second); ; {
-		if err := m.Prompt(sum.ID, "install"); err == nil {
-			break
-		} else if time.Now().After(deadline) {
-			t.Fatalf("prompt: %v", err)
-		}
-		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
-	}
+	// Prompt queues while Starting; "install" must run as a turn.
+	promptWhenReady(t, m, sum.ID, "install", readySignal)
 	waitList(3)
 
 	mu.Lock()

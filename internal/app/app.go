@@ -159,7 +159,8 @@ type Instance struct {
 	projects *project.Registry // waited on at Close for its PR fetches
 	logFile  io.Closer
 	log      *slog.Logger
-	running  func() Running // what a quit would stop (running.go)
+	running  func() Running    // what a quit would stop (running.go)
+	pilot    *autopilot.Runner // for the tests' Look (export_test.go)
 
 	done      chan struct{}
 	stop      chan struct{} // ends the refresh loop
@@ -296,6 +297,11 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		},
 		// A turn usually changes files; show it without waiting for a tick.
 		TurnEnded: func(e session.TurnEnd) {
+			// First, before the Refresh: a look in between would act on
+			// the verdict before this turn's (#654). The Session already
+			// shows the turn as ended when this hook runs, so a look in
+			// that short gap still can.
+			pilot.TurnEnding(e.Session)
 			reg.Refresh()
 			// pilot is set before fh serves, so before any turn can end.
 			// The time is taken here, in turn order; the classifier runs
@@ -317,7 +323,16 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 			notes.enteredWaiting(sum, what, viewed)
 		},
 		Changed: reg.Relabel,
-		Log:     log,
+		Worktree: func(project, cwd string) string {
+			return worktreeHolding(reg, project, cwd)
+		},
+		Adopted: func(wt string) {
+			if err := st.AddWorktree(wt); err != nil {
+				log.Error("save adopted worktree failed", "worktree", wt, "err", err)
+			}
+			reg.Refresh() // the Worktree is no Agent worktree any more
+		},
+		Log: log,
 	})
 	inst.sessions = sessions
 	agents := agent.Resolve(cfg.Agents)
@@ -401,6 +416,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick, autopilotUpdate, autopilotConflict, autopilotFix); err != nil {
 		return fail(fmt.Errorf("read autopilot from state.json: %w", err))
 	}
+	inst.pilot = pilot
 	registerAutopilotRoutes(srv, reg, agents, pilot, inst.goBackground)
 	registerAutopilotHistoryRoute(srv, pilot)
 	registerUIPathsRoute(srv, reg)
