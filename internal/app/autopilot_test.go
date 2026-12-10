@@ -25,16 +25,22 @@ import (
 // startAutopilotFh starts fh with the fake Agent running s and a fake
 // turn-end classifier that answers verdicts in turn, repeating the last.
 // Autopilot looks at the Projects every 50 ms.
-func startAutopilotFh(t *testing.T, s script, verdicts ...string) *fh {
+func startAutopilotFh(t *testing.T, s script, v ...string) *fh {
+	t.Helper()
+	return startAutopilotFhClassifying(t, s, verdicts(t, v...))
+}
+
+// verdicts is the fake classifier's shell body that answers v in turn,
+// repeating the last. Call it before fh starts.
+func verdicts(t *testing.T, v ...string) string {
 	t.Helper()
 	// The count file numbers the calls; the Nth call answers the Nth
 	// verdict, or the last. Its folder is made before fh starts, so it is
 	// removed after fh stops.
 	calls := filepath.Join(t.TempDir(), "classifier-calls")
-	return startAutopilotFhClassifying(t, s,
-		"n=$(cat "+calls+" 2>/dev/null || echo 0); n=$((n+1)); echo $n >"+calls+"\n"+
-			"set -- "+strings.Join(verdicts, " ")+"; while [ $n -gt 1 ] && [ $# -gt 1 ]; do shift; n=$((n-1)); done\n"+
-			`echo '{"is_error":false,"result":"'$1'","total_cost_usd":0,"usage":{}}'`)
+	return "n=$(cat " + calls + " 2>/dev/null || echo 0); n=$((n+1)); echo $n >" + calls + "\n" +
+		"set -- " + strings.Join(v, " ") + "; while [ $n -gt 1 ] && [ $# -gt 1 ]; do shift; n=$((n-1)); done\n" +
+		`echo '{"is_error":false,"result":"'$1'","total_cost_usd":0,"usage":{}}'`
 }
 
 // startAutopilotFhClassifying is startAutopilotFh with the fake

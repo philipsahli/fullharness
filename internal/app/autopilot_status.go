@@ -1,8 +1,12 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"fmt"
+	"log/slog"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -73,6 +77,72 @@ func (a *autopilotStatuses) run(ctx context.Context, interval time.Duration, com
 		}
 		then(ctx)
 	}
+}
+
+// statusLog writes an "autopilot status" line to fh.log each time a
+// Feature's Autopilot status changes (#661), so a reader can follow
+// Autopilot without the UI. It keeps the last line it logged of each
+// Feature; one that starts empty logs every Feature in Now once, which
+// answers "what did Autopilot find after the restart". Only the
+// autopilotStatuses goroutine calls note, so it takes no lock.
+type statusLog struct {
+	log  *slog.Logger
+	last map[[2]string]string // project, feature: the attributes last logged
+}
+
+func newStatusLog(log *slog.Logger) *statusLog {
+	return &statusLog{log: log, last: map[[2]string]string{}}
+}
+
+// note logs each status in all whose line differs from the last one logged
+// for its Feature. on says whether a Project has Autopilot on. A Feature
+// whose Project has Autopilot off, or that is not in Now, logs nothing and
+// is forgotten, so its return logs again; so is one no longer listed.
+func (l *statusLog) note(on func(project string) bool, all []status.Status) {
+	seen := map[[2]string]bool{}
+	for _, s := range all {
+		if s.Kind == status.Off || s.OutsideNow || !on(s.Project) {
+			continue
+		}
+		key := [2]string{s.Project, s.Feature}
+		seen[key] = true
+		attrs := statusAttrs(s)
+		text := fmt.Sprint(attrs...)
+		if l.last[key] == text {
+			continue
+		}
+		l.last[key] = text
+		l.log.Info("autopilot status", attrs...)
+	}
+	for key := range l.last {
+		if !seen[key] {
+			delete(l.last, key)
+		}
+	}
+}
+
+// statusAttrs are the attributes of s's line: the step or Stop point, and
+// an idle reason with the numbers it names. Not the tool call or Since: a
+// new tool call is no new status for the log, and a tool call's title must
+// not reach it (ADR 0022).
+func statusAttrs(s status.Status) []any {
+	attrs := []any{"project", s.Project, "feature", s.Feature, "kind", s.Kind}
+	add := func(k, v string) {
+		if v != "" {
+			attrs = append(attrs, k, v)
+		}
+	}
+	add("skill", s.Skill)
+	add("ticket", cmp.Or(s.Ticket, s.Why.Ticket)) // an idle status has no step of its own
+	add("session", s.Session)
+	add("reason", string(s.Reason))
+	add("blocker", s.Why.Blocker)
+	if s.Why.PR != 0 {
+		attrs = append(attrs, "pr", s.Why.PR)
+	}
+	add("features", strings.Join(s.Why.Features, ","))
+	add("err", s.Error)
+	return attrs
 }
 
 // computeAutopilotStatuses works out the Autopilot status of every

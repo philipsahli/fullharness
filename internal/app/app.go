@@ -409,9 +409,15 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		pilotInterval = DefaultAutopilotInterval
 	}
 	inst.goBackground(func(ctx context.Context) { pilot.Run(ctx, pilotInterval) })
+	statusLog := newStatusLog(log)
 	inst.goBackground(func(ctx context.Context) {
 		statuses.run(ctx, pilotInterval, func(prev []status.Status) []status.Status {
-			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, upd.upgrading(), prev)
+			next := computeAutopilotStatuses(reg, boards, sessions, pilot, titles, upd.upgrading(), prev)
+			statusLog.note(func(project string) bool {
+				p, ok := reg.Get(project)
+				return ok && p.Autopilot
+			}, next)
+			return next
 		}, func(ev any) {
 			srv.Broadcast(ev)
 			upd.kick() // "Update when nothing runs" may have waited for this Autopilot turn
