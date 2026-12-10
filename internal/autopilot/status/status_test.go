@@ -406,7 +406,7 @@ func TestEachFeatureHasItsOwnStatus(t *testing.T) {
 // Without the tracker (gh failed) a Feature with a running turn still
 // shows it.
 func TestARunningTurnShowsWithoutTheTracker(t *testing.T) {
-	got := status.Of(status.Input{Project: proj, On: true,
+	got := status.Of(status.Input{Project: proj, On: true, NoBoard: true,
 		History:  []autopilot.Event{skill("login", "11", "implement", "s1", t0)},
 		Sessions: []session.Summary{sess("s1", session.Working)},
 	})
@@ -724,9 +724,9 @@ func TestAnEndedTurnOfATicketMissingFromTheBoardStillWaits(t *testing.T) {
 }
 
 // The Feature whose ended turn holds the Project waits there, as the
-// runner sees it (the Project's latest Action, as Runner.holding reads it): with that
-// turn's Session and why, even when its latest history event is about
-// another Ticket (#675).
+// runner sees it (the Project's latest Action, as Runner.holding reads
+// it): with that turn's Session and why, even when its latest history
+// event is about another Ticket (#675).
 func TestTheFeatureWhoseEndedTurnHoldsTheProjectWaitsWithItsSession(t *testing.T) {
 	review := skill("login", "11", "code-review", "s1", t0)
 	// A later Stop point of Ticket 12, which no longer holds: Ticket 12

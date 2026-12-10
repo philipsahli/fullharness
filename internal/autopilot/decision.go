@@ -148,6 +148,9 @@ type Turn struct {
 	Step    Step
 	Session string
 	Running bool
+	// Reason is why an ended turn waits: its verdict, or ReasonExited when
+	// its Session exited first. Empty while it runs.
+	Reason Reason
 }
 
 // Decision is one Project's Autopilot decision.
@@ -162,7 +165,11 @@ type Decision struct {
 
 // Decide makes one Project's Autopilot decision from s.
 func Decide(s Snapshot) Decision {
-	d := Decision{Turns: turns(s)}
+	sessions := map[string]session.Summary{}
+	for _, x := range s.Sessions {
+		sessions[x.ID] = x
+	}
+	d := Decision{Turns: s.turns(sessions)}
 	last := map[string]Event{}
 	var order []string
 	for _, e := range s.History {
@@ -175,24 +182,24 @@ func Decide(s Snapshot) Decision {
 		}
 		last[e.Feature] = e
 	}
-	sessions := map[string]session.Summary{}
-	for _, x := range s.Sessions {
-		sessions[x.ID] = x
-	}
 
 	d.Statuses = []Status{}
 	listed := map[string]bool{}
 	for i := range s.Board {
 		f := &s.Board[i]
 		listed[f.ID] = true
-		e, ok := last[f.ID]
-		d.Statuses = append(d.Statuses, s.of(d.Turns, f.ID, f, e, ok, sessions))
+		var e *Event
+		if x, ok := last[f.ID]; ok {
+			e = &x
+		}
+		d.Statuses = append(d.Statuses, s.featureStatus(d.Turns, f.ID, f, e, sessions))
 	}
 	for _, id := range order {
 		if listed[id] {
 			continue
 		}
-		if st := s.of(d.Turns, id, nil, last[id], true, sessions); st.Kind == StatusRunning {
+		e := last[id]
+		if st := s.featureStatus(d.Turns, id, nil, &e, sessions); st.Kind == StatusRunning {
 			d.Statuses = append(d.Statuses, st)
 		}
 	}
@@ -203,22 +210,24 @@ func Decide(s Snapshot) Decision {
 // newest first, the first TurnLimit, each while its turn holds. With a
 // limit of 1 that is the Project's latest Action, as the runner's hold
 // reads it (Runner.holding; #682 makes it read this decision).
-func turns(s Snapshot) []Turn {
-	limit := max(s.TurnLimit, 1)
+func (s Snapshot) turns(sessions map[string]session.Summary) []Turn {
 	seen := map[string]bool{}
 	var out []Turn
-	for i := len(s.Actions) - 1; i >= 0 && len(seen) < limit; i-- {
+	for i := len(s.Actions) - 1; i >= 0 && len(seen) < s.limit(); i-- {
 		a := s.Actions[i]
 		if a.Project != s.Project || seen[a.Feature] {
 			continue
 		}
 		seen[a.Feature] = true
-		if t, ok := s.holds(a); ok {
+		if t, ok := s.holds(a, sessions); ok {
 			out = append(out, t)
 		}
 	}
 	return out
 }
+
+// limit is the TurnLimit, at least 1.
+func (s Snapshot) limit() int { return max(s.TurnLimit, 1) }
 
 // holds reports whether a's turn still takes a turn slot: its last turn
 // didn't end done. That covers a Session still working, one waiting on a
@@ -230,18 +239,25 @@ func turns(s Snapshot) []Turn {
 // that turn ended, the left-behind Session stays open for the user
 // (ADR-0013). The same goes for a turn whose Ticket is closed by now
 // (#674). A board that can't be read leaves an ended turn holding.
-func (s Snapshot) holds(a Action) (Turn, bool) {
+func (s Snapshot) holds(a Action, sessions map[string]session.Summary) (Turn, bool) {
 	if a.Verdict == classify.Done || reviewFailed(a) {
 		return Turn{}, false
 	}
-	i := slices.IndexFunc(s.Sessions, func(x session.Summary) bool { return x.ID == a.Session })
-	if i < 0 {
+	x, ok := sessions[a.Session]
+	if !ok {
 		return Turn{}, false // gone: the user closed it and took the step over
 	}
 	t := Turn{Step: a.Step, Session: a.Session}
-	if a.Verdict == "" && s.Sessions[i].State != session.Exited {
+	switch {
+	case a.Verdict == "" && x.State != session.Exited:
 		t.Running = true
 		return t, true
+	case a.Verdict == "":
+		t.Reason = ReasonExited
+	default:
+		// This Action's own verdict: an earlier turn of the same step in
+		// the same Session (a revise) has its own Action.
+		t.Reason = Reason(a.Verdict)
 	}
 	if s.NoBoard {
 		return t, true
@@ -254,21 +270,16 @@ func (s Snapshot) holds(a Action) (Turn, bool) {
 	return t, true
 }
 
-// heldReason is why the ended turn of Session id that holds a slot waits:
-// its Action's verdict, or Exited when its Session exited first.
-func (s Snapshot) heldReason(t Turn) Reason {
-	for i := len(s.Actions) - 1; i >= 0; i-- {
-		if a := s.Actions[i]; a.Step == t.Step && a.Session == t.Session && a.Verdict != "" {
-			return Reason(a.Verdict)
-		}
-	}
-	return ReasonExited
-}
-
-// of is Feature id's Autopilot status. f is nil when the board didn't list
-// it; e is its latest event when hasEvent.
-func (s Snapshot) of(held []Turn, id string, f *tracker.Feature, e Event, hasEvent bool, sessions map[string]session.Summary) Status {
+// featureStatus is Feature id's Autopilot status, without the live layer.
+// held is the turn slots in use; f is nil when the board didn't list the
+// Feature; latest is its latest event, nil when it has none.
+func (s Snapshot) featureStatus(held []Turn, id string, f *tracker.Feature, latest *Event, sessions map[string]session.Summary) Status {
 	st := Status{Project: s.Project, Feature: id}
+	hasEvent := latest != nil
+	var e Event
+	if hasEvent {
+		e = *latest
+	}
 	// fromEvent is st with kind, for the step e names.
 	fromEvent := func(kind StatusKind, reason Reason) Status {
 		st.Kind, st.Reason, st.Skill, st.Ticket, st.Session = kind, reason, e.Skill, e.Ticket, e.Session
@@ -307,7 +318,7 @@ func (s Snapshot) of(held []Turn, id string, f *tracker.Feature, e Event, hasEve
 	for _, t := range held {
 		if !t.Running && t.Step.Feature == id {
 			st.Kind, st.Skill, st.Ticket = StatusWaiting, t.Step.Skill, t.Step.Ticket
-			st.Session, st.Reason = t.Session, s.heldReason(t)
+			st.Session, st.Reason = t.Session, t.Reason
 			return st
 		}
 	}
@@ -365,7 +376,7 @@ func (s Snapshot) idleReasons(f *tracker.Feature, held []Turn) []Why {
 	// Other Features' turns take every turn slot; a Feature isn't busy
 	// with itself.
 	var busy []Why
-	if len(held) >= max(s.TurnLimit, 1) {
+	if len(held) >= s.limit() {
 		var others []string
 		for _, t := range held {
 			if t.Step.Feature != f.ID {

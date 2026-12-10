@@ -59,9 +59,10 @@ const (
 type Input struct {
 	Project string
 	On      bool // the Project's Autopilot switch
-	// Features is the Project's board with Stages derived; nil when the
-	// tracker can't be read.
+	// Features is the Project's board with Stages derived. NoBoard: the
+	// tracker can't be read (an empty board is one that was read).
 	Features []tracker.Feature
+	NoBoard  bool
 	// History and Actions are Autopilot's record, oldest first; entries of
 	// other Projects are skipped.
 	History  []autopilot.Event
@@ -88,7 +89,7 @@ type Input struct {
 // zero for Stamp.
 func Of(in Input) []Status {
 	d := autopilot.Decide(autopilot.Snapshot{Project: in.Project, On: in.On,
-		Board: in.Features, NoBoard: in.Features == nil, Actions: in.Actions, History: in.History,
+		Board: in.Features, NoBoard: in.NoBoard, Actions: in.Actions, History: in.History,
 		Sessions: in.Sessions, Updating: in.Updating, NoSession: in.NoSession, TurnLimit: in.TurnLimit})
 	sessions := map[string]session.Summary{}
 	for _, s := range in.Sessions {

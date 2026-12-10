@@ -13,8 +13,8 @@ import (
 
 // The Autopilot decision (ADR 0030): a pure function over one Project's
 // snapshot, so its rules are table rows here, not end-to-end tests
-// (CODING_STANDARDS.md, "Tests go through the API": a pure function may
-// have table tests of its exported interface). The live layer (tool call,
+// (CODING_STANDARDS.md, "Tests go through the API", which names
+// autopilot.Decide as an exception). The live layer (tool call,
 // permission request) is the status package's and is not tested here.
 
 const proj = "/repo"
@@ -37,7 +37,8 @@ func ticket11Closed(f *tracker.Feature) {
 
 func leftNow(f *tracker.Feature) { f.Roadmap = "next" }
 
-// startable13 adds Ticket 13, Startable, and Ticket 12, blocked by 11.
+// startable13BlockedTicket12 adds Ticket 12, blocked by 11, and Ticket
+// 13, Startable.
 func startable13BlockedTicket12(f *tracker.Feature) {
 	f.Tickets = append(f.Tickets,
 		tracker.Ticket{Number: "12", Stage: tracker.StageTickets, Blockers: []tracker.Blocker{{Number: "11", Open: true}}},
@@ -133,7 +134,7 @@ func TestTheDecision(t *testing.T) {
 				status("login", autopilot.StatusWaiting, waitsIn(implement11, "s1", autopilot.ReasonAsking)),
 				idle("search", busyWith("login")),
 			},
-			turns: []autopilot.Turn{{Step: implement11, Session: "s1"}},
+			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Reason: autopilot.ReasonAsking}},
 		},
 		{
 			name: "the holder waits with its Session and reason: exited",
@@ -143,7 +144,7 @@ func TestTheDecision(t *testing.T) {
 				status("login", autopilot.StatusWaiting, waitsIn(implement11, "s1", autopilot.ReasonExited)),
 				idle("search", busyWith("login")),
 			},
-			turns: []autopilot.Turn{{Step: implement11, Session: "s1"}},
+			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Reason: autopilot.ReasonExited}},
 		},
 		{
 			name: "project-busy comes before blocked when a Ticket is Startable",
@@ -153,7 +154,7 @@ func TestTheDecision(t *testing.T) {
 				status("login", autopilot.StatusWaiting, waitsIn(implement11, "s1", autopilot.ReasonAsking)),
 				idle("search", busyWith("login"), autopilot.Why{Reason: autopilot.ReasonBlocked, Ticket: "12", Blocker: "11"}),
 			},
-			turns: []autopilot.Turn{{Step: implement11, Session: "s1"}},
+			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Reason: autopilot.ReasonAsking}},
 		},
 		{
 			name: "blocked comes before project-busy when no Ticket is Startable",
@@ -166,7 +167,7 @@ func TestTheDecision(t *testing.T) {
 				status("login", autopilot.StatusWaiting, waitsIn(implement11, "s1", autopilot.ReasonAsking)),
 				idle("search", autopilot.Why{Reason: autopilot.ReasonBlocked, Ticket: "12", Blocker: "11"}, busyWith("login")),
 			},
-			turns: []autopilot.Turn{{Step: implement11, Session: "s1"}},
+			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Reason: autopilot.ReasonAsking}},
 		},
 		{
 			name: "an ended turn of a closed Ticket neither waits nor holds: asking",
@@ -217,13 +218,13 @@ func TestTheDecision(t *testing.T) {
 				status("login", autopilot.StatusWaiting, waitsIn(implement99, "s1", autopilot.ReasonExited)),
 				idle("search", busyWith("login")),
 			},
-			turns: []autopilot.Turn{{Step: implement99, Session: "s1"}},
+			turns: []autopilot.Turn{{Step: implement99, Session: "s1", Reason: autopilot.ReasonExited}},
 		},
 		{
 			name:  "an unreadable board holds",
 			in:    snap(nil, []session.Summary{sess("s1", session.Exited)}, ended(implement11, "s1", "")),
 			want:  []autopilot.Status{},
-			turns: []autopilot.Turn{{Step: implement11, Session: "s1"}},
+			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Reason: autopilot.ReasonExited}},
 		},
 		{
 			name: "a running turn shows on an unreadable board",
@@ -263,6 +264,24 @@ func TestTheDecision(t *testing.T) {
 			},
 		},
 		{
+			// A second Reject or Request changes sends a new turn of the
+			// same step into the same Session (revise): the reason is the
+			// latest turn's, not the verdict of the one before.
+			name: "the holder's reason is its latest turn's when an earlier turn of the same step ran in the same Session",
+			in: snap([]tracker.Feature{feature("login")}, []session.Summary{sess("s1", session.Exited)},
+				ended(implement11, "s1", classify.Asking), ended(implement11, "s1", "")),
+			want: []autopilot.Status{
+				status("login", autopilot.StatusWaiting, waitsIn(implement11, "s1", autopilot.ReasonExited)),
+			},
+			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Reason: autopilot.ReasonExited}},
+		},
+		{
+			name:  "a board that was read and lists no Feature doesn't hold an ended turn",
+			in:    snap([]tracker.Feature{}, []session.Summary{sess("s1", session.Exited)}, ended(implement11, "s1", "")),
+			want:  []autopilot.Status{},
+			turns: nil,
+		},
+		{
 			name: "the holder waits with its turn's Session though its latest event is about another Ticket (#675)",
 			in: func() autopilot.Snapshot {
 				f := feature("login")
@@ -275,7 +294,7 @@ func TestTheDecision(t *testing.T) {
 			want: []autopilot.Status{
 				status("login", autopilot.StatusWaiting, waitsIn(review11, "s1", autopilot.ReasonExited)),
 			},
-			turns: []autopilot.Turn{{Step: review11, Session: "s1"}},
+			turns: []autopilot.Turn{{Step: review11, Session: "s1", Reason: autopilot.ReasonExited}},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
