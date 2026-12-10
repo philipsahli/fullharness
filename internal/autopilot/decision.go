@@ -208,8 +208,8 @@ func Decide(s Snapshot) Decision {
 
 // turns is the turn slots in use: of the latest Action of each Feature,
 // newest first, the first TurnLimit, each while its turn holds. With a
-// limit of 1 that is the Project's latest Action, as the runner's hold
-// reads it (Runner.holding; #682 makes it read this decision).
+// limit of 1 that is the Project's latest Action. The runner holds the
+// Project while every turn slot is in use (Runner.Step).
 func (s Snapshot) turns(sessions map[string]session.Summary) []Turn {
 	seen := map[string]bool{}
 	var out []Turn

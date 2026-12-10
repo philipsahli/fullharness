@@ -724,8 +724,8 @@ func TestAnEndedTurnOfATicketMissingFromTheBoardStillWaits(t *testing.T) {
 }
 
 // The Feature whose ended turn holds the Project waits there, as the
-// runner sees it (the Project's latest Action, as Runner.holding reads
-// it): with that turn's Session and why, even when its latest history
+// runner sees it (the Project's latest Action, the turn slot the
+// decision gives Runner.Step): with that turn's Session and why, even when its latest history
 // event is about another Ticket (#675).
 func TestTheFeatureWhoseEndedTurnHoldsTheProjectWaitsWithItsSession(t *testing.T) {
 	review := skill("login", "11", "code-review", "s1", t0)

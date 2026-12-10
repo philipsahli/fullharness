@@ -1,0 +1,201 @@
+package autopilot_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"reflect"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/philipsahli/fullharness/internal/autopilot"
+	apstatus "github.com/philipsahli/fullharness/internal/autopilot/status"
+	"github.com/philipsahli/fullharness/internal/classify"
+	"github.com/philipsahli/fullharness/internal/session"
+	"github.com/philipsahli/fullharness/internal/tracker"
+)
+
+// Runner.Step returns its Look (#682), which no HTTP route shows, so these
+// tests drive the runner with fake Deps: a fixed board in place of gh and
+// a Start that records the Session in place of an Agent
+// (CODING_STANDARDS.md, "Tests go through the API", names this exception).
+
+// fakeSessions is fh's Sessions as the runner reads them.
+type fakeSessions struct {
+	mu   sync.Mutex
+	list []session.Summary
+}
+
+func (f *fakeSessions) List() []session.Summary {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.list)
+}
+
+func (f *fakeSessions) Get(id string) (session.Detail, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, s := range f.list {
+		if s.ID == id {
+			return session.Detail{Summary: s}, nil
+		}
+	}
+	return session.Detail{}, errors.New("no Session " + id)
+}
+
+func (f *fakeSessions) add(s session.Summary) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.list = append(f.list, s)
+}
+
+// runner is a Runner on board with rec loaded; each Start opens a Working
+// Session "started-N" and is kept in starts.
+func runner(t *testing.T, board []tracker.Feature, sessions []session.Summary, rec autopilot.Record) (*autopilot.Runner, *[]autopilot.Start) {
+	t.Helper()
+	ss := &fakeSessions{list: sessions}
+	var starts []autopilot.Start
+	r, err := autopilot.New(autopilot.Deps{
+		Projects: func() []autopilot.Project { return []autopilot.Project{{Path: proj, Agent: "claude"}} },
+		Board: func(string, bool) ([]tracker.Feature, bool) {
+			return board, board != nil
+		},
+		Sessions: ss,
+		Start: func(s autopilot.Start) (string, error) {
+			starts = append(starts, s)
+			id := "started-" + string(rune('0'+len(starts)))
+			ss.add(session.Summary{ID: id, Project: proj, State: session.Working, Autopilot: true,
+				Link: &tracker.Link{Feature: s.Link.Feature, Ticket: s.Link.Ticket}})
+			return id, nil
+		},
+		FollowUp: func(string, string, string, string) error { return nil },
+		Classify: func(context.Context, classify.Input) classify.Result { return classify.Result{} },
+		Load:     func(r *autopilot.Record) error { *r = rec; return nil },
+		Save:     func(autopilot.Record) error { return nil },
+		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, &starts
+}
+
+// startable11 makes Ticket 11 Startable at Tickets, as the board derives it.
+func startable11(f *tracker.Feature) {
+	f.Tickets[0].Stage, f.Tickets[0].Startable, f.Tickets[0].Ref = tracker.StageTickets, true, "#11"
+	f.Tickets[0].Next = tracker.TicketStep(tracker.StageTickets)
+}
+
+// did is what a Look did, without the times.
+func did(l autopilot.Look) []autopilot.Event {
+	out := []autopilot.Event{}
+	for _, e := range l.Did {
+		e.Time = time.Time{}
+		out = append(out, e)
+	}
+	return out
+}
+
+func TestStepReturnsTheLook(t *testing.T) {
+	board := []tracker.Feature{feature("login", startable11)}
+	r, starts := runner(t, board, nil, autopilot.Record{})
+
+	look := r.Step(autopilot.Project{Path: proj, Agent: "claude"}, false)
+
+	// The Autopilot statuses it decided on, before it acted: nothing held
+	// the Project, so it started Ticket 11.
+	if want := []autopilot.Status{idle("login", nothingToStart)}; !reflect.DeepEqual(look.Statuses, want) {
+		t.Errorf("statuses\n%+v\nwant\n%+v", look.Statuses, want)
+	}
+	if look.Turns != nil {
+		t.Errorf("turns %+v, want none: nothing held the Project when it looked", look.Turns)
+	}
+	want := []autopilot.Event{{Step: step("login", "11", "implement"), Kind: autopilot.KindSkill, Session: "started-1"}}
+	if got := did(look); !reflect.DeepEqual(got, want) {
+		t.Errorf("did %+v, want %+v", got, want)
+	}
+	if len(*starts) != 1 {
+		t.Errorf("%d starts, want 1", len(*starts))
+	}
+
+	// The next look finds the turn running: it holds the Project, and the
+	// look does nothing.
+	look = r.Step(autopilot.Project{Path: proj, Agent: "claude"}, false)
+	if want := []autopilot.Turn{{Step: step("login", "11", "implement"), Session: "started-1", Running: true}}; !reflect.DeepEqual(look.Turns, want) {
+		t.Errorf("turns %+v, want %+v", look.Turns, want)
+	}
+	if len(look.Did) != 0 {
+		t.Errorf("did %+v, want nothing while the turn runs", look.Did)
+	}
+}
+
+// The runner's hold, WaitsForUser (which the Inbox's Resume item reads,
+// #564) and the Autopilot status read one decision (ADR 0030), so they
+// agree in each case of its table.
+func TestTheHoldWaitsForUserAndTheStatusAgree(t *testing.T) {
+	implement11 := step("login", "11", "implement")
+	search := func(f *tracker.Feature) {
+		f.Tickets[0].Number = "21"
+		startable11(f)
+		f.Tickets[0].Ref = "#21"
+	}
+	for _, c := range []struct {
+		name    string
+		state   string           // the turn's Session
+		verdict classify.Verdict // "" while it runs, or when its Session exited
+		login   func(*tracker.Feature)
+		// waits: WaitsForUser, and login's status is waiting; holds: the
+		// look starts nothing for search, which is busy with login.
+		waits, holds bool
+		did          []autopilot.Event
+	}{
+		{name: "the holder", state: session.Waiting, verdict: classify.Asking, waits: true, holds: true},
+		{name: "an exited Session", state: session.Exited, waits: true, holds: true,
+			did: []autopilot.Event{{Step: implement11, Kind: autopilot.KindStop, Session: "s1", Reason: autopilot.ReasonExited}}},
+		{name: "a closed Ticket", state: session.Waiting, verdict: classify.Asking, login: ticket11Closed,
+			did: []autopilot.Event{{Step: step("search", "21", "implement"), Kind: autopilot.KindSkill, Session: "started-1"}}},
+		{name: "a running turn", state: session.Working, holds: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			login := feature("login")
+			if c.login != nil {
+				c.login(&login)
+			}
+			board := []tracker.Feature{login, feature("search", search)}
+			a, h := turn(implement11, "s1", c.verdict)
+			rec := autopilot.Record{Actions: []autopilot.Action{a}, History: h}
+			sessions := []session.Summary{sess("s1", c.state)}
+			r, _ := runner(t, board, sessions, rec)
+
+			// The Autopilot status, as fh works it out on a fresh read.
+			statuses := apstatus.Of(apstatus.Input{Project: proj, On: true, Features: board, Actions: rec.Actions,
+				History: rec.History, Sessions: sessions, TurnLimit: autopilot.TurnLimit})
+			waits := r.WaitsForUser(proj, func() ([]tracker.Feature, bool) { return board, true })
+			look := r.Step(autopilot.Project{Path: proj, Agent: "claude"}, false)
+
+			if !reflect.DeepEqual(look.Statuses, statuses) {
+				t.Errorf("the look decided\n%+v\nthe status says\n%+v", look.Statuses, statuses)
+			}
+			loginWaits := statuses[0].Kind == apstatus.Waiting
+			if waits != c.waits || loginWaits != c.waits {
+				t.Errorf("WaitsForUser %v, login %s; want both to say waits=%v", waits, statuses[0].Kind, c.waits)
+			}
+			busy := statuses[1].Reason == apstatus.ProjectBusy
+			held := !slices.ContainsFunc(look.Did, func(e autopilot.Event) bool { return e.Kind == autopilot.KindSkill })
+			if held != c.holds || busy != c.holds {
+				t.Errorf("the look held the Project: %v, search is %s/%s; want both to say holds=%v",
+					held, statuses[1].Kind, statuses[1].Reason, c.holds)
+			}
+			want := c.did
+			if want == nil {
+				want = []autopilot.Event{}
+			}
+			if got := did(look); !reflect.DeepEqual(got, want) {
+				t.Errorf("did %+v, want %+v", got, want)
+			}
+		})
+	}
+}
