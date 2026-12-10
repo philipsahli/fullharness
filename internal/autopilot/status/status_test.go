@@ -681,6 +681,41 @@ func TestProjectBusyComesBeforeBlockedWhenATicketIsStartable(t *testing.T) {
 	check(t, got, idle(busyWithSearch, blockedBy11, noSession11))
 }
 
+// A turn that ended asking, or whose Session exited, no longer waits once
+// the board shows its Ticket closed: the runner no longer holds the
+// Project for it (#674), so the badge doesn't say waiting either (#675).
+func TestAnEndedTurnOfAClosedTicketDoesNotWait(t *testing.T) {
+	s := skill("login", "11", "implement", "s1", t0)
+	for _, c := range []struct {
+		name    string
+		history []autopilot.Event
+		state   string
+	}{
+		{"asking", []autopilot.Event{s, classified(s, classify.Asking, t1), stop(s, string(classify.Asking), t1)}, session.Waiting},
+		{"exited", []autopilot.Event{s}, session.Exited},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := feature("login", ticket12BlockedBy11)
+			f.Tickets[0].Closed, f.Tickets[0].Stage = true, tracker.StageShipped
+			f.Tickets[1].Blockers[0].Open = false
+			got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{f},
+				History: c.history, Sessions: []session.Summary{sess("s1", c.state)}})
+			check(t, got, idle(nothingToStart))
+		})
+	}
+}
+
+// A Ticket the board doesn't list leaves the wait as it is, as the runner
+// holds then.
+func TestAnEndedTurnOfATicketMissingFromTheBoardStillWaits(t *testing.T) {
+	s := skill("login", "99", "implement", "s1", t0)
+	got := statusOf(t, "login", status.Input{On: true, Features: []tracker.Feature{feature("login")},
+		History: []autopilot.Event{s}, Sessions: []session.Summary{sess("s1", session.Exited)}})
+	check(t, got, want(status.Waiting, func(st *status.Status) {
+		st.Skill, st.Ticket, st.Session, st.Reason = "implement", "99", "s1", status.Exited
+	}))
+}
+
 // The Feature whose ended turn holds the Project waits there, as the
 // runner sees it (Runner.Holding, Runner.WaitsForUser): with that turn's
 // Session and why, even when its latest history event is about another

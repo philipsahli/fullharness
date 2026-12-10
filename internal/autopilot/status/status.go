@@ -239,7 +239,9 @@ func of(in Input, id string, f *tracker.Feature, e autopilot.Event, hasEvent boo
 	if hasEvent {
 		switch e.Kind {
 		case autopilot.KindSkill:
-			if open { // exited before its turn ended: Step records the wait on its next look
+			// Exited before its turn ended: Step records the wait on its
+			// next look.
+			if open && !ticketClosed(f, e.Ticket) {
 				return fromEvent(Waiting, Exited)
 			}
 		case autopilot.KindStop:
@@ -353,7 +355,7 @@ func (r Reason) WaitsAtReview() bool {
 
 // stopHolds reports whether the recorded Stop point e still waits: the
 // tracker answers for Approve spec and the Stop points at Review, the
-// Session for the rest.
+// Session for the rest, until the board shows its Ticket closed.
 func stopHolds(f *tracker.Feature, e autopilot.Event, open bool) bool {
 	switch r := Reason(e.Reason); {
 	case r == SpecApproval:
@@ -363,8 +365,18 @@ func stopHolds(f *tracker.Feature, e autopilot.Event, open bool) bool {
 			return t.Number == e.Ticket && !t.Closed && t.Stage == tracker.StageReview
 		})
 	default:
-		return open
+		return open && !ticketClosed(f, e.Ticket)
 	}
+}
+
+// ticketClosed reports whether the board lists Ticket number of f as
+// closed. A wait on a closed Ticket's Session no longer holds the Project
+// (#674), so it isn't the Feature's wait either (#675); a Ticket the
+// board doesn't list, or a step on the whole Feature, still waits.
+func ticketClosed(f *tracker.Feature, number string) bool {
+	return number != "" && slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool {
+		return t.Number == number && t.Closed
+	})
 }
 
 // heldTurn is the Session of step's latest turn in history and why it
