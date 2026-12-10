@@ -33,7 +33,7 @@ func reviewed(t *testing.T, files []string, body string, uiPaths []string) (*fh,
 		f.setUIPaths(c, repo, uiPaths)
 	}
 	f.setAutopilot(c, repo, true)
-	s := f.autopilotSession(c, f.runningTurn(repo))
+	s := f.runningSession(c, repo)
 	g.setPRs([]map[string]any{{"number": 5, "headRefName": s["title"], "state": "OPEN", "url": "https://github.com/someone/shop/pull/5"}})
 	openGate()
 	return f, c, repo, g, s

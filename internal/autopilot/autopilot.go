@@ -424,7 +424,9 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 // TurnEnded records the verdict, the Ticket of id's latest Action is not
 // at rest (ticketAtRest): a turn the user started there has no Action of
 // its own, so that Action still carries the verdict of the turn before,
-// and a look in between would act on it (#654).
+// and a look in between would act on it (#654). Only the runner's own
+// acts read this, not Decide: the decision has no rule for a turn whose
+// verdict is pending (ADR 0030).
 func (r *Runner) TurnEnding(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -29,8 +29,8 @@ func TestAReviewThatKeepsFindingProblemsIsStuckAfterTwoReworkRounds(t *testing.T
 	repo := githubRepo(t)
 	f.addProject(c, repo)
 	f.setAutopilot(c, repo, true)
-	id := f.runningTurn(repo)
-	s := f.autopilotSession(c, id)
+	s := f.runningSession(c, repo)
+	id := s["id"].(string)
 	setPRs([]map[string]any{{"number": 5, "headRefName": s["title"], "state": "OPEN"}})
 	openGate()
 

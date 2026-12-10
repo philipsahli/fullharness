@@ -57,8 +57,8 @@ func ownConflictWith(t *testing.T, rebase []any) ownedConflict {
 	repo := githubRepo(t)
 	f.addProject(c, repo)
 	f.setAutopilot(c, repo, true)
-	id := f.runningTurn(repo)
-	s := f.autopilotSession(c, id)
+	s := f.runningSession(c, repo)
+	id := s["id"].(string)
 	onBranch := func(p map[string]any) map[string]any {
 		p["headRefName"] = s["title"]
 		return p
@@ -189,7 +189,7 @@ func TestAutopilotSendsNoRebaseTurnForAPROpenedByHand(t *testing.T) {
 	t.Parallel()
 	// PR #5 of #11 was opened by hand and conflicts: Autopilot ran nothing
 	// on #11.
-	newFakeGh(t, nowIssues, []map[string]any{conflictPR()}, true)
+	g := newFakeGh(t, nowIssues, []map[string]any{conflictPR()}, true)
 	f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "done")
 	c := f.authorisedClient()
 	repo := githubRepo(t)
@@ -200,8 +200,12 @@ func TestAutopilotSendsNoRebaseTurnForAPROpenedByHand(t *testing.T) {
 	if it := f.waitConflictItems(c, 5)[5]; it["tried"] != nil || it["autopilot"] != nil {
 		t.Errorf("item %v, want a PR opened by hand, no tries", it)
 	}
-	// A look with a free turn slot that starts nothing goes on to the
-	// conflicting PRs.
+	// Autopilot works on #12, so its looks go on to the PRs of the
+	// Tickets, past "nothing of Autopilot's". Then a look with a free
+	// turn slot that starts nothing goes on to the conflicting PRs.
+	g.setIssues(spec10(ticket12))
+	f.look(repo)
+	f.waitVerdict(c, repo, "10", "implement", 1)
 	f.unheld(repo)
 
 	for _, s := range f.autopilotSessions(c) {

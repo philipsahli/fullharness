@@ -65,7 +65,7 @@ func ownPR(t *testing.T, pr map[string]any, others ...map[string]any) ownedPR {
 	repo := githubRepo(t)
 	f.addProject(c, repo)
 	f.setAutopilot(c, repo, true)
-	s := f.autopilotSession(c, f.runningTurn(repo))
+	s := f.runningSession(c, repo)
 	onBranch := func(p map[string]any) map[string]any {
 		p["headRefName"] = s["title"]
 		return p
@@ -258,7 +258,7 @@ func TestAutopilotUpdatesItsPRWhileAnotherTicketHoldsTheProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.setIssues(spec10(ticket12))
-	second := f.runningTurn(repo)
+	second := f.runningSession(c, repo)["id"].(string)
 	f.noBranchUpdate(c, repo, g) // the PR is up to date
 
 	// main moves on: the PR is behind now.
@@ -300,8 +300,9 @@ func TestAutopilotWaitsWithTheUpdateWhileTheUsersTurnRunsInThePRsSession(t *test
 	f.noBranchUpdate(c, repo, g)
 
 	// The turn ends: the Session pushes nothing more, so Autopilot updates.
+	// Once the turn's verdict is in: until then the Ticket isn't at rest.
 	o.openUserGate()
-	f.waitTurnEnded(c, id)
+	f.waitVerdict(c, repo, "10", "code-review", 2)
 	f.lookUpdatesBranch(c, repo, "kind")
 	if got := strings.TrimSpace(g.branchUpdates()); got != "pr update-branch 5" {
 		t.Errorf("gh ran %q, want %q", got, "pr update-branch 5")

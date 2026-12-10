@@ -297,7 +297,10 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		},
 		// A turn usually changes files; show it without waiting for a tick.
 		TurnEnded: func(e session.TurnEnd) {
-			// First, so no look acts on the verdict before this turn's.
+			// First, before the Refresh: a look in between would act on
+			// the verdict before this turn's (#654). The Session already
+			// shows the turn as ended when this hook runs, so a look in
+			// that short gap still can.
 			pilot.TurnEnding(e.Session)
 			reg.Refresh()
 			// pilot is set before fh serves, so before any turn can end.

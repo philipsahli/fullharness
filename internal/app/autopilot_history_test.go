@@ -180,7 +180,7 @@ func TestAReviewedTicketWaitsForTheMergeAsOneStopPoint(t *testing.T) {
 	repo := githubRepo(t)
 	f.addProject(c, repo)
 	f.setAutopilot(c, repo, true)
-	s := f.autopilotSession(c, f.runningTurn(repo))
+	s := f.runningSession(c, repo)
 	// The implement skill opens the Ticket's PR during its turn.
 	setPRs([]map[string]any{{"number": 5, "headRefName": s["title"], "state": "OPEN"}})
 	openGate()

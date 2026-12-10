@@ -82,19 +82,19 @@ func (f *fh) waitsAt(project, id string, reason autopilot.Reason) autopilot.Stat
 	return st
 }
 
-// runningTurn settles project and returns the Session of its running
-// Autopilot turn: the one a look started, whose turn the test holds on a
-// gate.
-func (f *fh) runningTurn(project string) string {
+// runningSession settles project and returns the Session of its running
+// Autopilot turn, as GET /api/state lists it: the one a look started,
+// whose turn the test holds on a gate.
+func (f *fh) runningSession(c *http.Client, project string) map[string]any {
 	f.t.Helper()
 	l := f.settle(project)
 	for _, turn := range l.Turns {
 		if turn.Running {
-			return turn.Session
+			return f.autopilotSession(c, turn.Session)
 		}
 	}
 	f.t.Fatalf("no Autopilot turn runs in %s: turns %+v, statuses %+v", project, l.Turns, l.Statuses)
-	return ""
+	return nil
 }
 
 // unheld settles project and checks that its last look had a free turn
