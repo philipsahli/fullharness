@@ -81,13 +81,16 @@ Each Project lists every git Worktree, with:
 - its uncommitted files;
 - its commits ahead of and behind `origin/<default branch>`, or the local `main` (else `master`) when there's no remote.
 
-fh never runs `git fetch`, so ahead/behind is as fresh as your last fetch. A Worktree's tooltip shows when that was. The list refreshes every 10 seconds while a tab is open, or right away with **Refresh**.
+fh runs `git fetch --prune origin` in each Project whose `origin` is on GitHub when it starts and then every 5 minutes, so ahead/behind is at most 5 minutes old. It never asks for anything, so a fetch that needs a password, a key passphrase or a new host key fails and shows git's message instead: it runs with no terminal and no askpass window, and with `ssh -o BatchMode=yes` unless you set your own ssh command (`GIT_SSH_COMMAND`, `GIT_SSH` or `core.sshCommand`), which fh runs as it is. A credential helper or an ssh agent still answers. It gives up after a minute. A fetch only updates the `origin/*` refs; your local branches stay as they are. Under the Project's name, **Last fetch** shows when the last fetch was. When a fetch failed, git's message shows below it (the whole message in its tooltip), and fh goes on with the refs it has. A Project without a GitHub `origin` is not fetched. The list refreshes every 10 seconds while a tab is open, or right away with **Refresh**; neither fetches.
 
-A Worktree fh created has a **Remove** button. It runs `git worktree remove` and keeps the branch. The button works only when all of these hold:
+A Worktree fh created has a **Remove** button. It runs `git worktree remove` and keeps the branch. When you click it, fh fetches the Project first (as above, only with a GitHub `origin`), so a branch merged on GitHub since the last fetch counts as merged. fh skips that fetch when its last good fetch of the Project is less than 30 seconds old, so your confirm right after the dialog doesn't fetch a second time. The removal goes ahead only when all of these hold:
 
 - its branch is merged into the default branch, or it has no commits of its own;
 - it has no uncommitted or untracked files;
-- no Session is linked to it, live or Exited. Close the Session first.
+- it isn't locked (`git worktree lock`);
+- no Session linked to it is Working or Starting. Wait until it is Idle.
+
+The confirmation names each Session linked to the Worktree that is Waiting, Idle or Exited. **Close Session and remove Worktree** closes those Sessions and removes the Worktree in one step; no new Session can start in the Worktree in between. When the fetch failed, the confirmation shows git's message and fh checks the merge against the refs it has.
 
 fh counts a branch as merged when the default branch has its work in any of these forms:
 
@@ -169,7 +172,7 @@ When the Agent wants to edit a file or run a command, it asks first:
   - A **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
   - A **Conflicts with main** item for each Ticket PR that conflicts with `main`.
   - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
-  - A **#N has a branch but no Session** item, with **Resume**, for each Ticket branch with work that nobody is on and that Autopilot won't resume by itself.
+  - A **#N has a branch but no Session** item, with **Resume** and **Discard branch**, for each Ticket branch with work that nobody is on and that Autopilot won't resume by itself.
 - The Inbox count stays visible in the tab bar. It drops as soon as you answer an item.
 - Answering in the Inbox or in the Session is the same answer.
 - An item you answer in the Inbox stays where it is, marked with your answer ("Allowed", "Approved", "Merged" and so on), until you leave the Inbox. The next item never moves up under the pointer, so a double click answers one item only. When you come back, your answers are lines under **Just now**, at the bottom; fh keeps the newest 10 until you reload the page.
@@ -271,7 +274,7 @@ fh reads the Issue tracker named in the Project's `docs/agents/issue-tracker.md`
 - A folder without `spec.md` isn't a Feature. Each open issue file in its `issues/` is an Untriaged issue, under **Needs triage**. A closed one is left off the board.
 - Spec and Ticket numbers open their files in VS Code, whatever the Project's remote is. Blocker numbers stay plain text.
 
-A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A merged branch doesn't count, by the same rule as Remove Worktree: a branch whose PR is Merged at the branch's last commit, or whose work the base has, leaves its Ticket at Tickets, so it can be started again. fh doesn't fetch, so the base is as fresh as your last fetch. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
+A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A merged branch doesn't count, by the same rule as Remove Worktree: a branch whose PR is Merged at the branch's last commit, or whose work the base has, leaves its Ticket at Tickets, so it can be started again. fh fetches every 5 minutes, so the base is as fresh as that fetch. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
 
 ### Closing and reopening a Spec
 
@@ -471,7 +474,7 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - When the branch is checked out in a Worktree fh didn't create (an Agent made it), fh starts no Session there on its own.
     - The item names that Worktree, and its button is **Fix in that Worktree**: it starts the Session there.
     - On the Ticket row and in the Session header, **Ask the Agent to fix** shows fh's reason and starts nothing. Its button then becomes **Fix in that Worktree**, as in the item.
-  - fh runs no `git fetch`: a branch your repo doesn't have yet starts from the default base.
+  - fh starts no `git fetch` for it: a branch your repo doesn't have as of the last fetch starts from the default base.
   - While the Agent works, the item is gone and the Ticket row says **Agent fixing**.
   - When the turn ends, fh reads the PR again. If it still conflicts, the item and the button are back.
   - After a restart of fh, the item shows again, also for a PR you asked about before.
@@ -499,6 +502,11 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - When fh can't read the PRs from GitHub, Resume is refused: fh can't tell whether a PR is open on the branch.
   - A branch checked out in an Agent worktree gets the item without Resume: it says "#N's branch is in an Agent worktree".
   - The item also goes once a PR is open on the branch, or once the branch is merged.
+  - **Discard branch** opens a dialog that lists the commits on the branch that aren't in `origin/main`, with their short SHA and subject. **Discard** removes the branch's Worktree and deletes the local branch. The branch on GitHub stays. **Cancel** changes nothing.
+    - fh reads the branch, its PRs and its Worktree again before it acts, and checks the branch's head once more right before it removes the Worktree. If a commit landed on the branch after the dialog opened, fh refuses, keeps the Worktree and the branch, and says so; open the dialog again to see the new list.
+    - An Exited Session in the Worktree is named in the dialog, and **Close Session and discard** closes it in the same step, as Remove Worktree does.
+    - fh refuses when an open PR uses the branch, when the Worktree has uncommitted files or is locked (`git worktree lock`), and when the branch is checked out in the main tree or in an Agent worktree. The item says why, and the button is disabled.
+    - Then fh steps the Project's Autopilot at once. The Ticket is Startable again.
 
 A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.
 
@@ -514,6 +522,31 @@ To read it, open `/api/autopilot?project=<path>` in the browser where fh runs (s
   { "kind": "classified", "ticket": "01", "skill": "implement", "verdict": "asking", "by": "rule:permission" },
   { "kind": "stop", "ticket": "01", "skill": "implement", "reason": "asking" } ] } ] }
 ```
+
+### Reading Autopilot's status from a terminal
+
+`fh status` prints Autopilot's status from the fh that runs, for a terminal, a script or a coding agent next to fh. It changes nothing in fh.
+
+```bash
+fh status
+```
+
+```text
+shop  Autopilot on  (/path/to/shop)
+  #login Login: Running /implement · #01
+  #search Search: Idle · Project busy with #login
+  Session "Login form" running in /path/to/shop.worktrees/login-form
+```
+
+- Each Project with Autopilot on, or with a live Session, gets a block.
+- Each Feature in Now gets a line with its Autopilot status in the badge's words: running and its step, waiting and its Stop point, or idle and the idle reason the Roadmap card shows.
+- Each live Session gets a line with its title, whether it runs or waits, and its Worktree.
+- `fh status --json` prints the same as JSON. Each Feature has its `kind`, `skill`, `ticket`, `reason`, the idle reason with its numbers as `why`, and the line above as `text`.
+- `--dir PATH` reads the fh that runs with that config and state folder.
+
+When no fh runs, `fh status` prints `fh: no fh is running for <folder>` and exits with status 1.
+
+`fh status` does not use the tab's token. fh writes a read-only credential to `~/.config/fullharness/status-reader.json` at each start, readable only by you, and removes the file when it stops. The credential opens `GET /api/status` and no other route ([ADR 0031](adr/0031-fh-status-reads-with-its-own-read-only-credential.md)).
 
 ### Loop
 

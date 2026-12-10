@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Acts, useAnswered, type Answering } from "./Answered";
 import { command } from "./api";
+import { useConfirm } from "./Confirm";
 import { AutopilotBadge, closeSpecItemId, mergeItemId } from "./Autopilot";
 import type {
   CloseSpecItem,
   ConflictItem,
   MergeItem,
+  NoDiscard,
   NoSessionItem,
   PRItem,
   Project,
@@ -20,6 +22,7 @@ import {
   useAskFix,
   useUpdateBranch,
 } from "./Merge";
+import { RemoveDetails, type LinkedSession } from "./Projects";
 import { openCloseSpec, specName } from "./SpecDialog";
 
 // The Inbox items fh works out for Ticket PRs (#292) and for Specs (#298,
@@ -111,7 +114,11 @@ const noSessionItemId = (item: NoSessionItem) =>
 // it, and Autopilot won't resume it by itself. Resume starts /implement #N
 // with the continue note in the branch's Worktree, as Autopilot's resume
 // does; fh takes the item out once the Session runs. A branch in an Agent
-// worktree gets no Resume. The acts leave room for Discard branch.
+// worktree gets no Resume. Discard branch (#565) asks fh what would be
+// lost, lists it in a dialog, and on Discard removes the Worktree and the
+// local branch at the head the dialog showed. When fh won't discard the
+// branch (noDiscard, or a refusal of the click) the item says why and the
+// button is disabled.
 function NoSession({
   item,
   project,
@@ -148,6 +155,79 @@ function NoSession({
     );
     setBusy(false);
     if (r && !r.ok) setError(r.error);
+  };
+  const [ask, dialog] = useConfirm(noSessionItemId(item));
+  // A refusal of the click with a reason, such as a PR opened since fh
+  // last looked, disables the button. The item stays in place with it
+  // until the user leaves the Inbox, although that PR also ends the item.
+  const [refused, setRefused] = useState<NoDiscard | undefined>();
+  const noDiscard = item.noDiscard ?? refused;
+  const discardBody = (head?: string, confirm = false, sessions: LinkedSession[] = []) => ({
+    project: item.project,
+    feature: item.feature,
+    ticket: n,
+    branch: item.branch,
+    head: head ?? "",
+    confirm,
+    sessions: sessions.map((s) => s.id),
+  });
+  const refusal = (r: { ok: false; error: string; body?: unknown }) => {
+    const reason = (r.body as { reason?: string } | undefined)?.reason;
+    // A new commit or a changed Session asks the user to look again; the
+    // other reasons hold until the item changes.
+    if (!reason || reason === "moved" || reason === "sessions") return setError(r.error);
+    const why = { reason, message: r.error };
+    setRefused(why);
+    answering.keep({ ...item, noDiscard: why });
+  };
+  const discard = async () => {
+    setBusy(true);
+    setError("");
+    const r = await command("/api/branches/discard", discardBody());
+    setBusy(false);
+    if (!r.ok) return refusal(r);
+    const lost = r.body as DiscardPreview;
+    const go = await ask({
+      title: `Discard ${item.branch}?`,
+      body: (
+        <>
+          fh removes {lost.worktree ? "the Worktree and " : ""}the local branch{" "}
+          <span className="mono">{item.branch}</span>. These commits are not in origin/main and are
+          lost on this machine:
+        </>
+      ),
+      details: (
+        <>
+          <div className="running">
+            <ul aria-label="Commits that would be lost">
+              {lost.commits.map((c) => (
+                <li key={c.sha}>
+                  <span className="mono">{c.sha}</span>
+                  <b>{c.subject}</b>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <RemoveDetails sessions={lost.sessions} />
+          <p>The branch on GitHub stays.</p>
+        </>
+      ),
+      action: lost.sessions.length ? "Close Session and discard" : "Discard",
+      danger: true,
+    });
+    if (!go) return;
+    const done = await answering.send(
+      "Discarded",
+      {
+        mark: "✕",
+        text: `Discarded ${item.branch}`,
+        what: `${lost.commits.length} commit${lost.commits.length === 1 ? "" : "s"} of #${n}; the branch on GitHub stays`,
+        project: item.project,
+        feature: item.feature,
+      },
+      () => command("/api/branches/discard", discardBody(lost.head, true, lost.sessions)),
+    );
+    if (done && !done.ok) refusal(done);
   };
   return (
     <div
@@ -201,6 +281,9 @@ function NoSession({
             )}
           </div>
         )}
+        {noDiscard && (
+          <div className="goes2 no-discard">Can&apos;t discard: {noDiscard.message}.</div>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -208,6 +291,15 @@ function NoSession({
         )}
       </div>
       <Acts label={answering.label}>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || noDiscard !== undefined}
+          title={noDiscard?.message}
+          onClick={() => void discard()}
+        >
+          Discard branch
+        </button>
         {!item.agentWorktree && (
           <button
             type="button"
@@ -219,9 +311,21 @@ function NoSession({
           </button>
         )}
       </Acts>
+      {dialog}
     </div>
   );
 }
+
+// DiscardPreview is what Discard branch would lose, as fh answers before
+// the confirm (internal/app registerDiscardRoute).
+type DiscardPreview = {
+  branch: string;
+  worktree: string; // "" when the branch has no Worktree
+  head: string;
+  commits: { sha: string; subject: string }[];
+  // The Exited Sessions in the Worktree, which Discard closes with it.
+  sessions: LinkedSession[];
+};
 
 // ConflictPR is one "Conflicts with main" item: the PR can't merge until
 // its branch is rebased. Ask the Agent to fix sends that turn to the PR's

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -37,8 +38,13 @@ type Project struct {
 	Missing bool `json:"missing"`
 	// URL is the repo's GitHub page, from its origin remote; empty when
 	// origin is missing or not on GitHub, and the UI shows plain text.
-	URL       string              `json:"url,omitempty"`
-	Worktrees []worktree.Worktree `json:"worktrees"`
+	URL string `json:"url,omitempty"`
+	// FetchError is git's message when fh's last `git fetch` of the
+	// Project failed, "" after one that worked or before the first. The
+	// refs stay as the last good fetch left them; each Worktree's FetchedAt
+	// says when that was.
+	FetchError string              `json:"fetchError,omitempty"`
+	Worktrees  []worktree.Worktree `json:"worktrees"`
 	Settings
 }
 
@@ -73,7 +79,7 @@ type Registry struct {
 	file     string
 	onChange func([]Project)
 	created  func(path string) bool // whether fh created a Worktree
-	linked   func(path string) bool // whether a Session is linked to a Worktree
+	linked   Linked
 
 	// change serialises Add, Remove, Refresh and setPRs including their
 	// onChange call, so tabs get events in the order the changes happened
@@ -94,7 +100,19 @@ type Registry struct {
 	fetches  sync.WaitGroup
 	stop     context.CancelFunc // ends ctx, which stops running gh calls
 	ctx      context.Context
+
+	// git fetches, started by FetchAll; they share fetches, ctx and closed
+	// with the PR fetches.
+	beforeFetch  func(repo string)
+	gitFetching  map[string]chan struct{} // repo → its running git fetch, closed when it ends
+	fetchFailure map[string]fetchFailure  // repo → its last fetch, if it failed
+	fetchedOK    map[string]time.Time     // repo → when its last good fetch ended
 }
+
+// Linked reports whether a Session, live or Exited, is linked to the
+// Worktree at path, and with busy why removing the Worktree can't close
+// it (a Session that is Starting or Working), nil when it can.
+type Linked func(path string) (linked bool, busy error)
 
 // stored is projects.toml: one [[project]] table per Project.
 type stored struct {
@@ -107,12 +125,13 @@ type storedProject struct {
 }
 
 // Open loads projects.toml from dir. created reports whether fh created a
-// Worktree (those aren't Agent worktrees); linked whether a Session, live or
-// Exited, is linked to one. onChange gets the new list after every change,
-// for pushing to tabs.
-func Open(dir string, created, linked func(path string) bool, onChange func([]Project)) (*Registry, error) {
+// Worktree (those aren't Agent worktrees); linked whether a Session is
+// linked to one. onChange gets the new list after every change, for pushing
+// to tabs.
+func Open(dir string, created func(path string) bool, linked Linked, onChange func([]Project)) (*Registry, error) {
 	r := &Registry{file: filepath.Join(dir, fileName), onChange: onChange, created: created, linked: linked,
-		known: map[string][]tracker.PR{}, fetching: map[string]bool{}, again: map[string]bool{}}
+		known: map[string][]tracker.PR{}, fetching: map[string]bool{}, again: map[string]bool{},
+		gitFetching: map[string]chan struct{}{}, fetchFailure: map[string]fetchFailure{}, fetchedOK: map[string]time.Time{}}
 	r.ctx, r.stop = context.WithCancel(context.Background())
 	var s stored
 	if _, err := toml.DecodeFile(r.file, &s); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -214,6 +233,8 @@ func (r *Registry) Remove(path string) error {
 	}
 	r.mu.Lock()
 	delete(r.known, path)
+	delete(r.fetchFailure, path)
+	delete(r.fetchedOK, path)
 	r.mu.Unlock()
 	return r.set(slices.Delete(list, i, i+1), true)
 }
@@ -282,13 +303,13 @@ func (r *Registry) Relabel() {
 func (r *Registry) label(wts []worktree.Worktree) {
 	var held []string // folders of Worktrees with a Session
 	for _, w := range wts {
-		if !w.Agent && r.linked(w.Path) {
+		if linked, _ := r.linked(w.Path); !w.Agent && linked {
 			held = append(held, w.Path)
 		}
 	}
 	for i := range wts {
 		w := &wts[i]
-		w.Removal = r.removal(*w)
+		w.Removal, w.Recheck = r.removal(*w)
 		w.Inside = ""
 		if !w.Agent {
 			continue
@@ -305,33 +326,38 @@ func (r *Registry) label(wts []worktree.Worktree) {
 
 // removal says why fh won't remove w, or "" when it would: only a Worktree
 // fh created, with nothing on it that could be lost (#1, story 20).
-// Everything but the Session rule comes from git.
-func (r *Registry) removal(w worktree.Worktree) string {
+// Everything but the Session rules comes from git. recheck is set when the
+// reason is one the remove request settles itself (#566): the branch isn't
+// merged as of the last fetch, which the request fetches and checks again,
+// or a linked Session that the request closes.
+func (r *Registry) removal(w worktree.Worktree) (reason string, recheck bool) {
+	linked, busy := r.linked(w.Path)
 	switch {
 	case w.Main:
-		return "the main tree is the Project itself; fh never removes it"
+		return "the main tree is the Project itself; fh never removes it", false
 	case w.Agent:
-		return "fh never removes an Agent worktree"
+		return "fh never removes an Agent worktree", false
 	case w.Missing:
-		return "the Worktree's folder is gone"
+		return "the Worktree's folder is gone", false
+	case w.Locked:
+		return worktree.ReasonLocked, false
 	case w.Uncommitted > 0:
-		return fmt.Sprintf("it has %d uncommitted %s", w.Uncommitted, plural(w.Uncommitted, "file", "files"))
+		return "it has " + worktree.UncommittedFiles(w.Uncommitted), false
 	case w.Base == "":
-		return "no main branch to check the merge against"
+		return "no main branch to check the merge against", false
+	case busy != nil:
+		return busy.Error(), false
 	case !w.IsMerged():
-		return "its branch isn't merged into " + w.Base
-	case r.linked(w.Path):
-		return "a Session is linked to it; close the Session first"
+		return "its branch isn't merged into " + w.Base, true
+	case linked:
+		return ReasonLinked, true
 	}
-	return ""
+	return "", false
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
+// ReasonLinked is the Removal of a Worktree that only a linked Session
+// keeps: Remove closes that Session in the same step.
+const ReasonLinked = "a Session is linked to it; Remove closes the Session"
 
 // set replaces the list, saves projects.toml if save, and tells onChange.
 // The caller holds r.change.
@@ -368,10 +394,20 @@ func (r *Registry) read(path string, settings Settings) Project {
 		p.Missing = true
 		return p
 	}
+	r.mu.Lock()
+	failed, fetchFailed := r.fetchFailure[path]
+	r.mu.Unlock()
+	p.FetchError = failed.message
 	// A folder that is no longer a git repository lists no Worktrees; the
 	// user sees an empty Project and can remove it.
 	if wts, err := worktree.List(path, r.created); err == nil {
 		p.Worktrees = wts
+	}
+	if fetchFailed {
+		// The failed fetch emptied FETCH_HEAD; the refs are the good one's.
+		for i := range p.Worktrees {
+			p.Worktrees[i].FetchedAt = failed.goodAt
+		}
 	}
 	if g, ok := gitremote.ParseGitHub(worktree.Origin(path)); ok {
 		p.URL = g.URL()
@@ -452,7 +488,7 @@ func (r *Registry) setPRs(repo string, prs []tracker.PR) {
 	p.Worktrees = slices.Clone(p.Worktrees)
 	withPRs(p.Worktrees, prs)
 	for j := range p.Worktrees {
-		p.Worktrees[j].Removal = r.removal(p.Worktrees[j])
+		p.Worktrees[j].Removal, p.Worktrees[j].Recheck = r.removal(p.Worktrees[j])
 	}
 	if reflect.DeepEqual(list[i], p) {
 		return

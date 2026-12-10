@@ -174,6 +174,11 @@ func startFhOnPort(t *testing.T, dir string, port int) *fh {
 func startFhWith(t *testing.T, opts app.Options) *fh {
 	t.Helper()
 	f := &fh{t: t, opts: opts}
+	// A test that doesn't drive the fetch timer gets no fetch: a GitHub
+	// origin in a test names no real repository (#559).
+	if opts.FetchTicks == nil {
+		opts.NoFetch = true
+	}
 	opts.OpenBrowser = func(u string) { f.opened = append(f.opened, u) }
 	inst, err := app.Start(context.Background(), opts)
 	if err != nil {

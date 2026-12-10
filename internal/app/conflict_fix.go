@@ -376,7 +376,7 @@ func (m merger) fixOwn(ctx context.Context, repo string, n int) (string, error) 
 		return "", errors.New("no PR #" + strconv.Itoa(n))
 	}
 	key := prFix{Project: p.Path, Number: n}
-	if !m.fixes.claim(key, m.sessions.sessions.List()) {
+	if !m.fixes.claim(key, m.sessionList()) {
 		return "", errors.New("the Agent is already fixing PR #" + strconv.Itoa(n))
 	}
 	id, _, err := m.askFix(p, pr, true, "")
@@ -429,7 +429,7 @@ func registerFixRoute(srv *server.Server, m merger) {
 			return
 		}
 		key := prFix{Project: p.Path, Number: pr.Number}
-		if !m.fixes.claim(key, m.sessions.sessions.List()) {
+		if !m.fixes.claim(key, m.sessionList()) {
 			writeHold(w, holdFixing, "the Agent is already fixing PR #"+strconv.Itoa(pr.Number))
 			return
 		}

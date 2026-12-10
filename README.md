@@ -159,6 +159,8 @@ Flags override the config file:
 
 Each launch creates a new token, so a tab left open across a restart stops working and tells you to run `fh` again.
 
+`fh status` prints Autopilot's status from the running fh, `fh status --json` the same as JSON. See [Reading Autopilot's status from a terminal](docs/usage.md#reading-autopilots-status-from-a-terminal).
+
 The usage guide, [`docs/usage.md`](docs/usage.md), covers the rest:
 
 - [Configuration](docs/usage.md#configuration): Project suggestions, the update check and `state.json`.
