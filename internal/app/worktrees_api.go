@@ -100,11 +100,11 @@ func registerWorktreeRoutes(srv *server.Server, d worktreeDeps) {
 			d.askToConfirm(w, req.Path, extra)
 			return
 		}
-		for _, id := range req.Sessions {
-			if err := d.sessions.Close(id, true); err != nil && !errors.Is(err, session.ErrNotFound) {
-				server.WriteError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
+		// A Session prompted during the fetch is Working now: it refuses,
+		// and nothing is closed.
+		if err := d.sessions.CloseForRemoval(req.Path, req.Sessions); err != nil {
+			server.WriteError(w, http.StatusConflict, err.Error())
+			return
 		}
 		if d.beforeRemove != nil {
 			d.beforeRemove()

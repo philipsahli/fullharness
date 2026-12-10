@@ -593,6 +593,68 @@ func (m *Manager) ReserveRemoval(worktree string, closing []string) (release fun
 	}, nil
 }
 
+// CloseForRemoval closes ids, the Sessions of worktree that ReserveRemoval
+// let its removal close. The removal fetches first, for up to a minute,
+// and a prompt in that time can turn an Idle Session Working; fh never
+// closes a Working Session (#566). So each Session's state is checked
+// again and the Sessions are marked closed in one hold of their locks,
+// the lock a prompt takes to start a turn: a Session that went Starting
+// or Working refuses with a BusyError and none is closed. An id that is
+// gone or runs in another Worktree is skipped.
+func (m *Manager) CloseForRemoval(worktree string, ids []string) error {
+	m.mu.Lock()
+	var list []*session
+	for _, s := range m.sessions {
+		if slices.Contains(ids, s.sum.ID) {
+			list = append(list, s)
+		}
+	}
+	for _, s := range list {
+		s.mu.Lock()
+	}
+	var err error
+	var closing []*session
+	for _, s := range list {
+		sum := s.summaryLocked()
+		if sum.Worktree != worktree {
+			continue
+		}
+		if err = busy(sum); err != nil {
+			break
+		}
+		closing = append(closing, s)
+	}
+	type stop struct {
+		s    *session
+		live bool
+		proc *acp.Process
+	}
+	var stops []stop
+	if err == nil {
+		for _, s := range closing {
+			s.closed, s.stopping = true, true
+			stops = append(stops, stop{s, s.sum.State != Exited, s.proc})
+		}
+		m.sessions = slices.DeleteFunc(m.sessions, func(o *session) bool { return slices.Contains(closing, o) })
+	}
+	for _, s := range list {
+		s.mu.Unlock()
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	for _, c := range stops {
+		m.finishClose(c.s, c.live, c.proc)
+	}
+	if len(stops) > 0 {
+		m.publishInbox()
+		m.persist()
+		m.changed()
+	}
+	return nil
+}
+
 func (m *Manager) newSession(def agent.Definition, sum Summary) *session {
 	sum.AgentName, sum.Since = def.Name, time.Now()
 	return &session{
@@ -797,16 +859,22 @@ func (m *Manager) Close(id string, confirm bool) error {
 	m.mu.Lock()
 	m.sessions = slices.DeleteFunc(m.sessions, func(o *session) bool { return o == s })
 	m.mu.Unlock()
-	if live && proc != nil {
-		proc.Stop()
-	}
-	s.settleAll(StatusExited)
-	m.cfg.Log.Info("session closed", "session", id)
-	m.cfg.Broadcast(map[string]any{"type": "closed", "session": id})
+	m.finishClose(s, live, proc)
 	m.publishInbox()
 	m.persist()
 	m.changed()
 	return nil
+}
+
+// finishClose stops the Agent of s, which is marked closed and out of
+// m.sessions, and tells the tabs; the caller then saves and publishes.
+func (m *Manager) finishClose(s *session, live bool, proc *acp.Process) {
+	if live && proc != nil {
+		proc.Stop()
+	}
+	s.settleAll(StatusExited)
+	m.cfg.Log.Info("session closed", "session", s.sum.ID)
+	m.cfg.Broadcast(map[string]any{"type": "closed", "session": s.sum.ID})
 }
 
 // logKeep is how long the log of a Session that is gone stays readable
