@@ -249,7 +249,7 @@ function AskFixButton({ project, pr, onAsked }: { project: string; pr: PR; onAsk
     <>
       <AskFix small number={pr.number} asking={asking} held={held} onClick={ask} />
       {error && (
-        <span className="error" role="alert">
+        <span className="error below" role="alert">
           {error}
         </span>
       )}
