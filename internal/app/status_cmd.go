@@ -20,7 +20,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/session"
 )
 
-// fh status (#662, ADR 0030) reads Autopilot's status from a running fh.
+// fh status (#662, ADR 0031) reads Autopilot's status from a running fh.
 // It has its own route and its own credential, so a status reader can
 // never act as a tab: the credential opens GET statusPath and nothing else.
 

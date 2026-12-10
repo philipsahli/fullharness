@@ -132,7 +132,7 @@ const DefaultAutopilotInterval = time.Minute
 type Instance struct {
 	dir   string
 	token string
-	// reader is the read-only credential of fh status (ADR 0030); Close
+	// reader is the read-only credential of fh status (ADR 0031); Close
 	// removes its file, also in Dev mode.
 	reader string
 	dev    bool           // keep the launch file on Close, for the next launch's token

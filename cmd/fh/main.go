@@ -98,7 +98,7 @@ func run() error {
 }
 
 // runStatus is "fh status": it prints Autopilot's status from the fh that
-// runs for --dir and changes nothing there (#662, ADR 0030). With no fh
+// runs for --dir and changes nothing there (#662, ADR 0031). With no fh
 // running it returns an error, so fh exits non-zero.
 func runStatus(args []string) error {
 	fs := flag.NewFlagSet("fh status", flag.ContinueOnError)

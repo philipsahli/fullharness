@@ -85,7 +85,7 @@ func (s *Server) Handle(pattern string, h http.HandlerFunc) {
 
 // HandleReadOnly adds a GET route at path that answers only to credential,
 // sent as "Authorization: Bearer <credential>", and not to the token (ADR
-// 0030). The credential opens no other route: requireToken checks it only
+// 0031). The credential opens no other route: requireToken checks it only
 // for path. Call it before Serve.
 func (s *Server) HandleReadOnly(path, credential string, h http.HandlerFunc) {
 	s.readOnly[path] = credential

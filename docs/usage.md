@@ -542,7 +542,7 @@ shop  Autopilot on  (/path/to/shop)
 
 When no fh runs, `fh status` prints `fh: no fh is running for <folder>` and exits with status 1.
 
-`fh status` does not use the tab's token. fh writes a read-only credential to `~/.config/fullharness/status-reader.json` at each start, readable only by you, and removes the file when it stops. The credential opens `GET /api/status` and no other route ([ADR 0030](adr/0030-fh-status-reads-with-its-own-read-only-credential.md)).
+`fh status` does not use the tab's token. fh writes a read-only credential to `~/.config/fullharness/status-reader.json` at each start, readable only by you, and removes the file when it stops. The credential opens `GET /api/status` and no other route ([ADR 0031](adr/0031-fh-status-reads-with-its-own-read-only-credential.md)).
 
 ### Loop
 

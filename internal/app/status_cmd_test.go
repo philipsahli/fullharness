@@ -13,7 +13,7 @@ import (
 	"github.com/philipsahli/fullharness/internal/app"
 )
 
-// fh status (#662, ADR 0030): a reader next to fh, such as a terminal or a
+// fh status (#662, ADR 0031): a reader next to fh, such as a terminal or a
 // coding agent, reads Autopilot's status over its own read-only route,
 // with a credential fh writes for it. The credential is not the tab token:
 // it opens that one route and no other.
