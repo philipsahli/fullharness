@@ -425,7 +425,11 @@ An idle Feature in Now says why. Hover its Autopilot badge, or read the line und
    - A turn of a Ticket that is closed by now, for example because you merged its PR, no longer holds the Project once the turn ended or its Session exited. Its Session stays open.
 6. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
 
+A Feature with a Startable Ticket would start it but for the hold, so **Project busy with #N** moves up to right after **PR #N waits for your merge**, before any blocked Ticket or branch with no Session.
+
 The Feature page lists every reason that applies, in that order.
+
+The Feature whose Autopilot turn holds the Project is not idle once that turn has ended: its badge reads waiting, with that turn's Session and why it waits. That is the Agent's verdict, such as asking, or exited when the Session exited before its turn ended. It says this even when the Feature's latest Autopilot step was on another Ticket. A wait in the Session of a Ticket that is closed on the board is over: the badge no longer says waiting for it.
 
 fh runs one Autopilot Session per Project at a time. It looks for new work every minute, and again when a turn of its own Session ends. It waits for you at these Stop points:
 
