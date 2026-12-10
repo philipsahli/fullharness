@@ -4,19 +4,20 @@ Pushing a version tag runs [`.github/workflows/release.yml`](../.github/workflow
 
 - builds `fh` for Apple Silicon and Intel;
 - runs `make dmg`, which packs `fh.app` for both into `fh_<version>.dmg`;
-- attaches both archives, the DMG and `checksums.txt` to a GitHub Release;
-- updates the `fh` cask in [`philipsahli/homebrew-tap`](https://github.com/philipsahli/homebrew-tap).
+- attaches both archives, the DMG and `checksums.txt` to a GitHub Release.
 
-The binaries are unsigned in v1. Go's linker ad-hoc signs the Apple Silicon build, which is enough for it to run, and the cask removes the quarantine flag on install.
+Then [`scripts/cask`](../scripts/cask/main.go) writes the cask for the tag's Release channel into [`philipsahli/homebrew-tap`](https://github.com/philipsahli/homebrew-tap), and the workflow pushes it. The cask installs `fh.app` from the DMG and links `fh.app/Contents/MacOS/fh` as the `fh` command. GoReleaser's own casks can't install from the DMG (see the end of `.goreleaser.yaml`).
+
+The binaries are unsigned in v1. Go's linker ad-hoc signs the Apple Silicon build, which is enough for it to run, and the cask removes the quarantine flag from `fh.app` on install.
 
 The tag decides the [Release channel](../GLOSSARY.md#distribution):
 
 | Release | Tag | What the tag does |
 | --- | --- | --- |
 | Stable | `v0.3.0` | A normal GitHub Release, which becomes "latest". The `fh` cask moves to it. |
-| Beta | `v0.3.0-beta.2` | A GitHub prerelease. "Latest" and the `fh` cask stay on the last stable release. |
+| Beta | `v0.3.0-beta.2` | A GitHub prerelease. The `fh@beta` cask moves to it; "latest" and the `fh` cask stay on the last stable release. |
 
-Write a beta tag as `-beta.N` with a dot. fh reads `v0.3.0-beta-2` as a source build, which has no Release channel ([ADR 0011](adr/0011-macos-app-wails-brew-updates.md)).
+Write a beta tag as `-beta.N` with a dot. fh reads `v0.3.0-beta-2` as a source build, which has no Release channel ([ADR 0011](adr/0011-macos-app-wails-brew-updates.md)). GoReleaser still publishes such a tag as a prerelease, but the cask step then fails and writes no cask: delete that release and its tag.
 
 The tag starts with `v`; the version that fh reports and the DMG's name leave it out: the tag `v0.3.0-beta.2` gives `fh 0.3.0-beta.2` and `fh_0.3.0-beta.2.dmg`.
 
@@ -27,6 +28,13 @@ goreleaser release --snapshot --clean
 ls dist/*.tar.gz bin/release/*.dmg
 # bin/release/fh_0.2.2-SNAPSHOT-f655c0d.dmg  dist/fh_darwin_amd64.tar.gz  dist/fh_darwin_arm64.tar.gz
 cat dist/checksums.txt   # one line for the DMG and one for each archive
+```
+
+To see the cask a release would get, run `scripts/cask` on the snapshot DMG with a release version. It refuses the snapshot's own version, which has no Release channel. `.fh/` is ignored by git:
+
+```bash
+go run ./scripts/cask -version 0.3.0-beta.1 -dmg bin/release/fh_0.2.2-SNAPSHOT-f655c0d.dmg -tap .fh/scratch/tap
+# .fh/scratch/tap/Casks/fh@beta.rb
 ```
 
 Before each release, on your Mac:
@@ -74,10 +82,10 @@ Before each release, on your Mac:
    # fh_darwin_arm64.tar.gz
    ```
 
-7. After a stable release, check the install. The version must be the tag without its `v`:
+7. Check the install from the tag's cask: `fh` for a stable release, `fh@beta` for a beta. The version must be the tag without its `v`, and `fh` must open the window without a Gatekeeper prompt:
 
    ```bash
-   brew update && brew install philipsahli/tap/fh && fh --version
+   brew update && brew install --cask philipsahli/tap/fh && fh --version
    # ...
    # 🍺  fh was successfully installed!
    # fh 0.3.0

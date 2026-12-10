@@ -66,14 +66,31 @@ Each step is described in [From idea to shipped](docs/usage.md#from-idea-to-ship
 Install fh with Homebrew and start it:
 
 ```bash
-brew install philipsahli/tap/fh
-fh
-# level=INFO msg="fh started" port=4815 ...   (and your browser opens the UI)
+brew install --cask philipsahli/tap/fh
+fh             # opens the fh window; fh.app is also in Applications
+fh --browser   # opens the UI in a browser tab instead
 ```
 
-`fh` starts the server on `127.0.0.1:4815` and opens the UI in your browser: add a Project, start a Session with an Agent, and open the Software factory for its board. Stop fh with Ctrl+C.
+The cask installs `fh.app` into Applications and puts the `fh` command on your `PATH`. fh starts its server on `127.0.0.1:4815` and shows the UI in its own window: add a Project, start a Session with an Agent, and open the Software factory for its board. Closing the window keeps fh running behind its menu-bar icon; **Quit fh** in that menu stops it. Running `fh` again shows the running fh instead of starting a second server. More in [The macOS app](docs/usage.md#the-macos-app).
 
-Running `fh` again while it runs opens another tab on the running instance instead of starting a second server.
+If you installed fh with Homebrew before it shipped as an app, `brew upgrade` swaps the bare `fh` for the app, and the `fh` command keeps working.
+
+### Release channels
+
+There are two [Release channels](GLOSSARY.md#distribution), one cask each:
+
+| Cask | Follows |
+| --- | --- |
+| `fh` | Stable releases (`v0.3.0`) |
+| `fh@beta` | Beta releases (`v0.3.0-beta.2`) |
+
+The two casks can't be installed together. To switch to beta, remove one and install the other; your Projects and Sessions stay:
+
+```bash
+brew uninstall --cask fh && brew install --cask philipsahli/tap/fh@beta
+```
+
+To go back to stable, swap the names. If the stable release is older than the beta you ran, it may refuse to start, saying that a newer fh wrote its state; it does not change that state.
 
 ### Without Homebrew
 

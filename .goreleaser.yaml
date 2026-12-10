@@ -4,7 +4,8 @@
 #   goreleaser check
 #   goreleaser release --snapshot --clean
 # The second builds dist/fh_darwin_*.tar.gz, bin/release/fh_<version>.dmg and
-# dist/checksums.txt, and uploads nothing.
+# dist/checksums.txt, and uploads nothing. The Homebrew casks are not written
+# here; see the end of this file.
 version: 2
 
 project_name: fh
@@ -67,30 +68,7 @@ changelog:
   use: github
   sort: asc
 
-# GoReleaser v2 writes Homebrew casks; brew install philipsahli/tap/fh finds
-# a cask the same way as a formula. The token is a fine-grained PAT with
-# contents write on philipsahli/homebrew-tap only (docs/releasing.md).
-homebrew_casks:
-  - name: fh
-    repository:
-      owner: philipsahli
-      name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-    directory: Casks
-    homepage: https://github.com/philipsahli/fullharness
-    description: Run coding agents in parallel with Matt Pocock's skills, from idea to shipped
-    license: MIT
-    # A prerelease tag leaves this cask alone: it is the stable channel's.
-    # The beta channel gets its own cask, fh@beta (#394).
-    skip_upload: auto
-    commit_author:
-      name: fh-release
-      email: fh-release@users.noreply.github.com
-    # The binary is unsigned, so Gatekeeper would block it with Homebrew's
-    # quarantine flag on; remove the flag after install.
-    hooks:
-      post:
-        install_steps: |
-          on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/fh"]
-          end
+# No homebrew_casks: the casks fh and fh@beta install fh.app from the DMG, and
+# GoReleaser's casks take their url and sha256 only from the archives and
+# binaries it built, never from an extra file, and have no app stanza.
+# release.yml writes them with scripts/cask after this has run (#394).
