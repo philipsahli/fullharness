@@ -229,6 +229,94 @@ func TestAProjectWithNoOriginIsNotFetched(t *testing.T) {
 	}
 }
 
+// fakeSSH writes an ssh stand-in to dir that records its arguments, the
+// askpass setting it got and whether it could open a terminal, to log,
+// and then fails as an unreachable host would.
+func fakeSSH(t *testing.T, dir, log string) string {
+	t.Helper()
+	path := filepath.Join(dir, "ssh")
+	writeFile(t, path, `#!/bin/sh
+{
+  echo "args: $*"
+  echo "askpass: $SSH_ASKPASS_REQUIRE"
+  if (exec </dev/tty) 2>/dev/null; then echo "tty: yes"; else echo "tty: no"; fi
+} >> '`+log+`'
+echo "ssh: connect to host github.com port 22: refused" >&2
+exit 255
+`)
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// sshRepo is a Project whose origin is on GitHub over SSH, with no
+// insteadOf: its fetch runs ssh.
+func sshRepo(t *testing.T) string {
+	t.Helper()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	git(t, repo, "remote", "add", "origin", "git@github.com:someone/shop.git")
+	return repo
+}
+
+// fetchOnce adds repo to a fetching fh, fires the timer, waits until the
+// fetch failed, and returns the fake ssh's log.
+func fetchOnce(t *testing.T, repo, log string) string {
+	t.Helper()
+	f, ticks := startFetchingFh(t, t.TempDir(), newFetchCounter())
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+	tick(t, ticks)
+	f.waitProject(c, repo, "a fetch error", func(p map[string]any) bool { return p["fetchError"] != nil })
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatalf("ssh never ran: %v", err)
+	}
+	return string(raw)
+}
+
+// Not parallel: it puts the fake ssh first on PATH, which the in-process
+// fh's git reads, and clears the user's GIT_SSH_COMMAND and GIT_SSH.
+func TestTheFetchRunsSSHInBatchModeWithNoAskpassAndNoTerminal(t *testing.T) {
+	bin := t.TempDir()
+	log := filepath.Join(t.TempDir(), "ssh.log")
+	fakeSSH(t, bin, log)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, k := range []string{"GIT_SSH_COMMAND", "GIT_SSH"} {
+		t.Setenv(k, "") // restores the user's value when the test ends
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := fetchOnce(t, sshRepo(t), log)
+
+	for _, want := range []string{"-o BatchMode=yes", "askpass: never", "tty: no"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("ssh ran with\n%s\nwant %q", got, want)
+		}
+	}
+}
+
+func TestTheFetchKeepsTheUsersOwnSSHCommandWithNoAskpassAndNoTerminal(t *testing.T) {
+	t.Parallel()
+	log := filepath.Join(t.TempDir(), "ssh.log")
+	own := fakeSSH(t, t.TempDir(), log)
+	repo := sshRepo(t)
+	git(t, repo, "config", "core.sshCommand", own+" -i mykey")
+
+	got := fetchOnce(t, repo, log)
+
+	if !strings.Contains(got, "args: -i mykey") || strings.Contains(got, "BatchMode") {
+		t.Errorf("ssh ran with\n%s\nwant the user's command as it is", got)
+	}
+	for _, want := range []string{"askpass: never", "tty: no"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("ssh ran with\n%s\nwant %q", got, want)
+		}
+	}
+}
+
 func TestTicksWhileAFetchRunsStartNoSecondFetch(t *testing.T) {
 	t.Parallel()
 	repo, _ := fetchedRepo(t)
