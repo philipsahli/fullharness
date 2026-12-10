@@ -178,8 +178,8 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 		listed[p.Path] = true
 		// The Autopilot decision on a fresh snapshot each round, never the
 		// runner's last look: a Session that exited since shows at once
-		// (ADR 0030). Its Actions say who holds the Project, as they do
-		// for the runner's hold (Runner.holding, until #682).
+		// (ADR 0030). The runner's look makes the same decision, from the
+		// same Actions and history (Runner.Step).
 		in := status.Input{Project: p.Path, On: p.Autopilot, Sessions: all, Inbox: inbox, Updating: updating,
 			Actions: pilot.Actions(p.Path), TurnLimit: autopilot.TurnLimit}
 		for _, h := range pilot.History(p.Path) {
