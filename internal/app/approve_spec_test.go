@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/philipsahli/fullharness/internal/autopilot"
 )
 
 // Approve spec in the Inbox (#229, ADR 0014): Approve marks the Spec
@@ -48,19 +50,12 @@ func (f *fh) approveSpec(c *http.Client, project, feature string) (int, map[stri
 // so Approve spec is reached on local markdown.
 const searchSpec = "# Search\n\n**Roadmap:** now\n\n**Status:** needs-triage\n"
 
-// waitApproveSpec turns Autopilot on for repo and waits until Feature id
-// waits at Approve spec.
+// waitApproveSpec turns Autopilot on for repo and checks that Feature id
+// then waits at Approve spec.
 func (f *fh) waitApproveSpec(c *http.Client, repo, id string) {
 	f.t.Helper()
-	tab, _, err := f.dialWS(c, f.origin())
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	readEvent(f.t, tab) // the snapshot
 	f.setAutopilot(c, repo, true)
-	if st := waitStatus(f.t, tab, id, "waiting"); st["reason"] != "spec-approval" {
-		f.t.Fatalf("Feature %s waits at %v, want Approve spec", id, st["reason"])
-	}
+	f.waitsAt(repo, id, autopilot.ReasonSpecApproval)
 }
 
 func TestApproveSpecMarksTheSpecReadyAndStartsTheNextSkillAtOnce(t *testing.T) {

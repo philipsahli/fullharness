@@ -159,7 +159,8 @@ type Instance struct {
 	projects *project.Registry // waited on at Close for its PR fetches
 	logFile  io.Closer
 	log      *slog.Logger
-	running  func() Running // what a quit would stop (running.go)
+	running  func() Running    // what a quit would stop (running.go)
+	pilot    *autopilot.Runner // for the tests' Look (export_test.go)
 
 	done      chan struct{}
 	stop      chan struct{} // ends the refresh loop
@@ -296,6 +297,8 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		},
 		// A turn usually changes files; show it without waiting for a tick.
 		TurnEnded: func(e session.TurnEnd) {
+			// First, so no look acts on the verdict before this turn's.
+			pilot.TurnEnding(e.Session)
 			reg.Refresh()
 			// pilot is set before fh serves, so before any turn can end.
 			// The time is taken here, in turn order; the classifier runs
@@ -401,6 +404,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick, autopilotUpdate, autopilotConflict, autopilotFix); err != nil {
 		return fail(fmt.Errorf("read autopilot from state.json: %w", err))
 	}
+	inst.pilot = pilot
 	registerAutopilotRoutes(srv, reg, agents, pilot, inst.goBackground)
 	registerAutopilotHistoryRoute(srv, pilot)
 	registerUIPathsRoute(srv, reg)

@@ -4,10 +4,11 @@ import (
 	"net/http"
 	"os"
 	"reflect"
-	"strconv"
+	"slices"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/philipsahli/fullharness/internal/autopilot"
 )
 
 // Autopilot updates the branch of its own behind PRs (#294, ADR-0016): a
@@ -64,7 +65,7 @@ func ownPR(t *testing.T, pr map[string]any, others ...map[string]any) ownedPR {
 	repo := githubRepo(t)
 	f.addProject(c, repo)
 	f.setAutopilot(c, repo, true)
-	s := f.waitAutopilotSessions(c, 1)[0]
+	s := f.autopilotSession(c, f.runningTurn(repo))
 	onBranch := func(p map[string]any) map[string]any {
 		p["headRefName"] = s["title"]
 		return p
@@ -78,29 +79,22 @@ func ownPR(t *testing.T, pr map[string]any, others ...map[string]any) ownedPR {
 	return ownedPR{f: f, c: c, repo: repo, g: g, onBranch: onBranch, gate: gate, openGate: openGate, openUserGate: openUserGate}
 }
 
-// waitBranchUpdate waits until Feature 10's history has an update-branch
-// event, and returns the history's events cut down to keys.
-func (f *fh) waitBranchUpdate(c *http.Client, project string, keys ...string) []map[string]any {
+// lookUpdatesBranch runs a look at project, which reads its PRs past the
+// board cache, and checks that Feature 10's history then has an
+// update-branch event: from that look, or from one before it. It returns
+// the history's events cut down to keys.
+func (f *fh) lookUpdatesBranch(c *http.Client, project string, keys ...string) []map[string]any {
 	f.t.Helper()
-	var events []map[string]any
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
-		events = eventsOf(f.t, f.waitEvents(c, project, "10", 1), "10", keys...)
-		for _, e := range events {
-			if e["kind"] == "update-branch" {
-				return events
-			}
-		}
+	l := f.look(project)
+	events := eventsOf(f.t, f.autopilotFeatures(c, project), "10", keys...)
+	if !slices.ContainsFunc(events, func(e map[string]any) bool { return e["kind"] == "update-branch" }) {
+		f.t.Fatalf("Autopilot recorded no Update branch: events %v; the look did %+v", events, l.Did)
 	}
-	f.t.Fatalf("Autopilot never recorded an Update branch: %v", events)
-	return nil
+	return events
 }
 
-// ticket12 and ticket13 are Tickets a test adds to Spec #10 to see
-// Autopilot take a step.
-var (
-	ticket12 = ghIssue{Number: 12, Title: "Errors", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10}
-	ticket13 = ghIssue{Number: 13, Title: "Help", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10}
-)
+// ticket12 is a Ticket a test adds to Spec #10 for Autopilot to start.
+var ticket12 = ghIssue{Number: 12, Title: "Errors", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10}
 
 // spec10 is Spec #10 in Now with Ticket #11 and more.
 func spec10(more ...ghIssue) []ghIssue {
@@ -109,29 +103,6 @@ func spec10(more ...ghIssue) []ghIssue {
 		spec.SubIssues = append(spec.SubIssues, m.Number)
 	}
 	return append([]ghIssue{spec, nowIssues[1]}, more...)
-}
-
-// afterALook returns once Autopilot has finished a look at the Project
-// that began after this call's caller saw what it waited for. It adds
-// Tickets more to Spec #10 and waits for the Session Autopilot starts on
-// the newest, the n-th Autopilot Session: Autopilot's looks at a Project
-// run one after the other, and each ends with the pass that updates
-// branches, so every look before the one that started that Session is
-// over. It returns that Session's ID.
-func (f *fh) afterALook(c *http.Client, project string, g ghFake, n int, more ...ghIssue) string {
-	f.t.Helper()
-	g.setIssues(spec10(more...))
-	boardRefresh(f.t, f, c, project)
-	want := more[len(more)-1].Number
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
-		for _, s := range f.waitAutopilotSessions(c, n) {
-			if link, _ := s["link"].(map[string]any); link["ticket"] == strconv.Itoa(want) {
-				return s["id"].(string)
-			}
-		}
-	}
-	f.t.Fatalf("Autopilot never started #%d", want)
-	return ""
 }
 
 // noBranchUpdate checks that Autopilot updated no branch.
@@ -184,9 +155,8 @@ func TestAutopilotUpdatesTheBranchOfItsOwnBehindPR(t *testing.T) {
 		t.Errorf("gh merged %q: Autopilot never merges", got)
 	}
 	// The update is no Stop point and ends none: the Ticket still waits
-	// for the user's merge. The status is the cached result of the status
-	// goroutine's next round, so it can lag the history event (#592).
-	f.waitStatus(c, "waiting", "merge")
+	// for the user's merge.
+	f.waitsAt(repo, "10", autopilot.ReasonMerge)
 
 	f.stop()
 	f = startFhWith(t, f.opts)
@@ -194,7 +164,7 @@ func TestAutopilotUpdatesTheBranchOfItsOwnBehindPR(t *testing.T) {
 	check("after a restart", eventsOf(t, f.autopilotFeatures(c, repo), "10", keys...))
 
 	// The PR's new checks run, so another look updates nothing.
-	f.waitTurnEnded(c, f.afterALook(c, repo, g, 2, ticket12))
+	f.settle(repo)
 	if got := strings.TrimSpace(g.branchUpdates()); got != "pr update-branch 5" {
 		t.Errorf("gh ran %q, want %q once", got, "pr update-branch 5")
 	}
@@ -226,7 +196,7 @@ func TestAutopilotUpdatesNoPRThatIsNotOnlyBehind(t *testing.T) {
 			if got := f.lastStop(c, repo); got != "merge" {
 				t.Fatalf("Stop point %q, want merge", got)
 			}
-			f.waitTurnEnded(c, f.afterALook(c, repo, g, 2, ticket12))
+			f.settle(repo)
 
 			f.noBranchUpdate(c, repo, g)
 		})
@@ -244,10 +214,12 @@ func TestAutopilotNeverUpdatesAPROpenedByHand(t *testing.T) {
 	f.addProject(c, repo)
 	f.setAutopilot(c, repo, true)
 
-	// Two looks: the one that starts #13 comes after the one that
-	// started #12 is over.
-	f.waitTurnEnded(c, f.afterALook(c, repo, g, 1, ticket12))
-	f.waitTurnEnded(c, f.afterALook(c, repo, g, 2, ticket12, ticket13))
+	// Autopilot works on #12, so its looks go on to the PRs of the
+	// Tickets, past "nothing of Autopilot's".
+	g.setIssues(spec10(ticket12))
+	f.look(repo)
+	f.waitVerdict(c, repo, "10", "implement", 1)
+	f.settle(repo)
 
 	f.noBranchUpdate(c, repo, g)
 }
@@ -267,7 +239,7 @@ func TestAutopilotLeavesAPRSomeoneOpenedForItsTicketFromAnotherBranch(t *testing
 	if got := f.lastStop(c, repo); got != "merge" {
 		t.Fatalf("Stop point %q, want merge", got)
 	}
-	f.waitTurnEnded(c, f.afterALook(c, repo, g, 2, ticket12))
+	f.settle(repo)
 
 	f.noBranchUpdate(c, repo, g)
 }
@@ -285,15 +257,15 @@ func TestAutopilotUpdatesItsPRWhileAnotherTicketHoldsTheProject(t *testing.T) {
 	if err := os.Remove(o.gate); err != nil {
 		t.Fatal(err)
 	}
-	second := f.afterALook(c, repo, g, 2, ticket12)
+	g.setIssues(spec10(ticket12))
+	second := f.runningTurn(repo)
 	f.noBranchUpdate(c, repo, g) // the PR is up to date
 
 	// main moves on: the PR is behind now.
 	g.setPRs([]map[string]any{o.onBranch(behindPR())})
-	boardRefresh(t, f, c, repo)
 
 	keys := []string{"kind", "ticket", "pr"}
-	events := f.waitBranchUpdate(c, repo, keys...)
+	events := f.lookUpdatesBranch(c, repo, keys...)
 	if want := map[string]any{"kind": "update-branch", "ticket": "11", "pr": float64(5)}; !reflect.DeepEqual(events[len(events)-1], want) {
 		t.Errorf("events %v, want them to end with %v", events, want)
 	}
@@ -322,17 +294,15 @@ func TestAutopilotWaitsWithTheUpdateWhileTheUsersTurnRunsInThePRsSession(t *test
 		t.Fatalf("prompt: status %d (%v), want 202", status, body)
 	}
 	f.waitAutopilotState(c, id, "working")
-	// main moves on: the PR is behind now. The look that starts #12 reads
-	// it so, and the look that starts #13 comes after that one is over.
+	// main moves on: the PR is behind now, and a look reads it so.
 	g.setPRs([]map[string]any{o.onBranch(behindPR())})
-	f.waitTurnEnded(c, f.afterALook(c, repo, g, 2, ticket12))
-	f.waitTurnEnded(c, f.afterALook(c, repo, g, 3, ticket12, ticket13))
+	f.settle(repo)
 	f.noBranchUpdate(c, repo, g)
 
 	// The turn ends: the Session pushes nothing more, so Autopilot updates.
 	o.openUserGate()
-
-	f.waitBranchUpdate(c, repo, "kind")
+	f.waitTurnEnded(c, id)
+	f.lookUpdatesBranch(c, repo, "kind")
 	if got := strings.TrimSpace(g.branchUpdates()); got != "pr update-branch 5" {
 		t.Errorf("gh ran %q, want %q", got, "pr update-branch 5")
 	}

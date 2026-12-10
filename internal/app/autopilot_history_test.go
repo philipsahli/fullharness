@@ -169,7 +169,7 @@ func TestASpecWaitingForApprovalIsOneStopPoint(t *testing.T) {
 
 func TestAReviewedTicketWaitsForTheMergeAsOneStopPoint(t *testing.T) {
 	t.Parallel()
-	calls, _, setPRs := fakeGhLogged(t, []ghIssue{
+	_, _, setPRs := fakeGhLogged(t, []ghIssue{
 		{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"roadmap:now", "ready-for-agent"}, SubIssues: []int{11}},
 		{Number: 11, Title: "Form", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
 	}, nil, true)
@@ -180,7 +180,7 @@ func TestAReviewedTicketWaitsForTheMergeAsOneStopPoint(t *testing.T) {
 	repo := githubRepo(t)
 	f.addProject(c, repo)
 	f.setAutopilot(c, repo, true)
-	s := f.waitAutopilotSessions(c, 1)[0]
+	s := f.autopilotSession(c, f.runningTurn(repo))
 	// The implement skill opens the Ticket's PR during its turn.
 	setPRs([]map[string]any{{"number": 5, "headRefName": s["title"], "state": "OPEN"}})
 	openGate()
@@ -195,7 +195,7 @@ func TestAReviewedTicketWaitsForTheMergeAsOneStopPoint(t *testing.T) {
 	}
 	f.waitEvents(c, repo, "10", len(want))
 	// Two more looks add no second merge stop.
-	f.waitLooks(c, repo, calls, 2)
+	f.idleLooks(repo, 2)
 	if got := eventsOf(t, f.autopilotFeatures(c, repo), "10", keys...); !reflect.DeepEqual(got, want) {
 		t.Errorf("events\n%v\nwant\n%v", got, want)
 	}
