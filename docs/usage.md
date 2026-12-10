@@ -28,7 +28,7 @@ fh --browser   # opens the UI in a browser tab instead, with the app running or 
 
 An `fh` built without the app (`make install`, the release archives) opens a browser tab for both commands.
 
-Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-bar menu stops them. The app is new ([#382](https://github.com/philipsahli/fullharness/issues/382)): Homebrew and the release archives still install the browser-tab `fh`. A release made after v0.2.2 also holds the app as `fh_<version>.dmg`.
+Closing the window keeps fh and your Sessions running; **Quit fh** in the menu-bar menu stops them. The Homebrew casks `fh` and `fh@beta` install the app and link its binary as `fh`; the release archives still hold the browser-tab `fh`. A release made after v0.2.2 also holds the app as `fh_<version>.dmg`.
 
 While a Session is Starting, Working or Waiting, or an Autopilot turn runs, **Quit fh** and Cmd+Q first show the window with a list of them; fh quits when you pick **Quit**. With nothing running it quits at once. Ctrl+C in the terminal that started the app never asks.
 

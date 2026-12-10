@@ -1,9 +1,10 @@
 # Release (#16): pushing a version tag (v1.2.3) builds the macOS binaries with
 # GoReleaser (.goreleaser.yaml), attaches them and checksums.txt to a GitHub
-# Release, and updates the cask in philipsahli/homebrew-tap. GoReleaser also
-# runs make dmg and attaches the DMG with fh.app (#393). A tag with a
-# prerelease suffix (v1.2.3-beta.1) becomes a GitHub prerelease and leaves the
-# cask alone. The real-Agent smoke test (make smoke) runs on the maintainer's
+# Release. GoReleaser also runs make dmg and attaches the DMG with fh.app
+# (#393). Then scripts/cask writes the cask that installs that DMG into
+# philipsahli/homebrew-tap (#394): fh for a stable tag, fh@beta for a tag with
+# a prerelease suffix (v1.2.3-beta.1), which also becomes a GitHub prerelease.
+# The real-Agent smoke test (make smoke) runs on the maintainer's
 # Mac before tagging, never here (ADR 0007). docs/releasing.md has the
 # full checklist.
 name: Release
@@ -43,5 +44,30 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The casks install fh.app from the DMG, which GoReleaser's own casks
+      # can't do (see the end of .goreleaser.yaml). Checked out only now:
+      # GoReleaser refuses to run in a tree with files git doesn't know.
+      - uses: actions/checkout@v7
+        with:
+          repository: philipsahli/homebrew-tap
           # Fine-grained PAT, contents write on philipsahli/homebrew-tap only.
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          path: tap
+      # A stable tag writes Casks/fh.rb, a beta tag Casks/fh@beta.rb; the
+      # other cask stays as it is. A tag that is no release version (v0.3.0-beta-2)
+      # fails here, after GoReleaser has published it: delete that release.
+      - name: Update the cask
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          cask=$(go run ./scripts/cask -version "$TAG" -dmg "bin/release/fh_${TAG#v}.dmg" -tap tap)
+          cd tap
+          git config user.name fh-release
+          git config user.email fh-release@users.noreply.github.com
+          git add Casks
+          # A re-run of the same tag has nothing to commit.
+          git diff --cached --quiet || git commit -m "Update $(basename "$cask" .rb) to ${TAG#v}"
+          # A beta and a stable tag pushed close together both push here; the
+          # later one would be rejected without the other's commit.
+          git pull --rebase
+          git push

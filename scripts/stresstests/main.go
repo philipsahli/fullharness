@@ -64,7 +64,7 @@ func run(base string) ([]string, error) {
 		if err != nil {
 			continue // deleted on this branch
 		}
-		var changed []span
+		var changed []Span
 		whole := false
 		if _, err := git("cat-file", "-e", fork+":"+file); err != nil {
 			whole = true // a new file: every line is new
@@ -73,9 +73,9 @@ func run(base string) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			changed = hunks(diff)
+			changed = Hunks(diff)
 		}
-		tests, err := selectTests(file, src, changed, whole)
+		tests, err := SelectTests(file, src, changed, whole)
 		if err != nil {
 			return nil, err
 		}
@@ -102,17 +102,17 @@ func git(args ...string) (string, error) {
 	return string(out), nil
 }
 
-// span is a range of lines in the file as it is now, both ends included.
-type span struct{ from, to int }
+// Span is a range of lines in the file as it is now, both ends included.
+type Span struct{ From, To int }
 
 var hunkHeader = regexp.MustCompile(`(?m)^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
 
-// hunks reads the changed line ranges of the new file out of a `git diff
+// Hunks reads the changed line ranges of the new file out of a `git diff
 // -U0`. A hunk that only removes lines has no line of its own in the new
 // file; it counts as a change to the line it was removed after, which is
 // inside the same function unless the whole function went.
-func hunks(diff string) []span {
-	var out []span
+func Hunks(diff string) []Span {
+	var out []Span
 	for _, m := range hunkHeader.FindAllStringSubmatch(diff, -1) {
 		from, _ := strconv.Atoi(m[1])
 		n := 1
@@ -120,19 +120,19 @@ func hunks(diff string) []span {
 			n, _ = strconv.Atoi(m[2])
 		}
 		if n == 0 {
-			out = append(out, span{from, from})
+			out = append(out, Span{from, from})
 			continue
 		}
-		out = append(out, span{from, from + n - 1})
+		out = append(out, Span{from, from + n - 1})
 	}
 	return out
 }
 
-// selectTests names the Test functions of one test file that the changed
+// SelectTests names the Test functions of one test file that the changed
 // lines touch. A changed line outside every Test function (a helper,
 // TestMain, a fixture, an import) may change what any test of the file does,
 // so it selects all of them; so does whole, for a new file.
-func selectTests(name string, src []byte, changed []span, whole bool) ([]string, error) {
+func SelectTests(name string, src []byte, changed []Span, whole bool) ([]string, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, name, src, parser.ParseComments)
 	if err != nil {
@@ -140,7 +140,7 @@ func selectTests(name string, src []byte, changed []span, whole bool) ([]string,
 	}
 	type fn struct {
 		name string
-		span
+		Span
 	}
 	var tests []fn
 	for _, d := range f.Decls {
@@ -152,17 +152,17 @@ func selectTests(name string, src []byte, changed []span, whole bool) ([]string,
 		if fd.Doc != nil {
 			start = fd.Doc.Pos()
 		}
-		tests = append(tests, fn{fd.Name.Name, span{fset.Position(start).Line, fset.Position(fd.End()).Line}})
+		tests = append(tests, fn{fd.Name.Name, Span{fset.Position(start).Line, fset.Position(fd.End()).Line}})
 	}
 
 	picked := map[string]bool{}
 	for _, c := range changed {
 		inside := false
 		for _, t := range tests {
-			if c.from <= t.to && c.to >= t.from {
+			if c.From <= t.To && c.To >= t.From {
 				picked[t.name] = true
 				// A change can start in one test and end past it.
-				inside = inside || (c.from >= t.from && c.to <= t.to)
+				inside = inside || (c.From >= t.From && c.To <= t.To)
 			}
 		}
 		if !inside {

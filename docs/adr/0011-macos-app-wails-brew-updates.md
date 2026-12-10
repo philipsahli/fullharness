@@ -74,7 +74,7 @@ This changes one part of [ADR 0001](./0001-go-binary-with-browser-ui.md): the UI
 - **Homebrew users keep the `fh` command.** The cask declares a `binary` stanza pointing at `fh.app/Contents/MacOS/fh`, so Homebrew puts `fh` on PATH as it does today. Users who `brew upgrade` from today's bare binary keep the `fh` command.
 - **DMG users get the command through a menu item.** "Install command-line tool" symlinks the binary inside the `.app` into `~/.local/bin`.
 - **Gatekeeper**: the `.app` is ad-hoc signed, not notarized, because only a few trusted users install it.
-  - The cask's postflight removes the quarantine flag from `fh.app`. Today's hook in `.goreleaser.yaml` removes it from `{{ .StagedPath }}/fh`, the bare binary; it moves to the `.app`.
+  - GoReleaser no longer writes the casks: its `homebrew_casks` takes `url` and `sha256` only from the archives it built, not from the DMG (v2.20.3, `internal/pipe/cask/cask.go:257-264`). `scripts/cask` renders `fh.rb` or `fh@beta.rb`, and `release.yml` pushes it to the tap (#394). The cask's postflight removes the quarantine flag from `fh.app`.
   - DMG users open the app once through System Settings → Privacy & Security → Open Anyway. Right-click → Open no longer bypasses Gatekeeper on macOS 15.
 - Users without Homebrew get the Update notice and a link to the DMG, but no one-click update.
 - An update restarts fh and stops running Sessions, which is why the update button lists them first.
