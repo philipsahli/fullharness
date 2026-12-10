@@ -28,6 +28,7 @@
        quitWarning ..................... Quit.tsx, Running.tsx
        updateBanner, updateDialog ...... Update.tsx
        openUiPaths ..................... Projects.tsx
+       fetchLine ....................... Projects.tsx LastFetch (a Project's last fetch, and git's message when it failed, #559)
        showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
        renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
        busyThen ........................ Busy.tsx (a button while its command runs: Start Session, Close Session)
@@ -154,6 +155,9 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .wt { display: grid; grid-template-columns: 10px minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 3px 8px; font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
 .wt span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag { font-family: var(--f-body); font-size: 10.5px; padding: 0 6px; border-radius: 4px; background: var(--sunken); color: var(--muted); white-space: nowrap; }
+/* A Project's last fetch (fh fetches every 5 minutes, #559), and git's first line when that fetch failed; the whole message is the tooltip. */
+.lastfetch { margin: 2px 0 0; padding: 0 16px; font-size: 11px; color: var(--muted); }
+.fetcherr { margin: 2px 16px 4px; font-size: 11.5px; color: var(--waiting); overflow-wrap: anywhere; }
 .addp { margin: 0 8px; border: 1px dashed var(--line); background: transparent; border-radius: 7px; padding: 6px; color: var(--muted); }
 
 /* main */
@@ -1238,7 +1242,7 @@ const STATE_ORDER = { waiting: 0, working: 1, starting: 2, idle: 3, exited: 4 };
 const STATE_LABEL = { waiting: "Waiting", working: "Working", starting: "Starting", idle: "Idle", exited: "Exited" };
 
 const projects = [
-  { id: "fh", name: "fullharness", tracker: "GitHub", url: "https://github.com/example/fullharness", worktrees: [
+  { id: "fh", name: "fullharness", tracker: "GitHub", url: "https://github.com/example/fullharness", fetched: "10:42", worktrees: [
     { path: "fullharness", branch: "main", url: "https://github.com/example/fullharness/tree/main" },
     { path: "idea/acp-inbox", branch: "idea/acp-inbox" },
     { path: "10-permission-card", branch: "10-permission-card", url: "https://github.com/example/fullharness/tree/10-permission-card" },
@@ -1253,7 +1257,8 @@ const projects = [
     { path: "10-permission-card/.claude/worktrees/agent-a3f19c", branch: "worktree-agent-a3f19c", agentWt: true, in: "10-permission-card" },
     { path: "10-permission-card/.claude/worktrees/agent-7b20e4", branch: "worktree-agent-7b20e4", agentWt: true, in: "10-permission-card" },
   ]},
-  { id: "io", name: "inventory-operator", tracker: "GitHub", url: "https://github.com/example/inventory-operator", worktrees: [
+  { id: "io", name: "inventory-operator", tracker: "GitHub", url: "https://github.com/example/inventory-operator", fetched: "09:17",
+    fetchError: "fatal: unable to access 'https://github.com/example/inventory-operator/': Could not resolve host: github.com", worktrees: [
     { path: "inventory-operator", branch: "main" },
     { path: "flaky-reconcile", branch: "flaky-reconcile" },
     { path: "97-drift-metrics", branch: "97-drift-metrics" },
@@ -1624,7 +1629,7 @@ function renderRail() {
     return `<div class="rgroup"><button class="rfeat" data-feat="${fid}" aria-current="${ui.view === "feature" && ui.feature === fid}"><span>${num}${esc(f.name)}</span><small>${count(list)}</small></button>
       <ul class="slist">${sTree(list)}</ul></div>`; }).join("");
   $("#ptree").innerHTML = projects.map(p => `
-    <li class="proj"><div>${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.name}</a>` : p.name}${apSwitch(p)}<small>${p.tracker ?? "no tracker"}</small></div>${uiPathsLine(p)}
+    <li class="proj"><div>${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.name}</a>` : p.name}${apSwitch(p)}<small>${p.tracker ?? "no tracker"}</small></div>${fetchLine(p)}${uiPathsLine(p)}
       <ul class="wts">${p.worktrees.filter(w => !w.in).map(w => {
         // The most urgent state of the Worktree's Sessions; faint with none (#167).
         const st = sessions.filter(x => x.project === p.id && x.wt === w.path).map(x => x.state).sort((a, b) => STATE_ORDER[a] - STATE_ORDER[b])[0];
@@ -2251,6 +2256,8 @@ document.addEventListener("click", e => {
    fh adds an item when Autopilot waits at Approve spec or Screenshot review. Acting on one writes through the
    tracker write path (#192), records the action in the Autopilot history as yours, and steps that Project at once. */
 const UI_PATHS = { fh: ["web/src/**"], io: ["web/src/**"], hf: ["web/src/**"] }; // per Project; web/src/** is the default (#199, 2026-11-27)
+// fetchLine: when fh last fetched a GitHub Project, and git's first line when the last fetch failed (#559). A Project fh doesn't fetch shows none.
+const fetchLine = p => p.url ? `<p class="lastfetch">${p.fetched ? `Last fetch <time>${p.fetched}</time>` : "Not fetched yet"}</p>${p.fetchError ? `<p class="fetcherr" role="status" title="${esc(p.fetchError)}">Fetch failed: ${esc(p.fetchError.split("\n")[0])}</p>` : ""}` : "";
 const uiPathsLine = p => p.tracker ? `<button class="uipaths" data-uipaths="${p.id}" title="A PR that touches one of these paths stops at Screenshot review">UI paths <span class="mono">${esc(UI_PATHS[p.id].join(", "))}</span></button>` : "";
 const SHOTS = [
   { file: ".fh/screenshots/permission-card.png", dark: false },

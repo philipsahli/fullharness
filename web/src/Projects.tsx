@@ -98,6 +98,7 @@ function ProjectItem({ project, sessions }: { project: Project; sessions: Sessio
           )}
         </div>
       )}
+      {!project.missing && <LastFetch project={project} />}
       {/* Screenshot review needs a PR, so only a GitHub Project has UI paths. */}
       {!project.missing && project.url && <UIPaths project={project} />}
       {project.missing ? (
@@ -362,6 +363,48 @@ function mergeNote(wt: Worktree): string {
 function fetchNote(wt: Worktree): string {
   if (!wt.fetchedAt) return "never fetched";
   return `as of last fetch, ${new Date(wt.fetchedAt).toLocaleString()}`;
+}
+
+// LastFetch says when fh last fetched the Project (every 5 minutes, #559),
+// and git's message when the last fetch failed: the Worktree counts are as
+// old as that fetch. A Project fh doesn't fetch (no GitHub origin) and
+// never fetched by hand shows nothing.
+function LastFetch({ project }: { project: Project }) {
+  const at = project.worktrees[0]?.fetchedAt;
+  if (!at && !project.fetchError && !project.url) return null;
+  return (
+    <>
+      <p className="lastfetch">
+        {at ? (
+          <>
+            Last fetch <time dateTime={at}>{fetchTime(at)}</time>
+          </>
+        ) : (
+          "Not fetched yet"
+        )}
+      </p>
+      {project.fetchError && (
+        // git's first line names the fault; the rest is advice, kept for
+        // the tooltip.
+        <p
+          className="warning fetcherr"
+          role="status"
+          aria-label={`Fetch of ${project.name} failed`}
+          title={project.fetchError}
+        >
+          Fetch failed: {project.fetchError.split("\n")[0]}
+        </p>
+      )}
+    </>
+  );
+}
+
+// fetchTime is the time alone for a fetch today, else date and time.
+function fetchTime(at: string): string {
+  const d = new Date(at);
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleString([], { dateStyle: "short", timeStyle: "short" });
 }
 
 function AddProject() {

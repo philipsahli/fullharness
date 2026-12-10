@@ -1,6 +1,6 @@
 // Package worktree reads a Project's git Worktrees by running git and parsing
-// its porcelain output. Only Create and Remove change a repo, and only when
-// the user asked.
+// its porcelain output. Only Create and Remove change a repo's files or
+// branches, and only when the user asked; Fetch updates its origin/* refs.
 package worktree
 
 import (
@@ -51,8 +51,9 @@ type Worktree struct {
 	// Uncommitted counts changed, staged and untracked files.
 	Uncommitted int `json:"uncommitted"`
 	// Ahead and Behind count commits against Base: origin's default branch
-	// when the repo has a remote, else the local default branch. fh never
-	// fetches, so with a remote they are only as fresh as FetchedAt.
+	// when the repo has a remote, else the local default branch. With a
+	// remote they are only as fresh as FetchedAt: fh fetches a GitHub
+	// Project every 5 minutes, not on each read.
 	Ahead  int    `json:"ahead"`
 	Behind int    `json:"behind"`
 	Base   string `json:"base"` // empty when no default branch was found
@@ -104,7 +105,7 @@ func List(repo string, created func(path string) bool) ([]Worktree, error) {
 		}
 	}
 	base := defaultBase(repo)
-	fetchedAt := lastFetch(repo)
+	fetchedAt := LastFetch(repo)
 	// Two git calls per Worktree, plus one or two for the merge check of
 	// fh's own Worktrees (more when HEAD or the base moved); run Worktrees in
 	// parallel so a refresh of 20 stays well under #3's 1 s target (measured
@@ -198,14 +199,16 @@ func readDefaultBase(repo string) (string, error) {
 	return "", nil
 }
 
-// lastFetch is FETCH_HEAD's time in the repo's shared git folder.
-func lastFetch(repo string) *time.Time {
+// LastFetch is FETCH_HEAD's time in the repo's shared git folder, nil when
+// there is none. git empties FETCH_HEAD when a fetch fails, so an empty one
+// is no fetch: the refs are from an earlier one, whose time is gone.
+func LastFetch(repo string) *time.Time {
 	dir, err := gitcache.CommonDir(repo)
 	if err != nil {
 		return nil
 	}
 	info, err := os.Stat(filepath.Join(dir, "FETCH_HEAD"))
-	if err != nil {
+	if err != nil || info.Size() == 0 {
 		return nil
 	}
 	t := info.ModTime().UTC()

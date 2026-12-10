@@ -109,6 +109,18 @@ type Options struct {
 	// the removal is reserved; tests use it to hold a removal open. nil
 	// means nothing runs.
 	BeforeWorktreeRemove func()
+	// NoFetch: fh never runs `git fetch`. The Go tests set it unless they
+	// test the fetch, so none reaches GitHub, and a Project's fetch changes
+	// nothing a test counts.
+	NoFetch bool
+	// FetchTicks replaces the timer that runs `git fetch` in each Project
+	// every FetchInterval; tests send on it instead of waiting 5 minutes.
+	// nil means the timer.
+	FetchTicks <-chan time.Time
+	// BeforeFetch runs right before git fetches a Project, in the fetch's
+	// own goroutine; tests use it to count fetches and to hold one open.
+	// nil means nothing runs.
+	BeforeFetch func(repo string)
 	// Now is the clock that ages a Project's cached gh read (ADR 0015);
 	// tests set it to make a read 60 s or 6 min old without waiting. nil
 	// means time.Now.
@@ -122,6 +134,11 @@ const DefaultAgentStartTimeout = 2 * time.Minute
 // DefaultRefreshInterval keeps Worktree state about as fresh as a glance
 // needs, at a few git calls per Worktree per tick (#3).
 const DefaultRefreshInterval = 10 * time.Second
+
+// FetchInterval is how often fh runs `git fetch` in each GitHub Project. A
+// constant, not a setting (Spec #313): often enough that a PR merged on
+// GitHub reads merged soon, rare enough that a dozen Projects cost little.
+const FetchInterval = 5 * time.Minute
 
 // DefaultAutopilotInterval is how often Autopilot looks for new work in the
 // tracker, next to looking whenever a turn of its own ends.
@@ -419,6 +436,10 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		interval = DefaultRefreshInterval
 	}
 	go refreshLoop(reg, srv, interval, inst.stop)
+	reg.BeforeFetch(opts.BeforeFetch)
+	if !opts.NoFetch {
+		inst.goBackground(func(ctx context.Context) { fetchLoop(ctx, reg, opts.FetchTicks) })
+	}
 	pilotInterval := opts.AutopilotInterval
 	if pilotInterval == 0 {
 		pilotInterval = DefaultAutopilotInterval
@@ -487,6 +508,26 @@ func refreshLoop(reg *project.Registry, srv *server.Server, interval time.Durati
 			if srv.Tabs() > 0 {
 				reg.Refresh()
 			}
+		}
+	}
+}
+
+// fetchLoop fetches every Project once at start and then on each tick,
+// whether a tab is open or not: Autopilot reads branches without one.
+// ticks nil means a FetchInterval timer.
+func fetchLoop(ctx context.Context, reg *project.Registry, ticks <-chan time.Time) {
+	if ticks == nil {
+		t := time.NewTicker(FetchInterval)
+		defer t.Stop()
+		ticks = t.C
+	}
+	reg.FetchAll()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticks:
+			reg.FetchAll()
 		}
 	}
 }

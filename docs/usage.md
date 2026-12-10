@@ -81,7 +81,7 @@ Each Project lists every git Worktree, with:
 - its uncommitted files;
 - its commits ahead of and behind `origin/<default branch>`, or the local `main` (else `master`) when there's no remote.
 
-fh never runs `git fetch`, so ahead/behind is as fresh as your last fetch. A Worktree's tooltip shows when that was. The list refreshes every 10 seconds while a tab is open, or right away with **Refresh**.
+fh runs `git fetch --prune origin` in each Project whose `origin` is on GitHub when it starts and then every 5 minutes, so ahead/behind is at most 5 minutes old. It never asks for a password and gives up after a minute. A fetch only updates the `origin/*` refs; your local branches stay as they are. Under the Project's name, **Last fetch** shows when the last fetch was. When a fetch failed, git's message shows below it (the whole message in its tooltip), and fh goes on with the refs it has. A Project without a GitHub `origin` is not fetched. The list refreshes every 10 seconds while a tab is open, or right away with **Refresh**; neither fetches.
 
 A Worktree fh created has a **Remove** button. It runs `git worktree remove` and keeps the branch. The button works only when all of these hold:
 
@@ -271,7 +271,7 @@ fh reads the Issue tracker named in the Project's `docs/agents/issue-tracker.md`
 - A folder without `spec.md` isn't a Feature. Each open issue file in its `issues/` is an Untriaged issue, under **Needs triage**. A closed one is left off the board.
 - Spec and Ticket numbers open their files in VS Code, whatever the Project's remote is. Blocker numbers stay plain text.
 
-A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A merged branch doesn't count, by the same rule as Remove Worktree: a branch whose PR is Merged at the branch's last commit, or whose work the base has, leaves its Ticket at Tickets, so it can be started again. fh doesn't fetch, so the base is as fresh as your last fetch. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
+A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A merged branch doesn't count, by the same rule as Remove Worktree: a branch whose PR is Merged at the branch's last commit, or whose work the base has, leaves its Ticket at Tickets, so it can be started again. fh fetches every 5 minutes, so the base is as fresh as that fetch. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
 
 ### Closing and reopening a Spec
 
@@ -471,7 +471,7 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - When the branch is checked out in a Worktree fh didn't create (an Agent made it), fh starts no Session there on its own.
     - The item names that Worktree, and its button is **Fix in that Worktree**: it starts the Session there.
     - On the Ticket row and in the Session header, **Ask the Agent to fix** shows fh's reason and starts nothing. Its button then becomes **Fix in that Worktree**, as in the item.
-  - fh runs no `git fetch`: a branch your repo doesn't have yet starts from the default base.
+  - fh starts no `git fetch` for it: a branch your repo doesn't have as of the last fetch starts from the default base.
   - While the Agent works, the item is gone and the Ticket row says **Agent fixing**.
   - When the turn ends, fh reads the PR again. If it still conflicts, the item and the button are back.
   - After a restart of fh, the item shows again, also for a PR you asked about before.

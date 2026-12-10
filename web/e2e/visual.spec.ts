@@ -3,7 +3,15 @@ import { Fh } from "./fh";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { shopRepo, tempRepo, tempRepoWith, ticket, withLeftoverBranch, withOrigin } from "./repo";
+import {
+  fetchedRepos,
+  shopRepo,
+  tempRepo,
+  tempRepoWith,
+  ticket,
+  withLeftoverBranch,
+  withOrigin,
+} from "./repo";
 import { fakeGhPath } from "./gh";
 import { FakeReleases } from "./releases";
 import { Reads, boardReads, open, roadmapReads, threePolls } from "./reads";
@@ -643,6 +651,26 @@ for (const scheme of ["light", "dark"] as const) {
         await projects.getByRole("button", { name: "+ Add Project" }).click();
         await expect(projects.getByRole("form", { name: "Add Project" })).toBeVisible();
         await expect(page).toHaveScreenshot(`projects-${scheme}.png`, { mask: dynamic(page) });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // The last fetch of each Project (#559): shop fetched at start, tools'
+    // fetch failed with git's message.
+    test("Projects rail with a failed fetch", async ({ page }) => {
+      const fh = await Fh.start({ ghPRs: [] });
+      try {
+        const { good, broken } = fetchedRepos(fixed().parent);
+        await open(page, fh, good, broken);
+        await fh.restart(); // fh fetches the Projects it has at start
+        await page.goto(fh.launchURL);
+        const projects = page.getByRole("region", { name: "Projects" });
+        await expect(projects.getByRole("status", { name: "Fetch of tools failed" })).toBeVisible();
+        await expect(projects.locator(".lastfetch time")).toBeVisible();
+        await expect(projects).toHaveScreenshot(`projects-fetch-failed-${scheme}.png`, {
+          mask: dynamic(page),
+        });
       } finally {
         await fh.dispose();
       }

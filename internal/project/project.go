@@ -37,8 +37,13 @@ type Project struct {
 	Missing bool `json:"missing"`
 	// URL is the repo's GitHub page, from its origin remote; empty when
 	// origin is missing or not on GitHub, and the UI shows plain text.
-	URL       string              `json:"url,omitempty"`
-	Worktrees []worktree.Worktree `json:"worktrees"`
+	URL string `json:"url,omitempty"`
+	// FetchError is git's message when fh's last `git fetch` of the
+	// Project failed, "" after one that worked or before the first. The
+	// refs stay as the last good fetch left them; each Worktree's FetchedAt
+	// says when that was.
+	FetchError string              `json:"fetchError,omitempty"`
+	Worktrees  []worktree.Worktree `json:"worktrees"`
 	Settings
 }
 
@@ -94,6 +99,12 @@ type Registry struct {
 	fetches  sync.WaitGroup
 	stop     context.CancelFunc // ends ctx, which stops running gh calls
 	ctx      context.Context
+
+	// git fetches, started by FetchAll; they share fetches, ctx and closed
+	// with the PR fetches.
+	beforeFetch  func(repo string)
+	gitFetching  map[string]bool         // repo → its git fetch is running
+	fetchFailure map[string]fetchFailure // repo → its last fetch, if it failed
 }
 
 // stored is projects.toml: one [[project]] table per Project.
@@ -112,7 +123,8 @@ type storedProject struct {
 // for pushing to tabs.
 func Open(dir string, created, linked func(path string) bool, onChange func([]Project)) (*Registry, error) {
 	r := &Registry{file: filepath.Join(dir, fileName), onChange: onChange, created: created, linked: linked,
-		known: map[string][]tracker.PR{}, fetching: map[string]bool{}, again: map[string]bool{}}
+		known: map[string][]tracker.PR{}, fetching: map[string]bool{}, again: map[string]bool{},
+		gitFetching: map[string]bool{}, fetchFailure: map[string]fetchFailure{}}
 	r.ctx, r.stop = context.WithCancel(context.Background())
 	var s stored
 	if _, err := toml.DecodeFile(r.file, &s); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -214,6 +226,7 @@ func (r *Registry) Remove(path string) error {
 	}
 	r.mu.Lock()
 	delete(r.known, path)
+	delete(r.fetchFailure, path)
 	r.mu.Unlock()
 	return r.set(slices.Delete(list, i, i+1), true)
 }
@@ -368,10 +381,20 @@ func (r *Registry) read(path string, settings Settings) Project {
 		p.Missing = true
 		return p
 	}
+	r.mu.Lock()
+	failed, fetchFailed := r.fetchFailure[path]
+	r.mu.Unlock()
+	p.FetchError = failed.message
 	// A folder that is no longer a git repository lists no Worktrees; the
 	// user sees an empty Project and can remove it.
 	if wts, err := worktree.List(path, r.created); err == nil {
 		p.Worktrees = wts
+	}
+	if fetchFailed {
+		// The failed fetch emptied FETCH_HEAD; the refs are the good one's.
+		for i := range p.Worktrees {
+			p.Worktrees[i].FetchedAt = failed.goodAt
+		}
 	}
 	if g, ok := gitremote.ParseGitHub(worktree.Origin(path)); ok {
 		p.URL = g.URL()

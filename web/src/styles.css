@@ -3402,6 +3402,19 @@ svg.flow .fl-node[role="button"]:hover circle {
   }
 }
 
+/* A Project's last fetch line in the rail (#559), and git's message when
+   that fetch failed. */
+.lastfetch {
+  margin: 2px 0 0;
+  padding: 0 16px; /* in line with the Autopilot switch above it */
+  font-size: 11px;
+  color: var(--muted);
+}
+.fetcherr {
+  margin: 2px 16px 4px;
+  font-size: 11.5px;
+}
+
 /* A Project's UI paths line in the rail (#226), and its dialog. */
 .uipaths {
   display: flex;
