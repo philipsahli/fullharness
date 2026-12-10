@@ -46,7 +46,7 @@ This amends ADR-0009: Autopilot may resume a branch with no Session, next to sta
 ## Consequences
 
 - fh now runs `git fetch --prune` on a timer, one network call per Project every 5 minutes. `--prune` drops `origin/*` refs of branches deleted on GitHub; it never touches local branches.
-- fh gains a local git write: deleting a local branch (`git branch -D`), only from Discard branch after a confirm. Removing a Worktree was already there.
+- fh gains a local git write: deleting a local branch, only from Discard branch after a confirm. Removing a Worktree was already there. fh deletes it with `git update-ref -d refs/heads/<branch> <head>`, where `<head>` is the commit the dialog showed, and then drops the branch's config section as `git branch -D` would. `git branch -D` deletes whatever the branch points at, so a commit made after the dialog opened would be lost unseen; `update-ref` compares and deletes in one step and refuses when the branch moved (amended in the #313 review).
 - `status.Status` gains the idle reason and the list of all reasons; the `autopilot` WebSocket event carries both.
 - `stepFeature` gains a case for a branch with no Session, and the Autopilot history records each resume.
 - A Startable ticket stays as GLOSSARY.md defines it: a merged branch no longer stops a Ticket from being Startable.
