@@ -18,7 +18,7 @@ import (
 // moment can't be hit on purpose, only by chance (#56).
 
 // startHooked starts a Session of the fake Agent running script and waits
-// until it is Idle. It calls onItem from the Broadcast hook for each item
+// until it is ready for a turn. It calls onItem from the Broadcast hook for each item
 // the Session emits. It returns the Manager, the Session ID, and the channel
 // of turn ends.
 func startHooked(t *testing.T, script map[string]any, onItem func(m *session.Manager, id string, it session.Item)) (*session.Manager, string, chan session.TurnEnd) {
@@ -52,7 +52,7 @@ func startHooked(t *testing.T, script map[string]any, onItem func(m *session.Man
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Prompt queues while Starting; wait for Idle so "go" starts a turn.
+	// Prompt queues while Starting; wait so "go" starts a turn.
 	waitReady(t, m, sum.ID, readySignal)
 	return m, sum.ID, ends
 }

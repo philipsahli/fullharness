@@ -7,13 +7,14 @@ import (
 	"github.com/philipsahli/fullharness/internal/session"
 )
 
-// waitBudget only guards against a hang. Every wait in this package is for
+// waitBudget only guards against a hang. Each wait in this package's tests is for
 // an event (a Broadcast, a turn end, a save) and goes on the moment it
 // comes, so a passing test never waits the budget out, and a slow machine
 // fails one only past 60 s (#258, #300). It is also the StartTimeout, so the
 // product's own start deadline can't fail a slow start first. Same value as
 // waitBudget in internal/app/fh_test.go and internal/server/requestlog_test.go.
-// One timing is left: the 2 s hold in the #239 test (#602).
+// The one fixed time left is not a wait: the fake Agent's 2 s hold in the
+// #239 test, which #602 covers.
 const waitBudget = 60 * time.Second
 
 // ready reports whether a Session in sum starts a turn on Prompt, instead of

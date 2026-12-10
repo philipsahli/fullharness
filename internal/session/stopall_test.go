@@ -11,9 +11,12 @@ import (
 	"github.com/philipsahli/fullharness/internal/session"
 )
 
-// StopAll returns only once the Sessions are done saving: a Session that
-// gets ready saves itself, and that save used to land after fh had closed,
-// while a test's TempDir cleanup was removing fh's folder (#68).
+// StopAll returns only once the Sessions are done saving: a save still
+// running on a Session's goroutine used to land after fh had closed, while
+// a test's TempDir cleanup was removing fh's folder (#68).
+//
+// This test drives session.Manager directly, not the API: it needs a save
+// held open while StopAll runs, and only the Persist callback can hold one.
 func TestStopAllReturnsAfterTheSessionsLastSave(t *testing.T) {
 	// The fake save holds the save a Session makes when it gets ready (the
 	// first with an ACP session ID) until StopAll has stopped the Agent,
@@ -55,6 +58,11 @@ func TestStopAllReturnsAfterTheSessionsLastSave(t *testing.T) {
 			mu.Unlock()
 		},
 	})
+	// A failed wait below must still stop the Agent before TempDir cleanup;
+	// once is enough, and the check needs the call it times.
+	var stopOnce sync.Once
+	stopAll := func() { stopOnce.Do(m.StopAll) }
+	t.Cleanup(stopAll)
 	def := agent.Definition{ID: "fake", Name: "Fake", Command: []string{fakeAgentBin}}
 	if _, err := m.Start(def, session.Launch{Project: t.TempDir(), Worktree: t.TempDir(), Branch: "main"}); err != nil {
 		t.Fatal(err)
@@ -65,7 +73,7 @@ func TestStopAllReturnsAfterTheSessionsLastSave(t *testing.T) {
 		t.Fatal("the Session never saved itself as ready")
 	}
 
-	m.StopAll()
+	stopAll()
 
 	mu.Lock()
 	defer mu.Unlock()
