@@ -323,7 +323,16 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 			notes.enteredWaiting(sum, what, viewed)
 		},
 		Changed: reg.Relabel,
-		Log:     log,
+		Worktree: func(project, cwd string) string {
+			return worktreeHolding(reg, project, cwd)
+		},
+		Adopted: func(wt string) {
+			if err := st.AddWorktree(wt); err != nil {
+				log.Error("save adopted worktree failed", "worktree", wt, "err", err)
+			}
+			reg.Refresh() // the Worktree is no Agent worktree any more
+		},
+		Log: log,
 	})
 	inst.sessions = sessions
 	agents := agent.Resolve(cfg.Agents)
