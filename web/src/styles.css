@@ -3238,6 +3238,11 @@ svg.flow .fl-node[role="button"]:hover circle {
 .ibox.stop .acts {
   align-self: start;
   padding-top: 4px;
+  /* The mockup's .acts: buttons side by side, 8px apart (Discard branch
+     and Resume, #565). */
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .justnow {
   margin: 4px 0 12px;
