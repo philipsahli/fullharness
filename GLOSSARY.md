@@ -124,6 +124,10 @@ _Avoid_: URL (in UI and docs), route, deep link, permalink
 A Reference that leaves fullharness: to an issue, PR, branch or commit on GitHub, or to a file in VS Code. It carries a ↗ mark. A thing that has a screen in fullharness shows its Link out as a separate ↗ next to its Reference.
 _Avoid_: external link
 
+**Watch window**:
+The terminal view of the fh that runs, opened with `fh watch`: one line on the Now Features, and below it everything that waits for the user (Permission requests, Stop points, PRs waiting on the merge), each with how long it has waited. It is a client of fh like a browser tab; fh keeps the state. With no fh running it starts one that runs on without a terminal, and closing the window leaves fh running. When fh stops or restarts, the window says it is disconnected and reconnects by itself. It rings the terminal bell once for each new wait.
+_Avoid_: TUI, CLI mode, headless
+
 ## Software factory
 
 **Software factory**:

@@ -34,6 +34,9 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "status" {
 		return runStatus(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "watch" {
+		return runWatch(os.Args[2:])
+	}
 	port := flag.Int("port", 0, fmt.Sprintf("port to listen on (default: config.toml's port, else %d)", app.DefaultPort))
 	noOpen := flag.Bool("no-open", false, "print the URL instead of opening the browser")
 	browser := flag.Bool("browser", false, "open the UI in a browser tab, also when this fh is the macOS app")

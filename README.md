@@ -180,6 +180,8 @@ Each launch creates a new token, so a tab left open across a restart stops worki
 
 `fh status` prints Autopilot's status from the running fh, `fh status --json` the same as JSON. See [Reading Autopilot's status from a terminal](docs/usage.md#reading-autopilots-status-from-a-terminal).
 
+`fh watch` opens the Watch window, a terminal view that follows the running fh and lists what waits for you; it starts fh when none runs. See [Watching Autopilot in a terminal window](docs/usage.md#watching-autopilot-in-a-terminal-window).
+
 The usage guide, [`docs/usage.md`](docs/usage.md), covers the rest:
 
 - [Configuration](docs/usage.md#configuration): Project suggestions, the update check and `state.json`.

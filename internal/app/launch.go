@@ -36,6 +36,14 @@ func readLaunchFile(dir string) (launchInfo, bool) {
 	return li, true
 }
 
+// ReadLaunch returns the port and launch token in dir's launch.json, for a
+// client next to fh such as fh watch (#707). ok is false when there is no
+// such file; the fh it names may have stopped without removing it.
+func ReadLaunch(dir string) (port int, token string, ok bool) {
+	li, ok := readLaunchFile(dir)
+	return li.Port, li.Token, ok
+}
+
 func writeLaunchFile(dir string, li launchInfo) error {
 	b, err := json.Marshal(li)
 	if err != nil {

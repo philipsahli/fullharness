@@ -1,0 +1,58 @@
+{
+  "type": "snapshot",
+  "launch": "launch-1",
+  "dev": false,
+  "version": "0.4.2",
+  "projects": [
+    {"path": "/repos/fullharness", "name": "fullharness", "missing": false, "autopilot": true},
+    {"path": "/repos/shop", "name": "shop", "missing": false, "autopilot": false}
+  ],
+  "sessions": [],
+  "inbox": [
+    {
+      "type": "permission",
+      "id": "r1",
+      "session": "s1",
+      "sessionTitle": "Implement #690",
+      "project": "/repos/fullharness",
+      "title": "Edit internal/app/merge_test.go",
+      "kind": "edit",
+      "always": true,
+      "status": "pending",
+      "createdAt": "2026-12-11T11:58:00Z",
+      "waitingSince": "2026-12-11T11:58:00Z"
+    }
+  ],
+  "autopilot": [
+    {"project": "/repos/fullharness", "feature": "287", "kind": "waiting", "reason": "spec-approval",
+     "since": "2026-12-11T10:00:00Z", "waitingSince": "2026-12-11T10:00:00Z",
+     "text": "Waiting · Approve spec", "reasonText": "Approve spec"},
+    {"project": "/repos/fullharness", "feature": "313", "kind": "running", "skill": "implement", "ticket": "320",
+     "session": "s2", "tool": "Bash go test ./...", "since": "2026-12-11T11:40:00Z",
+     "text": "Running /implement · #320"},
+    {"project": "/repos/fullharness", "feature": "382", "kind": "idle", "reason": "merge-waits",
+     "why": {"reason": "merge-waits", "ticket": "394", "pr": 698, "text": "PR #698 waits for your merge"},
+     "since": "2026-12-11T11:50:00Z", "waitingSince": "2026-12-11T11:50:00Z", "text": "Idle", "reasonText": "A PR waits for your merge"},
+    {"project": "/repos/fullharness", "feature": "470", "kind": "idle", "reason": "project-busy",
+     "why": {"reason": "project-busy", "features": ["313"], "text": "Project busy with #313"},
+     "since": "2026-12-11T09:00:00Z", "text": "Idle", "reasonText": "Project busy"},
+    {"project": "/repos/fullharness", "feature": "690", "kind": "waiting", "reason": "permission", "skill": "implement",
+     "ticket": "691", "session": "s1", "tool": "Edit internal/app/merge_test.go", "request": "r1",
+     "since": "2026-12-11T11:58:00Z", "waitingSince": "2026-12-11T11:58:00Z",
+     "text": "Waiting · allow Edit internal/app/merge_test.go", "reasonText": "Permission"},
+    {"project": "/repos/fullharness", "feature": "501", "kind": "off", "reason": "not-in-now", "text": "Not in Now", "reasonText": "Not in Now"},
+    {"project": "/repos/shop", "feature": "12", "kind": "idle", "reason": "nothing-to-start", "text": "Idle", "reasonText": "Nothing to start"}
+  ],
+  "reasonNames": {"spec-approval": "Approve spec", "merge": "Merge", "permission": "Permission"},
+  "prItems": [
+    {"kind": "merge", "project": "/repos/fullharness", "feature": "382", "featureTitle": "Login page",
+     "ticket": "394", "ticketTitle": "Add the login form",
+     "pr": {"number": 698, "url": "https://github.com/example/fullharness/pull/698", "state": "open", "checks": "passed"},
+     "autopilot": true, "waitingSince": "2026-12-11T08:24:00Z"},
+    {"kind": "conflict", "project": "/repos/fullharness", "feature": "382", "featureTitle": "Login page",
+     "ticket": "395", "ticketTitle": "Log out",
+     "pr": {"number": 699, "url": "https://github.com/example/fullharness/pull/699", "state": "open", "checks": "passed"},
+     "waitingSince": "2026-12-11T09:00:00Z"}
+  ],
+  "prFixing": []
+}
