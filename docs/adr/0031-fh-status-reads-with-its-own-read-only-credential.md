@@ -1,5 +1,5 @@
 ---
-status: accepted, amended 2026-12-11 (#706)
+status: accepted, amended by #706
 ---
 
 # fh status reads Autopilot's status with its own read-only credential
@@ -26,7 +26,7 @@ Every `/api/` route needs the tab token, which `launch.json` holds (as a cookie,
 
 ## Amendment: the launch token as a Bearer header (2026-12-11, #706)
 
-`fh watch` (Spec #705) answers Permission requests and Stop points, so it needs the tab token, not the read-only credential. It reads the token from `launch.json` and sends it as `Authorization: Bearer <token>`.
+`fh watch` (Spec #705) answers Permission requests and Stop points, so it needs the launch token (the token a tab holds as its cookie), not the read-only credential. It reads the token from `launch.json` and sends it as `Authorization: Bearer <token>`.
 
 - **Every route except `/api/status` accepts the launch token in that header**, `/ws` included. `/api/status` still answers only its read-only credential, and the launch token in the header gets a 401 there.
 - **A request with the header needs no `Origin`**, on a command or on `/ws`. The Origin check is there because a browser attaches the cookie to any request to fh, whichever page sent it. A browser never attaches an `Authorization` header by itself. A page on another site would have to set it in `fetch` with the token, which it can't read. Such a request also needs a CORS preflight, and fh answers no CORS headers.

@@ -133,7 +133,7 @@ func TestTheEventChannelOpensWithTheBearerTokenAndNoOrigin(t *testing.T) {
 	f := startFh(t, dir)
 	c := noRedirectClient(t)
 
-	conn, status, err := f.dialWSWith(c, "", http.Header{"Authorization": {"Bearer " + launchToken(t, dir)}})
+	conn, status, err := f.dialWSPathWith(c, "", "/ws", http.Header{"Authorization": {"Bearer " + launchToken(t, dir)}})
 	if err != nil {
 		t.Fatalf("dial /ws with the Bearer launch token: status %d, %v", status, err)
 	}
@@ -141,10 +141,10 @@ func TestTheEventChannelOpensWithTheBearerTokenAndNoOrigin(t *testing.T) {
 		t.Errorf("first event %v, want a snapshot", ev["type"])
 	}
 
-	if _, status, err := f.dialWSWith(c, "", http.Header{"Authorization": {"Bearer not-the-token"}}); err == nil || status != http.StatusUnauthorized {
+	if _, status, err := f.dialWSPathWith(c, "", "/ws", http.Header{"Authorization": {"Bearer not-the-token"}}); err == nil || status != http.StatusUnauthorized {
 		t.Errorf("dial /ws with a wrong Bearer token: status %d, err %v, want 401", status, err)
 	}
-	if _, status, err := f.dialWSWith(c, "", nil); err == nil || status != http.StatusUnauthorized {
+	if _, status, err := f.dialWSPathWith(c, "", "/ws", nil); err == nil || status != http.StatusUnauthorized {
 		t.Errorf("dial /ws with no credential: status %d, err %v, want 401", status, err)
 	}
 }

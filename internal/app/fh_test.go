@@ -139,12 +139,8 @@ func (f *fh) dialWSPath(c *http.Client, origin, path string) (*websocket.Conn, i
 	return f.dialWSPathWith(c, origin, path, nil)
 }
 
-// dialWSWith is dialWS with extra request headers, e.g. Authorization.
-func (f *fh) dialWSWith(c *http.Client, origin string, extra http.Header) (*websocket.Conn, int, error) {
-	f.t.Helper()
-	return f.dialWSPathWith(c, origin, "/ws", extra)
-}
-
+// dialWSPathWith is dialWSPath with extra request headers, e.g.
+// Authorization.
 func (f *fh) dialWSPathWith(c *http.Client, origin, path string, extra http.Header) (*websocket.Conn, int, error) {
 	f.t.Helper()
 	h := extra.Clone()

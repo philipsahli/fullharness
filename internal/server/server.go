@@ -195,11 +195,12 @@ func (s *Server) snapshot() map[string]any {
 // handleWS opens one tab's event channel. A browser always sends Origin on a
 // WebSocket upgrade, and cookies ride along regardless of which page opened
 // it, so the Origin check is what stops another web page from connecting.
-// A request with a Bearer header got here only with the right token
-// (requireToken), and a browser never sends that header itself, so it needs
-// no Origin.
+// A request with the token in its Bearer header needs no Origin: a browser
+// never sends that header itself. The token is checked here again, not only
+// in requireToken, so the Origin check can't be skipped by a header alone.
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
-	if _, ok := bearer(r); !ok && !s.origins[r.Header.Get("Origin")] {
+	got, hasBearer := bearer(r)
+	if hasBearer && !s.validToken(got) || !hasBearer && !s.origins[r.Header.Get("Origin")] {
 		http.Error(w, "forbidden origin", http.StatusForbidden)
 		return
 	}
