@@ -1,0 +1,38 @@
+fh watch · connected to fh on :4815                                                         11:50:55
+Now 2: 0 waiting, 1 running, 1 idle │ ●shop#login /implement #02
+━━ WAITING FOR YOU · 0 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Nothing waits for you.
+
+── FEED · following Session 02-cookie ──────────────────────────────────────────────────────────────
+11:50:55 ○ shop #login idle
+11:50:55 ○ notes #search idle
+11:50:55 ● shop #login running /implement #01
+11:50:55 ● notes #search running /implement #01
+11:50:55 → following Session 01-form · shop #login /implement #01
+11:50:55   › /implement .scratch/login/issues/01-form.md If you change a screen, save a PNG screens…
+11:50:55   ✓ Read login/issues/01-form.md
+11:50:55   » The Ticket asks for a login form. I'll add it with a test first.
+11:50:55 ◐ PERMISSION Edit web/src/Login.tsx · shop · Session 01-form
+11:50:55 ◐ PERMISSION Edit web/src/Login.tsx · notes · Session 01-box
+11:50:55 ✓ PERMISSION ended after 1s · Edit web/src/Login.tsx · shop · Session 01-form
+11:50:55   » permission=allow-once
+11:50:55   ✓ execute go test ./...
+11:50:55   » Opened a PR.
+11:50:55 ✓ PERMISSION ended after 1s · Edit web/src/Login.tsx · notes · Session 01-box
+11:50:55 ○ shop #login idle
+11:50:55 → following Session 01-box · notes #search /implement #01
+11:50:55 ○ notes #search idle
+11:50:55 → Session 01-box ended; no Autopilot Session runs
+11:50:55 ● shop #login running /implement #02
+11:50:55 → following Session 02-cookie · shop #login /implement #02
+11:50:55   › /implement .scratch/login/issues/02-cookie.md If you change a screen, save a PNG scree…
+11:50:55   ✓ Read login/issues/01-form.md
+11:50:55   » The Ticket asks for a login form. I'll add it with a test first.
+11:50:55 ◐ PERMISSION Edit web/src/Login.tsx · shop · Session 02-cookie
+11:50:55 ✓ PERMISSION ended after 1s · Edit web/src/Login.tsx · shop · Session 02-cookie
+11:50:55   » permission=allow-once
+11:50:55   ✓ execute go test ./...
+11:50:55   » Opened a PR.
+
+q quit · tab next Session · f hide it · o open it · answer in the app

@@ -56,6 +56,9 @@ func ensure(find func() (app.Launch, bool), start func() (<-chan error, error), 
 type client struct {
 	find  func() (app.Launch, bool)
 	retry time.Duration
+	// sub is the Session whose conversation to ask for (follow.go); nil
+	// asks for every Session's, as a browser tab does.
+	sub *subscription
 }
 
 // follow sends each /ws message to send as an eventMsg, and each change of
@@ -70,6 +73,9 @@ func (c *client) follow(ctx context.Context, send func(tea.Msg)) {
 		connected, err := c.read(ctx, send)
 		if ctx.Err() != nil {
 			return
+		}
+		if errors.Is(err, errSwitch) {
+			continue
 		}
 		if connected || down.IsZero() {
 			down, attempt = time.Now(), 0
@@ -92,11 +98,17 @@ func (c *client) read(ctx context.Context, send func(tea.Msg)) (connected bool, 
 	if !ok {
 		return false, errNotRunning
 	}
+	u := fmt.Sprintf("ws://127.0.0.1:%d/ws", li.Port)
+	ctx, switched := c.watchSwitch(ctx, &u)
+	defer switched()
 	dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	conn, resp, err := websocket.Dial(dctx, fmt.Sprintf("ws://127.0.0.1:%d/ws", li.Port),
+	conn, resp, err := websocket.Dial(dctx, u,
 		&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + li.Token}}})
 	cancel()
 	if err != nil {
+		if context.Cause(ctx) == errSwitch {
+			return false, errSwitch
+		}
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
 			// Another program, or an fh with another token, holds the port.
 			return false, fmt.Errorf("port %d answered %s", li.Port, resp.Status)
@@ -109,6 +121,9 @@ func (c *client) read(ctx context.Context, send func(tea.Msg)) (connected bool, 
 	for {
 		_, b, err := conn.Read(ctx)
 		if err != nil {
+			if context.Cause(ctx) == errSwitch {
+				return true, errSwitch
+			}
 			return true, errors.New("fh closed the connection")
 		}
 		send(eventMsg(b))

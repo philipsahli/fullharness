@@ -4,4 +4,13 @@ Now 6: 2 waiting, 2 running, 2 idle │ ●#287 /to-tickets  ●#313 /implement 
 
 Nothing waits for you.
 
-q quit · read-only: answer in the app or the browser
+── FEED · following Session s2 ─────────────────────────────────────────────────
+12:00:00 → following Session s2 · #313 /implement #320
+12:00:00 ◐ PERMISSION go test ./internal/watch/ · fullharness · Session Impleme…
+12:00:00 ● #287 running /to-tickets
+12:00:00 ✓ STOP POINT ended after 2h00m · Approve spec · fullharness #287
+12:00:00 ✓ MERGE ended after 3h36m · PR #698 Add the login form · fullharness #…
+12:00:00 ✓ PERMISSION ended after 2m · Edit internal/app/merge_test.go · fullha…
+12:00:00 ✓ PERMISSION ended after 30s · go test ./internal/watch/ · fullharness…
+
+q quit · tab next Session · f hide it · o open it · answer in the app

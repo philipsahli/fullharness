@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -39,7 +40,34 @@ type Server struct {
 	readOnly map[string]string
 
 	mu    sync.Mutex
-	conns map[*websocket.Conn]bool // open event channels → the tab can show notifications
+	conns map[*websocket.Conn]tab // open event channels
+}
+
+// tab is one open event channel.
+type tab struct {
+	notify bool // the tab can show notifications
+	// follows says the client asked for one Session's conversation only
+	// (?session=, #709): it gets no item, chunk or reset event of another
+	// Session. session is that Session; empty follows none.
+	follows bool
+	session string
+}
+
+// wants reports whether t gets ev. Only a conversation event of another
+// Session is held back from a client that follows one Session.
+func (t tab) wants(ev any) bool {
+	if !t.follows {
+		return true
+	}
+	m, ok := ev.(map[string]any)
+	if !ok {
+		return true
+	}
+	switch m["type"] {
+	case "item", "chunk", "reset":
+		return m["session"] == t.session
+	}
+	return true
 }
 
 // New returns a Server that requires token on every request and serves the
@@ -64,7 +92,7 @@ func New(ln net.Listener, token string, ui fs.FS, state func() map[string]any, l
 			fmt.Sprintf("http://127.0.0.1:%d", port): true,
 			fmt.Sprintf("http://localhost:%d", port): true,
 		},
-		conns:    map[*websocket.Conn]bool{},
+		conns:    map[*websocket.Conn]tab{},
 		state:    state,
 		log:      log,
 		readOnly: map[string]string{},
@@ -98,8 +126,10 @@ func (s *Server) HandleReadOnly(path, credential string, h http.HandlerFunc) {
 func (s *Server) Broadcast(ev any) {
 	s.mu.Lock()
 	conns := make([]*websocket.Conn, 0, len(s.conns))
-	for c := range s.conns {
-		conns = append(conns, c)
+	for c, t := range s.conns {
+		if t.wants(ev) {
+			conns = append(conns, c)
+		}
 	}
 	s.mu.Unlock()
 	for _, c := range conns {
@@ -127,8 +157,8 @@ func (s *Server) NotifyingTabs() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := 0
-	for _, canNotify := range s.conns {
-		if canNotify {
+	for _, t := range s.conns {
+		if t.notify {
 			n++
 		}
 	}
@@ -153,7 +183,8 @@ func (s *Server) Close() error {
 }
 
 // handleAuth runs after requireToken accepted ?token=; it moves the token into
-// a cookie so it doesn't stay in the address bar or browser history.
+// a cookie so it doesn't stay in the address bar or browser history, then
+// shows the screen at ?to=, or the Session list.
 func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     s.cookie,
@@ -162,7 +193,20 @@ func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 	})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, localPath(r.URL.Query().Get("to")), http.StatusSeeOther)
+}
+
+// localPath is to when it is a path on this server, such as a Session's
+// screen that fh watch opens (#709), else "/". A URL with a host, or a
+// path that a browser reads as one ("//host", "/\host"), would send the
+// browser elsewhere with a link that holds the token.
+func localPath(to string) string {
+	u, err := url.Parse(to)
+	if err != nil || u.Scheme != "" || u.Host != "" || !strings.HasPrefix(to, "/") ||
+		strings.HasPrefix(to, "//") || strings.Contains(to, `\`) {
+		return "/"
+	}
+	return to
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
@@ -198,6 +242,8 @@ func (s *Server) snapshot() map[string]any {
 // A request with the token in its Bearer header needs no Origin: a browser
 // never sends that header itself. The token is checked here again, not only
 // in requireToken, so the Origin check can't be skipped by a header alone.
+// With ?session=<id> the channel carries the conversation events of that
+// Session only (tab.wants); fh watch follows one Session so (#709).
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	got, hasBearer := bearer(r)
 	if hasBearer && !s.validToken(got) || !hasBearer && !s.origins[r.Header.Get("Origin")] {
@@ -225,16 +271,20 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	err = wsjson.Write(wctx, conn, s.snapshot())
 	cancel()
+	q := r.URL.Query()
 	if err == nil {
 		// A tab connects with notify=1 when it has browser notification
 		// permission; only those tabs can deliver a notification (#8).
-		s.conns[conn] = r.URL.Query().Get("notify") == "1"
+		s.conns[conn] = tab{notify: q.Get("notify") == "1", follows: q.Has("session"), session: q.Get("session")}
 	}
 	s.mu.Unlock()
 	if err != nil {
 		return
 	}
-	if s.onConnect != nil {
+	// onConnect is for a tab that opens. A client that follows one Session
+	// connects again each time it follows another (fh watch), and would
+	// start a refresh of every Project each time.
+	if s.onConnect != nil && !q.Has("session") {
 		go s.onConnect()
 	}
 	<-ctx.Done()

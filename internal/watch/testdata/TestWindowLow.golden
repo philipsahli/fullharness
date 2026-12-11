@@ -6,4 +6,7 @@ Now 5: 2 waiting, 1 running, 2 idle │ ●#313 /implement #320  ◐#287 Approve
 ┃ fullharness #382 Login page
 … 2 more waiting: open the Inbox in the app
 
-q quit · read-only: answer in the app or the browser
+── FEED · following Session s2 ─────────────────────────────────────────────────
+12:00:00 → following Session s2 · #313 /implement #320
+
+q quit · tab next Session · f hide it · o open it · answer in the app

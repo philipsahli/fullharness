@@ -4,6 +4,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/philipsahli/fullharness/internal/session"
 )
 
 // eventMsg is one message from fh, as read: the body of GET /api/state or
@@ -41,6 +43,14 @@ type tickMsg time.Time
 type model struct {
 	now  func() time.Time
 	bell func()
+	// For the feed (feed.go, follow.go), each nil does nothing: subscribe
+	// asks /ws for one Session's conversation and says whether that
+	// changed, detail reads a Session's conversation, open opens a
+	// Session in the browser.
+	subscribe func(id string) bool
+	detail    func(id string) (session.Detail, error)
+	open      func(id string) error
+	fd        feed
 
 	w, h int
 	conn connMsg
@@ -73,7 +83,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "tab", "f", "o":
+			return m, m.feedKey(msg.String())
 		}
+	case feedMsg:
+		m.feedUpdate(msg)
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 	case tickMsg:
@@ -84,6 +98,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.st.apply(msg) {
 			m.ringForNewWaits()
 		}
+		return m, m.observe(msg)
 	}
 	return m, nil
 }
