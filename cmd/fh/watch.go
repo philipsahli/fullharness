@@ -39,6 +39,7 @@ func runWatch(args []string) error {
 		Find:     func() (app.Launch, bool) { return app.ReadLaunch(*dir) },
 		Start:    func() (<-chan error, error) { return startDetached(*dir, startLog) },
 		StartLog: fmt.Sprintf("%s and %s", startLog, filepath.Join(*dir, "fh.log")),
+		Open:     openURL,
 		In:       os.Stdin,
 		Out:      os.Stdout,
 		Bell:     os.Stderr,

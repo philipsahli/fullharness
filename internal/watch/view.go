@@ -22,10 +22,14 @@ var (
 )
 
 // footer is the window's last line.
-const footer = "↑↓ or j k select · the keys under a wait answer the selected one · q quit"
+const footer = "↑↓ select · keys under a wait answer it · tab Session · f hide · o open · q quit"
 
-// View draws the header, the summary of the Now Features and the pinned
-// Waiting for you block, each line cut to the window's width.
+// feedMin is how many lines the feed keeps below a long Waiting for you
+// block: the blank line, its rule and three entries.
+const feedMin = 5
+
+// View draws the header, the summary of the Now Features, the pinned
+// Waiting for you block and the feed, each line cut to the window's width.
 func (m *model) View() string {
 	now := m.now()
 	lines := []string{m.header(now)}
@@ -33,9 +37,18 @@ func (m *model) View() string {
 		lines = append(lines, "", dim.Render("Waiting for fh's state…"))
 	} else {
 		lines = append(lines, m.summary())
+		// underBlock: a prompt whose wait went, or such a wait's error.
 		under := m.underBlock()
-		lines = append(lines, m.waitBlock(now, m.h-len(lines)-2-len(under))...)
-		lines = append(lines, under...)
+		room := m.h - len(lines) - 2 - len(under)
+		// The waits come first; the feed keeps a few lines only in a
+		// window that has room for both.
+		reserve := 0
+		if room >= 3*feedMin {
+			reserve = feedMin
+		}
+		waits := append(m.waitBlock(now, room-reserve), under...)
+		lines = append(lines, waits...)
+		lines = append(lines, m.feedLines(room+len(under)-len(waits))...)
 	}
 	lines = append(lines, "", dim.Render(footer))
 	for i, l := range lines {

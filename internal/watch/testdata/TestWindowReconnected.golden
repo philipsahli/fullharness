@@ -4,4 +4,11 @@ Now: no Feature, or Autopilot is off
 
 Nothing waits for you.
 
-↑↓ or j k select · the keys under a wait answer the selected one · q quit
+── FEED · no Autopilot Session runs ────────────────────────────────────────────
+12:00:00 → following Session s2 · #313 /implement #320
+12:00:00 ✓ MERGE ended after 3h36m · PR #698 Add the login form · fullharness #…
+12:00:00 ✓ STOP POINT ended after 2h00m · Approve spec · fullharness #287
+12:00:00 ✓ PERMISSION ended after 2m · Edit internal/app/merge_test.go · fullha…
+12:00:00 → Session s2 ended; no Autopilot Session runs
+
+↑↓ select · keys under a wait answer it · tab Session · f hide · o open · q quit

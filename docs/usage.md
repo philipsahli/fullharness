@@ -575,13 +575,27 @@ Now 5: 2 waiting, 1 running, 2 idle │ ●#313 /implement #320  ◐#287 Approve
 ┃ shop · Session Implement #690
 ┃ [a]llow  [d]eny  [A]lways
 
-↑↓ or j k select · the keys under a wait answer the selected one · q quit
+── FEED · following Session 01-form ────────────────────────────────────────────
+11:37:11 ● shop #login running /implement #01
+11:37:11 → following Session 01-form · shop #login /implement #01
+11:37:11   › /implement .scratch/login/issues/01-form.md If you change a screen, sa…
+11:37:11   ✓ Read login/issues/01-form.md
+11:37:11   » The Ticket asks for a login form. I'll add it with a test first.
+11:37:12 ◐ PERMISSION Edit web/src/Login.tsx · shop · Session 01-form
+11:37:14 ✓ PERMISSION ended after 2s · Edit web/src/Login.tsx · shop · Session 0…
+11:37:14   ✓ execute go test ./...
+11:37:15   » Opened a PR.
+
+↑↓ select · keys under a wait answer it · tab Session · f hide · o open · q quit
 ```
 
 - The first line says whether the window is connected to fh.
 - The second line counts the Features in Now of each Project with Autopilot on, then names each one that runs (●), failed to start (✗), is done (✓) or waits (◐).
 - **Waiting for you** lists, oldest first, each Permission request, each Stop point of a Feature in Now, and each PR that waits for your merge. Each item says how long it has waited. That time stays right across a restart of fh.
 - The terminal bell rings once for each new item. The items there when the window opens ring nothing.
+- The **feed** below lists what happened since the window opened, newest last, each line with its time: a Feature in Now that starts a step, goes idle, fails or is done; each wait that starts (◐) and ends (✓); and the followed Autopilot Session's conversation, indented: each tool call with its status (… running, ✓ done, ✗ failed), the Agent's text, and the prompt fh sent. Each line is cut to the window's width. When the window is too low for both, Waiting for you comes first.
+- The feed follows the first Autopilot Session that runs or waits in a Feature in Now, and stays on it while it does. When its turn ends, the feed follows the next one that runs. When the feed starts to follow a Session, it first shows that Session's last 8 lines. Press `tab` to follow the next Autopilot Session instead, `f` to hide the Session's lines or show them again, and `o` to open the followed Session in the browser, where you can read the whole conversation or type to it.
+- The window has no prompt box: type to a Session in the app or the browser tab. What waits for you, you can answer from the window (below).
 - Press `q` to close the window. fh runs on.
 
 #### Answering from the window
@@ -618,7 +632,7 @@ That fh logs to `fh.log` as every fh does. What it prints before its log opens, 
 
 When fh stops, the window says **DISCONNECTED** and keeps the last state fh sent, marked "last known state". It tries again each second (**RECONNECTING**) and attaches by itself once fh runs again.
 
-`fh watch` reads the port and the launch token from `launch.json` in fh's folder, readable only by you, and sends the token in an `Authorization: Bearer` header ([ADR 0031](adr/0031-fh-status-reads-with-its-own-read-only-credential.md), amended by #706).
+`fh watch` reads the port and the launch token from `launch.json` in fh's folder, readable only by you, and sends the token in an `Authorization: Bearer` header ([ADR 0031](adr/0031-fh-status-reads-with-its-own-read-only-credential.md), amended by #706). It asks fh's event channel for the followed Session's conversation only (`/ws?session=<id>`), not every Session's; a browser tab still gets every Session's. `o` opens `/auth?token=…&to=/sessions/<id>`, which signs the browser in, then shows the Session, so it works also when `fh watch` started fh and no tab has opened yet.
 
 ### Loop
 

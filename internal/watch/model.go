@@ -4,6 +4,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/philipsahli/fullharness/internal/session"
 )
 
 // eventMsg is one message from fh, as read: the body of GET /api/state or
@@ -43,6 +45,14 @@ type model struct {
 	bell func()
 	api  fhAPI
 	ans  answers
+	// For the feed (feed.go, follow.go), each nil does nothing: subscribe
+	// asks /ws for one Session's conversation and says whether that
+	// changed, detail reads a Session's conversation, open opens a
+	// Session in the browser.
+	subscribe func(id string) bool
+	detail    func(id string) (session.Detail, error)
+	open      func(id string) error
+	fd        feed
 
 	w, h int
 	conn connMsg
@@ -71,6 +81,8 @@ func (m *model) Init() tea.Cmd { return tick() }
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
+		// Answer keys first: an open prompt takes every key, the feed's
+		// tab, f and o too.
 		if cmd, ok := m.answerKey(msg); ok {
 			return m, cmd
 		}
@@ -78,7 +90,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "tab", "f", "o":
+			return m, m.feedKey(msg.String())
 		}
+	case feedMsg:
+		m.feedUpdate(msg)
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 	case tickMsg:
@@ -90,6 +106,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ringForNewWaits()
 			m.trackWaits()
 		}
+		return m, m.observe(msg)
 	case answeredMsg:
 		m.answered(msg)
 	}

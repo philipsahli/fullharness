@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/exp/teatest"
 )
 
@@ -181,6 +182,61 @@ func TestAnsweredWaitUnlocks(t *testing.T) {
 		closeWindow(t, tm)
 	})
 }
+
+// While a prompt is open, the feed's keys (tab, f, o) do nothing to the
+// feed: in a note they are text, a confirm takes them as "no", and a
+// prompt whose wait went swallows them. After Esc, o opens the followed
+// Session again, so the guard is what stopped it.
+func TestPromptSwallowsTheFeedKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		open []string // keys that open the prompt
+		gone bool     // the prompt's wait goes before the feed keys
+	}{
+		{"note", at(1, "r"), false},
+		{"confirm", []string{"m"}, false}, // its first key closes it
+		{"gone", []string{"m"}, true},
+	} {
+		feedKeys := []tea.KeyMsg{runes("o"), runes("f"), runes("o"), {Type: tea.KeyTab}}
+		if tc.name == "confirm" {
+			feedKeys = feedKeys[:1]
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			opened := make(chan string, 10)
+			m := newModel(func() time.Time { return now }, nil)
+			m.api = fhAPI{find: newFakeAPI(t).find}
+			m.open = func(id string) error { opened <- id; return nil }
+			tm := teatest.NewTestModel(t, m, teatest.WithInitialTermSize(80, 60))
+			tm.Send(connected())
+			tm.Send(eventMsg(recorded(t, "answers.json")))
+			press(tm, tc.open...)
+			if tc.gone {
+				tm.Send(edited(t, withoutMergeItem))
+				waitFor(t, tm, "is gone")
+			}
+			for _, k := range feedKeys {
+				tm.Send(k)
+			}
+			if tc.name == "note" {
+				waitFor(t, tm, "> ofo▏")
+			}
+			press(tm, "esc", "o")
+			select {
+			case <-opened:
+			case <-time.After(20 * time.Second):
+				t.Fatal("o after Esc opened nothing")
+			}
+			closeWindow(t, tm)
+			select {
+			case id := <-opened:
+				t.Fatalf("o opened Session %s again: it went to the feed while the prompt was open", id)
+			default:
+			}
+		})
+	}
+}
+
+func runes(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
 
 // An error for a wait that went meanwhile shows under the block.
 func TestErrorOfAGoneWaitStays(t *testing.T) {

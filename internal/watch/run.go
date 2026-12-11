@@ -19,6 +19,9 @@ type Options struct {
 	// the fh's exit. StartLog is where that fh's output goes.
 	Start    func() (<-chan error, error)
 	StartLog string
+	// Open opens a URL in the browser: the o key opens the followed
+	// Session.
+	Open func(url string) error
 	// In and Out are the terminal; Bell gets the bell character.
 	In        io.Reader
 	Out, Bell io.Writer
@@ -42,6 +45,8 @@ func Run(opts Options) error {
 		_, _ = io.WriteString(opts.Bell, "\a") // a terminal that is gone has no bell to ring
 	})
 	m.api = fhAPI{find: opts.Find}
+	sub := newSubscription()
+	m.subscribe, m.detail, m.open = sub.set, detailReader(opts.Find), opener(opts.Find, opts.Open)
 	parent := opts.Context
 	if parent == nil {
 		parent = context.Background()
@@ -49,7 +54,7 @@ func Run(opts Options) error {
 	ctx, cancel := context.WithCancel(parent)
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithInput(opts.In), tea.WithOutput(opts.Out), tea.WithContext(ctx))
 	defer cancel()
-	c := &client{find: opts.Find, retry: time.Second}
+	c := &client{find: opts.Find, retry: time.Second, sub: sub}
 	go c.follow(ctx, p.Send)
 	if _, err := p.Run(); err != nil {
 		return err

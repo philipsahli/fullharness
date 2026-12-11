@@ -1,0 +1,260 @@
+{
+ "63odadptlh": {
+  "agent": "claude",
+  "agentName": "Claude Code",
+  "autoApprove": false,
+  "autopilot": true,
+  "canReopen": true,
+  "id": "63odadptlh",
+  "link": {
+   "feature": "search",
+   "ticket": "01"
+  },
+  "mode": "default",
+  "modes": [
+   {
+    "id": "default",
+    "name": "Manual"
+   },
+   {
+    "id": "auto",
+    "name": "Auto"
+   },
+   {
+    "id": "plan",
+    "name": "Plan"
+   }
+  ],
+  "project": "/repos/notes",
+  "purpose": "Ticket #01: Search box",
+  "purposeSource": "ticket",
+  "seq": 11,
+  "since": "2026-12-11T12:50:53.57069+01:00",
+  "state": "waiting",
+  "title": "01-box",
+  "transcript": [
+   {
+    "text": "/implement .scratch/search/issues/01-box.md\n\nIf you change a screen, save a PNG screenshot of each changed screen under .fh/screenshots/ in this Worktree before you open the PR; fh shows them to the user at Screenshot review. If the PR changes no screen, say \"No visible UI change\" in its description.",
+    "type": "user"
+   },
+   {
+    "tool": {
+     "id": "t1",
+     "kind": "read",
+     "status": "completed",
+     "title": "Read login/issues/01-form.md"
+    },
+    "type": "tool"
+   },
+   {
+    "text": "The Ticket asks for a login form. I'll add it with a test first.",
+    "type": "agent"
+   },
+   {
+    "permission": {
+     "always": false,
+     "createdAt": "2026-12-11T12:50:53.568345+01:00",
+     "id": "rqk4qv6ij7",
+     "kind": "edit",
+     "project": "/repos/notes",
+     "session": "63odadptlh",
+     "sessionTitle": "01-box",
+     "status": "allowed",
+     "title": "Edit web/src/Login.tsx"
+    },
+    "type": "permission"
+   },
+   {
+    "text": "permission=allow-once",
+    "type": "agent"
+   },
+   {
+    "tool": {
+     "id": "t2",
+     "kind": "execute",
+     "status": "completed",
+     "title": "go test ./..."
+    },
+    "type": "tool"
+   },
+   {
+    "text": "Opened a PR.",
+    "type": "agent"
+   }
+  ],
+  "waiting": "turn",
+  "worktree": "/repos/notes.worktrees/01-box"
+ },
+ "bbj7swlwch": {
+  "agent": "claude",
+  "agentName": "Claude Code",
+  "autoApprove": false,
+  "autopilot": true,
+  "canReopen": true,
+  "id": "bbj7swlwch",
+  "link": {
+   "feature": "login",
+   "ticket": "01"
+  },
+  "mode": "default",
+  "modes": [
+   {
+    "id": "default",
+    "name": "Manual"
+   },
+   {
+    "id": "auto",
+    "name": "Auto"
+   },
+   {
+    "id": "plan",
+    "name": "Plan"
+   }
+  ],
+  "project": "/repos/shop",
+  "purpose": "Ticket #01: Login form",
+  "purposeSource": "ticket",
+  "seq": 11,
+  "since": "2026-12-11T12:50:53.569756+01:00",
+  "state": "waiting",
+  "title": "01-form",
+  "transcript": [
+   {
+    "text": "/implement .scratch/login/issues/01-form.md\n\nIf you change a screen, save a PNG screenshot of each changed screen under .fh/screenshots/ in this Worktree before you open the PR; fh shows them to the user at Screenshot review. If the PR changes no screen, say \"No visible UI change\" in its description.",
+    "type": "user"
+   },
+   {
+    "tool": {
+     "id": "t1",
+     "kind": "read",
+     "status": "completed",
+     "title": "Read login/issues/01-form.md"
+    },
+    "type": "tool"
+   },
+   {
+    "text": "The Ticket asks for a login form. I'll add it with a test first.",
+    "type": "agent"
+   },
+   {
+    "permission": {
+     "always": false,
+     "createdAt": "2026-12-11T12:50:53.568286+01:00",
+     "id": "zttn3xbmov",
+     "kind": "edit",
+     "project": "/repos/shop",
+     "session": "bbj7swlwch",
+     "sessionTitle": "01-form",
+     "status": "allowed",
+     "title": "Edit web/src/Login.tsx"
+    },
+    "type": "permission"
+   },
+   {
+    "text": "permission=allow-once",
+    "type": "agent"
+   },
+   {
+    "tool": {
+     "id": "t2",
+     "kind": "execute",
+     "status": "completed",
+     "title": "go test ./..."
+    },
+    "type": "tool"
+   },
+   {
+    "text": "Opened a PR.",
+    "type": "agent"
+   }
+  ],
+  "waiting": "turn",
+  "worktree": "/repos/shop.worktrees/01-form"
+ },
+ "mltizsqaoy": {
+  "agent": "claude",
+  "agentName": "Claude Code",
+  "autoApprove": false,
+  "autopilot": true,
+  "canReopen": true,
+  "id": "mltizsqaoy",
+  "link": {
+   "feature": "login",
+   "ticket": "02"
+  },
+  "mode": "default",
+  "modes": [
+   {
+    "id": "default",
+    "name": "Manual"
+   },
+   {
+    "id": "auto",
+    "name": "Auto"
+   },
+   {
+    "id": "plan",
+    "name": "Plan"
+   }
+  ],
+  "project": "/repos/shop",
+  "purpose": "Ticket #02: Session cookie",
+  "purposeSource": "ticket",
+  "seq": 11,
+  "since": "2026-12-11T12:50:54.019467+01:00",
+  "state": "waiting",
+  "title": "02-cookie",
+  "transcript": [
+   {
+    "text": "/implement .scratch/login/issues/02-cookie.md\n\nIf you change a screen, save a PNG screenshot of each changed screen under .fh/screenshots/ in this Worktree before you open the PR; fh shows them to the user at Screenshot review. If the PR changes no screen, say \"No visible UI change\" in its description.",
+    "type": "user"
+   },
+   {
+    "tool": {
+     "id": "t1",
+     "kind": "read",
+     "status": "completed",
+     "title": "Read login/issues/01-form.md"
+    },
+    "type": "tool"
+   },
+   {
+    "text": "The Ticket asks for a login form. I'll add it with a test first.",
+    "type": "agent"
+   },
+   {
+    "permission": {
+     "always": false,
+     "createdAt": "2026-12-11T12:50:54.01883+01:00",
+     "id": "b23jopsn4c",
+     "kind": "edit",
+     "project": "/repos/shop",
+     "session": "mltizsqaoy",
+     "sessionTitle": "02-cookie",
+     "status": "allowed",
+     "title": "Edit web/src/Login.tsx"
+    },
+    "type": "permission"
+   },
+   {
+    "text": "permission=allow-once",
+    "type": "agent"
+   },
+   {
+    "tool": {
+     "id": "t2",
+     "kind": "execute",
+     "status": "completed",
+     "title": "go test ./..."
+    },
+    "type": "tool"
+   },
+   {
+    "text": "Opened a PR.",
+    "type": "agent"
+   }
+  ],
+  "waiting": "turn",
+  "worktree": "/repos/shop.worktrees/02-cookie"
+ }
+}

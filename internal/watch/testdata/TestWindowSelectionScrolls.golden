@@ -1,12 +1,7 @@
 fh watch · connected to fh on :4815                                     12:00:00
 Now 6: 6 waiting, 0 running, 0 idle │ ◐#287 Approve spec  ◐#382 Conflicts with …
 ━━ WAITING FOR YOU · 7 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-… 2 older waiting above
-┃ STOP POINT · waited 1h30m
-┃ Conflicts with main
-┃ fullharness #382 · after /implement #395
-┃ [x] ask the Agent to fix
-
+… 3 older waiting above
 ┃ STOP POINT · waited 1h00m
 ┃ Screenshot review
 ┃ fullharness #313 · after /code-review #320
@@ -18,4 +13,7 @@ Now 6: 6 waiting, 0 running, 0 idle │ ◐#287 Approve spec  ◐#382 Conflicts 
 ▌ [R]eopen the Session
 … 2 more waiting below
 
-↑↓ or j k select · the keys under a wait answer the selected one · q quit
+── FEED · following Session Implement #471 ─────────────────────────────────────
+12:00:00 → following Session Implement #471 · #470 Session exited
+
+↑↓ select · keys under a wait answer it · tab Session · f hide · o open · q quit

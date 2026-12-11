@@ -32,10 +32,9 @@ Now 6: 6 waiting, 0 running, 0 idle │ ◐#287 Approve spec  ◐#382 Conflicts 
 ┃ Agent asking
 ┃ fullharness #501 · after /implement #502
 ┃ answer in the app: the Session waits for your message
+… 1 more waiting below
 
-┃ PERMISSION · waited 2m
-┃ Edit internal/app/merge_test.go
-┃ fullharness · Session Implement #690
-┃ [a]llow  [d]eny  [A]lways
+── FEED · following Session Implement #471 ─────────────────────────────────────
+12:00:00 → following Session Implement #471 · #470 Session exited
 
-↑↓ or j k select · the keys under a wait answer the selected one · q quit
+↑↓ select · keys under a wait answer it · tab Session · f hide · o open · q quit

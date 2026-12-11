@@ -36,4 +36,7 @@ Now 6: 6 waiting, 0 running, 0 idle │ ◐#287 Approve spec  ◐#382 Conflicts 
 ┃ fullharness · Session Implement #690
 ┃ [a]llow  [d]eny  [A]lways
 
-↑↓ or j k select · the keys under a wait answer the selected one · q quit
+── FEED · following Session Implement #471 ─────────────────────────────────────
+12:00:00 → following Session Implement #471 · #470 Session exited
+
+↑↓ select · keys under a wait answer it · tab Session · f hide · o open · q quit

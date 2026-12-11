@@ -16,4 +16,7 @@ Now 5: 2 waiting, 1 running, 2 idle │ ●#313 /implement #320  ◐#287 Approve
 ┃ fullharness · Session Implement #690
 ┃ [a]llow  [d]eny  [A]lways
 
-↑↓ or j k select · the keys under a wait answer the selected one · q quit
+── FEED · following Session s2 ─────────────────────────────────────────────────
+12:00:00 → following Session s2 · #313 /implement #320
+
+↑↓ select · keys under a wait answer it · tab Session · f hide · o open · q quit
