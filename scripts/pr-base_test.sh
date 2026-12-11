@@ -28,7 +28,7 @@ status=0
 out=$(GITHUB_BASE_REF=707-fh-watch sh "$run" 2>&1) || status=$?
 [ "$status" = 1 ] || fail "base 707-fh-watch: exit $status, want 1"
 case $out in
-*"base is 707-fh-watch"*"Retarget it to main"*) ;;
+*"base is 707-fh-watch"*"gh pr edit <number> --base main"*"push a commit"*) ;;
 *) fail "message: $out" ;;
 esac
 echo "ok: fails a PR whose base is not main"

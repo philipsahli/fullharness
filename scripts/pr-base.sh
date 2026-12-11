@@ -11,6 +11,8 @@ set -eu
 
 base=${GITHUB_BASE_REF:-}
 if [ -n "$base" ] && [ "$base" != main ]; then
-	echo "This PR's base is $base, not main. Retarget it to main: gh pr edit <number> --base main" >&2
+	# A base change fires "edited", which doesn't start CI, and a rerun
+	# replays the old GITHUB_BASE_REF: only a new commit checks again.
+	echo "This PR's base is $base, not main. Retarget it with gh pr edit <number> --base main, then push a commit (git commit --allow-empty) so CI runs against main." >&2
 	exit 1
 fi

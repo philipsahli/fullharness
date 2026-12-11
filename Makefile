@@ -42,8 +42,11 @@
 #             (.github/workflows/stress.yml, ADR 0024). Not part of make
 #             check. STRESS_PKGS=./... runs everything.
 # make pr-base: fails when GITHUB_BASE_REF names a branch other than main.
-#             CI runs it first on every PR, so a PR stacked on another branch
-#             can't merge (scripts/pr-base.sh). Locally it always passes.
+#             CI runs it first in the required check jobs, so a PR stacked on
+#             another branch shows a red check that wait-ci.sh and a human
+#             see (scripts/pr-base.sh). GitHub enforces the check only for a
+#             merge to main, so it can't stop the merge itself. Locally it
+#             always passes.
 # make smoke: the release smoke test against the real Claude Code, Copilot CLI
 #             and OpenCode (scripts/smoke). Needs them installed and logged in,
 #             spends real tokens, never runs in CI (ADR 0007). Run before tagging.
