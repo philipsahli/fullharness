@@ -16,7 +16,15 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 
 ## Pull requests
 
-Run `make check` before opening a PR; it runs exactly what CI runs. A PR is done when `scripts/wait-ci.sh <number>` exits 0: the ubuntu and the macOS job both passed on the head commit. GitHub refuses the merge until both passed; a branch behind `main` merges as it is, so update it only when it conflicts (exit 10). A non-zero exit prints the fault on one line; the exit codes are at the top of the script. A PR built outside Autopilot also needs `/code-review` on its diff, with each finding fixed or answered in the PR; Autopilot runs its own review step.
+Run `make check` before opening a PR; it runs exactly what CI runs. A PR is done when `scripts/wait-ci.sh <number>` exits 0: the ubuntu and the macOS job both passed on the head commit. GitHub refuses the merge until both passed; a branch behind `main` merges as it is, so update it only when it conflicts (exit 10). A non-zero exit prints the fault on one line; the exit codes are at the top of the script. A PR built outside Autopilot also needs `/code-review` on its diff, with each finding fixed or answered in the PR; Autopilot runs its own review step. Run that review in a fresh agent, not the one that built the PR, with the PR's base as the fixed point (`origin/<base>...HEAD`): on 2026-12-11 the builder's own review of #717 read #707's diff, while fresh reviews found a double bell in #716 and two wrong answers in #717.
+
+A job that fails on a known flaky test gets one rerun (`gh run rerun <run-id> --failed`). The known flaky tests are the open sub-issues of Spec #287:
+
+```bash
+gh api 'repos/philipsahli/fullharness/issues/287/sub_issues?per_page=100' --paginate --jq '.[] | select(.state == "open") | "#\(.number) \(.title)"'
+```
+
+A failure that matches none of them is a new sub-issue of #287 (see `docs/agents/issue-tracker.md`).
 
 A PR that adds or changes a Go test also runs `make stress` before it is pushed, and its description says what it ran and whether anything failed. It runs the added and changed tests 10 times under `-race`, which catches tests that fail on timing (#153). A PR that changes no Go test skips it: the nightly job stresses every test (ADR 0024).
 

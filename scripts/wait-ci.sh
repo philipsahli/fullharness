@@ -34,8 +34,8 @@
 #                           (180). Counted from when this script first saw
 #                           the head commit, because gh does not report when
 #                           a commit was pushed.
-#   WAIT_CI_TIME_LIMIT      seconds to wait for one head commit (1500: the
-#                           job's timeout-minutes of 20, plus 5 minutes for
+#   WAIT_CI_TIME_LIMIT      seconds to wait for one head commit (1800: the
+#                           job's timeout-minutes of 25, plus 5 minutes for
 #                           a queued runner). A push starts it again.
 #   WAIT_CI_GH_FAILURES     failed polls in a row before giving up (5)
 #
@@ -58,7 +58,7 @@ esac
 jobs='check (ubuntu-latest),check (macos-latest)'
 interval=${WAIT_CI_INTERVAL:-15}
 no_check_limit=${WAIT_CI_NO_CHECK_LIMIT:-180}
-time_limit=${WAIT_CI_TIME_LIMIT:-1500}
+time_limit=${WAIT_CI_TIME_LIMIT:-1800}
 gh_failures=${WAIT_CI_GH_FAILURES:-5}
 # A limit that is no number would make every comparison below fail, and the
 # loop would never end.
