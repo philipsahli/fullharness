@@ -4,6 +4,7 @@ Now 2: 0 waiting, 2 running, 0 idle │ ●shop#login /implement #01  ●notes#s
 ┃ PERMISSION · waited 1s
 ┃ Edit web/src/Login.tsx
 ┃ notes · Session 01-box
+┃ [a]llow  [d]eny
 
 ── FEED · following Session 01-form · hidden ───────────────────────────────────────────────────────
 11:50:55 ○ shop #login idle
@@ -15,4 +16,4 @@ Now 2: 0 waiting, 2 running, 0 idle │ ●shop#login /implement #01  ●notes#s
 11:50:55 ◐ PERMISSION Edit web/src/Login.tsx · notes · Session 01-box
 11:50:55 ✓ PERMISSION ended after 1s · Edit web/src/Login.tsx · shop · Session 01-form
 
-q quit · tab next Session · f hide it · o open it · answer in the app
+↑↓ select · keys under a wait answer it · tab Session · f hide · o open · q quit

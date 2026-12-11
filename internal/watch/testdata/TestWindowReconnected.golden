@@ -11,4 +11,4 @@ Nothing waits for you.
 12:00:00 ✓ PERMISSION ended after 2m · Edit internal/app/merge_test.go · fullha…
 12:00:00 → Session s2 ended; no Autopilot Session runs
 
-q quit · tab next Session · f hide it · o open it · answer in the app
+↑↓ select · keys under a wait answer it · tab Session · f hide · o open · q quit

@@ -4,6 +4,7 @@ Now 2: 0 waiting, 2 running, 0 idle │ ●shop#login /implement #01  ●notes#s
 ┃ PERMISSION · waited 1s
 ┃ Edit web/src/Login.tsx
 ┃ notes · Session 01-box
+┃ [a]llow  [d]eny
 
 ── FEED · following Session 01-form ────────────────────────────────────────────────────────────────
 11:50:55 ○ shop #login idle
@@ -21,4 +22,4 @@ Now 2: 0 waiting, 2 running, 0 idle │ ●shop#login /implement #01  ●notes#s
 11:50:55   ✓ execute go test ./...
 11:50:55   » Opened a PR.
 
-q quit · tab next Session · f hide it · o open it · answer in the app
+↑↓ select · keys under a wait answer it · tab Session · f hide · o open · q quit

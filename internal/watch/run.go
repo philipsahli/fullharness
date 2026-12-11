@@ -25,6 +25,9 @@ type Options struct {
 	// In and Out are the terminal; Bell gets the bell character.
 	In        io.Reader
 	Out, Bell io.Writer
+	// Context, when not nil, closes the window when it ends: Bubble Tea
+	// reads on after its input ends, so a test can't close it otherwise.
+	Context context.Context
 }
 
 // startTimeout is how long Run waits for an fh it started to answer.
@@ -41,10 +44,15 @@ func Run(opts Options) error {
 	m := newModel(time.Now, func() {
 		_, _ = io.WriteString(opts.Bell, "\a") // a terminal that is gone has no bell to ring
 	})
+	m.api = fhAPI{find: opts.Find}
 	sub := newSubscription()
 	m.subscribe, m.detail, m.open = sub.set, detailReader(opts.Find), opener(opts.Find, opts.Open)
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithInput(opts.In), tea.WithOutput(opts.Out))
-	ctx, cancel := context.WithCancel(context.Background())
+	parent := opts.Context
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithInput(opts.In), tea.WithOutput(opts.Out), tea.WithContext(ctx))
 	defer cancel()
 	c := &client{find: opts.Find, retry: time.Second, sub: sub}
 	go c.follow(ctx, p.Send)

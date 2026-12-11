@@ -29,6 +29,17 @@ type event struct {
 	// PRItems is the snapshot's list, Items the "prItems" event's.
 	PRItems []prItem `json:"prItems"`
 	Items   []prItem `json:"items"`
+	// Sessions is the snapshot's list. Session is a "session" event's
+	// summary, or the ID of the Session a "closed" event removes.
+	Sessions []sessionEntry  `json:"sessions"`
+	Session  json.RawMessage `json:"session"`
+}
+
+// sessionEntry is a Session summary as the UI gets it; only the window's
+// fields (session.Summary).
+type sessionEntry struct {
+	ID        string `json:"id"`
+	CanReopen bool   `json:"canReopen"`
 }
 
 type projectEntry struct {
@@ -47,13 +58,22 @@ type prItem struct {
 	Ticket       string `json:"ticket,omitempty"`
 	TicketTitle  string `json:"ticketTitle,omitempty"`
 	PR           struct {
-		Number int `json:"number"`
+		Number int    `json:"number"`
+		Head   string `json:"head"`
+		// Merge is behind or updated while fh offers no Merge for it
+		// (tracker.PRRecord.Merge).
+		Merge string `json:"merge"`
 	} `json:"pr"`
+	AlsoClose    bool      `json:"alsoClose"`
 	WaitingSince time.Time `json:"waitingSince"`
 }
 
-// prMerge is the kind of a Merge PR #N item (internal/app, itemMerge).
-const prMerge = "merge"
+// The kinds of a Merge PR #N and a Conflicts with main item
+// (internal/app, itemMerge and itemConflict).
+const (
+	prMerge    = "merge"
+	prConflict = "conflict"
+)
 
 // state is what fh last told the window. Only the Bubble Tea goroutine
 // touches it.
@@ -63,6 +83,7 @@ type state struct {
 	inbox    []session.InboxItem
 	statuses []autopilot.Status
 	prItems  []prItem
+	sessions map[string]sessionEntry
 }
 
 // apply takes one message from fh. It reports false for a message the
@@ -79,6 +100,22 @@ func (s *state) apply(raw []byte) bool {
 		s.inbox = ev.Inbox
 		s.statuses = ev.Autopilot
 		s.prItems = ev.PRItems
+		s.sessions = map[string]sessionEntry{}
+		for _, x := range ev.Sessions {
+			s.sessions[x.ID] = x
+		}
+	case "session":
+		var x sessionEntry
+		if json.Unmarshal(ev.Session, &x) != nil || s.sessions == nil {
+			return false
+		}
+		s.sessions[x.ID] = x
+	case "closed":
+		var id string
+		if json.Unmarshal(ev.Session, &id) != nil {
+			return false
+		}
+		delete(s.sessions, id)
 	case "projects":
 		s.projects = ev.Projects
 	case "inbox":
@@ -132,6 +169,8 @@ type wait struct {
 	title string
 	where string
 	since time.Time
+	// to names the wait to the routes that answer it (answer.go).
+	to target
 }
 
 // waits lists what waits for the user, oldest first: each permission
@@ -151,10 +190,15 @@ func (s *state) waits() []wait {
 			since = it.CreatedAt
 		}
 		out = append(out, wait{key: "permission\n" + it.ID, kind: waitPermission, title: it.Title,
-			where: s.projectName(it.Project) + " · Session " + it.SessionTitle, since: since})
+			where: s.projectName(it.Project) + " · Session " + it.SessionTitle, since: since,
+			to: target{request: it.ID, always: it.Always, project: it.Project, session: it.Session}})
 	}
 	merges := map[string]bool{}
+	conflicts := map[string]int{} // the PR of each Conflicts with main item
 	for _, p := range s.prItems {
+		if p.Kind == prConflict {
+			conflicts[p.Project+"\n"+p.Ticket] = p.PR.Number
+		}
 		if p.Kind != prMerge {
 			continue
 		}
@@ -169,7 +213,9 @@ func (s *state) waits() []wait {
 			since = s.mergeStatusSince(p.Project, p.Ticket)
 		}
 		out = append(out, wait{key: key, kind: waitMerge, title: title,
-			where: featureRef(s.projectName(p.Project), p.Feature, p.FeatureTitle), since: since})
+			where: featureRef(s.projectName(p.Project), p.Feature, p.FeatureTitle), since: since,
+			to: target{project: p.Project, feature: p.Feature, ticket: p.Ticket, pr: p.PR.Number, head: p.PR.Head,
+				mergeHold: p.PR.Merge, closeTicket: p.AlsoClose}})
 	}
 	for _, st := range s.nowStatuses() {
 		if st.Kind != autopilot.StatusWaiting || st.Reason == autopilot.ReasonPermission {
@@ -183,7 +229,9 @@ func (s *state) waits() []wait {
 			}
 		}
 		w := wait{key: strings.Join([]string{"stop", st.Project, st.Feature, string(st.Reason), st.Ticket}, "\n"),
-			kind: waitStop, title: st.Reason.Name(), where: where, since: statusSince(st)}
+			kind: waitStop, title: st.Reason.Name(), where: where, since: statusSince(st),
+			to: target{project: st.Project, feature: st.Feature, ticket: st.Ticket, reason: st.Reason, session: st.Session,
+				pr: conflicts[st.Project+"\n"+st.Ticket], reopen: s.sessions[st.Session].CanReopen}}
 		if st.Reason == autopilot.ReasonMerge {
 			// fh sends the Feature's Merge Stop point before its Merge PR
 			// #N item (the "autopilot" event, then "prItems"): the same

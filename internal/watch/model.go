@@ -39,10 +39,12 @@ type connMsg struct {
 // tickMsg redraws the window each second, so the waited times count on.
 type tickMsg time.Time
 
-// model is the Watch window. It is read-only: no key changes fh.
+// model is the Watch window. Only its answer keys change fh (answer.go).
 type model struct {
 	now  func() time.Time
 	bell func()
+	api  fhAPI
+	ans  answers
 	// For the feed (feed.go, follow.go), each nil does nothing: subscribe
 	// asks /ws for one Session's conversation and says whether that
 	// changed, detail reads a Session's conversation, open opens a
@@ -79,6 +81,11 @@ func (m *model) Init() tea.Cmd { return tick() }
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
+		// Answer keys first: an open prompt takes every key, the feed's
+		// tab, f and o too.
+		if cmd, ok := m.answerKey(msg); ok {
+			return m, cmd
+		}
 		// q and ctrl+c close the window; fh runs on.
 		switch msg.String() {
 		case "q", "ctrl+c":
@@ -97,8 +104,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case eventMsg:
 		if m.st.apply(msg) {
 			m.ringForNewWaits()
+			m.trackWaits()
 		}
 		return m, m.observe(msg)
+	case answeredMsg:
+		m.answered(msg)
 	}
 	return m, nil
 }

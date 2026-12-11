@@ -560,17 +560,20 @@ fh watch
 fh watch · connected to fh on :4815                                     12:00:00
 Now 5: 2 waiting, 1 running, 2 idle │ ●#313 /implement #320  ◐#287 Approve spec…
 ━━ WAITING FOR YOU · 3 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-┃ MERGE · waited 3h36m
-┃ PR #698 Add the login form
-┃ shop #382 Login page
+▌ MERGE · waited 3h36m
+▌ PR #698 Add the login form
+▌ shop #382 Login page
+▌ [m]erge (y/N)
 
 ┃ STOP POINT · waited 2h00m
 ┃ Approve spec
 ┃ shop #287
+┃ [y] approve  [r] reject
 
 ┃ PERMISSION · waited 2m
 ┃ Edit internal/app/merge_test.go
 ┃ shop · Session Implement #690
+┃ [a]llow  [d]eny  [A]lways
 
 ── FEED · following Session 01-form ────────────────────────────────────────────
 11:37:11 ● shop #login running /implement #01
@@ -583,7 +586,7 @@ Now 5: 2 waiting, 1 running, 2 idle │ ●#313 /implement #320  ◐#287 Approve
 11:37:14   ✓ execute go test ./...
 11:37:15   » Opened a PR.
 
-q quit · tab next Session · f hide it · o open it · answer in the app
+↑↓ select · keys under a wait answer it · tab Session · f hide · o open · q quit
 ```
 
 - The first line says whether the window is connected to fh.
@@ -592,8 +595,31 @@ q quit · tab next Session · f hide it · o open it · answer in the app
 - The terminal bell rings once for each new item. The items there when the window opens ring nothing.
 - The **feed** below lists what happened since the window opened, newest last, each line with its time: a Feature in Now that starts a step, goes idle, fails or is done; each wait that starts (◐) and ends (✓); and the followed Autopilot Session's conversation, indented: each tool call with its status (… running, ✓ done, ✗ failed), the Agent's text, and the prompt fh sent. Each line is cut to the window's width. When the window is too low for both, Waiting for you comes first.
 - The feed follows the first Autopilot Session that runs or waits in a Feature in Now, and stays on it while it does. When its turn ends, the feed follows the next one that runs. When the feed starts to follow a Session, it first shows that Session's last 8 lines. Press `tab` to follow the next Autopilot Session instead, `f` to hide the Session's lines or show them again, and `o` to open the followed Session in the browser, where you can read the whole conversation or type to it.
-- The window is read-only and has no prompt box: answer and type to a Session in the app or the browser tab.
+- The window has no prompt box: type to a Session in the app or the browser tab. What waits for you, you can answer from the window (below).
 - Press `q` to close the window. fh runs on.
+
+#### Answering from the window
+
+Select an item with `↑` `↓` (or `j` `k`); the selected one has a `▌` bar. The keys under it answer it. Each key sends what the button of the same name in the app sends.
+
+| Item | Key | What it does |
+|---|---|---|
+| Permission request | `a` / `d` / `A` | Allow, Deny, or Always allow (only when the Agent offers it) |
+| Approve spec | `y` | Approve the Spec |
+| Approve spec | `r` | Reject, with a note you type under the item |
+| Screenshot review | `g` | Looks good |
+| Screenshot review | `c` | Request changes, with a note you type under the item |
+| Conflicts with main | `x` | Ask the Agent to fix |
+| Session exited | `R` | Reopen: start the Session's Agent again in its Worktree (only when fh can reopen it) |
+| Merge PR #N | `m` | Merge, after you press `y` at "Merge PR #N at <commit>? y/N" |
+
+- A note sends on `Enter` and closes on `Esc` without sending. An empty note sends nothing.
+- At the merge question, any key other than `y` closes it and sends nothing. The merge uses the repo's merge method and the head commit the question showed; fh refuses it when the PR has new commits since. When the app's Merge dialog would offer Also close, the merge closes the Ticket too, and the question says so. If that close fails, the item says so with gh's message; the PR stays merged.
+- A PR behind `main`, or one whose updated branch waits for its checks, has no `m`: use Update branch in the app.
+- After a key, the item says "sending" and then that fh took the answer; fh then drops the item. An error from fh shows in red on the item, which stays. The keys of an answered item do nothing for 30 seconds, so a second press can't merge twice.
+- When the selected item goes, nothing is selected until you press `↑` or `↓`. When the item of an open note or merge question goes, the question stays, says so, and takes no key but `Esc`: nothing is sent.
+- An error that arrives after its item went shows under the list until your next key.
+- A Stop point that needs a message to the Session (the Agent asks, is stuck or unsure, found problems, or is Stuck after rework) has no key: answer it in the app.
 - `--dir PATH` watches the fh that runs with that config and state folder.
 
 When no fh runs, `fh watch` starts one with `--no-open`, in a session of its own with no terminal, then opens the window on it. That fh runs on after you close the window or the terminal. It has no app window, so its UI has no Quit. To stop it, send it the signal Ctrl-C would. `fh watch` prints its PID when you close the window, and `launch.json` in fh's folder holds it as `pid`:
