@@ -560,27 +560,49 @@ fh watch
 fh watch · connected to fh on :4815                                     12:00:00
 Now 5: 2 waiting, 1 running, 2 idle │ ●#313 /implement #320  ◐#287 Approve spec…
 ━━ WAITING FOR YOU · 3 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-┃ MERGE · waited 3h36m
-┃ PR #698 Add the login form
-┃ shop #382 Login page
+▌ MERGE · waited 3h36m
+▌ PR #698 Add the login form
+▌ shop #382 Login page
+▌ [m]erge (y/N)
 
 ┃ STOP POINT · waited 2h00m
 ┃ Approve spec
 ┃ shop #287
+┃ [y] approve  [r] reject
 
 ┃ PERMISSION · waited 2m
 ┃ Edit internal/app/merge_test.go
 ┃ shop · Session Implement #690
+┃ [a]llow  [d]eny  [A]lways
 
-q quit · read-only: answer in the app or the browser
+↑↓ or j k select · the keys under a wait answer the selected one · q quit
 ```
 
 - The first line says whether the window is connected to fh.
 - The second line counts the Features in Now of each Project with Autopilot on, then names each one that runs (●), failed to start (✗), is done (✓) or waits (◐).
 - **Waiting for you** lists, oldest first, each Permission request, each Stop point of a Feature in Now, and each PR that waits for your merge. Each item says how long it has waited. That time stays right across a restart of fh.
 - The terminal bell rings once for each new item. The items there when the window opens ring nothing.
-- The window is read-only: answer in the app or the browser tab.
 - Press `q` to close the window. fh runs on.
+
+#### Answering from the window
+
+Select an item with `↑` `↓` (or `j` `k`); the selected one has a `▌` bar. The keys under it answer it. Each key sends what the button of the same name in the app sends.
+
+| Item | Key | What it does |
+|---|---|---|
+| Permission request | `a` / `d` / `A` | Allow, Deny, or Always allow (only when the Agent offers it) |
+| Approve spec | `y` | Approve the Spec |
+| Approve spec | `r` | Reject, with a note you type under the item |
+| Screenshot review | `g` | Looks good |
+| Screenshot review | `c` | Request changes, with a note you type under the item |
+| Conflicts with main | `x` | Ask the Agent to fix |
+| Session exited | `R` | Resume: start the Session's Agent again in its Worktree |
+| Merge PR #N | `m` | Merge, after you press `y` at "Merge PR #N at <commit>? y/N" |
+
+- A note sends on `Enter` and closes on `Esc` without sending. An empty note sends nothing.
+- At the merge question, any key other than `y` closes it and sends nothing. The merge uses the repo's merge method and the head commit the item showed; fh refuses it when the PR has new commits since. When the app's Merge dialog would offer Also close, the merge closes the Ticket too, and the question says so.
+- After a key, the item says "sending" and then that fh took the answer; fh then drops the item. An error from fh shows in red on the item, which stays.
+- A Stop point that needs a message to the Session (the Agent asks, is stuck or unsure, found problems, or is Stuck after rework) has no key: answer it in the app.
 - `--dir PATH` watches the fh that runs with that config and state folder.
 
 When no fh runs, `fh watch` starts one with `--no-open`, in a session of its own with no terminal, then opens the window on it. That fh runs on after you close the window or the terminal. It has no app window, so its UI has no Quit. To stop it, send it the signal Ctrl-C would. `fh watch` prints its PID when you close the window, and `launch.json` in fh's folder holds it as `pid`:

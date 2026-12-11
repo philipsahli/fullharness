@@ -1,0 +1,41 @@
+fh watch · connected to fh on :4815                                     12:00:00
+Now 6: 6 waiting, 0 running, 0 idle │ ◐#287 Approve spec  ◐#382 Conflicts with …
+━━ WAITING FOR YOU · 7 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+┃ MERGE · waited 3h36m
+┃ PR #698 Add the login form
+┃ fullharness #380 Login page
+┃ [m]erge (y/N)
+
+▌ STOP POINT · waited 2h00m
+▌ Approve spec
+▌ fullharness #287 · after /to-tickets
+▌ Why reject? fh posts this on the Spec:
+▌ > too vague▏
+▌ enter sends · esc cancels
+
+┃ STOP POINT · waited 1h30m
+┃ Conflicts with main
+┃ fullharness #382 · after /implement #395
+┃ [x] ask the Agent to fix
+
+┃ STOP POINT · waited 1h00m
+┃ Screenshot review
+┃ fullharness #313 · after /code-review #320
+┃ [g] looks good  [c] request changes
+
+┃ STOP POINT · waited 40m
+┃ Session exited
+┃ fullharness #470 · after /implement #471
+┃ [R]esume the Session
+
+┃ STOP POINT · waited 20m
+┃ Agent asking
+┃ fullharness #501 · after /implement #502
+┃ answer in the app: the Session waits for your message
+
+┃ PERMISSION · waited 2m
+┃ Edit internal/app/merge_test.go
+┃ fullharness · Session Implement #690
+┃ [a]llow  [d]eny  [A]lways
+
+↑↓ or j k select · the keys under a wait answer the selected one · q quit

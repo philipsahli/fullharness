@@ -1,16 +1,19 @@
 fh watch · connected to fh on :4815                                     12:00:00
 Now 5: 2 waiting, 1 running, 2 idle │ ●#313 /implement #320  ◐#287 Approve spec…
 ━━ WAITING FOR YOU · 3 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-┃ MERGE · waited 3h36m
-┃ PR #698 Add the login form
-┃ fullharness #382 Login page
+▌ MERGE · waited 3h36m
+▌ PR #698 Add the login form
+▌ fullharness #382 Login page
+▌ answer in the app
 
 ┃ STOP POINT · waited 2h00m
 ┃ Approve spec
 ┃ fullharness #287
+┃ [y] approve  [r] reject
 
 ┃ PERMISSION · waited 2m
 ┃ Edit internal/app/merge_test.go
 ┃ fullharness · Session Implement #690
+┃ [a]llow  [d]eny  [A]lways
 
-q quit · read-only: answer in the app or the browser
+↑↓ or j k select · the keys under a wait answer the selected one · q quit
