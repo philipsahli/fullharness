@@ -213,6 +213,22 @@ func TestMergeConfirmNoSendsNothing(t *testing.T) {
 	}
 }
 
+// A second key on a wait already answered sends nothing: fh drops the
+// wait with its next message.
+func TestSecondAnswerSendsNothing(t *testing.T) {
+	api := newFakeAPI(t)
+	tm := openAnswers(t, api, 44)
+	press(tm, at(1, "y")...)
+	wantRequest(t, api.next(t), "POST", "/api/autopilot/approve", `{`+project+`,"feature":"287"}`)
+	press(tm, "y", "r")
+	press(tm, at(5, "a")...)
+	wantRequest(t, api.next(t), "POST", "/api/inbox/r1/answer", `{"choice":"allow"}`)
+	m := closeWindow(t, tm)
+	if m.ans.prompt != nil {
+		t.Fatal("reject opened its note on an answered wait")
+	}
+}
+
 // Esc closes the note and sends nothing; Enter on an empty note sends
 // nothing either.
 func TestNoteEscSendsNothing(t *testing.T) {

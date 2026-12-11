@@ -282,6 +282,12 @@ func (m *model) answerKey(k tea.KeyMsg) (cmd tea.Cmd, handled bool) {
 			continue
 		}
 		m.ans.sel = ws[i].key
+		if s, ok := m.ans.status[ws[i].key]; ok && !strings.HasPrefix(s, "✗") {
+			// Sent, or taken and fh hasn't dropped the wait yet: a second
+			// key would answer twice, e.g. merge twice. After an error the
+			// user can try again.
+			return nil, true
+		}
 		if a.ask != askNothing {
 			m.ans.prompt = &prompt{wait: ws[i].key, act: a}
 			return nil, true
