@@ -47,7 +47,6 @@ type savedWait struct {
 type waitStarts struct {
 	save func(any) error // state.Store.SetWaits
 	log  *slog.Logger
-	now  func() time.Time
 
 	mu    sync.Mutex
 	since map[waitID]time.Time
@@ -59,7 +58,7 @@ func newWaitStarts(load func(any) error, save func(any) error, log *slog.Logger)
 	if err := load(&saved); err != nil {
 		return nil, err
 	}
-	w := &waitStarts{save: save, log: log, now: func() time.Time { return time.Now().UTC() }, since: map[waitID]time.Time{}}
+	w := &waitStarts{save: save, log: log, since: map[waitID]time.Time{}}
 	for _, s := range saved {
 		w.since[s.waitID] = s.Since
 	}
@@ -74,7 +73,7 @@ func (w *waitStarts) mark(group, project string, prune bool, ids []waitID) map[w
 	defer w.mu.Unlock()
 	out := map[waitID]time.Time{}
 	changed := false
-	now := w.now()
+	now := time.Now().UTC()
 	for _, id := range ids {
 		at, ok := w.since[id]
 		if !ok {
@@ -130,8 +129,10 @@ func (w *waitStarts) persist() {
 
 // statuses sets WaitingSince on each of project's statuses that names a
 // wait, from a fresh read of its tracker, and forgets its waits that
-// ended. A permission wait keeps its request's start (status.WaitOf).
-func (w *waitStarts) statuses(project string, list []status.Status) []status.Status {
+// ended: only with prsRead, since without its PRs a board can't tell a
+// merge wait that ended from one it didn't see. A permission wait keeps
+// its request's start (status.WaitOf).
+func (w *waitStarts) statuses(project string, list []status.Status, prsRead bool) []status.Status {
 	var ids []waitID
 	of := map[int]waitID{}
 	for i, s := range list {
@@ -143,7 +144,7 @@ func (w *waitStarts) statuses(project string, list []status.Status) []status.Sta
 		ids = append(ids, id)
 		of[i] = id
 	}
-	since := w.mark(waitGroupStatus, project, true, ids)
+	since := w.mark(waitGroupStatus, project, prsRead, ids)
 	for i, id := range of {
 		list[i].WaitingSince = since[id]
 	}

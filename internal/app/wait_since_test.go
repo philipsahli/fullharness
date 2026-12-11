@@ -48,15 +48,15 @@ func TestAStopPointKeepsItsWaitingSinceAcrossARestart(t *testing.T) {
 
 	f = startFhWith(t, opts)
 	c = f.authorisedClient()
-	if got := waitingSince(t, f.waitSnapshotStatus(c, "login", "waiting")); !got.Equal(since) {
+	if got := waitingSince(t, f.waitStateStatus(c, "login", "waiting")); !got.Equal(since) {
 		t.Errorf("after the restart /api/state has login waiting since %v, want %v as before", got, since)
 	}
 }
 
-// waitSnapshotStatus waits until /api/state gives Feature id the Autopilot
+// waitStateStatus waits until /api/state gives Feature id the Autopilot
 // status kind, and returns it. Right after a start the first statuses may
 // be worked out before a tab could connect, so no event is sure to come.
-func (f *fh) waitSnapshotStatus(c *http.Client, id, kind string) map[string]any {
+func (f *fh) waitStateStatus(c *http.Client, id, kind string) map[string]any {
 	f.t.Helper()
 	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		if s := statusIn(f.t, f.state(c), "autopilot", id); s != nil && s["kind"] == kind {
@@ -164,7 +164,8 @@ func TestAPermissionRequestWaitsSinceItWasMade(t *testing.T) {
 	if item == nil {
 		t.Fatal("no inbox event with the request")
 	}
-	created, err := time.Parse(time.RFC3339Nano, item["createdAt"].(string))
+	raw, _ := item["createdAt"].(string)
+	created, err := time.Parse(time.RFC3339Nano, raw)
 	if err != nil {
 		t.Fatal(err)
 	}

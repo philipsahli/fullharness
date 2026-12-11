@@ -1248,7 +1248,7 @@ type InboxItem struct {
 	// WaitingSince is when the item began to wait for the user (#710), as
 	// every wait the UI lists says it. A permission request's is its
 	// CreatedAt: it can't outlast a restart, since its Agent exits with fh.
-	WaitingSince time.Time `json:"waitingSince"`
+	WaitingSince time.Time `json:"waitingSince,omitzero"`
 }
 
 // Inbox returns every open Inbox item, oldest first, never nil.
