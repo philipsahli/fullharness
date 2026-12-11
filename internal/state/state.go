@@ -59,6 +59,12 @@ type data struct {
 	// for in the Update notice (#390). fh shows no notice for it again; a
 	// newer release gets one.
 	SkippedVersion string `json:"skippedVersion,omitempty"`
+	// Waits are when each open wait for the user began (#710), so "waited
+	// 3h" stays right across a restart; internal/app owns its shape. A
+	// file without it loads with no starts: each wait begins at the first
+	// look after the start. An older fh drops it on save, which costs only
+	// those starts, so it needs no new schemaVersion.
+	Waits json.RawMessage `json:"waits,omitempty"`
 }
 
 // Open reads state.json from dir; a missing file is an empty state. A file
@@ -162,6 +168,28 @@ func (s *Store) Autopilot(v any) error {
 		return nil
 	}
 	return json.Unmarshal(s.data.Autopilot, v)
+}
+
+// SetWaits replaces the saved wait starts with v, as JSON.
+func (s *Store) SetWaits(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Waits = b
+	return s.save()
+}
+
+// Waits decodes the saved wait starts into v; nothing saved leaves v as is.
+func (s *Store) Waits(v any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.data.Waits) == 0 {
+		return nil
+	}
+	return json.Unmarshal(s.data.Waits, v)
 }
 
 // CreatedWorktree reports whether fh created the Worktree at path.

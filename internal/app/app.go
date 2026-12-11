@@ -256,6 +256,10 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	if err != nil {
 		return fail(err)
 	}
+	waits, err := newWaitStarts(st.Waits, st.SetWaits, log)
+	if err != nil {
+		return fail(fmt.Errorf("read wait starts from state.json: %w", err))
+	}
 	var srv *server.Server
 	statuses := newAutopilotStatuses()
 	prInbox := newPRItems()
@@ -424,7 +428,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerRequestChangesRoute(srv, reg, boards, sessions, pilot, inst.goBackground)
 	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
 	merges = merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
-		sessions: deps, fixes: newConflictFixes()}
+		sessions: deps, fixes: newConflictFixes(), waits: waits}
 	registerMergeRoutes(srv, merges)
 	registerFixRoute(srv, merges)
 	registerResumeRoute(srv, merges)
@@ -470,7 +474,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	statusLog := newStatusLog(log)
 	inst.goBackground(func(ctx context.Context) {
 		statuses.run(ctx, pilotInterval, func(prev []status.Status) []status.Status {
-			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, upd.upgrading(), prev, statusLog)
+			return computeAutopilotStatuses(reg, boards, sessions, pilot, titles, upd.upgrading(), prev, statusLog, waits)
 		}, func(ev any) {
 			srv.Broadcast(ev)
 			upd.kick() // "Update when nothing runs" may have waited for this Autopilot turn

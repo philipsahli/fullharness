@@ -1245,6 +1245,10 @@ const InboxPermission = "permission"
 type InboxItem struct {
 	Type string `json:"type"`
 	*Request
+	// WaitingSince is when the item began to wait for the user (#710), as
+	// every wait the UI lists says it. A permission request's is its
+	// CreatedAt: it can't outlast a restart, since its Agent exits with fh.
+	WaitingSince time.Time `json:"waitingSince"`
 }
 
 // Inbox returns every open Inbox item, oldest first, never nil.
@@ -1254,7 +1258,7 @@ func (m *Manager) Inbox() []InboxItem {
 		s.mu.Lock()
 		for _, p := range s.pending {
 			r := *s.transcript[p.index].Permission
-			out = append(out, InboxItem{Type: InboxPermission, Request: &r})
+			out = append(out, InboxItem{Type: InboxPermission, Request: &r, WaitingSince: r.CreatedAt})
 		}
 		s.mu.Unlock()
 	}

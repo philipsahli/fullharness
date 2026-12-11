@@ -120,6 +120,10 @@ type Status struct {
 	Reasons []Why `json:"reasons,omitempty"`
 	// Since is when this Autopilot status began; status.Stamp sets it.
 	Since time.Time `json:"since,omitzero"`
+	// WaitingSince is when the wait for the user this status names began
+	// (status.WaitOf, #710): it outlasts a change of status that doesn't
+	// end the wait, and a restart. Zero when the status waits for nothing.
+	WaitingSince time.Time `json:"waitingSince,omitzero"`
 }
 
 // Snapshot is what one Project's Autopilot decision is made from: values
