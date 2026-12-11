@@ -35,5 +35,18 @@
     "ask": [
       "Edit(.claude/**)"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && go build -o .fh/bin/bashguard ./scripts/bashguard && exec .fh/bin/bashguard"
+          }
+        ]
+      }
+    ]
   }
 }

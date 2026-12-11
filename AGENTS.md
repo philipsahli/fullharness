@@ -26,6 +26,7 @@ A PR that adds or changes a Go test also runs `make stress` before it is pushed,
 
 - **Change a file with the Edit or Write tool, never `sed -i`.** A shell call that writes a file (`cat >`, `sed -i`, a `python3` script) waits for the user: on 2026-12-10 three `sed -i` calls held the Session for #282 about 4 hours.
 - **Write scratch files with the Write tool in the Worktree, under `.fh/scratch/`** (git ignores `.fh/`). A write or a redirect (`> /tmp/x.log`) outside the Worktree waits for the user, and so does running a script you wrote (`bash x.sh`). To shorten long output, pipe it to `tail` or `grep` rather than redirecting it to a file.
+- **A hook refuses the shell writes above before they wait.** `scripts/bashguard`, a PreToolUse hook in `.claude/settings.json`, blocks `sed -i`, a redirect outside the Worktree, `tee` to a file and a heredoc redirected to a file, and names the Edit or Write tool instead. It can't see every write, such as one inside a `python3` script (#683).
 - **Run each command as its own call, written as on the list:** `make check`, `go test ./internal/app/`. A variable in front (`FOO=1 make check`), `git -C`, a pipe or a chain can make the call wait; a chain passes only when every part is on the list.
 
 ## UI changes
