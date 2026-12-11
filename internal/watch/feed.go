@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/philipsahli/fullharness/internal/autopilot"
@@ -39,6 +40,8 @@ type entry struct {
 	// agent is the Agent's text of an agent item as sent, which chunks
 	// extend; text is it on one line.
 	agent string
+	// seq is the conversation event the entry shows last (session.Detail).
+	seq int
 }
 
 // itemKey names one item of a Session's conversation.
@@ -64,6 +67,12 @@ type feed struct {
 	// followed now. hidden hides the Session's lines.
 	picked, following string
 	hidden            bool
+	// followLine is the line that says the feed follows following; the
+	// lines fetched from its conversation go after it. seq is the last
+	// conversation event of the fetched Detail: an event up to it is in
+	// the Detail already.
+	followLine *entry
+	seq        int
 }
 
 // feedEvent is the part of a /ws message the feed reads beyond state's.
@@ -71,27 +80,60 @@ type feedEvent struct {
 	Type     string          `json:"type"`
 	Sessions []sessionInfo   `json:"sessions"`
 	Session  json.RawMessage `json:"session"`
+	Seq      int             `json:"seq"`
 	Index    int             `json:"index"`
 	Item     *session.Item   `json:"item"`
 	Text     string          `json:"text"`
 }
 
+// feedMsg is a message for the feed that is not a /ws message: the answer
+// of a command it started.
+type feedMsg interface{ feed() }
+
+// detailMsg is a followed Session's conversation, as GET
+// /api/sessions/{id} returned it.
+type detailMsg struct {
+	id     string
+	detail session.Detail
+	err    error
+}
+
+// openedMsg says whether o opened Session id in the browser.
+type openedMsg struct {
+	id  string
+	err error
+}
+
+func (detailMsg) feed() {}
+func (openedMsg) feed() {}
+
 func (f *feed) add(at time.Time, kind, text string) *entry {
 	e := &entry{at: at, kind: kind, text: text}
 	f.entries = append(f.entries, e)
 	if len(f.entries) > feedCap {
+		f.drop(f.entries[:len(f.entries)-feedCap])
 		f.entries = f.entries[len(f.entries)-feedCap:]
 	}
 	return e
 }
 
+// drop forgets the items of entries that leave the feed, so a later event
+// of such an item adds a new line instead of changing one no longer shown.
+func (f *feed) drop(gone []*entry) {
+	for k, e := range f.items {
+		if slices.Contains(gone, e) {
+			delete(f.items, k)
+		}
+	}
+}
+
 // observe takes a message that state has applied, and adds a line for each
-// change it brings. It returns the Session to follow when that changed,
-// else "".
-func (m *model) observe(raw []byte) (follow string) {
+// change it brings. It returns the command that follows a Session or reads
+// its conversation, else nil.
+func (m *model) observe(raw []byte) tea.Cmd {
 	var ev feedEvent
 	if json.Unmarshal(raw, &ev) != nil {
-		return ""
+		return nil
 	}
 	f, now := &m.fd, m.now()
 	switch ev.Type {
@@ -115,10 +157,10 @@ func (m *model) observe(raw []byte) (follow string) {
 		}
 	case "item", "chunk", "reset":
 		m.conversation(now, ev)
-		return ""
+		return nil
 	}
 	if m.st.launch == "" {
-		return "" // no snapshot yet
+		return nil // no snapshot yet
 	}
 	if f.started {
 		m.statusLines(now)
@@ -127,7 +169,15 @@ func (m *model) observe(raw []byte) (follow string) {
 		f.started = true
 		f.statuses, f.waits = m.currentStatuses(), m.currentWaits()
 	}
-	return m.refollow(now)
+	if id := m.refollow(now); id != "" {
+		return m.follow(id)
+	}
+	if ev.Type == "snapshot" && f.following != "" {
+		// A new connection, for the Session followed now: what it said
+		// before the connection opened comes only from its Detail.
+		return m.fetch(f.following)
+	}
+	return nil
 }
 
 func statusKey(st autopilot.Status) string { return st.Project + "\n" + st.Feature }
@@ -219,6 +269,11 @@ func (m *model) refollow(now time.Time) string {
 			}
 		}
 	}
+	if next != f.picked {
+		// The picked Session's turn ended: when it runs again later, it
+		// doesn't take the feed from the one followed then.
+		f.picked = ""
+	}
 	if next == "" && len(all) > 0 {
 		next = all[0].Session
 	}
@@ -228,11 +283,11 @@ func (m *model) refollow(now time.Time) string {
 	if f.following != "" && next == "" {
 		f.add(now, entryFollow, "→ "+m.sessionName(f.following)+" ended; no Autopilot Session runs")
 	}
-	f.following, f.items = next, nil
+	f.following, f.items, f.followLine, f.seq = next, nil, nil, 0
 	if next == "" {
 		return ""
 	}
-	f.add(now, entryFollow, "→ following "+m.sessionName(next)+m.followedStep(next))
+	f.followLine = f.add(now, entryFollow, "→ following "+m.sessionName(next)+m.followedStep(next))
 	return next
 }
 
@@ -275,46 +330,126 @@ func (m *model) switchFollow() string {
 
 // feedKey acts on the feed's keys: tab follows the next Session, f hides
 // or shows the Session's lines, o opens it in the browser.
-func (m *model) feedKey(key string) {
+func (m *model) feedKey(key string) tea.Cmd {
 	switch key {
 	case "tab":
-		m.follow(m.switchFollow())
+		return m.follow(m.switchFollow())
 	case "f":
 		m.fd.hidden = !m.fd.hidden
 	case "o":
-		m.openFollowed()
+		return m.openFollowed()
+	}
+	return nil
+}
+
+// follow asks /ws for Session id's conversation; "" changes nothing. The
+// client connects again for it, and the snapshot of that connection
+// fetches what the Session said before (observe). When /ws already sends
+// that Session's events, it fetches that at once.
+func (m *model) follow(id string) tea.Cmd {
+	if id == "" {
+		return nil
+	}
+	if m.subscribe != nil && m.subscribe(id) {
+		return nil
+	}
+	return m.fetch(id)
+}
+
+// fetch reads Session id's conversation, for detailMsg.
+func (m *model) fetch(id string) tea.Cmd {
+	get := m.detail
+	if get == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		d, err := get(id)
+		return detailMsg{id: id, detail: d, err: err}
 	}
 }
 
-// follow asks /ws for Session id's conversation; "" changes nothing.
-func (m *model) follow(id string) {
-	if id != "" && m.subscribe != nil {
-		m.subscribe(id)
-	}
-}
+// seedLines is how many lines of a Session's conversation the feed shows
+// from before it followed it.
+const seedLines = 8
 
-// openFollowed opens the followed Session in the browser (o).
-func (m *model) openFollowed() {
-	id, now := m.fd.following, m.now()
-	switch {
-	case id == "":
-		m.fd.add(now, entryFollow, "→ no Session to open")
-	case m.open == nil:
-	default:
-		if err := m.open(id); err != nil {
-			m.fd.add(now, entryFollow, "→ could not open "+m.sessionName(id)+": "+err.Error())
+// feedUpdate takes the answer of a command the feed started.
+func (m *model) feedUpdate(msg feedMsg) {
+	f, now := &m.fd, m.now()
+	switch msg := msg.(type) {
+	case openedMsg:
+		if msg.err != nil {
+			f.add(now, entryFollow, "→ could not open "+m.sessionName(msg.id)+": "+msg.err.Error())
 			return
 		}
-		m.fd.add(now, entryFollow, "→ opened "+m.sessionName(id)+" in the browser")
+		f.add(now, entryFollow, "→ opened "+m.sessionName(msg.id)+" in the browser")
+	case detailMsg:
+		if msg.id != f.following || msg.err != nil {
+			return // followed another meanwhile, or none to show: the live lines go on
+		}
+		m.seed(now, msg.detail)
 	}
+}
+
+// seed puts the last lines of the followed Session's conversation, as its
+// Detail holds it, after the line that says the feed follows it. A line the
+// feed has already changes only when the Detail is newer.
+func (m *model) seed(now time.Time, d session.Detail) {
+	f := &m.fd
+	if f.items == nil {
+		f.items = map[itemKey]*entry{}
+	}
+	var fresh []*entry
+	shown := 0
+	for i := len(d.Transcript) - 1; i >= 0 && shown < seedLines; i-- {
+		line := itemLine(d.Transcript[i])
+		if line == "" {
+			continue
+		}
+		shown++
+		k := itemKey{f.following, i}
+		if e := f.items[k]; e != nil {
+			if e.seq <= d.Seq {
+				e.text, e.agent, e.seq = line, d.Transcript[i].Text, d.Seq
+			}
+			continue
+		}
+		e := &entry{at: now, kind: entrySession, text: line, agent: d.Transcript[i].Text, seq: d.Seq}
+		f.items[k] = e
+		fresh = append([]*entry{e}, fresh...)
+	}
+	f.seq = max(f.seq, d.Seq)
+	at := len(f.entries)
+	if i := slices.Index(f.entries, f.followLine); i >= 0 {
+		at = i + 1
+	}
+	f.entries = slices.Insert(f.entries, at, fresh...)
+	if len(f.entries) > feedCap {
+		f.drop(f.entries[:len(f.entries)-feedCap])
+		f.entries = f.entries[len(f.entries)-feedCap:]
+	}
+}
+
+// openFollowed opens the followed Session in the browser (o), off the
+// Bubble Tea goroutine: the browser can take seconds to start.
+func (m *model) openFollowed() tea.Cmd {
+	id, open := m.fd.following, m.open
+	if id == "" {
+		m.fd.add(m.now(), entryFollow, "→ no Session to open")
+		return nil
+	}
+	if open == nil {
+		return nil
+	}
+	return func() tea.Msg { return openedMsg{id: id, err: open(id)} }
 }
 
 // conversation applies an item, chunk or reset event of the followed
-// Session; /ws sends no other's, and one sent before a switch is dropped.
+// Session; /ws sends no other's, and one sent before a switch is dropped,
+// as is one the fetched Detail holds already.
 func (m *model) conversation(now time.Time, ev feedEvent) {
 	f := &m.fd
 	var id string
-	if json.Unmarshal(ev.Session, &id) != nil || id == "" || id != f.following {
+	if json.Unmarshal(ev.Session, &id) != nil || id == "" || id != f.following || ev.Seq != 0 && ev.Seq <= f.seq {
 		return
 	}
 	if f.items == nil {
@@ -331,7 +466,7 @@ func (m *model) conversation(now time.Time, ev feedEvent) {
 			f.items[k] = e
 		}
 		e.agent += ev.Text
-		e.text = itemLine(session.Item{Type: "agent", Text: e.agent})
+		e.text, e.seq = itemLine(session.Item{Type: "agent", Text: e.agent}), ev.Seq
 	case "item":
 		if ev.Item == nil {
 			return
@@ -345,7 +480,7 @@ func (m *model) conversation(now time.Time, ev feedEvent) {
 			e = f.add(now, entrySession, line)
 			f.items[k] = e
 		}
-		e.text, e.agent = line, ev.Item.Text
+		e.text, e.agent, e.seq = line, ev.Item.Text, ev.Seq
 	}
 }
 

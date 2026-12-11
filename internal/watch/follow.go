@@ -2,13 +2,17 @@ package watch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"sync"
+	"time"
 
 	"github.com/philipsahli/fullharness/internal/app"
 	"github.com/philipsahli/fullharness/internal/autopilot"
+	"github.com/philipsahli/fullharness/internal/session"
 )
 
 // The window follows one Autopilot Session at a time (#709): /ws sends it
@@ -34,17 +38,20 @@ func newSubscription() *subscription {
 	return &subscription{changed: make(chan struct{}, 1)}
 }
 
-func (s *subscription) set(id string) {
+// set follows Session id and reports whether that changed the
+// subscription.
+func (s *subscription) set(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if id == s.session {
-		return
+		return false
 	}
 	s.session = id
 	select {
 	case s.changed <- struct{}{}:
 	default: // one is pending already
 	}
+	return true
 }
 
 func (s *subscription) get() string {
@@ -123,10 +130,41 @@ func sessionURL(li app.Launch, id string) string {
 // find names with open, the browser.
 func opener(find func() (app.Launch, bool), open func(url string) error) func(id string) error {
 	return func(id string) error {
+		if open == nil {
+			return errors.New("fh watch has no way to open a browser here")
+		}
 		li, ok := find()
 		if !ok {
 			return errNotRunning
 		}
 		return open(sessionURL(li, id))
+	}
+}
+
+// detailReader returns a function that reads Session id's conversation
+// from the fh that find names: GET /api/sessions/{id}, as a tab reads it
+// when it opens the Session.
+func detailReader(find func() (app.Launch, bool)) func(id string) (session.Detail, error) {
+	return func(id string) (session.Detail, error) {
+		var d session.Detail
+		li, ok := find()
+		if !ok {
+			return d, errNotRunning
+		}
+		req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/api/sessions/%s", li.Port, url.PathEscape(id)), nil)
+		if err != nil {
+			return d, err
+		}
+		req.Header.Set("Authorization", "Bearer "+li.Token)
+		c := http.Client{Timeout: 10 * time.Second}
+		resp, err := c.Do(req)
+		if err != nil {
+			return d, err
+		}
+		defer func() { _ = resp.Body.Close() }() // the body is read below or not needed
+		if resp.StatusCode != http.StatusOK {
+			return d, fmt.Errorf("GET Session %s: %s", id, resp.Status)
+		}
+		return d, json.NewDecoder(resp.Body).Decode(&d)
 	}
 }

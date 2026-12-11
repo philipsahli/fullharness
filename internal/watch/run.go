@@ -42,7 +42,7 @@ func Run(opts Options) error {
 		_, _ = io.WriteString(opts.Bell, "\a") // a terminal that is gone has no bell to ring
 	})
 	sub := newSubscription()
-	m.subscribe, m.open = sub.set, opener(opts.Find, opts.Open)
+	m.subscribe, m.detail, m.open = sub.set, detailReader(opts.Find), opener(opts.Find, opts.Open)
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithInput(opts.In), tea.WithOutput(opts.Out))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

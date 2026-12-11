@@ -271,17 +271,20 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	err = wsjson.Write(wctx, conn, s.snapshot())
 	cancel()
+	q := r.URL.Query()
 	if err == nil {
 		// A tab connects with notify=1 when it has browser notification
 		// permission; only those tabs can deliver a notification (#8).
-		q := r.URL.Query()
 		s.conns[conn] = tab{notify: q.Get("notify") == "1", follows: q.Has("session"), session: q.Get("session")}
 	}
 	s.mu.Unlock()
 	if err != nil {
 		return
 	}
-	if s.onConnect != nil {
+	// onConnect is for a tab that opens. A client that follows one Session
+	// connects again each time it follows another (fh watch), and would
+	// start a refresh of every Project each time.
+	if s.onConnect != nil && !q.Has("session") {
 		go s.onConnect()
 	}
 	<-ctx.Done()

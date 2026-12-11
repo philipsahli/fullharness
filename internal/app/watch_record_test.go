@@ -17,7 +17,8 @@ import (
 )
 
 // recordWatch is a file to write the /ws messages of an Autopilot run to,
-// for the golden files of fh watch's feed (internal/watch/testdata). The
+// for the golden files of fh watch's feed (internal/watch/testdata);
+// feed-sessions.json next to it gets each Autopilot Session's Detail. The
 // fixtures are recorded from a real fh, not written by hand:
 //
 //	go test ./internal/app/ -run TestRecordWatchFeed -args -record-watch=$PWD/internal/watch/testdata/feed.jsonl
@@ -110,15 +111,30 @@ func TestRecordWatchFeed(t *testing.T) {
 	}
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 
-	// The temp folders differ on each run; the fixtures name them as a
-	// user's would read.
-	rec := bytes.ReplaceAll(out.Bytes(), []byte(filepath.Dir(shop)), []byte("/repos"))
-	rec = bytes.ReplaceAll(rec, []byte(f.opts.Dir), []byte("/fh"))
+	// Each Session's conversation as GET /api/sessions/{id} returns it,
+	// for the feed's lines from before it followed a Session.
+	details := map[string]map[string]any{}
+	for id := range ended {
+		details[id] = f.sessionDetail(c, id)
+	}
+	detailsJSON, err := json.MarshalIndent(details, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
 	head, err := json.Marshal(map[string]any{"type": "recorded", "at": start.UTC()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(*recordWatch, append(append(head, '\n'), rec...), 0o600); err != nil {
+	// The temp folders differ on each run; the fixtures name them as a
+	// user's would read.
+	clean := func(b []byte) []byte {
+		b = bytes.ReplaceAll(b, []byte(filepath.Dir(shop)), []byte("/repos"))
+		return bytes.ReplaceAll(b, []byte(f.opts.Dir), []byte("/fh"))
+	}
+	if err := os.WriteFile(*recordWatch, clean(append(append(head, '\n'), out.Bytes()...)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(*recordWatch), "feed-sessions.json"), clean(detailsJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

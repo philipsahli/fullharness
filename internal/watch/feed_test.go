@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/philipsahli/fullharness/internal/app"
+	"github.com/philipsahli/fullharness/internal/session"
 )
 
 // The feed's golden files are fed testdata/feed.jsonl, recorded from a
@@ -71,22 +73,35 @@ func untilText(t *testing.T, msgs []eventMsg, text string) []eventMsg {
 	return nil
 }
 
+// recordedDetails are the Autopilot Sessions' conversations of the
+// recording, as GET /api/sessions/{id} returned them at its end.
+func recordedDetails(t *testing.T) map[string]session.Detail {
+	t.Helper()
+	var out map[string]session.Detail
+	if err := json.Unmarshal(recorded(t, "feed-sessions.json"), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // feedWindow is a window of w×h on the recording's clock, 2 s after it
 // began, that records what it subscribes to and opens.
 type feedWindow struct {
 	m      *model
 	tm     *teatest.TestModel
 	subs   []string
-	opened []string
+	opened chan string
 }
 
 func newFeedWindow(t *testing.T, w, h int) *feedWindow {
 	t.Helper()
 	at, _ := feedRecording(t)
-	fw := &feedWindow{}
+	fw := &feedWindow{opened: make(chan string, 10)}
 	fw.m = newModel(func() time.Time { return at.Add(2 * time.Second) }, nil)
-	fw.m.subscribe = func(id string) { fw.subs = append(fw.subs, id) }
-	fw.m.open = func(id string) error { fw.opened = append(fw.opened, id); return nil }
+	// Each subscription changes, so the client would connect again, and
+	// the new connection's snapshot would fetch the conversation.
+	fw.m.subscribe = func(id string) bool { fw.subs = append(fw.subs, id); return true }
+	fw.m.open = func(id string) error { fw.opened <- id; return nil }
 	fw.tm = teatest.NewTestModel(t, fw.m, teatest.WithInitialTermSize(w, h))
 	fw.tm.Send(connected())
 	return fw
@@ -174,10 +189,61 @@ func TestFeedOpensTheFollowedSession(t *testing.T) {
 	fw := newFeedWindow(t, 100, 40)
 	fw.send(firstTurn(t)...)
 	fw.tm.Type("o")
-	m := fw.done(t)
-	if len(fw.opened) != 1 || fw.opened[0] != m.fd.following || m.fd.following == "" {
-		t.Errorf("opened %v, want the followed Session %q", fw.opened, m.fd.following)
+	var opened string
+	select {
+	case opened = <-fw.opened:
+	case <-time.After(20 * time.Second):
+		t.Fatal("o opened nothing")
 	}
+	if m := fw.done(t); opened != m.fd.following || opened == "" {
+		t.Errorf("opened %q, want the followed Session %q", opened, m.fd.following)
+	}
+}
+
+// A Session the feed starts to follow has said things before: the feed
+// shows its last lines from its Detail, after the line that says it
+// follows it. Here /ws already sends that Session's events, so the window
+// fetches the Detail at once; after a new connection its snapshot does.
+//
+// The recorded Details are from the end of the run, so the golden file
+// shows each Session's whole turn before the waits that came during it.
+// It calls Update itself rather than through teatest, so it can run the
+// fetch the key starts and hand its answer back before it reads the view.
+func TestFeedShowsWhatTheFollowedSessionSaidBefore(t *testing.T) {
+	details := recordedDetails(t)
+	at, _ := feedRecording(t)
+	m := newModel(func() time.Time { return at.Add(2 * time.Second) }, nil)
+	m.w, m.h = 100, 40
+	m.subscribe = func(string) bool { return false }
+	var fetched []string
+	m.detail = func(id string) (session.Detail, error) {
+		fetched = append(fetched, id)
+		d, ok := details[id]
+		if !ok {
+			return d, errors.New("no such Session")
+		}
+		return d, nil
+	}
+	// run hands msg to the window, then the answer of each command it
+	// starts, as Bubble Tea would.
+	run := func(msg tea.Msg) {
+		for msg != nil {
+			_, cmd := m.Update(msg)
+			msg = nil
+			if cmd != nil {
+				msg = cmd()
+			}
+		}
+	}
+	run(connected())
+	for _, msg := range firstTurn(t) {
+		run(msg)
+	}
+	run(tea.KeyMsg{Type: tea.KeyTab})
+	if len(fetched) != 2 || fetched[1] != m.fd.following {
+		t.Errorf("fetched %v, following %q: want the first Session's conversation, then the other's", fetched, m.fd.following)
+	}
+	requireGolden(t, m)
 }
 
 // The URL o opens signs the browser in with the launch token, then shows
