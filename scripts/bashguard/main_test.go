@@ -1,6 +1,12 @@
 package main_test
 
 import (
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	bashguard "github.com/philipsahli/fullharness/scripts/bashguard"
@@ -64,6 +70,22 @@ func TestCheck(t *testing.T) {
 		{"cat <<EOF > .fh/scratch/body.md\nhello\nEOF", true},
 		{"cat >> notes.md << EOF\nmore\nEOF", true},
 		{"tee x.go <<EOF\npackage x\nEOF", true},
+		// A heredoc and a redirect in different commands of one call: the
+		// heredoc feeds a command, the redirect stays in the Worktree.
+		{"go run ./x <<EOF\nl\nEOF\necho y > .fh/scratch/z", false},
+		{"cat <<EOF | go run ./x\nline\nEOF\nmake check > .fh/scratch/out.log", false},
+		// Other in-place editors, and sed run by find.
+		{"find . -name '*.go' -exec sed -i 's/a/b/' {} +", true},
+		{"find . -name '*.go' -execdir gsed -i 's/a/b/' {} \\;", true},
+		{"gsed -i 's/a/b/' x.go", true},
+		{"perl -i -pe 's/a/b/' x.go", true},
+		{"perl -pi -e 's/a/b/' x.go", true},
+		{"perl -pi.bak -e 's/a/b/' x.go", true},
+		{"perl -ne 'print if /i/' x.go", false},
+		{"find . -name '*.go' -exec grep -l x {} +", false},
+		// >& with a file instead of a stream number.
+		{"make check >& /tmp/check.log", true},
+		{"make check >& .fh/scratch/check.log", false},
 	}
 	for _, c := range cases {
 		reason := bashguard.Check(c.command, root, root)
@@ -80,5 +102,76 @@ func TestCheckResolvesRelativePathsFromTheCommandsDirectory(t *testing.T) {
 	}
 	if r := bashguard.Check("echo x > ../42-x/out.txt", root+"/internal/..", root); r != "" {
 		t.Errorf("a redirect back into the Worktree was blocked: %s", r)
+	}
+}
+
+func hookInput(command, cwd string) *strings.Reader {
+	in, _ := json.Marshal(map[string]any{ // a map of strings always marshals
+		"cwd":        cwd,
+		"tool_input": map[string]string{"command": command},
+	})
+	return strings.NewReader(string(in))
+}
+
+// Run's exit codes are Claude Code's contract: 2 blocks the call, anything
+// else but 0 is a hook error and lets it run.
+func TestRunExitsTwoOnlyForABlock(t *testing.T) {
+	dir := t.TempDir()
+	var stderr strings.Builder
+	if code := bashguard.Run(hookInput("sed -i s/a/b/ x", dir), &stderr, bashguard.Check); code != 2 {
+		t.Fatalf("a block exited %d, want 2", code)
+	}
+	for _, want := range []string{"Edit or Write tool", ".fh/scratch/"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("block message %q lacks %q", stderr.String(), want)
+		}
+	}
+	if code := bashguard.Run(hookInput("make check 2>&1 | tail", dir), io.Discard, bashguard.Check); code != 0 {
+		t.Errorf("an allowed call exited %d, want 0", code)
+	}
+	if code := bashguard.Run(strings.NewReader("not json"), io.Discard, bashguard.Check); code != 1 {
+		t.Errorf("bad input exited %d, want 1", code)
+	}
+}
+
+// A bug in the guard must not block every call: Go exits 2 on a panic.
+func TestRunTurnsAPanicIntoAHookError(t *testing.T) {
+	panics := func(string, string, string) string { panic("a bug") }
+	var stderr strings.Builder
+	if code := bashguard.Run(hookInput("ls", t.TempDir()), &stderr, panics); code != 1 {
+		t.Fatalf("a panic exited %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "a bug") {
+		t.Errorf("stderr %q doesn't name the panic", stderr.String())
+	}
+}
+
+// The Worktree is the git top level of the directory the command runs in, so
+// a Session that started in the main checkout and works in a Worktree may
+// write inside that Worktree.
+func TestRootIsTheGitTopLevelOfTheCommandsDirectory(t *testing.T) {
+	repo, err := filepath.EvalSymlinks(t.TempDir()) // macOS: /var is /private/var
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	sub := filepath.Join(repo, "internal")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_PROJECT_DIR", "/somewhere/else")
+	if got := bashguard.Root(sub); got != repo {
+		t.Errorf("Root(%s) = %s, want %s", sub, got, repo)
+	}
+
+	outside := t.TempDir()
+	if got := bashguard.Root(outside); got != "/somewhere/else" {
+		t.Errorf("outside git, Root = %s, want CLAUDE_PROJECT_DIR", got)
+	}
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	if got := bashguard.Root(outside); got != outside {
+		t.Errorf("outside git without CLAUDE_PROJECT_DIR, Root = %s, want %s", got, outside)
 	}
 }
