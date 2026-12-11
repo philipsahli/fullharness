@@ -76,9 +76,9 @@ func TestRecordWatchFeed(t *testing.T) {
 		out.Write(bytes.TrimRight(b, "\n")) // one message per line
 		out.WriteByte('\n')
 		var ev struct {
-			Type    string            `json:"type"`
-			Inbox   []map[string]any  `json:"inbox"`
-			Session json.RawMessage   `json:"session"`
+			Type    string           `json:"type"`
+			Inbox   []map[string]any `json:"inbox"`
+			Session json.RawMessage  `json:"session"`
 		}
 		if json.Unmarshal(b, &ev) != nil {
 			continue
