@@ -158,17 +158,21 @@ func (s *state) waits() []wait {
 		if p.Kind != prMerge {
 			continue
 		}
-		merges[p.Project+"\n"+p.Ticket] = true
+		key := mergeKey(p.Project, p.Ticket, p.PR.Number)
+		merges[key] = true
 		title := fmt.Sprintf("PR #%d", p.PR.Number)
 		if p.TicketTitle != "" {
 			title += " " + p.TicketTitle
 		}
-		out = append(out, wait{key: fmt.Sprintf("merge\n%s\n%d", p.Project, p.PR.Number), kind: waitMerge, title: title,
-			where: featureRef(s.projectName(p.Project), p.Feature, p.FeatureTitle), since: p.WaitingSince})
+		since := p.WaitingSince
+		if since.IsZero() {
+			since = s.mergeStatusSince(p.Project, p.Ticket)
+		}
+		out = append(out, wait{key: key, kind: waitMerge, title: title,
+			where: featureRef(s.projectName(p.Project), p.Feature, p.FeatureTitle), since: since})
 	}
 	for _, st := range s.nowStatuses() {
-		if st.Kind != autopilot.StatusWaiting || st.Reason == autopilot.ReasonPermission ||
-			st.Reason == autopilot.ReasonMerge && merges[st.Project+"\n"+st.Ticket] {
+		if st.Kind != autopilot.StatusWaiting || st.Reason == autopilot.ReasonPermission {
 			continue
 		}
 		where := featureRef(s.projectName(st.Project), st.Feature, "")
@@ -178,15 +182,56 @@ func (s *state) waits() []wait {
 				where += " #" + st.Ticket
 			}
 		}
-		since := st.WaitingSince
-		if since.IsZero() {
-			since = st.Since
+		w := wait{key: strings.Join([]string{"stop", st.Project, st.Feature, string(st.Reason), st.Ticket}, "\n"),
+			kind: waitStop, title: st.Reason.Name(), where: where, since: statusSince(st)}
+		if st.Reason == autopilot.ReasonMerge {
+			// fh sends the Feature's Merge Stop point before its Merge PR
+			// #N item (the "autopilot" event, then "prItems"): the same
+			// wait, so it has the item's key, and the item replaces it.
+			w.key, w.kind = mergeKey(st.Project, st.Ticket, 0), waitMerge
+			if merges[w.key] {
+				continue
+			}
+			w.title = "A PR waits for your merge"
+			if st.Ticket != "" {
+				w.title = "Ticket #" + st.Ticket + ": its PR waits for your merge"
+			}
 		}
-		out = append(out, wait{key: strings.Join([]string{"stop", st.Project, st.Feature, string(st.Reason), st.Ticket}, "\n"),
-			kind: waitStop, title: st.Reason.Name(), where: where, since: since})
+		out = append(out, w)
 	}
 	slices.SortStableFunc(out, func(a, b wait) int { return a.since.Compare(b.since) })
 	return out
+}
+
+// mergeKey names a merge wait by its Project and Ticket, which both its
+// Autopilot status and its PR item carry. A PR item of a PR opened by
+// hand may have no Ticket; then its PR number names it.
+func mergeKey(project, ticket string, pr int) string {
+	if ticket == "" {
+		return fmt.Sprintf("merge\n%s\npr %d", project, pr)
+	}
+	return "merge\n" + project + "\n" + ticket
+}
+
+// statusSince is when the wait st names began: its waitingSince, else,
+// from an fh before #710, when the status began.
+func statusSince(st autopilot.Status) time.Time {
+	if !st.WaitingSince.IsZero() {
+		return st.WaitingSince
+	}
+	return st.Since
+}
+
+// mergeStatusSince is the start of the merge wait the Autopilot statuses
+// name for a Ticket: the fallback for a PR item without waitingSince.
+func (s *state) mergeStatusSince(project, ticket string) time.Time {
+	for _, st := range s.statuses {
+		if st.Project == project && (st.Ticket == ticket || st.Why.Ticket == ticket) &&
+			(st.Reason == autopilot.ReasonMerge || st.Reason == autopilot.ReasonMergeWaits) {
+			return statusSince(st)
+		}
+	}
+	return time.Time{}
 }
 
 // projectName is the Project's name as fh lists it, else its folder's.

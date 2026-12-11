@@ -41,6 +41,29 @@ func TestBellRingsForEachOfTwoNewWaits(t *testing.T) {
 	}
 }
 
+// fh sends a new merge wait twice: first the "autopilot" event with the
+// Feature waiting at Merge, then the "prItems" event with its Merge PR #N
+// item (internal/app, autopilot_status.go and app.go). Both name the same
+// wait: one bell, and it stays a merge wait throughout.
+func TestBellRingsOnceForAMergeWaitFromBothSources(t *testing.T) {
+	empty := eventMsg(`{"type":"snapshot","launch":"launch-1","projects":[{"path":"/repos/fullharness","name":"fullharness","autopilot":true}],"inbox":[],"autopilot":[],"prItems":[]}`)
+	status := eventMsg(`{"type":"autopilot","statuses":[{"project":"/repos/fullharness","feature":"382","kind":"waiting","reason":"merge","skill":"implement","ticket":"394","since":"2026-12-11T11:50:00Z","waitingSince":"2026-12-11T11:50:00Z"}]}`)
+	item := eventMsg(`{"type":"prItems","items":[{"kind":"merge","project":"/repos/fullharness","feature":"382","featureTitle":"Login page","ticket":"394","ticketTitle":"Add the login form","pr":{"number":698},"waitingSince":"2026-12-11T11:50:00Z"}]}`)
+
+	var n atomic.Int64
+	m := runWindow(t, func() { n.Add(1) }, connected(), empty, status)
+	if ws := m.st.waits(); len(ws) != 1 || ws[0].kind != waitMerge {
+		t.Fatalf("after the autopilot event: %+v, want one merge wait", ws)
+	}
+	if got := rings(t, connected(), empty, status, item); got != 1 {
+		t.Fatalf("bell rang %d times for one merge wait, want 1", got)
+	}
+	m = runWindow(t, nil, connected(), empty, status, item)
+	if ws := m.st.waits(); len(ws) != 1 || ws[0].kind != waitMerge || ws[0].title != "PR #698 Add the login form" {
+		t.Fatalf("after the prItems event: %+v, want the one merge wait with its PR", ws)
+	}
+}
+
 // A wait that ended and came back is new again; one that lasted across a
 // reconnect is not.
 func TestBellAcrossReconnect(t *testing.T) {

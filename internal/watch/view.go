@@ -17,7 +17,7 @@ var (
 	dim     = lipgloss.NewStyle().Faint(true)
 	alert   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("1"))
 	waiting = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	ok      = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
+	good    = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 )
 
 // footer is the window's last line.
@@ -48,7 +48,7 @@ func (m *model) header(now time.Time) string {
 	case stateConnecting:
 		left = "fh watch · connecting to fh…"
 	case stateConnected:
-		left = "fh watch · " + ok.Render(fmt.Sprintf("connected to fh on :%d", m.conn.port))
+		left = "fh watch · " + good.Render(fmt.Sprintf("connected to fh on :%d", m.conn.port))
 	case stateDisconnected:
 		left = "fh watch · " + alert.Render("DISCONNECTED "+duration(now.Sub(m.conn.at)))
 		if m.conn.err != "" {

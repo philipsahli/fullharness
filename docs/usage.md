@@ -583,7 +583,13 @@ q quit · read-only: answer in the app or the browser
 - Press `q` to close the window. fh runs on.
 - `--dir PATH` watches the fh that runs with that config and state folder.
 
-When no fh runs, `fh watch` starts one with `--no-open`, in a session of its own with no terminal, then opens the window on it. That fh runs on after you close the window or the terminal; quit it from the app or the browser tab. It logs to `fh.log` as every fh does.
+When no fh runs, `fh watch` starts one with `--no-open`, in a session of its own with no terminal, then opens the window on it. That fh runs on after you close the window or the terminal. It has no app window, so its UI has no Quit. To stop it, send it the signal Ctrl-C would. `fh watch` prints its PID when you close the window, and `launch.json` in fh's folder holds it as `pid`:
+
+```bash
+kill <pid>
+```
+
+That fh logs to `fh.log` as every fh does. What it prints before its log opens, such as an error in `config.toml`, goes to `watch-start.log` in the same folder. When it fails to start, `fh watch` names both files.
 
 When fh stops, the window says **DISCONNECTED** and keeps the last state fh sent, marked "last known state". It tries again each second (**RECONNECTING**) and attaches by itself once fh runs again.
 

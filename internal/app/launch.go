@@ -18,14 +18,16 @@ import (
 // It contains the token, so it is written with mode 0600.
 const launchFileName = "launch.json"
 
-type launchInfo struct {
+// Launch is what launch.json says about the fh that runs for a folder: its
+// process, its port on 127.0.0.1 and its launch token.
+type Launch struct {
 	PID   int    `json:"pid"`
 	Port  int    `json:"port"`
 	Token string `json:"token"`
 }
 
-func readLaunchFile(dir string) (launchInfo, bool) {
-	var li launchInfo
+func readLaunchFile(dir string) (Launch, bool) {
+	var li Launch
 	b, err := os.ReadFile(filepath.Join(dir, launchFileName))
 	if err != nil {
 		return li, false
@@ -36,15 +38,14 @@ func readLaunchFile(dir string) (launchInfo, bool) {
 	return li, true
 }
 
-// ReadLaunch returns the port and launch token in dir's launch.json, for a
-// client next to fh such as fh watch (#707). ok is false when there is no
-// such file; the fh it names may have stopped without removing it.
-func ReadLaunch(dir string) (port int, token string, ok bool) {
-	li, ok := readLaunchFile(dir)
-	return li.Port, li.Token, ok
+// ReadLaunch returns dir's launch.json, for a client next to fh such as
+// fh watch (#707). ok is false when there is no such file; the fh it names
+// may have stopped without removing it (Launch.Answers tells).
+func ReadLaunch(dir string) (Launch, bool) {
+	return readLaunchFile(dir)
 }
 
-func writeLaunchFile(dir string, li launchInfo) error {
+func writeLaunchFile(dir string, li Launch) error {
 	b, err := json.Marshal(li)
 	if err != nil {
 		return err
@@ -66,9 +67,9 @@ func removeLaunchFile(dir, token string) error {
 	return err
 }
 
-// running reports whether the instance in li still answers with its token.
-// A launch file left behind by a crashed fh fails this check.
-func running(li launchInfo) bool {
+// Answers reports whether the fh in li still answers with its token. A
+// launch file left behind by a crashed fh fails this check.
+func (li Launch) Answers() bool {
 	c := http.Client{Timeout: 2 * time.Second}
 	resp, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/state?token=%s", li.Port, li.Token))
 	if err != nil {

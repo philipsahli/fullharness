@@ -79,9 +79,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		return m, tick()
 	case connMsg:
-		if msg.state == stateReconnecting && m.conn.state == stateDisconnected && msg.at.IsZero() {
-			msg.at = m.conn.at
-		}
 		m.conn = msg
 	case eventMsg:
 		if m.st.apply(msg) {

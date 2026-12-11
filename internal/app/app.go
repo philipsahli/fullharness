@@ -205,7 +205,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		port = *cfg.Port
 	}
 
-	if li, ok := readLaunchFile(opts.Dir); ok && running(li) {
+	if li, ok := readLaunchFile(opts.Dir); ok && li.Answers() {
 		return handOff(li, opts), nil
 	}
 
@@ -223,7 +223,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		return nil, fmt.Errorf("listen on 127.0.0.1:%d (set another port with --port or in config.toml): %w", port, err)
 	}
 	port = ln.Addr().(*net.TCPAddr).Port
-	if err := writeLaunchFile(opts.Dir, launchInfo{PID: os.Getpid(), Port: port, Token: token}); err != nil {
+	if err := writeLaunchFile(opts.Dir, Launch{PID: os.Getpid(), Port: port, Token: token}); err != nil {
 		_ = ln.Close() // the launch file error is the one worth reporting
 		return nil, fmt.Errorf("write launch file: %w", err)
 	}
@@ -500,21 +500,21 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 const handOffWait = 2 * time.Second
 
 // handOff opens a tab on the running instance li instead of starting a server.
-func handOff(li launchInfo, opts Options) *Instance {
+func handOff(li Launch, opts Options) *Instance {
 	opts.OpenBrowser(authURL(li.Port, li.Token))
 	done := make(chan struct{})
 	close(done)
 	return &Instance{done: done}
 }
 
-func waitForRunning(dir string, d time.Duration) (launchInfo, bool) {
+func waitForRunning(dir string, d time.Duration) (Launch, bool) {
 	deadline := time.Now().Add(d)
 	for {
-		if li, ok := readLaunchFile(dir); ok && running(li) {
+		if li, ok := readLaunchFile(dir); ok && li.Answers() {
 			return li, true
 		}
 		if time.Now().After(deadline) {
-			return launchInfo{}, false
+			return Launch{}, false
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

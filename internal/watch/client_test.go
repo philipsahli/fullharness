@@ -7,12 +7,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/coder/websocket"
+
+	"github.com/philipsahli/fullharness/internal/app"
 )
 
 // fakeFh serves /ws and /api/state like fh: it accepts only the Bearer
@@ -31,11 +34,13 @@ func newFakeFh(t *testing.T, token, launch string) *fakeFh {
 	snap := []byte(`{"type":"snapshot","launch":"` + launch + `","inbox":[],"autopilot":[],"prItems":[]}`)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+token {
+		// fh takes the token in either place; app.Launch.Answers sends
+		// it in the query.
+		if r.Header.Get("Authorization") != "Bearer "+token && r.URL.Query().Get("token") != token {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_, _ = w.Write(snap)
+		_, _ = w.Write(snap) // a write error means the client went away
 	})
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("Origin") != "" {
@@ -46,7 +51,7 @@ func newFakeFh(t *testing.T, token, launch string) *fakeFh {
 		if err != nil {
 			return
 		}
-		defer func() { _ = conn.CloseNow() }()
+		defer func() { _ = conn.CloseNow() }() // fails only if already closed
 		if conn.Write(r.Context(), websocket.MessageText, snap) != nil {
 			return
 		}
@@ -60,10 +65,12 @@ func newFakeFh(t *testing.T, token, launch string) *fakeFh {
 	return f
 }
 
-func (f *fakeFh) endpoint() Endpoint {
+// endpoint is the fake's launch.json. httptest listens on 127.0.0.1:<n>,
+// so the address always splits and the port always parses.
+func (f *fakeFh) endpoint() app.Launch {
 	_, port, _ := net.SplitHostPort(f.srv.Listener.Addr().String())
 	p, _ := strconv.Atoi(port)
-	return Endpoint{Port: p, Token: f.token}
+	return app.Launch{PID: 1, Port: p, Token: f.token}
 }
 
 func (f *fakeFh) stop() {
@@ -76,17 +83,17 @@ func (f *fakeFh) stop() {
 // launchFile stands in for launch.json: what it names can change.
 type launchFile struct {
 	mu sync.Mutex
-	ep Endpoint
+	ep app.Launch
 	ok bool
 }
 
-func (l *launchFile) set(ep Endpoint, ok bool) {
+func (l *launchFile) set(ep app.Launch, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.ep, l.ok = ep, ok
 }
 
-func (l *launchFile) find() (Endpoint, bool) {
+func (l *launchFile) find() (app.Launch, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.ep, l.ok
@@ -140,7 +147,7 @@ func TestClientReconnectsWhenFhRestarts(t *testing.T) {
 	}
 	wantSnapshot(t, msgs, "launch-1")
 
-	lf.set(Endpoint{}, false) // fh removes launch.json as it stops
+	lf.set(app.Launch{}, false) // fh removes launch.json as it stops
 	first.stop()
 	down := wantConn(t, msgs, stateDisconnected)
 	if down.at.IsZero() || down.err == "" {
@@ -202,7 +209,7 @@ func TestEnsureAttachesToARunningFh(t *testing.T) {
 	ep, started, err := ensure(lf.find, func() (<-chan error, error) {
 		t.Fatal("started an fh though one runs")
 		return nil, nil
-	}, time.Second)
+	}, "the start log", time.Second)
 	if err != nil || started || ep != f.endpoint() {
 		t.Fatalf("ensure = %v, %v, %v; want the running fh", ep, started, err)
 	}
@@ -220,9 +227,28 @@ func TestEnsureStartsFhWhenNoneAnswers(t *testing.T) {
 		f = newFakeFh(t, "token-1", "launch-1")
 		lf.set(f.endpoint(), true)
 		return make(chan error), nil
-	}, 10*time.Second)
+	}, "the start log", 10*time.Second)
 	if err != nil || !started || ep != f.endpoint() {
 		t.Fatalf("ensure = %v, %v, %v; want the fh it started", ep, started, err)
+	}
+}
+
+// The fh started hands off to one that started at the same moment (a
+// second fh watch, or a busy fh that answered late) and exits 0. That is
+// no failure: ensure waits on for the fh that runs.
+func TestEnsureWaitsOnAfterTheStartedFhHandsOff(t *testing.T) {
+	lf := &launchFile{}
+	f := newFakeFh(t, "token-1", "launch-1")
+	ep, started, err := ensure(lf.find, func() (<-chan error, error) {
+		exited := make(chan error)
+		go func() {
+			exited <- nil // ensure has read the clean exit
+			lf.set(f.endpoint(), true)
+		}()
+		return exited, nil
+	}, "the start log", 30*time.Second)
+	if err != nil || !started || ep != f.endpoint() {
+		t.Fatalf("ensure = %v, %v, %v; want the fh that runs", ep, started, err)
 	}
 }
 
@@ -232,8 +258,8 @@ func TestEnsureReportsAnFhThatExitsAtStart(t *testing.T) {
 		exited := make(chan error, 1)
 		exited <- errors.New("exit status 1")
 		return exited, nil
-	}, 10*time.Second)
-	if err == nil {
-		t.Fatal("no error for an fh that exited at start")
+	}, "the start log", 10*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "the start log") {
+		t.Fatalf("ensure: %v, want an error that names the start log", err)
 	}
 }
