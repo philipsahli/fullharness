@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/philipsahli/fullharness/internal/autopilot"
 	"github.com/philipsahli/fullharness/internal/project"
@@ -84,6 +85,10 @@ type prItem struct {
 	// Retro: once the Spec is closed, the retro is Autopilot's next step
 	// (retroNext), so the item says that closing starts it.
 	Retro bool `json:"retro,omitempty"`
+
+	// WaitingSince is when the item began to wait for the user (#710,
+	// itemWait); it stays across a restart.
+	WaitingSince time.Time `json:"waitingSince,omitzero"`
 }
 
 // itemTicket is a closed Ticket in a Close Spec #N item, with its merged
@@ -166,13 +171,20 @@ func (s *prItems) dropCloseSpec(project, feature string) (left []prItem, changed
 // keeps its prev items, as the Autopilot statuses do. A local markdown
 // board needs gh only for its PRs: without that read the Project keeps
 // its prev PR items, and its Close Spec items come from the files.
+//
+// Each item carries when it began to wait (waitStarts.items); only a
+// Project whose board and PRs were both read forgets the waits it no
+// longer lists.
 func (m merger) items(ctx context.Context, sessions []session.Summary, prev []prItem, prevFixing []prFix) (out []prItem, fixing []prFix) {
 	out, fixing = []prItem{}, []prFix{}
+	read := map[string]bool{}
+	defer func() { out = m.waits.items(out, read) }()
 	for _, p := range m.reg.List() {
 		if p.Missing {
 			continue
 		}
 		board, prs, hasBoard, hasPRs := m.boards.kept(p.Path)
+		read[p.Path] = hasBoard && hasPRs
 		if !hasBoard || !hasPRs {
 			for _, it := range prev {
 				if it.Project == p.Path && (!hasBoard || it.Kind != itemCloseSpec) {

@@ -48,6 +48,8 @@ type merger struct {
 	// sessions and fixes are for Ask the Agent to fix (conflict_fix.go).
 	sessions sessionDeps
 	fixes    *conflictFixes
+	// waits keeps when each PR item began to wait (items).
+	waits *waitStarts
 }
 
 // links are the Sessions' links to project's Tickets and Features, for

@@ -121,7 +121,8 @@ func live(st *Status, sessions map[string]session.Summary, inbox []session.Inbox
 		// user, named by the request the Inbox lists first.
 		st.Kind, st.Reason, st.Tool = Waiting, Permission, ""
 		if r := oldestRequest(inbox, s.ID); r != nil {
-			st.Tool, st.Request = r.Title, r.ID
+			// The request is the wait, so it began when the Agent asked.
+			st.Tool, st.Request, st.WaitingSince = r.Title, r.ID, r.CreatedAt
 		}
 	}
 }
@@ -135,6 +136,53 @@ func oldestRequest(inbox []session.InboxItem, id string) *session.Request {
 		}
 	}
 	return nil
+}
+
+// Wait is one wait for the user that an Autopilot status names (#710). Two
+// statuses name the same wait when they have the same Project, Feature,
+// Ticket and wait class (waitClass): the rest of the status (the skill,
+// the Session, the idle reasons after the first) can change while the
+// user still hasn't acted.
+type Wait struct {
+	Project string `json:"project"`
+	Feature string `json:"feature"`
+	Ticket  string `json:"ticket,omitempty"`
+	Class   string `json:"class"`
+}
+
+// WaitOf returns the wait s names: a Stop point (waiting), or an idle
+// Feature whose first idle reason is a PR that waits for the merge. ok is
+// false for every other status, and for a wait on a permission request,
+// which begins when its request was made (Request.CreatedAt) and can't
+// outlast a restart, since the Agent that asked exits with fh.
+func WaitOf(s Status) (w Wait, ok bool) {
+	w = Wait{Project: s.Project, Feature: s.Feature, Ticket: s.Ticket}
+	switch {
+	case s.Kind == Waiting && s.Reason == Permission:
+		return Wait{}, false
+	case s.Kind == Waiting:
+		w.Class = waitClass(s.Reason)
+	case s.Kind == Idle && s.Why.Reason == MergeWaits:
+		w.Ticket, w.Class = s.Why.Ticket, waitClass(MergeWaits)
+	default:
+		return Wait{}, false
+	}
+	return w, true
+}
+
+// waitClass groups the reasons that are one wait from the user's side:
+// a turn that ended for the user (asking, stuck, unsure, changes) and its
+// Session exiting meanwhile; a PR that waits for the merge, before and
+// after Autopilot records the Stop point Merge PR #N. Every other reason
+// is a class of its own.
+func waitClass(r Reason) string {
+	switch r {
+	case Asking, Stuck, Unsure, Changes, Exited:
+		return "turn"
+	case MergeWaits, Merge:
+		return "merge"
+	}
+	return string(r)
 }
 
 // Stamp returns next with each Autopilot status's Since: kept from prev

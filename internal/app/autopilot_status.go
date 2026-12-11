@@ -165,13 +165,19 @@ func statusAttrs(s status.Status) []any {
 // Feature it reads (running.go). updating: brew runs for an update, so
 // Autopilot starts no turn (upgrade.go). logged gets the statuses of each
 // board read, for fh.log; a Project whose board can't be read keeps the
-// lines it logged, like its statuses.
-func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *session.Manager, pilot *autopilot.Runner, titles *featureTitles, updating bool, prev []status.Status, logged *statusLog) []status.Status {
+// lines it logged, like its statuses. waits gives each Autopilot status
+// that waits for the user its WaitingSince; a Project whose board can't be
+// read keeps its waits too. merger.items runs right after this, in the same
+// goroutine, so the waits' keep can't drop a PR item's wait it just made.
+func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *session.Manager, pilot *autopilot.Runner, titles *featureTitles, updating bool, prev []status.Status, logged *statusLog, waits *waitStarts) []status.Status {
 	out := []status.Status{}
 	all, inbox := sessions.List(), sessions.Inbox()
-	listed := map[string]bool{}
-	defer func() { logged.keep(listed) }()
+	listed, known := map[string]bool{}, map[string]bool{}
+	defer func() { logged.keep(listed); waits.keep(known) }()
 	for _, p := range reg.List() {
+		// A Project whose folder is missing keeps its waits: it may come
+		// back.
+		known[p.Path] = true
 		if p.Missing {
 			continue
 		}
@@ -206,7 +212,10 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 			}
 		}
 		titles.set(p.Path, board.Features)
-		statuses := status.Of(in)
+		// A local board reads with no PRs when gh fails: its PRs' merge
+		// waits are gone from this round, but they didn't end.
+		_, _, _, prsRead := b.kept(p.Path)
+		statuses := waits.statuses(p.Path, status.Of(in), prsRead)
 		logged.note(p.Path, p.Autopilot, board.Features, statuses)
 		out = append(out, statuses...)
 	}
