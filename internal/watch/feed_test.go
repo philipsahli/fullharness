@@ -1,0 +1,260 @@
+package watch
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/exp/teatest"
+	"github.com/coder/websocket"
+
+	"github.com/philipsahli/fullharness/internal/app"
+)
+
+// The feed's golden files are fed testdata/feed.jsonl, recorded from a
+// real fh by TestRecordWatchFeed in internal/app: Autopilot runs two
+// Projects, shop with two Tickets and notes with one, each turn with tool
+// calls, text and a Permission request. The recording holds every
+// Session's conversation; the window keeps only the followed one's, as
+// /ws?session= would send it.
+
+// feedRecording is the recording's clock and its /ws messages, the
+// snapshot first.
+func feedRecording(t *testing.T) (time.Time, []eventMsg) {
+	t.Helper()
+	sc := bufio.NewScanner(bytes.NewReader(recorded(t, "feed.jsonl")))
+	sc.Buffer(nil, 1<<20)
+	var at time.Time
+	var out []eventMsg
+	for sc.Scan() {
+		var head struct {
+			Type string    `json:"type"`
+			At   time.Time `json:"at"`
+		}
+		if json.Unmarshal(sc.Bytes(), &head) == nil && head.Type == "recorded" {
+			at = head.At
+			continue
+		}
+		out = append(out, eventMsg(bytes.Clone(sc.Bytes())))
+	}
+	if err := sc.Err(); err != nil || at.IsZero() || len(out) == 0 {
+		t.Fatalf("testdata/feed.jsonl: %v, recorded at %v, %d messages", err, at, len(out))
+	}
+	return at, out
+}
+
+// untilText is msgs through the first conversation item whose text is
+// text.
+func untilText(t *testing.T, msgs []eventMsg, text string) []eventMsg {
+	t.Helper()
+	for i, m := range msgs {
+		var ev struct {
+			Type string `json:"type"`
+			Item struct {
+				Text string `json:"text"`
+			} `json:"item"`
+		}
+		if json.Unmarshal(m, &ev) == nil && ev.Type == "item" && ev.Item.Text == text {
+			return msgs[:i+1]
+		}
+	}
+	t.Fatalf("the recording has no item %q", text)
+	return nil
+}
+
+// feedWindow is a window of w×h on the recording's clock, 2 s after it
+// began, that records what it subscribes to and opens.
+type feedWindow struct {
+	m      *model
+	tm     *teatest.TestModel
+	subs   []string
+	opened []string
+}
+
+func newFeedWindow(t *testing.T, w, h int) *feedWindow {
+	t.Helper()
+	at, _ := feedRecording(t)
+	fw := &feedWindow{}
+	fw.m = newModel(func() time.Time { return at.Add(2 * time.Second) }, nil)
+	fw.m.subscribe = func(id string) { fw.subs = append(fw.subs, id) }
+	fw.m.open = func(id string) error { fw.opened = append(fw.opened, id); return nil }
+	fw.tm = teatest.NewTestModel(t, fw.m, teatest.WithInitialTermSize(w, h))
+	fw.tm.Send(connected())
+	return fw
+}
+
+func (fw *feedWindow) send(msgs ...eventMsg) {
+	for _, m := range msgs {
+		fw.tm.Send(m)
+	}
+}
+
+// done quits the window and returns the model it ended with.
+func (fw *feedWindow) done(t *testing.T) *model {
+	t.Helper()
+	fw.tm.Type("q")
+	return fw.tm.FinalModel(t, teatest.WithFinalTimeout(10*time.Second)).(*model)
+}
+
+// firstTurn is the recording up to the first "Opened a PR.": both
+// Projects' first Autopilot Sessions run.
+func firstTurn(t *testing.T) []eventMsg {
+	t.Helper()
+	_, msgs := feedRecording(t)
+	return untilText(t, msgs, "Opened a PR.")
+}
+
+// The window follows the first Autopilot Session that runs and shows its
+// tool calls and text under the status changes and waits.
+func TestFeedFollowing(t *testing.T) {
+	fw := newFeedWindow(t, 100, 40)
+	fw.send(firstTurn(t)...)
+	m := fw.done(t)
+	requireGolden(t, m)
+	if len(fw.subs) == 0 || fw.subs[len(fw.subs)-1] != m.fd.following || m.fd.following == "" {
+		t.Errorf("subscribed to %v, following %q: want the followed Session last", fw.subs, m.fd.following)
+	}
+}
+
+// tab follows the other Session that runs; the client asks /ws for it.
+func TestFeedSwitched(t *testing.T) {
+	fw := newFeedWindow(t, 100, 40)
+	fw.send(firstTurn(t)...)
+	fw.tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	m := fw.done(t)
+	requireGolden(t, m)
+	if len(fw.subs) != 2 || fw.subs[0] == fw.subs[1] || m.fd.following != fw.subs[1] {
+		t.Errorf("subscribed to %v, following %q: want the first Session, then the other", fw.subs, m.fd.following)
+	}
+}
+
+// f hides the Session's lines; the status changes and waits stay.
+func TestFeedHidden(t *testing.T) {
+	fw := newFeedWindow(t, 100, 40)
+	fw.send(firstTurn(t)...)
+	fw.tm.Type("f")
+	requireGolden(t, fw.done(t))
+}
+
+// A narrow window cuts each line and shows the time without seconds.
+func TestFeedNarrow(t *testing.T) {
+	fw := newFeedWindow(t, 50, 30)
+	fw.send(firstTurn(t)...)
+	requireGolden(t, fw.done(t))
+}
+
+// When the followed Session's turn ends, the window follows the next
+// Autopilot Session: here shop's second Ticket.
+func TestFeedFollowsTheNextSession(t *testing.T) {
+	_, msgs := feedRecording(t)
+	fw := newFeedWindow(t, 100, 50)
+	fw.send(msgs...)
+	m := fw.done(t)
+	requireGolden(t, m)
+	var last string
+	for _, st := range m.st.followable() {
+		last = st.Session
+	}
+	if last == "" || m.fd.following != last || fw.subs[len(fw.subs)-1] != last || len(fw.subs) < 2 {
+		t.Errorf("subscribed to %v, following %q: want the Session that runs last, %q", fw.subs, m.fd.following, last)
+	}
+}
+
+// o opens the followed Session; the browser is faked.
+func TestFeedOpensTheFollowedSession(t *testing.T) {
+	fw := newFeedWindow(t, 100, 40)
+	fw.send(firstTurn(t)...)
+	fw.tm.Type("o")
+	m := fw.done(t)
+	if len(fw.opened) != 1 || fw.opened[0] != m.fd.following || m.fd.following == "" {
+		t.Errorf("opened %v, want the followed Session %q", fw.opened, m.fd.following)
+	}
+}
+
+// The URL o opens signs the browser in with the launch token, then shows
+// the Session's screen (/auth?to=, tested in internal/app).
+func TestOpenerOpensTheSessionsScreen(t *testing.T) {
+	var got string
+	open := opener(func() (app.Launch, bool) { return app.Launch{Port: 4815, Token: "tok en"}, true },
+		func(u string) error { got = u; return nil })
+	if err := open("abc12"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "http://127.0.0.1:4815/auth?to=%2Fsessions%2Fabc12&token=tok+en"; got != want {
+		t.Errorf("opened %q, want %q", got, want)
+	}
+	none := opener(func() (app.Launch, bool) { return app.Launch{}, false }, func(string) error {
+		t.Fatal("opened a URL with no fh running")
+		return nil
+	})
+	if err := none("abc12"); err == nil {
+		t.Error("no error with no fh running")
+	}
+}
+
+// fhFollowing serves /ws like fh: a snapshot on each connection. It sends
+// the ?session= of each connection to sessions.
+func fhFollowing(t *testing.T) (app.Launch, <-chan string) {
+	t.Helper()
+	sessions := make(chan string, 10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !r.URL.Query().Has("session") {
+			t.Errorf("connected without ?session=: %s", r.URL)
+		}
+		sessions <- r.URL.Query().Get("session")
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.CloseNow() }() // done either way
+		if conn.Write(r.Context(), websocket.MessageText, []byte(`{"type":"snapshot","launch":"l1"}`)) != nil {
+			return
+		}
+		<-conn.CloseRead(r.Context()).Done()
+	}))
+	t.Cleanup(srv.Close)
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	p, _ := strconv.Atoi(port)
+	return app.Launch{Port: p, Token: "t"}, sessions
+}
+
+// Following another Session connects again with its ?session=, and the
+// window hears of no drop: the header stays connected.
+func TestClientConnectsAgainForAnotherSession(t *testing.T) {
+	ep, sessions := fhFollowing(t)
+	sub := newSubscription()
+	msgs := make(chan tea.Msg, 100)
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Add(1)
+	t.Cleanup(func() { cancel(); wg.Wait() })
+	c := &client{find: func() (app.Launch, bool) { return ep, true }, retry: time.Hour, sub: sub}
+	go func() { defer wg.Done(); c.follow(ctx, func(m tea.Msg) { msgs <- m }) }()
+
+	if got := <-sessions; got != "" {
+		t.Fatalf("first connection follows %q, want none yet", got)
+	}
+	wantConn(t, msgs, stateConnected)
+	wantSnapshot(t, msgs, "l1")
+
+	sub.set("abc12")
+	select {
+	case got := <-sessions:
+		if got != "abc12" {
+			t.Fatalf("second connection follows %q, want abc12", got)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the client didn't connect again for the new Session")
+	}
+	wantConn(t, msgs, stateConnected)
+	wantSnapshot(t, msgs, "l1")
+}

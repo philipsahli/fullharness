@@ -41,6 +41,11 @@ type tickMsg time.Time
 type model struct {
 	now  func() time.Time
 	bell func()
+	// subscribe asks /ws for one Session's conversation, open opens a
+	// Session in the browser (feed.go, follow.go); nil does nothing.
+	subscribe func(session string)
+	open      func(session string) error
+	fd        feed
 
 	w, h int
 	conn connMsg
@@ -73,6 +78,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "tab", "f", "o":
+			m.feedKey(msg.String())
 		}
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
@@ -84,6 +91,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.st.apply(msg) {
 			m.ringForNewWaits()
 		}
+		m.follow(m.observe(msg))
 	}
 	return m, nil
 }

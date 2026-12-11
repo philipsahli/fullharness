@@ -1,0 +1,18 @@
+fh watch · connected to fh on :4815                                                         11:37:11
+Now 2: 0 waiting, 2 running, 0 idle │ ●shop#login /implement #01  ●notes#search /implement #01
+━━ WAITING FOR YOU · 0 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Nothing waits for you.
+
+── FEED · following Session 01-box · hidden ────────────────────────────────────────────────────────
+11:37:11 ○ shop #login idle
+11:37:11 ○ notes #search idle
+11:37:11 ● notes #search running /implement #01
+11:37:11 → following Session 01-box · notes #search /implement #01
+11:37:11 ● shop #login running /implement #01
+11:37:11 ◐ PERMISSION Edit web/src/Login.tsx · shop · Session 01-form
+11:37:11 ◐ PERMISSION Edit web/src/Login.tsx · notes · Session 01-box
+11:37:11 ✓ PERMISSION ended after 1s · Edit web/src/Login.tsx · shop · Session 01-form
+11:37:11 ✓ PERMISSION ended after 1s · Edit web/src/Login.tsx · notes · Session 01-box
+
+q quit · tab next Session · f hide it · o open it · answer in the app
