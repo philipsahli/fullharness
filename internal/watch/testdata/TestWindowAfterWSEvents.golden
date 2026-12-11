@@ -1,0 +1,12 @@
+fh watch · connected to fh on :4815                                     12:00:00
+Now 6: 2 waiting, 2 running, 2 idle │ ●#287 /to-tickets  ●#313 /implement #320 …
+━━ WAITING FOR YOU · 2 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+┃ PERMISSION · waited 2m
+┃ Edit internal/app/merge_test.go
+┃ fullharness · Session Implement #690
+
+┃ PERMISSION · waited 30s
+┃ go test ./internal/watch/
+┃ fullharness · Session Implement #701
+
+q quit · read-only: answer in the app or the browser

@@ -548,6 +548,53 @@ When no fh runs, `fh status` prints `fh: no fh is running for <folder>` and exit
 
 `fh status` does not use the tab's token. fh writes a read-only credential to `~/.config/fullharness/status-reader.json` at each start, readable only by you, and removes the file when it stops. The credential opens `GET /api/status` and no other route ([ADR 0031](adr/0031-fh-status-reads-with-its-own-read-only-credential.md)).
 
+### Watching Autopilot in a terminal window
+
+`fh watch` opens the Watch window: a terminal view of the fh that runs, which stays open and follows fh as it changes.
+
+```bash
+fh watch
+```
+
+```text
+fh watch · connected to fh on :4815                                     12:00:00
+Now 5: 2 waiting, 1 running, 2 idle │ ●#313 /implement #320  ◐#287 Approve spec…
+━━ WAITING FOR YOU · 3 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+┃ MERGE · waited 3h36m
+┃ PR #698 Add the login form
+┃ shop #382 Login page
+
+┃ STOP POINT · waited 2h00m
+┃ Approve spec
+┃ shop #287
+
+┃ PERMISSION · waited 2m
+┃ Edit internal/app/merge_test.go
+┃ shop · Session Implement #690
+
+q quit · read-only: answer in the app or the browser
+```
+
+- The first line says whether the window is connected to fh.
+- The second line counts the Features in Now of each Project with Autopilot on, then names each one that runs (●), failed to start (✗), is done (✓) or waits (◐).
+- **Waiting for you** lists, oldest first, each Permission request, each Stop point of a Feature in Now, and each PR that waits for your merge. Each item says how long it has waited. That time stays right across a restart of fh.
+- The terminal bell rings once for each new item. The items there when the window opens ring nothing.
+- The window is read-only: answer in the app or the browser tab.
+- Press `q` to close the window. fh runs on.
+- `--dir PATH` watches the fh that runs with that config and state folder.
+
+When no fh runs, `fh watch` starts one with `--no-open`, in a session of its own with no terminal, then opens the window on it. That fh runs on after you close the window or the terminal. It has no app window, so its UI has no Quit. To stop it, send it the signal Ctrl-C would. `fh watch` prints its PID when you close the window, and `launch.json` in fh's folder holds it as `pid`:
+
+```bash
+kill <pid>
+```
+
+That fh logs to `fh.log` as every fh does. What it prints before its log opens, such as an error in `config.toml`, goes to `watch-start.log` in the same folder. When it fails to start, `fh watch` names both files.
+
+When fh stops, the window says **DISCONNECTED** and keeps the last state fh sent, marked "last known state". It tries again each second (**RECONNECTING**) and attaches by itself once fh runs again.
+
+`fh watch` reads the port and the launch token from `launch.json` in fh's folder, readable only by you, and sends the token in an `Authorization: Bearer` header ([ADR 0031](adr/0031-fh-status-reads-with-its-own-read-only-credential.md), amended by #706).
+
 ### Loop
 
 The **Loop** tab draws that history: one flow graph per Feature in Roadmap Now, grouped by Project. It is the graph the Feature page shows.

@@ -1,0 +1,79 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+
+	"github.com/philipsahli/fullharness/internal/app"
+	"github.com/philipsahli/fullharness/internal/watch"
+)
+
+// startLogName, in fh's folder, gets the stdout and stderr of the fh that
+// fh watch starts. fh.log can't take them: fh logs each line to both
+// stderr and fh.log, so every line would be there twice. An error before
+// fh opens fh.log, such as a bad config.toml, is only here.
+const startLogName = "watch-start.log"
+
+// runWatch is "fh watch": the Watch window on the fh that runs for --dir
+// (Spec #705). With no fh running there, it starts one detached from the
+// terminal. Closing the window leaves fh running.
+func runWatch(args []string) error {
+	fs := flag.NewFlagSet("fh watch", flag.ContinueOnError)
+	dir := fs.String("dir", "", "config and state folder of the fh to watch (default ~/.config/fullharness)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *dir == "" {
+		d, err := app.DefaultDir()
+		if err != nil {
+			return err
+		}
+		*dir = d
+	}
+	startLog := filepath.Join(*dir, startLogName)
+	return watch.Run(watch.Options{
+		Find:     func() (app.Launch, bool) { return app.ReadLaunch(*dir) },
+		Start:    func() (<-chan error, error) { return startDetached(*dir, startLog) },
+		StartLog: fmt.Sprintf("%s and %s", startLog, filepath.Join(*dir, "fh.log")),
+		In:       os.Stdin,
+		Out:      os.Stdout,
+		Bell:     os.Stderr,
+	})
+}
+
+// startDetached starts this fh executable for dir in a session of its own,
+// with no terminal: closing the window or the terminal doesn't stop it.
+// Its stdout and stderr go to logPath, a file, never a pipe: a pipe would
+// end when fh watch exits, and fh's next write would fail. --browser keeps
+// the app build from opening a window; --no-open keeps it from opening a
+// tab. The channel gets the fh's exit, for a start that fails.
+func startDetached(dir, logPath string) (<-chan error, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = log.Close() }() // the child holds its own copy
+	cmd := exec.Command(exe, "--no-open", "--browser", "--dir", dir)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	// The PID before the window takes the screen: it is the one thing
+	// that finds an fh which hangs before it writes launch.json.
+	fmt.Fprintf(os.Stderr, "fh watch: starting fh (pid %d) for %s\n", cmd.Process.Pid, dir)
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	return exited, nil
+}
