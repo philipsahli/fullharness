@@ -38,6 +38,7 @@ func Run(opts Options) error {
 	m := newModel(time.Now, func() {
 		_, _ = io.WriteString(opts.Bell, "\a") // a terminal that is gone has no bell to ring
 	})
+	m.api = fhAPI{find: opts.Find}
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithInput(opts.In), tea.WithOutput(opts.Out))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

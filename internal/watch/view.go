@@ -21,7 +21,7 @@ var (
 )
 
 // footer is the window's last line.
-const footer = "q quit · read-only: answer in the app or the browser"
+const footer = "↑↓ or j k select · the keys under a wait answer the selected one · q quit"
 
 // View draws the header, the summary of the Now Features and the pinned
 // Waiting for you block, each line cut to the window's width.
@@ -149,8 +149,8 @@ func (m *model) autopilotProjects() int {
 }
 
 // waitBlock is the Waiting for you block in at most room lines: a rule
-// with the count, then three lines and a blank line per wait, oldest
-// first. Waits that don't fit are counted on the last line.
+// with the count, then each wait's lines (itemLines) and a blank line,
+// oldest first. Waits that don't fit are counted on the last line.
 func (m *model) waitBlock(now time.Time, room int) []string {
 	ws := m.st.waits()
 	title := fmt.Sprintf("━━ WAITING FOR YOU · %d ", len(ws))
@@ -163,26 +163,29 @@ func (m *model) waitBlock(now time.Time, room int) []string {
 		return []string{dim.Render(rule), "", "Nothing waits for you."}
 	}
 	out := []string{waiting.Render(rule)}
-	for i, w := range ws {
-		need := 3
-		if i > 0 {
+	sel := m.selected(ws)
+	start := m.firstShown(now, ws, sel, room)
+	if start > 0 {
+		out = append(out, fmt.Sprintf("… %d older waiting above", start))
+	}
+	for i := start; i < len(ws); i++ {
+		w := ws[i]
+		item := m.itemLines(now, w, i == sel)
+		need := len(item)
+		if i > start {
 			need++ // the blank line before it
 		}
 		if i < len(ws)-1 {
 			need++ // keep a line for the count of the rest
 		}
 		if len(out)+need > room {
-			out = append(out, fmt.Sprintf("… %d more waiting: open the Inbox in the app", len(ws)-i))
+			out = append(out, fmt.Sprintf("… %d more waiting below", len(ws)-i))
 			break
 		}
-		if i > 0 {
+		if i > start {
 			out = append(out, "")
 		}
-		bar := waiting.Render("┃ ")
-		out = append(out,
-			bar+bold.Render(strings.ToUpper(w.kind))+" · waited "+duration(now.Sub(w.since)),
-			bar+w.title,
-			bar+dim.Render(w.where))
+		out = append(out, item...)
 	}
 	return out
 }
