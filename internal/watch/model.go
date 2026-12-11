@@ -88,7 +88,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case eventMsg:
 		if m.st.apply(msg) {
 			m.ringForNewWaits()
-			m.forgetGone()
+			m.trackWaits()
 		}
 	case answeredMsg:
 		m.answered(msg)

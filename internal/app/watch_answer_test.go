@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"strings"
@@ -47,14 +48,28 @@ func TestWatchWindowAnswersAPermissionRequest(t *testing.T) {
 	keys, typed := io.Pipe()
 	var out windowOutput
 	closed := make(chan error, 1)
+	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		closed <- watch.Run(watch.Options{
-			Find:  func() (app.Launch, bool) { return li, true },
-			Start: func() (<-chan error, error) { return nil, errors.New("fh runs already") },
-			In:    keys, Out: &out, Bell: io.Discard,
+			Find:    func() (app.Launch, bool) { return li, true },
+			Start:   func() (<-chan error, error) { return nil, errors.New("fh runs already") },
+			In:      keys,
+			Out:     &out,
+			Bell:    io.Discard,
+			Context: ctx,
 		})
 	}()
-	t.Cleanup(func() { _ = typed.Close() }) // ends the window's input if the test failed first
+	// A test that failed before q closes the window here: Bubble Tea
+	// ignores the end of its input, so only the context stops it.
+	t.Cleanup(func() {
+		cancel()
+		_ = typed.Close() // the reader is gone with the window
+		// Waits for the window to close. After q the test put nil back;
+		// after a cancel the window ends with Bubble Tea's kill error.
+		if err := <-closed; err != nil {
+			t.Logf("fh watch, stopped by the cleanup: %v", err)
+		}
+	})
 
 	deadline := time.Now().Add(waitBudget)
 	for !strings.Contains(out.String(), req["title"].(string)) {
@@ -78,6 +93,7 @@ func TestWatchWindowAnswersAPermissionRequest(t *testing.T) {
 	}
 	select {
 	case err := <-closed:
+		closed <- nil // for the cleanup, which waits on it
 		if err != nil {
 			t.Fatalf("fh watch: %v", err)
 		}

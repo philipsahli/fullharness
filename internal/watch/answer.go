@@ -13,10 +13,10 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/philipsahli/fullharness/internal/app"
 	"github.com/philipsahli/fullharness/internal/autopilot"
+	"github.com/philipsahli/fullharness/internal/tracker"
 )
 
 // The answer keys of the Waiting for you block (#708). Each key calls the
@@ -32,11 +32,16 @@ type target struct {
 	ticket  string
 	reason  autopilot.Reason // a Stop point's
 	session string           // the Session a Stop point waits in
+	// reopen: fh can reopen that Session (session.Summary.CanReopen).
+	reopen bool
 	// pr is the PR to merge, or the one that conflicts with main.
 	pr int
 	// head is the commit the PR item names: Merge merges only that one,
 	// as the app's Merge dialog merges only the commit it showed.
 	head string
+	// mergeHold is the PR item's pr.merge: behind or updated while fh
+	// offers no Merge.
+	mergeHold string
 	// closeTicket: the PR item offers Also close, which the app's Merge
 	// dialog ticks at first.
 	closeTicket bool
@@ -53,12 +58,15 @@ const (
 type action struct {
 	key  string
 	hint string // the key in the item's key line
-	// done is what the item says once fh took the answer.
+	// done names the answer in what the item says after it.
 	done string
 	ask  int
 	// question heads the note or the confirm.
 	question string
-	send     func(api fhAPI, t target, note string) error
+	// send sends the answer. warn is fh's word on a part that failed
+	// after the answer itself went through, such as a Ticket close after
+	// a merge.
+	send func(api fhAPI, t target, note string) (warn string, err error)
 }
 
 // actions are the answer keys of w. A Stop point that needs a message to
@@ -74,7 +82,8 @@ func actions(w wait) []action {
 		}
 		return out
 	case waitMerge:
-		if t.head == "" {
+		// Behind main or updated, fh answers a merge with 409.
+		if t.head == "" || t.mergeHold == tracker.MergeBehind || t.mergeHold == tracker.MergeUpdated {
 			return nil
 		}
 		q := fmt.Sprintf("Merge PR #%d at %s", t.pr, shortHead(t.head))
@@ -86,64 +95,85 @@ func actions(w wait) []action {
 	switch t.reason {
 	case autopilot.ReasonSpecApproval:
 		return []action{
-			{key: "y", hint: "[y] approve", done: "approve", send: func(api fhAPI, t target, _ string) error {
-				return api.call(http.MethodPost, "/api/autopilot/approve", map[string]string{"project": t.project, "feature": t.feature}, nil)
-			}},
-			{key: "r", hint: "[r] reject", done: "reject", ask: askNote, question: "Why reject? fh posts this on the Spec:",
-				send: func(api fhAPI, t target, note string) error {
-					return api.call(http.MethodPost, "/api/autopilot/reject", map[string]string{"project": t.project, "feature": t.feature, "note": note}, nil)
-				}},
+			stopPoint("y", "[y] approve", "approve", "/api/autopilot/approve", false, ""),
+			stopPoint("r", "[r] reject", "reject", "/api/autopilot/reject", false, "Why reject? fh posts this on the Spec:"),
 		}
 	case autopilot.ReasonScreenshot:
 		return []action{
-			{key: "g", hint: "[g] looks good", done: "looks good", send: func(api fhAPI, t target, _ string) error {
-				return api.call(http.MethodPost, "/api/autopilot/looks-good", map[string]string{"project": t.project, "feature": t.feature, "ticket": t.ticket}, nil)
-			}},
-			{key: "c", hint: "[c] request changes", done: "request changes", ask: askNote, question: "What to change? fh posts this on the PR for the Agent:",
-				send: func(api fhAPI, t target, note string) error {
-					return api.call(http.MethodPost, "/api/autopilot/request-changes",
-						map[string]string{"project": t.project, "feature": t.feature, "ticket": t.ticket, "note": note}, nil)
-				}},
+			stopPoint("g", "[g] looks good", "looks good", "/api/autopilot/looks-good", true, ""),
+			stopPoint("c", "[c] request changes", "request changes", "/api/autopilot/request-changes", true,
+				"What to change? fh posts this on the PR for the Agent:"),
 		}
 	case autopilot.ReasonConflicts:
 		if t.pr == 0 {
 			return nil // no Conflicts with main item names the PR yet
 		}
-		return []action{{key: "x", hint: "[x] ask the Agent to fix", done: "ask the Agent to fix", send: func(api fhAPI, t target, _ string) error {
-			return api.call(http.MethodPost, "/api/prs/fix-conflicts", map[string]any{"project": t.project, "number": t.pr}, nil)
+		return []action{{key: "x", hint: "[x] ask the Agent to fix", done: "ask the Agent to fix", send: func(api fhAPI, t target, _ string) (string, error) {
+			return "", api.call(http.MethodPost, "/api/prs/fix-conflicts", map[string]any{"project": t.project, "number": t.pr}, nil)
 		}}}
 	case autopilot.ReasonExited:
-		if t.session == "" {
+		if t.session == "" || !t.reopen {
 			return nil
 		}
-		// Resume is the Session's Reopen: its Agent starts again in the
-		// same Worktree, and Autopilot counts the turn as running.
-		return []action{{key: "R", hint: "[R]esume the Session", done: "resume", send: func(api fhAPI, t target, _ string) error {
-			return api.call(http.MethodPost, "/api/sessions/"+url.PathEscape(t.session)+"/reopen", nil, nil)
+		// The Session's Reopen: its Agent starts again in the same
+		// Worktree, and Autopilot counts the turn as running.
+		return []action{{key: "R", hint: "[R]eopen the Session", done: "reopen", send: func(api fhAPI, t target, _ string) (string, error) {
+			return "", api.call(http.MethodPost, "/api/sessions/"+url.PathEscape(t.session)+"/reopen", nil, nil)
 		}}}
 	}
 	return nil
 }
 
+// stopPoint is an answer at an Autopilot Stop point: a POST of project and
+// feature, with the ticket when withTicket, and the note when question
+// asks for one.
+func stopPoint(key, hint, done, path string, withTicket bool, question string) action {
+	a := action{key: key, hint: hint, done: done, question: question}
+	if question != "" {
+		a.ask = askNote
+	}
+	a.send = func(api fhAPI, t target, note string) (string, error) {
+		body := map[string]string{"project": t.project, "feature": t.feature}
+		if withTicket {
+			body["ticket"] = t.ticket
+		}
+		if question != "" {
+			body["note"] = note
+		}
+		return "", api.call(http.MethodPost, path, body, nil)
+	}
+	return a
+}
+
 func choice(key, hint, c string) action {
-	return action{key: key, hint: hint, done: c, send: func(api fhAPI, t target, _ string) error {
-		return api.call(http.MethodPost, "/api/inbox/"+url.PathEscape(t.request)+"/answer", map[string]string{"choice": c}, nil)
+	return action{key: key, hint: hint, done: c, send: func(api fhAPI, t target, _ string) (string, error) {
+		return "", api.call(http.MethodPost, "/api/inbox/"+url.PathEscape(t.request)+"/answer", map[string]string{"choice": c}, nil)
 	}}
 }
 
 // merge reads the repo's merge method the way the app's Merge dialog
-// does, then merges the head commit the PR item named. fh refuses when
-// the PR has moved on since.
-func merge(api fhAPI, t target, _ string) error {
+// does, then merges the head commit the confirm showed. fh refuses when
+// the PR has moved on since. A failed Ticket close leaves the PR merged
+// and comes back as a warning, as in the dialog.
+func merge(api fhAPI, t target, _ string) (string, error) {
 	var view struct {
 		Method string `json:"method"`
 	}
 	q := url.Values{"project": {t.project}, "number": {strconv.Itoa(t.pr)}}
 	if err := api.call(http.MethodGet, "/api/prs/merge?"+q.Encode(), nil, &view); err != nil {
-		return err
+		return "", err
 	}
-	return api.call(http.MethodPost, "/api/prs/merge", map[string]any{"project": t.project, "number": t.pr,
-		"head": t.head, "method": view.Method, "closeTicket": t.closeTicket}, nil)
+	var out struct {
+		CloseError *string `json:"closeError"`
+	}
+	if err := api.call(http.MethodPost, "/api/prs/merge", map[string]any{"project": t.project, "number": t.pr,
+		"head": t.head, "method": view.Method, "closeTicket": t.closeTicket}, &out); err != nil {
+		return "", err
+	}
+	if out.CloseError != nil {
+		return "#" + t.ticket + " stays open: closing it failed: " + *out.CloseError, nil
+	}
+	return "", nil
 }
 
 func shortHead(h string) string {
@@ -152,6 +182,10 @@ func shortHead(h string) string {
 	}
 	return h
 }
+
+// oneLine is s on one line: gh's messages come with line breaks, and an
+// item line has room for one.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // fhAPI sends answers to the fh that find names, with the launch token in
 // the Bearer header, reading launch.json each time: an fh that restarted
@@ -208,7 +242,7 @@ func (a fhAPI) call(method, path string, body, out any) error {
 		}
 		return errors.New("fh answered " + resp.Status)
 	}
-	if out != nil {
+	if out != nil && len(b) > 0 {
 		return json.Unmarshal(b, out)
 	}
 	return nil
@@ -217,93 +251,181 @@ func (a fhAPI) call(method, path string, body, out any) error {
 // answers is the window's answer state. Only the Bubble Tea goroutine
 // touches it.
 type answers struct {
-	// sel is the key of the selected wait; empty or gone selects the
-	// first.
-	sel string
+	// sel is the key of the selected wait. none: it went, and nothing is
+	// selected until ↑ or ↓, so a key never answers a wait the user
+	// didn't pick.
+	sel  string
+	none bool
 	// prompt is the open note or confirm, nil when none is open.
 	prompt *prompt
-	// status is what each answered wait says under it, by the wait's key:
-	// the answer on its way, taken, or fh's error.
-	status map[string]string
+	// status is what came of the answer to each listed wait, by its key.
+	status map[string]answerStatus
+	// note is the error of an answer whose wait went meanwhile; it shows
+	// under the block until the next key.
+	note string
 }
 
+// How an answer stands.
+const (
+	answerSending = iota
+	answerTaken   // fh took it; its wait is about to go
+	answerFailed
+)
+
+type answerStatus struct {
+	state int
+	done  string // the action's name for the answer
+	// text is fh's error, or for a taken answer the part after it that
+	// failed; on one line.
+	text string
+	// at is when fh took it; since is the wait's start then. A taken
+	// answer locks the wait's keys for answerLock, or until a new wait
+	// starts under the same key (a later since): fh lists a wait for a
+	// moment after its answer, and a second merge must not go out.
+	at, since time.Time
+	title     string
+}
+
+// answerLock is how long a taken answer locks its wait's keys.
+const answerLock = 30 * time.Second
+
+// prompt is an open note or confirm. w is the wait as the item showed it
+// when the prompt opened: the answer names that, not a later version (a
+// merge sends the head commit the confirm showed).
 type prompt struct {
-	wait string // the wait's key
+	w    wait
 	act  action
 	text string // the note typed so far
+	// gone: fh no longer lists the wait. The prompt stays and takes no
+	// key but Esc, so the next key can't answer another wait.
+	gone bool
 }
 
 // answeredMsg is fh's answer to one key.
 type answeredMsg struct {
 	wait string
-	done string
+	warn string
 	err  error
 }
 
-// selected is the index of the selected wait in ws, 0 when none is.
+// selected is the index of the selected wait in ws, -1 when none is.
 func (m *model) selected(ws []wait) int {
+	if m.ans.none {
+		return -1
+	}
+	if m.ans.sel == "" && len(ws) > 0 {
+		return 0 // before the first snapshot fixed the selection
+	}
 	for i, w := range ws {
 		if w.key == m.ans.sel {
 			return i
 		}
 	}
-	return 0
+	return -1
+}
+
+// trackWaits follows the waits after a message from fh: it keeps the
+// selection on its wait or drops it, marks an open prompt's wait gone,
+// and forgets the answers of waits no longer listed, keeping an error
+// in the note.
+func (m *model) trackWaits() {
+	ws := m.st.waits()
+	listed := map[string]wait{}
+	for _, w := range ws {
+		listed[w.key] = w
+	}
+	switch _, ok := listed[m.ans.sel]; {
+	case m.ans.sel == "" && !m.ans.none && len(ws) > 0:
+		m.ans.sel = ws[0].key
+	case m.ans.sel != "" && !ok:
+		m.ans.sel, m.ans.none = "", true
+	}
+	if p := m.ans.prompt; p != nil {
+		if _, ok := listed[p.w.key]; !ok {
+			p.gone = true
+		}
+	}
+	for k, st := range m.ans.status {
+		if _, ok := listed[k]; ok || st.state == answerSending {
+			continue // a sending answer's error comes later (answered)
+		}
+		if st.state == answerFailed {
+			m.ans.note = "✗ " + st.title + ": " + st.text
+		}
+		delete(m.ans.status, k)
+	}
+}
+
+// locked reports whether w's keys wait for an earlier answer.
+func (m *model) locked(w wait) bool {
+	st, ok := m.ans.status[w.key]
+	switch {
+	case !ok:
+		return false
+	case st.state == answerSending:
+		return true
+	case st.state == answerTaken:
+		return st.since.Equal(w.since) && m.now().Sub(st.at) < answerLock
+	}
+	return false
 }
 
 // answerKey handles k when it is an answer key, a move of the selection,
-// or typing in an open prompt. handled is false for any other key.
+// or a key for an open prompt. handled is false for any other key.
 func (m *model) answerKey(k tea.KeyMsg) (cmd tea.Cmd, handled bool) {
 	if k.Type == tea.KeyCtrlC {
 		return nil, false
 	}
-	ws := m.st.waits()
-	if p := m.ans.prompt; p != nil {
-		i := m.selected(ws)
-		if len(ws) == 0 || ws[i].key != p.wait {
-			m.ans.prompt = nil // its wait is gone
-		} else {
-			return m.promptKey(k, ws[i]), true
-		}
+	m.ans.note = ""
+	if m.ans.prompt != nil {
+		return m.promptKey(k), true
 	}
+	ws := m.st.waits()
 	if len(ws) == 0 {
 		return nil, false
 	}
 	i := m.selected(ws)
 	switch k.String() {
 	case "down", "j":
-		m.ans.sel = ws[min(i+1, len(ws)-1)].key
+		m.ans.sel, m.ans.none = ws[min(i+1, len(ws)-1)].key, false
 		return nil, true
 	case "up", "k":
-		m.ans.sel = ws[max(i-1, 0)].key
+		m.ans.sel, m.ans.none = ws[max(i-1, 0)].key, false
 		return nil, true
 	}
-	for _, a := range actions(ws[i]) {
+	if i < 0 {
+		return nil, false
+	}
+	w := ws[i]
+	for _, a := range actions(w) {
 		if a.key != k.String() {
 			continue
 		}
-		m.ans.sel = ws[i].key
-		if s, ok := m.ans.status[ws[i].key]; ok && !strings.HasPrefix(s, "✗") {
-			// Sent, or taken and fh hasn't dropped the wait yet: a second
-			// key would answer twice, e.g. merge twice. After an error the
-			// user can try again.
+		if m.locked(w) {
 			return nil, true
 		}
 		if a.ask != askNothing {
-			m.ans.prompt = &prompt{wait: ws[i].key, act: a}
+			m.ans.prompt = &prompt{w: w, act: a}
 			return nil, true
 		}
-		return m.send(ws[i], a, ""), true
+		return m.send(w, a, ""), true
 	}
 	return nil, false
 }
 
-// promptKey is k while a prompt is open on w.
-func (m *model) promptKey(k tea.KeyMsg, w wait) tea.Cmd {
+// promptKey is k while a prompt is open.
+func (m *model) promptKey(k tea.KeyMsg) tea.Cmd {
 	p := m.ans.prompt
+	if p.gone {
+		if k.Type == tea.KeyEsc {
+			m.ans.prompt = nil
+		}
+		return nil
+	}
 	if p.act.ask == askConfirm {
 		m.ans.prompt = nil
 		if k.String() == "y" || k.String() == "Y" {
-			return m.send(w, p.act, "")
+			return m.send(p.w, p.act, "")
 		}
 		return nil // N, Esc or any other key: no
 	}
@@ -313,7 +435,7 @@ func (m *model) promptKey(k tea.KeyMsg, w wait) tea.Cmd {
 	case tea.KeyEnter:
 		if note := strings.TrimSpace(p.text); note != "" {
 			m.ans.prompt = nil
-			return m.send(w, p.act, note)
+			return m.send(p.w, p.act, note)
 		}
 	case tea.KeyBackspace:
 		if r := []rune(p.text); len(r) > 0 {
@@ -327,111 +449,47 @@ func (m *model) promptKey(k tea.KeyMsg, w wait) tea.Cmd {
 	return nil
 }
 
-// send marks w as answered and sends the answer in the background.
+// send marks w as answered and sends the answer in the background, for w
+// as it was when the user pressed the key.
 func (m *model) send(w wait, a action, note string) tea.Cmd {
 	if m.ans.status == nil {
-		m.ans.status = map[string]string{}
+		m.ans.status = map[string]answerStatus{}
 	}
-	m.ans.status[w.key] = "sending " + a.done + "…"
-	api, t := m.api, w.to
+	m.ans.status[w.key] = answerStatus{state: answerSending, done: a.done, since: w.since, title: w.title}
+	api := m.api
 	return func() tea.Msg {
-		return answeredMsg{wait: w.key, done: a.done, err: a.send(api, t, note)}
+		warn, err := a.send(api, w.to, note)
+		return answeredMsg{wait: w.key, warn: warn, err: err}
 	}
 }
 
-// answered shows fh's answer on the wait, if it is still listed.
+// answered shows fh's answer on the wait, or under the block when the
+// wait went meanwhile and the answer is an error.
 func (m *model) answered(msg answeredMsg) {
-	if _, ok := m.ans.status[msg.wait]; !ok {
-		return // fh's /ws message dropped the wait first
-	}
-	if msg.err != nil {
-		m.ans.status[msg.wait] = "✗ " + msg.err.Error()
+	st, ok := m.ans.status[msg.wait]
+	if !ok {
 		return
 	}
-	m.ans.status[msg.wait] = "✓ " + msg.done + ": fh took it"
-}
-
-// forgetGone drops the answers of waits fh no longer lists, so a wait that
-// comes back later, such as Approve spec after a revision, starts clean.
-func (m *model) forgetGone() {
-	listed := map[string]bool{}
-	for _, w := range m.st.waits() {
-		listed[w.key] = true
-	}
-	for k := range m.ans.status {
-		if !listed[k] {
-			delete(m.ans.status, k)
-		}
-	}
-	if m.ans.prompt != nil && !listed[m.ans.prompt.wait] {
-		m.ans.prompt = nil
-	}
-}
-
-// firstShown is the first wait the block lists in room lines: the oldest,
-// unless the selected wait would then not fit; the block starts later
-// then, under a line that counts the waits above.
-func (m *model) firstShown(now time.Time, ws []wait, sel, room int) int {
-	for start := 0; start < sel; start++ {
-		used := 1 // the rule
-		if start > 0 {
-			used++ // the count of the waits above
-		}
-		for i := start; i <= sel; i++ {
-			if i > start {
-				used++ // the blank line before it
-			}
-			used += len(m.itemLines(now, ws[i], i == sel))
-		}
-		if sel < len(ws)-1 {
-			used++ // the count of the rest
-		}
-		if used <= room {
-			return start
-		}
-	}
-	return sel
-}
-
-var keyStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
-
-// itemLines is wait w in the Waiting for you block: its kind and waited
-// time, its title, where it waits, then its keys, or the open prompt when
-// it is selected, and what came of an answer.
-func (m *model) itemLines(now time.Time, w wait, selected bool) []string {
-	bar := waiting.Render("┃ ")
-	if selected {
-		bar = keyStyle.Render("▌ ")
-	}
-	out := []string{
-		bar + bold.Render(strings.ToUpper(w.kind)) + " · waited " + duration(now.Sub(w.since)),
-		bar + w.title,
-		bar + dim.Render(w.where),
-	}
-	if p := m.ans.prompt; selected && p != nil && p.wait == w.key {
-		if p.act.ask == askConfirm {
-			return append(out, bar+bold.Render(p.act.question))
-		}
-		return append(out, bar+p.act.question, bar+"> "+p.text+"▏", bar+dim.Render("enter sends · esc cancels"))
-	}
-	var hints []string
-	for _, a := range actions(w) {
-		hints = append(hints, a.hint)
-	}
+	st.state, st.at = answerTaken, m.now()
 	switch {
-	case len(hints) > 0:
-		out = append(out, bar+keyStyle.Render(strings.Join(hints, "  ")))
-	case w.kind == waitStop && w.to.session != "":
-		out = append(out, bar+dim.Render("answer in the app: the Session waits for your message"))
-	default:
-		out = append(out, bar+dim.Render("answer in the app"))
+	case msg.err != nil:
+		st.state, st.text = answerFailed, oneLine(msg.err.Error())
+	case msg.warn != "":
+		st.text = oneLine(msg.warn)
 	}
-	if s, ok := m.ans.status[w.key]; ok {
-		st := dim
-		if strings.HasPrefix(s, "✗") {
-			st = alert
-		}
-		out = append(out, bar+st.Render(s))
+	m.ans.status[msg.wait] = st
+	m.trackWaits() // the wait may have gone while the answer was on its way
+}
+
+// line is what the item says about its answer; bad marks it red.
+func (st answerStatus) line() (text string, bad bool) {
+	switch {
+	case st.state == answerSending:
+		return "sending " + st.done + "…", false
+	case st.state == answerFailed:
+		return "✗ " + st.text, true
+	case st.text != "":
+		return "! " + st.done + " went through, but " + st.text, true
 	}
-	return out
+	return "✓ " + st.done + ": fh took it", false
 }

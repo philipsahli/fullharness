@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/philipsahli/fullharness/internal/autopilot"
+	"github.com/philipsahli/fullharness/internal/tracker"
 )
 
 var (
@@ -32,7 +33,9 @@ func (m *model) View() string {
 		lines = append(lines, "", dim.Render("Waiting for fh's state…"))
 	} else {
 		lines = append(lines, m.summary())
-		lines = append(lines, m.waitBlock(now, m.h-len(lines)-2)...)
+		under := m.underBlock()
+		lines = append(lines, m.waitBlock(now, m.h-len(lines)-2-len(under))...)
+		lines = append(lines, under...)
 	}
 	lines = append(lines, "", dim.Render(footer))
 	for i, l := range lines {
@@ -188,6 +191,97 @@ func (m *model) waitBlock(now time.Time, room int) []string {
 		out = append(out, item...)
 	}
 	return out
+}
+
+// firstShown is the first wait the block lists in room lines: the oldest,
+// unless the selected wait would then not fit; the block starts later
+// then, under a line that counts the waits above.
+func (m *model) firstShown(now time.Time, ws []wait, sel, room int) int {
+	for start := 0; start < sel; start++ {
+		used := 1 // the rule
+		if start > 0 {
+			used++ // the count of the waits above
+		}
+		for i := start; i <= sel; i++ {
+			if i > start {
+				used++ // the blank line before it
+			}
+			used += len(m.itemLines(now, ws[i], i == sel))
+		}
+		if sel < len(ws)-1 {
+			used++ // the count of the rest
+		}
+		if used <= room {
+			return start
+		}
+	}
+	return max(sel, 0)
+}
+
+var keyStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
+
+// itemLines is wait w in the Waiting for you block: its kind and waited
+// time, its title, where it waits, then its keys, or the open prompt on
+// it, and what came of an answer.
+func (m *model) itemLines(now time.Time, w wait, selected bool) []string {
+	bar := waiting.Render("┃ ")
+	if selected {
+		bar = keyStyle.Render("▌ ")
+	}
+	out := []string{
+		bar + bold.Render(strings.ToUpper(w.kind)) + " · waited " + duration(now.Sub(w.since)),
+		bar + w.title,
+		bar + dim.Render(w.where),
+	}
+	if p := m.ans.prompt; p != nil && !p.gone && p.w.key == w.key {
+		if p.act.ask == askConfirm {
+			return append(out, bar+bold.Render(p.act.question))
+		}
+		return append(out, bar+p.act.question, bar+"> "+p.text+"▏", bar+dim.Render("enter sends · esc cancels"))
+	}
+	out = append(out, bar+m.keyLine(w))
+	if st, ok := m.ans.status[w.key]; ok {
+		text, bad := st.line()
+		style := dim
+		if bad {
+			style = alert
+		}
+		out = append(out, bar+style.Render(text))
+	}
+	return out
+}
+
+// keyLine is w's answer keys, or why it has none.
+func (m *model) keyLine(w wait) string {
+	var hints []string
+	for _, a := range actions(w) {
+		hints = append(hints, a.hint)
+	}
+	switch {
+	case len(hints) > 0:
+		return keyStyle.Render(strings.Join(hints, "  "))
+	case w.kind == waitMerge && w.to.mergeHold == tracker.MergeBehind:
+		return dim.Render("behind main: Update branch in the app, then merge")
+	case w.kind == waitMerge && w.to.mergeHold == tracker.MergeUpdated:
+		return dim.Render("branch updated: Merge comes back when the new checks pass")
+	case w.to.reason == autopilot.ReasonExited:
+		return dim.Render("answer in the app: fh can't reopen this Session")
+	case w.kind == waitStop && w.to.session != "":
+		return dim.Render("answer in the app: the Session waits for your message")
+	}
+	return dim.Render("answer in the app")
+}
+
+// underBlock is what shows under the Waiting for you block: a prompt
+// whose wait went, or the error of an answer whose wait went.
+func (m *model) underBlock() []string {
+	if p := m.ans.prompt; p != nil && p.gone {
+		return []string{alert.Render("The wait you were answering is gone (" + p.w.title + "): nothing was sent · esc closes")}
+	}
+	if m.ans.note != "" {
+		return []string{alert.Render(m.ans.note)}
+	}
+	return nil
 }
 
 // duration is d as the window shows a wait: 45s, 12m, 3h36m, 2d04h.

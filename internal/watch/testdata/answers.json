@@ -4,7 +4,11 @@
   "projects": [
     {"path": "/repos/fullharness", "name": "fullharness", "missing": false, "autopilot": true}
   ],
-  "sessions": [],
+  "sessions": [
+    {"id": "s1", "title": "Implement #690", "state": "waiting", "canReopen": true},
+    {"id": "s7", "title": "Implement #502", "state": "waiting", "canReopen": true},
+    {"id": "s9", "title": "Implement #471", "state": "exited", "canReopen": true}
+  ],
   "inbox": [
     {
       "type": "permission",

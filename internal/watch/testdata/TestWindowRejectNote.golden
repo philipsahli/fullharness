@@ -26,7 +26,7 @@ Now 6: 6 waiting, 0 running, 0 idle │ ◐#287 Approve spec  ◐#382 Conflicts 
 ┃ STOP POINT · waited 40m
 ┃ Session exited
 ┃ fullharness #470 · after /implement #471
-┃ [R]esume the Session
+┃ [R]eopen the Session
 
 ┃ STOP POINT · waited 20m
 ┃ Agent asking

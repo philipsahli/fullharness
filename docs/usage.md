@@ -596,12 +596,15 @@ Select an item with `↑` `↓` (or `j` `k`); the selected one has a `▌` bar. 
 | Screenshot review | `g` | Looks good |
 | Screenshot review | `c` | Request changes, with a note you type under the item |
 | Conflicts with main | `x` | Ask the Agent to fix |
-| Session exited | `R` | Resume: start the Session's Agent again in its Worktree |
+| Session exited | `R` | Reopen: start the Session's Agent again in its Worktree (only when fh can reopen it) |
 | Merge PR #N | `m` | Merge, after you press `y` at "Merge PR #N at <commit>? y/N" |
 
 - A note sends on `Enter` and closes on `Esc` without sending. An empty note sends nothing.
-- At the merge question, any key other than `y` closes it and sends nothing. The merge uses the repo's merge method and the head commit the item showed; fh refuses it when the PR has new commits since. When the app's Merge dialog would offer Also close, the merge closes the Ticket too, and the question says so.
-- After a key, the item says "sending" and then that fh took the answer; fh then drops the item. An error from fh shows in red on the item, which stays.
+- At the merge question, any key other than `y` closes it and sends nothing. The merge uses the repo's merge method and the head commit the question showed; fh refuses it when the PR has new commits since. When the app's Merge dialog would offer Also close, the merge closes the Ticket too, and the question says so. If that close fails, the item says so with gh's message; the PR stays merged.
+- A PR behind `main`, or one whose updated branch waits for its checks, has no `m`: use Update branch in the app.
+- After a key, the item says "sending" and then that fh took the answer; fh then drops the item. An error from fh shows in red on the item, which stays. The keys of an answered item do nothing for 30 seconds, so a second press can't merge twice.
+- When the selected item goes, nothing is selected until you press `↑` or `↓`. When the item of an open note or merge question goes, the question stays, says so, and takes no key but `Esc`: nothing is sent.
+- An error that arrives after its item went shows under the list until your next key.
 - A Stop point that needs a message to the Session (the Agent asks, is stuck or unsure, found problems, or is Stuck after rework) has no key: answer it in the app.
 - `--dir PATH` watches the fh that runs with that config and state folder.
 

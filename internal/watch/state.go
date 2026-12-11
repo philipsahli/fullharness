@@ -29,6 +29,17 @@ type event struct {
 	// PRItems is the snapshot's list, Items the "prItems" event's.
 	PRItems []prItem `json:"prItems"`
 	Items   []prItem `json:"items"`
+	// Sessions is the snapshot's list. Session is a "session" event's
+	// summary, or the ID of the Session a "closed" event removes.
+	Sessions []sessionEntry  `json:"sessions"`
+	Session  json.RawMessage `json:"session"`
+}
+
+// sessionEntry is a Session summary as the UI gets it; only the window's
+// fields (session.Summary).
+type sessionEntry struct {
+	ID        string `json:"id"`
+	CanReopen bool   `json:"canReopen"`
 }
 
 type projectEntry struct {
@@ -49,6 +60,9 @@ type prItem struct {
 	PR           struct {
 		Number int    `json:"number"`
 		Head   string `json:"head"`
+		// Merge is behind or updated while fh offers no Merge for it
+		// (tracker.PRRecord.Merge).
+		Merge string `json:"merge"`
 	} `json:"pr"`
 	AlsoClose    bool      `json:"alsoClose"`
 	WaitingSince time.Time `json:"waitingSince"`
@@ -69,6 +83,7 @@ type state struct {
 	inbox    []session.InboxItem
 	statuses []autopilot.Status
 	prItems  []prItem
+	sessions map[string]sessionEntry
 }
 
 // apply takes one message from fh. It reports false for a message the
@@ -85,6 +100,22 @@ func (s *state) apply(raw []byte) bool {
 		s.inbox = ev.Inbox
 		s.statuses = ev.Autopilot
 		s.prItems = ev.PRItems
+		s.sessions = map[string]sessionEntry{}
+		for _, x := range ev.Sessions {
+			s.sessions[x.ID] = x
+		}
+	case "session":
+		var x sessionEntry
+		if json.Unmarshal(ev.Session, &x) != nil || s.sessions == nil {
+			return false
+		}
+		s.sessions[x.ID] = x
+	case "closed":
+		var id string
+		if json.Unmarshal(ev.Session, &id) != nil {
+			return false
+		}
+		delete(s.sessions, id)
 	case "projects":
 		s.projects = ev.Projects
 	case "inbox":
@@ -183,7 +214,8 @@ func (s *state) waits() []wait {
 		}
 		out = append(out, wait{key: key, kind: waitMerge, title: title,
 			where: featureRef(s.projectName(p.Project), p.Feature, p.FeatureTitle), since: since,
-			to: target{project: p.Project, feature: p.Feature, ticket: p.Ticket, pr: p.PR.Number, head: p.PR.Head, closeTicket: p.AlsoClose}})
+			to: target{project: p.Project, feature: p.Feature, ticket: p.Ticket, pr: p.PR.Number, head: p.PR.Head,
+				mergeHold: p.PR.Merge, closeTicket: p.AlsoClose}})
 	}
 	for _, st := range s.nowStatuses() {
 		if st.Kind != autopilot.StatusWaiting || st.Reason == autopilot.ReasonPermission {
@@ -199,7 +231,7 @@ func (s *state) waits() []wait {
 		w := wait{key: strings.Join([]string{"stop", st.Project, st.Feature, string(st.Reason), st.Ticket}, "\n"),
 			kind: waitStop, title: st.Reason.Name(), where: where, since: statusSince(st),
 			to: target{project: st.Project, feature: st.Feature, ticket: st.Ticket, reason: st.Reason, session: st.Session,
-				pr: conflicts[st.Project+"\n"+st.Ticket]}}
+				pr: conflicts[st.Project+"\n"+st.Ticket], reopen: s.sessions[st.Session].CanReopen}}
 		if st.Reason == autopilot.ReasonMerge {
 			// fh sends the Feature's Merge Stop point before its Merge PR
 			// #N item (the "autopilot" event, then "prItems"): the same

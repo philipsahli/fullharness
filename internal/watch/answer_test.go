@@ -80,6 +80,7 @@ func (a *fakeAPI) reply(route string, status int, body string) {
 }
 
 func (a *fakeAPI) find() (app.Launch, bool) {
+	// httptest listens on 127.0.0.1:<port>, so neither call can fail.
 	_, port, _ := net.SplitHostPort(a.srv.Listener.Addr().String())
 	p, _ := strconv.Atoi(port)
 	return app.Launch{PID: 1, Port: p, Token: apiToken}, true
@@ -101,7 +102,13 @@ func (a *fakeAPI) next(t *testing.T) request {
 // to api.
 func openAnswers(t *testing.T, api *fakeAPI, h int) *teatest.TestModel {
 	t.Helper()
-	m := newModel(func() time.Time { return now }, nil)
+	return openAnswersAt(t, api, h, func() time.Time { return now })
+}
+
+// openAnswersAt is openAnswers with the window's clock.
+func openAnswersAt(t *testing.T, api *fakeAPI, h int, clock func() time.Time) *teatest.TestModel {
+	t.Helper()
+	m := newModel(clock, nil)
 	m.api = fhAPI{find: api.find}
 	tm := teatest.NewTestModel(t, m, teatest.WithInitialTermSize(80, h))
 	tm.Send(connected())
@@ -169,7 +176,7 @@ func TestAnswerKeys(t *testing.T) {
 		{"request changes", at(3, "c", "bigger buttonx", "backspace", "enter"), "POST", "/api/autopilot/request-changes",
 			`{` + project + `,"feature":"313","ticket":"320","note":"bigger button"}`},
 		{"fix conflicts", at(2, "x"), "POST", "/api/prs/fix-conflicts", `{` + project + `,"number":699}`},
-		{"resume exited", at(4, "R"), "POST", "/api/sessions/s9/reopen", ``},
+		{"reopen exited", at(4, "R"), "POST", "/api/sessions/s9/reopen", ``},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := newFakeAPI(t)
@@ -205,9 +212,9 @@ func TestMergeConfirmNoSendsNothing(t *testing.T) {
 			press(tm, "m", no)
 			press(tm, at(6, "a")...)
 			wantRequest(t, api.next(t), "POST", "/api/inbox/r1/answer", `{"choice":"allow"}`)
-			m := closeWindow(t, tm)
-			if n := len(m.ans.status); n != 1 {
-				t.Fatalf("%d waits show an answer, want only the allowed one: %v", n, m.ans.status)
+			view := closeWindow(t, tm).View()
+			if strings.Contains(view, "merge…") || strings.Contains(view, "✓ merge") {
+				t.Fatalf("the merge shows as answered:\n%s", view)
 			}
 		})
 	}
@@ -223,9 +230,8 @@ func TestSecondAnswerSendsNothing(t *testing.T) {
 	press(tm, "y", "r")
 	press(tm, at(5, "a")...)
 	wantRequest(t, api.next(t), "POST", "/api/inbox/r1/answer", `{"choice":"allow"}`)
-	m := closeWindow(t, tm)
-	if m.ans.prompt != nil {
-		t.Fatal("reject opened its note on an answered wait")
+	if view := closeWindow(t, tm).View(); strings.Contains(view, "Why reject?") {
+		t.Fatalf("reject opened its note on an answered wait:\n%s", view)
 	}
 }
 
