@@ -27,21 +27,53 @@ func (f *fh) connectNotifyingTab(c *http.Client) *websocket.Conn {
 	return conn
 }
 
-// notifyOnWaiting reads tab's events until Session id starts Waiting, and
-// returns the notify event fh sends with it, or nil if none follows. fh
-// sends the notification right after the state, so a short wait suffices.
-func notifyOnWaiting(t *testing.T, tab *websocket.Conn, id string) map[string]any {
+// waitNotify reads tab's events until fh notifies about Session id, and
+// returns that notify event.
+func waitNotify(t *testing.T, tab *websocket.Conn, id string) map[string]any {
 	t.Helper()
-	waitState(t, tab, id, "waiting")
-	for {
-		ev := nextEvent(t, tab, 300*time.Millisecond)
+	deadline := time.Now().Add(waitBudget)
+	for time.Now().Before(deadline) {
+		ev := nextEvent(t, tab, time.Until(deadline))
 		if ev == nil {
-			return nil
+			break
 		}
 		if ev["type"] == "notify" && ev["session"] == id {
 			return ev
 		}
 	}
+	t.Fatalf("no notification about Session %s", id)
+	return nil
+}
+
+// noNotifyUntil reads tab's events until done returns true for one, and
+// fails if fh notifies about Session id before it. fh sends the notify event
+// before any later state of the Session (session.publish), so a state the
+// test makes after Waiting proves no notification came, without a timer.
+func noNotifyUntil(t *testing.T, tab *websocket.Conn, id string, done func(ev map[string]any) bool) {
+	t.Helper()
+	deadline := time.Now().Add(waitBudget)
+	for time.Now().Before(deadline) {
+		ev := nextEvent(t, tab, time.Until(deadline))
+		if ev == nil {
+			break
+		}
+		if ev["type"] == "notify" && ev["session"] == id {
+			t.Fatalf("fh notified: %v", ev)
+		}
+		if done(ev) {
+			return
+		}
+	}
+	t.Fatalf("the event the test waits for never came")
+}
+
+// stateOf returns the state of Session id if ev is a summary of it.
+func stateOf(ev map[string]any, id string) string {
+	if s, _ := ev["session"].(map[string]any); ev["type"] == "session" && s["id"] == id {
+		state, _ := s["state"].(string)
+		return state
+	}
+	return ""
 }
 
 // fhWithOsascriptHook starts fh outside the macOS app with a hook in place
@@ -81,9 +113,9 @@ func TestAFinishedTurnNotifiesThroughATabThatCan(t *testing.T) {
 	tab := f.connectNotifyingTab(c)
 	f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "go"})
 
-	n := notifyOnWaiting(t, tab, id)
+	n := waitNotify(t, tab, id)
 
-	if n == nil || !strings.Contains(n["body"].(string), "finished") {
+	if !strings.Contains(n["body"].(string), "finished") {
 		t.Fatalf("notify = %v, want one saying the turn finished", n)
 	}
 }
@@ -95,9 +127,9 @@ func TestAPermissionRequestNotifies(t *testing.T) {
 	tab := f.connectNotifyingTab(c)
 	f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "ask"})
 
-	n := notifyOnWaiting(t, tab, id)
+	n := waitNotify(t, tab, id)
 
-	if n == nil || !strings.Contains(n["body"].(string), "asks to run rm -rf build") {
+	if !strings.Contains(n["body"].(string), "asks to run rm -rf build") {
 		t.Fatalf("notify = %v, want one naming the request", n)
 	}
 }
@@ -109,15 +141,15 @@ func TestAtMostOneNotificationPerSessionPerMinute(t *testing.T) {
 	tab := f.connectNotifyingTab(c)
 
 	f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "one"})
-	if n := notifyOnWaiting(t, tab, id); n == nil {
-		t.Fatal("first turn: no notification")
-	}
+	waitNotify(t, tab, id)
 	f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "two"})
 	waitState(t, tab, id, "working")
+	waitState(t, tab, id, "waiting")
 
-	if n := notifyOnWaiting(t, tab, id); n != nil {
-		t.Fatalf("second turn within the minute notified: %v", n)
-	}
+	// Looking at the Session makes it Idle, a later state: a notification
+	// for the second turn would come before it.
+	f.viewing(c, id, "tab-1", true)
+	noNotifyUntil(t, tab, id, func(ev map[string]any) bool { return stateOf(ev, id) == "idle" })
 }
 
 func TestNoNotificationForTheSessionInView(t *testing.T) {
@@ -129,9 +161,26 @@ func TestNoNotificationForTheSessionInView(t *testing.T) {
 
 	f.post(c, "/api/sessions/"+id+"/prompt", map[string]string{"text": "ask"})
 
-	if n := notifyOnWaiting(t, tab, id); n != nil {
-		t.Fatalf("notified for the Session in view: %v", n)
+	// The answer to the request moves the Session on from Waiting, a later
+	// state: a notification would come before it.
+	var req map[string]any
+	waiting := false
+	noNotifyUntil(t, tab, id, func(ev map[string]any) bool {
+		if ev["type"] == "inbox" {
+			if list := objects(t, ev, "inbox"); len(list) == 1 {
+				req = list[0]
+			}
+		}
+		waiting = waiting || stateOf(ev, id) == "waiting"
+		return waiting && req != nil
+	})
+	if status, body := f.answer(c, req["id"].(string), "allow"); status != http.StatusNoContent {
+		t.Fatalf("answer: %d %v", status, body)
 	}
+	noNotifyUntil(t, tab, id, func(ev map[string]any) bool {
+		state := stateOf(ev, id)
+		return state != "" && state != "waiting"
+	})
 }
 
 func TestATabThatCantNotifyFallsBackToNative(t *testing.T) {
@@ -203,18 +252,7 @@ func TestTheAppShowsNotificationsItselfAlsoWithATabThatCan(t *testing.T) {
 	// makes it Idle, an event that comes after: no notify event before that
 	// one means fh sent none.
 	f.viewing(c, id, "tab-1", true)
-	for {
-		ev := nextEvent(t, tab, waitBudget)
-		if ev == nil {
-			t.Fatal("the Session never became Idle")
-		}
-		if ev["type"] == "notify" {
-			t.Fatalf("the tab got %v, want the app alone to show the Notification", ev)
-		}
-		if s, _ := ev["session"].(map[string]any); ev["type"] == "session" && s["id"] == id && s["state"] == "idle" {
-			return
-		}
-	}
+	noNotifyUntil(t, tab, id, func(ev map[string]any) bool { return stateOf(ev, id) == "idle" })
 }
 
 // anotherSession starts a second Session, in a Project of its own.
