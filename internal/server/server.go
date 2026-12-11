@@ -1,6 +1,7 @@
 // Package server serves fh's HTTP API, WebSocket event channel and embedded
 // UI on 127.0.0.1. Every request must carry the per-launch token: the browser
-// opens /auth?token=…, which trades it for a cookie and redirects to /.
+// opens /auth?token=…, which trades it for a cookie and redirects to /. A
+// client that is not a browser sends it as "Authorization: Bearer <token>".
 package server
 
 import (
@@ -194,12 +195,17 @@ func (s *Server) snapshot() map[string]any {
 // handleWS opens one tab's event channel. A browser always sends Origin on a
 // WebSocket upgrade, and cookies ride along regardless of which page opened
 // it, so the Origin check is what stops another web page from connecting.
+// A request with the token in its Bearer header needs no Origin: a browser
+// never sends that header itself. The token is checked here again, not only
+// in requireToken, so the Origin check can't be skipped by a header alone.
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
-	if !s.origins[r.Header.Get("Origin")] {
+	got, hasBearer := bearer(r)
+	if hasBearer && !s.validToken(got) || !hasBearer && !s.origins[r.Header.Get("Origin")] {
 		http.Error(w, "forbidden origin", http.StatusForbidden)
 		return
 	}
-	// The Origin was checked above against the exact allowed list.
+	// The Origin was checked above against the exact allowed list, or the
+	// request carried the token in its header.
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
@@ -237,9 +243,23 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 func (s *Server) requireToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if credential, ok := s.readOnly[r.URL.Path]; ok {
-			got, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			got, _ := bearer(r)
 			if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(credential)) != 1 {
 				WriteError(w, http.StatusUnauthorized, "not authorised; this route needs fh's read-only credential")
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		// A client next to fh, such as fh watch, sends the token in the
+		// header instead of a cookie (#706, ADR 0031 amendment). A browser
+		// never adds this header by itself, so a page on another site can't
+		// forge it, and the Origin check below has nothing to add. A wrong
+		// token there is refused even next to a good cookie: the header says
+		// which credential the client means.
+		if got, ok := bearer(r); ok {
+			if !s.validToken(got) {
+				WriteError(w, http.StatusUnauthorized, "not authorised; the Bearer token is not this fh's launch token")
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -276,6 +296,12 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 // message as is.
 func WriteError(w http.ResponseWriter, status int, message string) {
 	WriteErrorWith(w, status, message, nil)
+}
+
+// bearer returns the credential in "Authorization: Bearer <credential>", and
+// whether the request has such a header at all.
+func bearer(r *http.Request) (string, bool) {
+	return strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 }
 
 func (s *Server) authorised(r *http.Request) bool {
