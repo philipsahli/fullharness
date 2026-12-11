@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/philipsahli/fullharness/internal/app"
 )
 
@@ -159,7 +161,7 @@ func TestWatchStartsFhThatOutlivesTheWindow(t *testing.T) {
 	// It runs in a session of its own, so closing the terminal doesn't
 	// hang it up either.
 	pid := launchPID(dir)
-	sid, err := syscall.Getsid(pid)
+	sid, err := unix.Getsid(pid) // syscall has Getsid on macOS only
 	if err != nil {
 		t.Fatal(err)
 	}
