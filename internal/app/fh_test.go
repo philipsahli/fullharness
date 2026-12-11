@@ -136,7 +136,21 @@ func (f *fh) dialWS(c *http.Client, origin string) (*websocket.Conn, int, error)
 // dialWSPath is dialWS with a path and query, e.g. "/ws?notify=1".
 func (f *fh) dialWSPath(c *http.Client, origin, path string) (*websocket.Conn, int, error) {
 	f.t.Helper()
-	h := http.Header{}
+	return f.dialWSPathWith(c, origin, path, nil)
+}
+
+// dialWSWith is dialWS with extra request headers, e.g. Authorization.
+func (f *fh) dialWSWith(c *http.Client, origin string, extra http.Header) (*websocket.Conn, int, error) {
+	f.t.Helper()
+	return f.dialWSPathWith(c, origin, "/ws", extra)
+}
+
+func (f *fh) dialWSPathWith(c *http.Client, origin, path string, extra http.Header) (*websocket.Conn, int, error) {
+	f.t.Helper()
+	h := extra.Clone()
+	if h == nil {
+		h = http.Header{}
+	}
 	if origin != "" {
 		h.Set("Origin", origin)
 	}
