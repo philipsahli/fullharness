@@ -45,11 +45,11 @@ func waitNotify(t *testing.T, tab *websocket.Conn, id string) map[string]any {
 	return nil
 }
 
-// noNotifyUntil reads tab's events until done returns true for one, and
+// noNotifyUntil reads tab's events until until returns true for one, and
 // fails if fh notifies about Session id before it. fh sends the notify event
 // before any later state of the Session (session.publish), so a state the
 // test makes after Waiting proves no notification came, without a timer.
-func noNotifyUntil(t *testing.T, tab *websocket.Conn, id string, done func(ev map[string]any) bool) {
+func noNotifyUntil(t *testing.T, tab *websocket.Conn, id string, until func(ev map[string]any) bool) {
 	t.Helper()
 	deadline := time.Now().Add(waitBudget)
 	for time.Now().Before(deadline) {
@@ -60,7 +60,7 @@ func noNotifyUntil(t *testing.T, tab *websocket.Conn, id string, done func(ev ma
 		if ev["type"] == "notify" && ev["session"] == id {
 			t.Fatalf("fh notified: %v", ev)
 		}
-		if done(ev) {
+		if until(ev) {
 			return
 		}
 	}

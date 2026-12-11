@@ -17,10 +17,16 @@ import (
 // by the later state, and a tab must not get a notification for a Session
 // that has already moved on.
 //
-// The EnteredWaiting hook looks at the Session (it is Idle again then) and
-// gives the Idle state time to come. It can only come before the hook
-// returns if fh lets a later state pass a notification still being decided.
-// The wait makes a broken fh fail most of the time, a correct one never.
+// The test drives session.Manager directly: it holds the EnteredWaiting hook
+// open, and no HTTP or WebSocket route reaches that hook (#56).
+//
+// The hook looks at the Session (it is Idle again then) and gives the Idle
+// state 200 ms to come. It can only come before the hook returns if fh lets
+// a later state pass a notification still being decided. The 200 ms is not
+// a wait for progress: a correct fh holds the Idle state until the hook
+// returns, so no event can end it, and it passes every time. A broken fh
+// fails when the look gets through within the 200 ms, which is most of the
+// time.
 func TestALaterStateWaitsForTheNotificationOfWaiting(t *testing.T) {
 	var (
 		mu     sync.Mutex
@@ -45,8 +51,10 @@ func TestALaterStateWaitsForTheNotificationOfWaiting(t *testing.T) {
 		StartTimeout: 10 * time.Second,
 		EnteredWaiting: func(sum session.Summary, _ string, _ bool) {
 			viewed := make(chan struct{})
+			// Its own goroutine: the hook must not call back into the
+			// Session, and a correct fh blocks this look until it returns.
 			go func() {
-				_ = m.Viewing(sum.ID, "tab-1", true)
+				_ = m.Viewing(sum.ID, "tab-1", true) // the Session exists; only the order of its states matters
 				close(viewed)
 				done.Done()
 			}()
