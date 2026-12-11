@@ -315,6 +315,8 @@ type Config struct {
 	TurnEnded func(TurnEnd)
 	// EnteredWaiting runs when a Session starts Waiting, with what it waits
 	// for, for notifications (#8). viewed is set when a tab is looking at it.
+	// It runs before the Session's next state is broadcast, so it must not
+	// block or call back into the Session.
 	EnteredWaiting func(sum Summary, what string, viewed bool)
 	Log            *slog.Logger
 	// StartTimeout bounds initialize and session/new. The first Claude Code
@@ -2336,15 +2338,19 @@ func (s *session) publish() {
 	}
 	s.mu.Unlock()
 	s.m.cfg.Broadcast(map[string]any{"type": "session", "session": sum})
+	// Still under pubMu, so the notify event goes out before any later state
+	// of this Session: a tab never gets a notification for a Session that
+	// has moved on, and a test can decide "no notification" by the later
+	// state (#301).
+	if entered && s.m.cfg.EnteredWaiting != nil {
+		s.m.cfg.EnteredWaiting(sum, what, viewed)
+	}
 	s.pubMu.Unlock()
 	if flipped {
 		// A Working Session refuses its Worktree's removal, an Idle one
 		// doesn't (#566). Reopen, which publishes under m.mu, sets
 		// lastBusy first and calls changed itself once it let go.
 		s.m.changed()
-	}
-	if entered && s.m.cfg.EnteredWaiting != nil {
-		s.m.cfg.EnteredWaiting(sum, what, viewed)
 	}
 }
 
