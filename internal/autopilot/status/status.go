@@ -192,31 +192,36 @@ func waitClass(r Reason) string {
 	return string(r)
 }
 
+// Key is whose Autopilot status it is: a Feature's, or one of the
+// Project's own Stop points (autopilot.ProjectOwn). Those have no Feature,
+// and a Project can wait at several at once (#703), so their reason tells
+// them apart; a Feature's key has no reason, since its status changes it.
+type Key struct {
+	Project, Feature string
+	Reason           Reason
+}
+
+// KeyOf returns s's Key.
+func KeyOf(s Status) Key {
+	if autopilot.ProjectOwn(s.Feature) {
+		return Key{s.Project, "", s.Reason}
+	}
+	return Key{s.Project, s.Feature, ""}
+}
+
 // Stamp returns next with each Autopilot status's Since: kept from prev
 // while the Feature's Autopilot status is the same, now when it changed or
 // is new. A new tool call in the same turn is the same Autopilot status.
 // It doesn't change next.
 func Stamp(prev, next []Status, now time.Time) []Status {
-	// A Project's own Stop points have no Feature, and a Project can wait
-	// at several at once (#703): their reason tells them apart.
-	type key struct {
-		project, feature string
-		reason           Reason
-	}
-	keyOf := func(s Status) key {
-		if s.Feature == "" {
-			return key{s.Project, "", s.Reason}
-		}
-		return key{s.Project, s.Feature, ""}
-	}
-	before := map[key]Status{}
+	before := map[Key]Status{}
 	for _, s := range prev {
-		before[keyOf(s)] = s
+		before[KeyOf(s)] = s
 	}
 	out := make([]Status, len(next))
 	for i, s := range next {
 		s.Since = now
-		if p, ok := before[keyOf(s)]; ok {
+		if p, ok := before[KeyOf(s)]; ok {
 			same := p
 			same.Since, same.Tool = now, s.Tool
 			// Reasons is a slice, so Status has no ==.

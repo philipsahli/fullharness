@@ -516,7 +516,7 @@ func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time)
 		// rework, which Step records. A triage turn ends at its Triage
 		// proposal, whatever the verdict: one Inbox item, not two (#703).
 		switch {
-		case a.Feature == "" && a.Skill == SkillTriage:
+		case a.isTriage():
 			stop := ev
 			stop.Kind, stop.Reason, stop.Triage = KindStop, ReasonTriageProposal, triageProposal(in.Message)
 			r.rec.History = append(r.rec.History, stop)
@@ -632,7 +632,7 @@ func (r *Runner) startTriage(p Project, d Decision) {
 	if d.Triage == nil {
 		return
 	}
-	step := Step{Project: p.Path, Ticket: d.Triage.Number, Skill: SkillTriage}
+	step := triageStep(p.Path, d.Triage.Number)
 	id, err := r.d.Start(Start{Project: p.Path, Agent: p.Agent, Skill: SkillTriage, Ref: d.Triage.Ref})
 	if err != nil {
 		r.d.Log.Error("autopilot triage start failed", "project", p.Path, "issue", d.Triage.Ref, "err", err)
@@ -652,7 +652,7 @@ func (r *Runner) recordCandidates(project string, d Decision) {
 	ids := CandidateIDs(d.Candidates)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if last, ok := LastCandidates(r.rec.History, project); ok && slices.Equal(last.Candidates, ids) {
+	if last, ok := lastCandidates(r.rec.History, project); ok && slices.Equal(last.Candidates, ids) {
 		return
 	}
 	e := Event{Step: Step{Project: project}, Kind: KindStop, Time: time.Now().UTC(), Reason: ReasonRoadmapCandidates, Candidates: ids}

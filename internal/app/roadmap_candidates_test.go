@@ -41,7 +41,7 @@ var candidatesWant = []autopilot.Candidate{
 // status with no Feature. ok is false when the Project waits at none.
 func candidatesOf(l autopilot.Look) (st autopilot.Status, ok bool) {
 	for _, s := range l.Statuses {
-		if s.Feature == "" && s.Reason == autopilot.ReasonRoadmapCandidates {
+		if autopilot.ProjectOwn(s.Feature) && s.Reason == autopilot.ReasonRoadmapCandidates {
 			return s, true
 		}
 	}

@@ -150,11 +150,14 @@ type Candidate struct {
 	Why string `json:"why"`
 }
 
-// MaxCandidates is how many Features one Roadmap candidates list names.
-const MaxCandidates = 3
+// maxCandidates is how many Features one Roadmap candidates list names.
+const maxCandidates = 3
 
-// roadmapNext is the Roadmap group Next (ADR 0005), as the board reads it.
-const roadmapNext = "next"
+// ProjectOwn reports whether feature, the Feature of a Step, Event or
+// Status, names one of the Project's own Stop points rather than a
+// Feature's: Roadmap candidates (#702) and Triage proposal (#703) have no
+// Feature.
+func ProjectOwn(feature string) bool { return feature == "" }
 
 // Snapshot is what one Project's Autopilot decision is made from: values
 // only, so Decide makes no git, gh or Session call.
@@ -230,7 +233,7 @@ func Decide(s Snapshot) Decision {
 	for _, e := range s.History {
 		// An Update branch leaves the Feature where it was; an event of the
 		// whole Project (Roadmap candidates) is no Feature's.
-		if e.Project != s.Project || e.AsideFromSteps() || e.Feature == "" {
+		if e.Project != s.Project || e.AsideFromSteps() || ProjectOwn(e.Feature) {
 			continue
 		}
 		if _, ok := last[e.Feature]; !ok {
@@ -283,7 +286,7 @@ func (s Snapshot) addCandidates(d *Decision) {
 		return
 	}
 	ids := CandidateIDs(list)
-	last, ok := LastCandidates(s.History, s.Project)
+	last, ok := lastCandidates(s.History, s.Project)
 	same := ok && slices.Equal(last.Candidates, ids)
 	if same && last.Kind == KindUser {
 		return // dismissed: back only once the board makes another list
@@ -307,24 +310,24 @@ func (s Snapshot) mayIdle(held []Turn) bool {
 // candidates is the Project's Roadmap candidates, when Autopilot has
 // nothing to build (mayIdle). First the open Features in Next, then the
 // approved Specs outside Now with ready-for-agent Tickets, each in board
-// order, at most MaxCandidates.
+// order, at most maxCandidates.
 func (s Snapshot) candidates(held []Turn) []Candidate {
 	if !s.mayIdle(held) {
 		return nil
 	}
 	var out []Candidate
 	add := func(f tracker.Feature, ready int) {
-		if len(out) < MaxCandidates {
+		if len(out) < maxCandidates {
 			out = append(out, Candidate{Feature: f.ID, Ref: f.Ref, Title: f.Title, Why: candidateWhy(f, ready)})
 		}
 	}
 	for _, f := range s.Board {
-		if !f.Closed && f.Roadmap == roadmapNext {
+		if !f.Closed && f.Roadmap == tracker.RoadmapNext {
 			add(f, readyTickets(f))
 		}
 	}
 	for _, f := range s.Board {
-		if n := readyTickets(f); !f.Closed && f.Roadmap != tracker.RoadmapNow && f.Roadmap != roadmapNext && f.Approved && n > 0 {
+		if n := readyTickets(f); !f.Closed && f.Roadmap != tracker.RoadmapNow && f.Roadmap != tracker.RoadmapNext && f.Approved && n > 0 {
 			add(f, n)
 		}
 	}
@@ -346,7 +349,7 @@ func readyTickets(f tracker.Feature) int {
 // Tickets, is a Roadmap candidate.
 func candidateWhy(f tracker.Feature, ready int) string {
 	var parts []string
-	if f.Roadmap == roadmapNext {
+	if f.Roadmap == tracker.RoadmapNext {
 		parts = append(parts, "in Next")
 	}
 	if ready > 0 {
@@ -372,14 +375,14 @@ func CandidateIDs(list []Candidate) []string {
 	return out
 }
 
-// LastCandidates is project's latest Roadmap candidates list in history
+// lastCandidates is project's latest Roadmap candidates list in history
 // that Autopilot recorded (KindStop) or the user dismissed (KindUser); ok
 // is false when there is none. An Accept is neither: the list it leaves
 // once the board moved the Feature to Now is another list.
-func LastCandidates(history []Event, project string) (e Event, ok bool) {
+func lastCandidates(history []Event, project string) (e Event, ok bool) {
 	for i := len(history) - 1; i >= 0; i-- {
 		h := history[i]
-		if h.Project != project || h.Feature != "" || h.Reason != ReasonRoadmapCandidates {
+		if h.Project != project || !ProjectOwn(h.Feature) || h.Reason != ReasonRoadmapCandidates {
 			continue
 		}
 		if h.Kind == KindStop || (h.Kind == KindUser && h.Answer == AnswerDismiss) {
@@ -564,7 +567,7 @@ func (s Snapshot) idleReasons(f *tracker.Feature, held []Turn) []Why {
 		triage := ""
 		for _, t := range held {
 			switch {
-			case t.Step.Feature == "" && t.Step.Skill == SkillTriage:
+			case t.Step.isTriage():
 				triage = t.Step.Ticket // a triage turn, which has no Feature (#703)
 			case t.Step.Feature != f.ID:
 				others = append(others, t.Step.Feature)

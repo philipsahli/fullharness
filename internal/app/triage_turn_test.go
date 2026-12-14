@@ -22,7 +22,7 @@ import (
 // when the Project waits at none.
 func triageOf(l autopilot.Look) (st autopilot.Status, ok bool) {
 	for _, s := range l.Statuses {
-		if s.Feature == "" && s.Reason == autopilot.ReasonTriageProposal {
+		if autopilot.ProjectOwn(s.Feature) && s.Reason == autopilot.ReasonTriageProposal {
 			return s, true
 		}
 	}

@@ -20,13 +20,13 @@ import (
 // Ticket is the issue's number.
 const SkillTriage = "triage"
 
-// MaxTriageTurns is how many triage turns one Project starts a day (UTC).
-const MaxTriageTurns = 5
+// maxTriageTurns is how many triage turns one Project starts a day (UTC).
+const maxTriageTurns = 5
 
-// TriageSkip is how long an issue whose Triage proposal the user answered
+// triageSkip is how long an issue whose Triage proposal the user answered
 // is left out of the triage turns: a rejected one, and an accepted one
 // that is still Untriaged (e.g. it only got needs-info).
-const TriageSkip = 7 * 24 * time.Hour
+const triageSkip = 7 * 24 * time.Hour
 
 // TriageProposal is what a triage turn proposes to write to its issue.
 // Raw and Error are set instead when its block is missing or malformed:
@@ -43,7 +43,7 @@ type TriageProposal struct {
 const triageFence = "```fh-triage"
 
 // TriageNote ends the prompt of a triage turn: it keeps the turn to a
-// proposal and fixes the block ParseTriageProposal reads.
+// proposal and fixes the block parseTriageProposal reads.
 const TriageNote = "\n\nfh's Autopilot runs this triage in propose-only mode. " +
 	"Write nothing to GitHub: no gh issue edit, no gh issue comment, no label, no sub-issue or parent change, no new issue. " +
 	"The user reads your proposal and fh writes it once they accept.\n\n" +
@@ -55,10 +55,10 @@ const TriageNote = "\n\nfh's Autopilot runs this triage in propose-only mode. " 
 	"<the comment to post on the issue, any number of lines>\n" +
 	"```"
 
-// ParseTriageProposal reads the last fh-triage block of msg, a triage
+// parseTriageProposal reads the last fh-triage block of msg, a triage
 // turn's last message. It fails when there is none, when it has no
 // labels: or comment: line, or when it names no label.
-func ParseTriageProposal(msg string) (TriageProposal, error) {
+func parseTriageProposal(msg string) (TriageProposal, error) {
 	i := strings.LastIndex(msg, triageFence)
 	if i < 0 {
 		return TriageProposal{}, errors.New("no fh-triage block")
@@ -113,15 +113,22 @@ func ParseTriageProposal(msg string) (TriageProposal, error) {
 // triageProposal is the Triage proposal msg carries, or one with the raw
 // text and the parse error.
 func triageProposal(msg string) *TriageProposal {
-	p, err := ParseTriageProposal(msg)
+	p, err := parseTriageProposal(msg)
 	if err != nil {
 		return &TriageProposal{Raw: msg, Error: err.Error()}
 	}
 	return &p
 }
 
-// isTriage reports whether e is about a triage turn or its proposal.
-func (e Event) isTriage() bool { return e.Feature == "" && e.Skill == SkillTriage }
+// triageStep is the Step of a triage turn on issue (its number) in
+// project, and of its Triage proposal.
+func triageStep(project, issue string) Step {
+	return Step{Project: project, Ticket: issue, Skill: SkillTriage}
+}
+
+// isTriage reports whether s is a triage turn's Step (triageStep). An
+// Event or Action is about a triage turn or its proposal when its Step is.
+func (s Step) isTriage() bool { return ProjectOwn(s.Feature) && s.Skill == SkillTriage }
 
 // openProposals are the Project's Triage proposal Stop points the user
 // hasn't answered, oldest first. One whose Accept failed to write carries
@@ -164,11 +171,11 @@ func (r *Runner) OpenTriage(project, issue string) (p TriageProposal, ok bool) {
 // AnsweredTriage records the user's answer at the Triage proposal on issue
 // in project: AnswerAccept once fh wrote the proposal, or AnswerReject
 // with the user's reason in note. Either closes the Stop point and leaves
-// the issue out of the triage turns for TriageSkip, by the runner's clock.
+// the issue out of the triage turns for triageSkip, by the runner's clock.
 func (r *Runner) AnsweredTriage(project, issue, answer, note string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.rec.History = append(r.rec.History, Event{Step: Step{Project: project, Ticket: issue, Skill: SkillTriage},
+	r.rec.History = append(r.rec.History, Event{Step: triageStep(project, issue),
 		Kind: KindUser, Time: r.now().UTC(), Reason: ReasonTriageProposal, Answer: answer, Note: note})
 	r.save()
 }
@@ -178,15 +185,15 @@ func (r *Runner) AnsweredTriage(project, issue, answer, note string) {
 func (r *Runner) TriageWriteFailed(project, issue string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.rec.History = append(r.rec.History, Event{Step: Step{Project: project, Ticket: issue, Skill: SkillTriage},
+	r.rec.History = append(r.rec.History, Event{Step: triageStep(project, issue),
 		Kind: KindFailed, Time: r.now().UTC(), Reason: ReasonTriageProposal, Error: err.Error()})
 	r.save()
 }
 
 // triage is the Untriaged issue the runner starts a triage turn on, or
 // nil: Autopilot may start an idle turn (mayIdle), no Triage proposal is
-// open, fewer than MaxTriageTurns started on Now's day, and the oldest
-// GitHub issue whose proposal nobody answered within TriageSkip.
+// open, fewer than maxTriageTurns started on Now's day, and the oldest
+// GitHub issue whose proposal nobody answered within triageSkip.
 func (s Snapshot) triage(held []Turn) *tracker.Untriaged {
 	if !s.mayIdle(held) || len(s.openProposals()) > 0 {
 		return nil
@@ -201,11 +208,11 @@ func (s Snapshot) triage(held []Turn) *tracker.Untriaged {
 		if e.Kind == KindSkill && !e.Time.Before(day) {
 			started++
 		}
-		if e.Kind == KindUser && e.Reason == ReasonTriageProposal && s.Now.Sub(e.Time) < TriageSkip {
+		if e.Kind == KindUser && e.Reason == ReasonTriageProposal && s.Now.Sub(e.Time) < triageSkip {
 			skip[e.Ticket] = true
 		}
 	}
-	if started >= MaxTriageTurns {
+	if started >= maxTriageTurns {
 		return nil
 	}
 	// The board lists them newest first.

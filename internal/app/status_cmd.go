@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/philipsahli/fullharness/internal/autopilot"
 	"github.com/philipsahli/fullharness/internal/autopilot/status"
 	"github.com/philipsahli/fullharness/internal/fileutil"
 	"github.com/philipsahli/fullharness/internal/project"
@@ -226,14 +227,13 @@ func PrintStatus(dir string, w io.Writer, asJSON bool) error {
 			on = "Autopilot on"
 		}
 		fmt.Fprintf(&b, "%s  %s  (%s)\n", p.Name, on, p.Path)
-		// The Project's own status (feature "", Roadmap candidates) is no
-		// Feature in Now.
-		if p.Autopilot && !slices.ContainsFunc(p.Features, func(f StatusFeature) bool { return f.Feature != "" }) {
+		// The Project's own Stop points are no Feature in Now.
+		if p.Autopilot && !slices.ContainsFunc(p.Features, func(f StatusFeature) bool { return !autopilot.ProjectOwn(f.Feature) }) {
 			b.WriteString("  No Feature in Now\n")
 		}
 		for _, f := range p.Features {
-			if f.Feature == "" {
-				// The Project's own Stop point: Roadmap candidates (#702).
+			if autopilot.ProjectOwn(f.Feature) {
+				// Roadmap candidates (#702) or a Triage proposal (#703).
 				fmt.Fprintf(&b, "  %s\n", f.Text)
 				continue
 			}
