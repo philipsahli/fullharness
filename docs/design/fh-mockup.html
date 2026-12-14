@@ -893,6 +893,9 @@ svg.flow text.glyph { font-size: 12px; font-weight: 700; fill: var(--c); }
 .ibox.stop .cands .cand { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 .ibox.stop .cands .cwhy { color: var(--muted); }
 .ibox.stop .cands a { color: var(--accent); }
+/* Triage proposal (#703): the labels as chips, then the comment as the Agent wrote it, line breaks kept. */
+.ibox.stop .tlabels { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ibox.stop .comment { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; white-space: pre-wrap; }
 .spec-peek { margin-top: 8px; border-left: 2px solid var(--line); padding: 2px 0 2px 10px; font-size: 12.5px; color: var(--muted); display: grid; gap: 2px; }
 .spec-peek b { color: var(--fg); font-weight: 600; }
 .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; max-width: 640px; }
@@ -1803,7 +1806,8 @@ function featCard(f) {
     <span class="n">${esc(f.name)}</span><span class="ref">${f.ref}${f.trackerIdea && !featSessions(f.id).length ? " · not grilled yet" : ""}</span>${apCardBlock(pid, f, ap)}${rdBadge(f.id)}${bar(bd(f))}${sessSummary(f.id)}${ci}${early}
     <span class="next">${f.allClosed ? "Close Spec to ship" : f.next}${f.skill ? ` · <span class="mono">${f.skill}</span>` : ""}</span></button>${apOffLink(pid, f, ap)}</div>`;
 }
-/* Needs triage (#180): count always shows; collapsed above 5 rows until toggled. Triage opens the Start dialog; Autopilot never triages.
+/* Needs triage (#180): count always shows; collapsed above 5 rows until toggled. Triage opens the Start dialog; with nothing
+   to build, Autopilot also triages the oldest GitHub issue and stops at a Triage proposal in the Inbox (#703).
    A GitHub row has a number (#N link); a local markdown row (#182) has only a ref, the file path, shown as text. */
 function triageGroup(p, unt) {
   if (!unt.length) return "";
@@ -2299,6 +2303,11 @@ const STOPS = () => [
     { spec: 101, name: "Inventory export", why: "in Next" },
     { spec: 84, name: "CRD pruning", why: "approved Spec with 3 ready Tickets" },
   ] },
+  /* Triage proposal (#703): the Project's own Stop point at the end of a triage turn on the oldest Untriaged issue.
+     The Agent wrote nothing to GitHub; Accept and Reject come with #704. */
+  { id: "sp5", kind: "triage", pid: "io", issue: 102, sid: "s15", since: "3 min ago",
+    labels: ["bug", "ready-for-agent"], parent: 96,
+    comment: "A plain bug with a clear fix: the drift check skips clusters added after start.\nIt belongs under Spec #96." },
 ];
 let stops = STOPS(), justNow = [];
 /* #426: kept holds the answered items of this visit of the Inbox, each where it was. Leaving the Inbox starts a new visit: the answers of earlier visits are lines under Just now. */
@@ -2344,6 +2353,7 @@ function shotSvg(s, big) {
 
 function stopItem(sp) {
   if (sp.kind === "candidates") return candidatesItem(sp, proj(sp.pid));
+  if (sp.kind === "triage") return triageItem(sp, proj(sp.pid));
   const { f } = feat(sp.fid), p = proj(sp.pid), approve = sp.kind === "approve";
   if (sp.kind === "stuck") return stuckItem(sp, f, p);
   const ap = { st: "waiting", stop: approve ? "Approve spec" : "Screenshot review" };
@@ -2390,6 +2400,19 @@ function candidatesItem(sp, p) {
     <div class="why">No Feature in Now has a Ticket Autopilot can start. Accept one to move it to Now, and Autopilot starts on it at once.</div>
     <ul class="cands">${rows}</ul>`;
   return `<div class="ibox stop" data-stop="${sp.id}" data-ap="waiting" role="group" aria-label="Roadmap candidates: ${esc(p.name)}"><div>${meta}${body}</div><div class="acts"><button class="btn" data-cdno="${sp.id}">Dismiss</button></div></div>`;
+}
+
+/* Triage proposal (#703): the labels, parent and comment the triage turn proposes for one issue, as chips and text.
+   It takes no turn slot. Its one action until #704 is the Session. */
+function triageItem(sp, p) {
+  const ap = { st: "waiting", stop: "Triage proposal" };
+  const meta = `<div class="meta">${apBadge(ap)}<span>${p.name}</span><span>${sp.since}</span></div>`;
+  const body = `<div class="kind"><strong>Triage proposal</strong>${issueLink(sp.pid, sp.issue, `#${sp.issue}`, "ext")}</div>
+    <div class="why">Autopilot ran <b class="mono">/triage</b> on #${sp.issue} and wrote nothing to GitHub.</div>
+    <ul class="tlabels" aria-label="Labels">${sp.labels.map(l => `<li class="lbl">${esc(l)}</li>`).join("")}</ul>
+    ${sp.parent ? `<div class="why">Parent <span class="mono">#${sp.parent}</span></div>` : ""}
+    <p class="comment">${esc(sp.comment)}</p>`;
+  return `<div class="ibox stop" data-stop="${sp.id}" data-ap="waiting" role="group" aria-label="Triage proposal: ${esc(p.name)} #${sp.issue}"><div>${meta}${body}</div><div class="acts"><button class="btn" data-open="${sp.sid}">Open Session</button></div></div>`;
 }
 
 function justNowList() {

@@ -330,7 +330,7 @@ The **Needs triage** group at the top of the Idea column lists the Project's Unt
 - Rows are newest first: by issue number on GitHub, by file name on local markdown.
 - The heading shows how many there are, even while the group is collapsed.
 - The group starts collapsed when it has more than 5 rows. Once you open or close it, it stays that way across board refreshes, until you reload the page.
-- **Triage** on a row opens New Session with the `triage` skill on that issue: `#N`, or the file's path. You start triage yourself: Autopilot never does.
+- **Triage** on a row opens New Session with the `triage` skill on that issue: `#N`, or the file's path. With Autopilot on, Autopilot also triages one GitHub issue at a time when it has nothing to build, and only proposes (see [Autopilot](#autopilot)).
 
 Other trackers (GitLab, Jira, …) show a "not supported in v1" note.
 
@@ -416,7 +416,7 @@ Tick **Autopilot** under a Project in the left rail, and fh moves that Project's
 - A review that finds problems gets a Rework round: fh asks the Ticket's Session to fix them, then reviews again. It does this at most 2 times.
 - A Feature Autopilot worked on gets `/retro` once its Spec is closed.
 - On GitHub, `/to-tickets`, `/retro` and the revision of a rejected Spec run in the Feature's own Worktree, on the branch `fh/feature-<N>` from `origin/main`. fh creates it at the Feature's first such turn and reuses it after that. On local markdown they run in the main tree, where the `.scratch` files are.
-- An Untriaged issue gets nothing, even one labelled `roadmap:now`: use its **Triage** button.
+- An Untriaged issue on GitHub gets `/triage` when Autopilot has nothing to build: no Feature in Now has a Startable Ticket, and no Autopilot turn runs or waits. It ends at the **Triage proposal** Stop point (see below). On local markdown, use its **Triage** button.
 
 An idle Feature in Now says why. Hover its Autopilot badge, or read the line under the badge on its Roadmap card, for the first reason that applies:
 
@@ -426,6 +426,7 @@ An idle Feature in Now says why. Hover its Autopilot badge, or read the line und
 4. **#N has a branch but no Session**: the Ticket's branch has work nobody is on. Autopilot resumes it once the Project is free, or waits for a new commit after a resume that made none. **#N's branch is in an Agent worktree** comes right after it: Autopilot leaves that branch alone.
 5. **Project busy with #N**: Spec #N's Autopilot turn runs, or waits for you at a Stop point, and holds the Project. This Feature goes on once that Project is free. The badge stays idle.
    - A turn of a Ticket that is closed by now, for example because you merged its PR, no longer holds the Project once the turn ended or its Session exited. Its Session stays open.
+   - While a triage turn runs, it reads **Project busy with triage of #N**.
 6. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
 
 A Feature with a Startable Ticket would start it but for the hold, so **Project busy with #N** moves up to right after **PR #N waits for your merge**, before any blocked Ticket or branch with no Session.
@@ -454,6 +455,13 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - **Dismiss** removes the item. The same list doesn't come back; a different one does, once the board changes.
   - It doesn't hold the Project: a Ticket that becomes Startable starts, and the item goes.
   - fh.log has an `autopilot status` line for it, with `reason=roadmap-candidates` and the Features, and `fh status` prints it under the Project.
+- Nothing to build, and the Project has Untriaged issues on GitHub: Autopilot runs `/triage` on the oldest one, in the main tree. The Inbox then shows **Triage proposal** for that issue.
+  - The prompt tells the Agent to write nothing to GitHub and to end its last message with an `fh-triage` block: the labels to add, the parent, and the comment to post. `gh issue edit` and `gh issue comment` still ask for your permission.
+  - The item shows the labels, the parent and the comment. When the block is missing or can't be read, it shows the Agent's message and why. **Open Session** opens the triage turn's Session.
+  - Nothing is written to the issue yet.
+  - A Project gets at most 5 triage turns a day (UTC), and none while a Triage proposal waits. An issue whose proposal you answered in the last 7 days is skipped.
+  - It doesn't hold the Project: a Ticket that becomes Startable starts, and the item stays. The triage turn itself takes the Project's turn while it runs.
+  - fh.log has an `autopilot status` line for it, with `reason=triage-proposal` and the issue, and `fh status` prints it under the Project.
 - A PR to merge: the Inbox shows **Merge PR #N**. Autopilot never merges.
   - Every Open Ticket PR whose checks passed gets the item, also a PR you opened by hand.
   - A PR that changes a screen gets it after **Looks good**.
