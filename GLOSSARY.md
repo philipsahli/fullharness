@@ -125,7 +125,7 @@ A Reference that leaves fullharness: to an issue, PR, branch or commit on GitHub
 _Avoid_: external link
 
 **Watch window**:
-The terminal view of the fh that runs, opened with `fh watch`: one line on the Now Features, and below it everything that waits for the user (Permission requests, Stop points, PRs waiting on the merge), each with how long it has waited. It is a client of fh like a browser tab; fh keeps the state. With no fh running it starts one that runs on without a terminal, and closing the window leaves fh running. When fh stops or restarts, the window says it is disconnected and reconnects by itself. It rings the terminal bell once for each new wait.
+The terminal view of the fh that runs, opened with `fh watch`: one line on the Now Features, below it everything that waits for the user (the Stop points of the Now Features, Merge PR #N and Permission requests among them, and the Permission requests of Sessions the user started), each with how long it has waited, and at the bottom its feed: what happened since the window opened, with the conversation of one Autopilot Session it follows. It is a client of fh like a browser tab; fh keeps the state. With no fh running it starts one that runs on without a terminal, and closing the window leaves fh running. When fh stops or restarts, the window says it is disconnected and reconnects by itself. It rings the terminal bell once for each new wait.
 _Avoid_: TUI, CLI mode, headless
 
 ## Software factory
