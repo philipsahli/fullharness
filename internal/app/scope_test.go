@@ -33,12 +33,12 @@ func scopeArm(calls string) string {
     scope=$(printf '%s\n' "$input" | sed -n '/^Scope:$/,/^The agent.s last message:$/p')
     case "$msg" in
       *"[out]"*) case "$scope" in
-          *billing*) answer 'in - the scope covers billing' ;;
-          *) answer 'out - asks about billing, not the README' ;;
+          *billing*) answer 'the scope covers billing - in' ;;
+          *) answer 'asks about billing, not the README - out' ;;
         esac ;;
-      *"[unsure]"*) answer 'unsure - cannot tell' ;;
+      *"[unsure]"*) answer 'cannot tell - unsure' ;;
       *"[fail]"*) echo 'not logged in' >&2; exit 1 ;;
-      *) answer 'in - about the README' ;;
+      *) answer 'about the README - in' ;;
     esac
     exit 0 ;;
 `

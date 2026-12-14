@@ -21,8 +21,8 @@ const titleArm = `  *"belongs to the work"*)
     scope=$(printf '%s\n' "$input" | sed -n '/^Scope:$/,/^The agent.s last message:$/p')
     msg=$(printf '%s\n' "$input" | sed -n '/^The user.s new message:$/,$p' | sed 1d)
     case "$scope" in
-      *"$msg"*) answer 'in - names a title in the scope' ;;
-      *) answer 'out - names no title in the scope' ;;
+      *"$msg"*) answer 'names a title in the scope - in' ;;
+      *) answer 'names no title in the scope - out' ;;
     esac
     exit 0 ;;
 `

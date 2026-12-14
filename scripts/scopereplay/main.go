@@ -111,6 +111,14 @@ func printReport(rep scopecheck.Report) {
 		}
 		fmt.Printf("  [%s] %q\n    want %s, got %s (%s), %d ms\n", rc.Group, oneLine(rc.Message), rc.Want, rc.Got.Verdict, rc.Got.Reason, rc.Latency.Milliseconds())
 	}
+	// A failed check is in, so on a row that wants in it agrees and is not
+	// listed above; it still says whether the answer format holds (#630).
+	fmt.Println("\nfailed:")
+	for _, rc := range rep.Cases {
+		if rc.Got.Err != nil {
+			fmt.Printf("  [%s] %q\n    %s, %d ms\n", rc.Group, oneLine(rc.Message), rc.Got.Reason, rc.Latency.Milliseconds())
+		}
+	}
 }
 
 func oneLine(s string) string { return strings.ReplaceAll(s, "\n", " / ") }

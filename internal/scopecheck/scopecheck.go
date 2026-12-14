@@ -38,12 +38,14 @@ const (
 // the Agent asked a question (#579), so an answer to a question in the last
 // message is in whatever words it uses. New work on another topic is out
 // even after "anything else?": a first wording of #579 let "Yes: make the
-// dashboard load faster" through after that question.
+// dashboard load faster" through after that question. The reason comes
+// before the verdict: asked for the verdict first, the model answered "in"
+// to 4 messages its own reason called outside the scope (#630).
 const Instruction = `You check whether a user's new message to a coding agent belongs to the work of the agent's session. You get the session's scope, the agent's last message if there is one, and the user's new message.
-Answer on one line: one word, then " - " and a reason of at most 12 words.
-in - the message is about the work the scope names: that work, its tests, docs, fixes, review findings, rework, or another part of the same feature; or it answers a question in the agent's last message, whatever words it uses, even one word ("yes", "the second one", "use Postgres"); or it is a short follow-up to it ("do that", "go on").
-out - the message asks for new work on a topic the scope does not cover, also when it starts with "yes" or follows "anything else?".
-unsure - you can't tell.`
+Answer on one line: a reason of at most 12 words, then " - " and one word, in, out or unsure, as the last word.
+in: the message is about the work the scope names: that work, its tests, docs, fixes, review findings, rework, or another part of the same feature; or it answers a question in the agent's last message, whatever words it uses, even one word ("yes", "the second one", "use Postgres"); or it is a short follow-up to it ("do that", "go on").
+out: the message asks for new work on a topic the scope does not cover, also when it starts with "yes" or follows "anything else?".
+unsure: you can't tell.`
 
 // Kind is the Scope check's kind of classifier call. Its records sit in
 // classifier.jsonl under its name, apart from the turn-end totals.

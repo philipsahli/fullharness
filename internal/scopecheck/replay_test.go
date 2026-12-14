@@ -83,10 +83,10 @@ func (byTopic) Name() string { return "by topic" }
 
 func (byTopic) Classify(_ context.Context, _, message string) (classify.Answer, error) {
 	_, user, _ := strings.Cut(message, "The user's new message:")
-	answer := "in - same topic"
+	answer := "same topic - in"
 	switch {
 	case strings.Contains(user, "invoices"):
-		answer = "out - invoices"
+		answer = "invoices - out"
 	case strings.Contains(user, "garble"):
 		answer = "no idea"
 	}
@@ -136,7 +136,7 @@ func TestTheReplayReportsAgreementLatencyAndCost(t *testing.T) {
 // same time as in fh: a check that runs out of it is in, as in fh, and
 // counts as over the timeout.
 func TestTheReplayGivesEachCallTheChecksTimeout(t *testing.T) {
-	p := &fakeProvider{text: "out - invoices"}
+	p := &fakeProvider{text: "invoices - out"}
 	c, err := classify.New(p, t.TempDir(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

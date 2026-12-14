@@ -112,9 +112,12 @@ type Kind struct {
 	Verdicts []Verdict
 	// Timeout bounds one call; zero means Timeout.
 	Timeout time.Duration
-	// Reason: the answer is the verdict, then a reason on the same line, as
-	// in "out - asks about the billing page". Without it the answer is one
-	// word and nothing more.
+	// Reason: the answer is a reason, then the verdict as its last word, as
+	// in "asks about the billing page - out". Asked for the verdict first,
+	// the Scope check's model answered "in" to 4 messages its own reason
+	// called outside the scope; with the reason first, it got all 4 right
+	// in 2 runs of make scope-replay (#630). Without Reason the answer is
+	// one word and nothing more.
 	Reason bool
 }
 
@@ -260,9 +263,9 @@ func Tail(s string, max int) string {
 // parse reads a provider's answer: one of the kind's verdicts, any case,
 // with surrounding space and a full stop allowed; anything else is Unsure.
 // For a kind without verdicts, any text is the empty Verdict and no text is
-// Unsure. For a kind with a Reason, the verdict is the answer's first word
-// and the reason the rest of its first line, after a dash, colon or full
-// stop. ok is false when the answer is none of the verdicts, also for a kind
+// Unsure. For a kind with a Reason, the verdict is the answer's last word
+// and the reason the text before it, up to a dash, colon or comma, on one
+// line. ok is false when the answer is none of the verdicts, also for a kind
 // that takes Unsure as one.
 func (k Kind) parse(text string) (v Verdict, reason string, ok bool) {
 	text = strings.TrimSpace(text)
@@ -279,17 +282,19 @@ func (k Kind) parse(text string) (v Verdict, reason string, ok bool) {
 		}
 		return Unsure, "", false
 	}
-	first, _, _ := strings.Cut(text, "\n")
-	end := strings.IndexFunc(first, func(r rune) bool { return !unicode.IsLetter(r) })
-	if end < 0 {
-		end = len(first)
+	text = strings.TrimRight(text, ". \t\n")
+	// The verdict is the run of letters at the end, after a space or at the
+	// start: "stand-in" ends in no verdict.
+	start := strings.LastIndexFunc(text, func(r rune) bool { return !unicode.IsLetter(r) }) + 1
+	if start > 0 && !unicode.IsSpace(rune(text[start-1])) {
+		return Unsure, "", false
 	}
-	v = Verdict(strings.ToLower(first[:end]))
+	v = Verdict(strings.ToLower(text[start:]))
 	if !slices.Contains(k.Verdicts, v) {
 		return Unsure, "", false
 	}
-	reason = strings.TrimLeft(first[end:], " \t.,:;-–—")
-	return v, strings.TrimSpace(reason), true
+	reason = strings.TrimRight(text[:start], " \t\n.,:;-–—")
+	return v, strings.Join(strings.Fields(reason), " "), true
 }
 
 // valid reports whether v is one of the four turn-end answers; Unsure is
