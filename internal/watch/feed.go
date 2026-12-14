@@ -503,8 +503,14 @@ func (m *model) conversation(now time.Time, ev feedEvent) {
 			e = f.add(now, entrySession, "")
 			f.items[k] = e
 		}
-		e.agent += ev.Text
-		e.text, e.seq = itemLine(session.Item{Type: "agent", Text: e.agent}), ev.Seq
+		// The line shows the text's start, cut to the window's width: past
+		// agentCap a chunk changes nothing shown, and flattening the whole
+		// text on each chunk would cost O(n²) on a long message.
+		if len(e.agent) < agentCap {
+			e.agent += ev.Text
+			e.text = itemLine(session.Item{Type: "agent", Text: e.agent})
+		}
+		e.seq = ev.Seq
 	case "item":
 		if ev.Item == nil {
 			return
@@ -521,6 +527,10 @@ func (m *model) conversation(now time.Time, ev feedEvent) {
 		e.text, e.agent, e.seq = line, ev.Item.Text, ev.Seq
 	}
 }
+
+// agentCap is how much of an Agent's text the feed keeps of a message it
+// gets in chunks: more than any terminal line shows.
+const agentCap = 4096
 
 // itemLine is one item of a conversation in the feed: a tool call with its
 // status, the Agent's text, or fh's prompt. A permission request gets

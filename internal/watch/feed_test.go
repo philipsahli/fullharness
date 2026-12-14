@@ -302,6 +302,30 @@ func TestFeedAfterAReconnectKeepsTheSessionsOrder(t *testing.T) {
 	}
 }
 
+// A long message in chunks keeps its line's start and stops growing it:
+// the line shows only what fits the window.
+func TestFeedLongMessageStopsGrowingItsLine(t *testing.T) {
+	at, _ := feedRecording(t)
+	m := newModel(func() time.Time { return at.Add(2 * time.Second) }, nil)
+	m.subscribe = func(string) bool { return true }
+	m.Update(connected())
+	for _, msg := range firstTurn(t) {
+		m.Update(msg)
+	}
+	id := m.fd.following
+	for i := range 2000 {
+		b, err := json.Marshal(map[string]any{"type": "chunk", "session": id, "seq": 1000 + i, "index": 99, "text": "word "})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Update(eventMsg(b))
+	}
+	e := m.fd.items[itemKey{id, 99}]
+	if e == nil || !strings.HasPrefix(e.text, "  » word word") || len(e.agent) > agentCap+len("word ") {
+		t.Fatalf("the long message's entry: %+v", e)
+	}
+}
+
 // The URL o opens signs the browser in with the launch token, then shows
 // the Session's screen (/auth?to=, tested in internal/app).
 func TestOpenerOpensTheSessionsScreen(t *testing.T) {
