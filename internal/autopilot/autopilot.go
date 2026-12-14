@@ -79,7 +79,13 @@ type Deps struct {
 	Projects func() []Project
 	// Board returns a Project's Features with Stages derived; refresh
 	// skips the tracker cache. ok is false when the tracker can't be read.
-	Board    func(project string, refresh bool) (features []tracker.Feature, ok bool)
+	Board func(project string, refresh bool) (features []tracker.Feature, ok bool)
+	// Untriaged returns the Project's Untriaged issues, newest first, from
+	// the board Board just read: the triage turn picks one (#703). Nil
+	// means Autopilot triages nothing.
+	Untriaged func(project string) []tracker.Untriaged
+	// Now is the clock the triage turns' daily cap reads; nil is time.Now.
+	Now      func() time.Time
 	Sessions Sessions
 	// Start starts a Session and returns its ID.
 	Start func(Start) (string, error)
@@ -505,8 +511,14 @@ func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time)
 		classified.Kind, classified.Verdict, classified.By = KindClassified, verdict, res.By
 		r.rec.History = append(r.rec.History, classified)
 		// A failed review goes on to a Rework round, or to Stuck after
-		// rework, which Step records.
-		if res.StopPoint() && !reviewFailed(*a) {
+		// rework, which Step records. A triage turn ends at its Triage
+		// proposal, whatever the verdict: one Inbox item, not two (#703).
+		switch {
+		case a.Feature == "" && a.Skill == SkillTriage:
+			stop := ev
+			stop.Kind, stop.Reason, stop.Triage = KindStop, ReasonTriageProposal, triageProposal(in.Message)
+			r.rec.History = append(r.rec.History, stop)
+		case res.StopPoint() && !reviewFailed(*a):
 			stop := ev
 			stop.Kind, stop.Reason = KindStop, string(verdict)
 			r.rec.History = append(r.rec.History, stop)
@@ -601,7 +613,25 @@ func (r *Runner) Step(p Project, refresh bool) (look Look) {
 	// This look starts no turn: the idle path (#701). Building comes first,
 	// so it runs only here.
 	r.recordCandidates(p.Path, look.Decision)
+	r.startTriage(p, look.Decision)
 	return look
+}
+
+// startTriage starts the triage turn d names (#703) in a new Session in
+// the main tree, as the board's Triage button does. It skips took: the
+// decision's cap and skips decide when an issue is triaged again.
+func (r *Runner) startTriage(p Project, d Decision) {
+	if d.Triage == nil {
+		return
+	}
+	step := Step{Project: p.Path, Ticket: d.Triage.Number, Skill: SkillTriage}
+	id, err := r.d.Start(Start{Project: p.Path, Agent: p.Agent, Skill: SkillTriage, Ref: d.Triage.Ref})
+	if err != nil {
+		r.d.Log.Error("autopilot triage start failed", "project", p.Path, "issue", d.Triage.Ref, "err", err)
+		r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Error: err.Error()})
+		return
+	}
+	r.record(step, id)
 }
 
 // recordCandidates records the Roadmap candidates Stop point d asks to
@@ -645,7 +675,13 @@ func (s Snapshot) full(d Decision) bool { return len(d.Turns) >= s.limit() }
 // runner looks only at Projects with Autopilot on, and the turn slots
 // don't depend on the switch.
 func (r *Runner) snapshot(project string, features []tracker.Feature, ok bool) Snapshot {
-	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: TurnLimit}
+	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: TurnLimit, Now: time.Now()}
+	if r.d.Now != nil {
+		s.Now = r.d.Now()
+	}
+	if ok && r.d.Untriaged != nil {
+		s.Untriaged = r.d.Untriaged(project)
+	}
 	// Both records under one lock, not through Runner.Actions and
 	// Runner.History, so no turn end lands between the two reads.
 	r.mu.Lock()
