@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -37,6 +39,23 @@ type Options struct {
 // or a slow one that launch.json names and whose process runs.
 const startTimeout = 30 * time.Second
 
+// fhBusy reports whether the fh li names runs but is too busy to answer:
+// its PID runs and its port takes a connection. fh listens before it
+// writes launch.json (app.New), so a port that refuses means that fh
+// doesn't run, also when its PID now belongs to another process (a
+// launch.json left by a crash or a reboot).
+func fhBusy(li app.Launch) bool {
+	if !processRuns(li.PID) {
+		return false
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(li.Port)), 2*time.Second)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close() // only whether it connected matters
+	return true
+}
+
 // processRuns reports whether process pid runs. Signal 0 checks without
 // sending; EPERM means it runs as another user.
 func processRuns(pid int) bool {
@@ -51,7 +70,7 @@ func processRuns(pid int) bool {
 // Start when none answers, and returns when the user closes the window.
 // fh runs on after that.
 func Run(opts Options) error {
-	li, started, err := ensure(opts.Find, processRuns, opts.Start, opts.StartLog, startTimeout)
+	li, started, err := ensure(opts.Find, fhBusy, opts.Start, opts.StartLog, startTimeout)
 	if err != nil {
 		return err
 	}

@@ -18,8 +18,8 @@ import (
 var errNotRunning = errors.New("no fh is running")
 
 // ensure returns the fh that find names when it answers. When it doesn't
-// answer but its process runs (alive), it is busy: ensure waits up to
-// timeout for it rather than start a second fh. Else it starts one with
+// answer but busy says it runs (fhBusy), ensure waits up to timeout for
+// it rather than start a second fh. Else it starts one with
 // start and waits up to timeout for an fh to answer. started says the fh
 // that answers is the one ensure started: the started one may hand off to
 // another. start returns the started fh's PID and a channel that gets its
@@ -28,14 +28,14 @@ var errNotRunning = errors.New("no fh is running")
 // same moment (a second fh watch) or that answered late, so ensure waits
 // on for it. logs says where to read what the started fh printed, for the
 // errors.
-func ensure(find func() (app.Launch, bool), alive func(pid int) bool, start func() (int, <-chan error, error), logs string, timeout time.Duration) (li app.Launch, started bool, err error) {
+func ensure(find func() (app.Launch, bool), busy func(li app.Launch) bool, start func() (int, <-chan error, error), logs string, timeout time.Duration) (li app.Launch, started bool, err error) {
 	li, ok := find()
 	switch {
 	case ok && li.Answers():
 		return li, false, nil
-	case ok && alive(li.PID):
-		pid := li.PID
-		li, err := waitForFh(find, nil, func() bool { return alive(pid) }, timeout)
+	case ok && busy(li):
+		named, pid := li, li.PID
+		li, err := waitForFh(find, nil, func() bool { return busy(named) }, timeout)
 		switch {
 		case err == nil:
 			return li, false, nil

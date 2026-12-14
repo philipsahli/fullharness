@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -260,9 +261,32 @@ func TestClientNoticesAConnectionThatStopsAnswering(t *testing.T) {
 	}
 }
 
-// alive is a process check for ensure: only pids run.
-func alive(pids ...int) func(int) bool {
-	return func(pid int) bool { return slices.Contains(pids, pid) }
+// alive is a busy check for ensure: the fh of each of pids runs but
+// doesn't answer.
+func alive(pids ...int) func(app.Launch) bool {
+	return func(li app.Launch) bool { return slices.Contains(pids, li.PID) }
+}
+
+// launch.json is stale: its fh crashed, and its PID now belongs to
+// another process (here this test's). Nothing listens on its port, and fh
+// listens before it writes launch.json, so that fh doesn't run: ensure
+// starts one at once instead of waiting for it.
+func TestEnsureStartsFhWhenTheStalePIDRunsButThePortRefuses(t *testing.T) {
+	gone := newFakeFh(t, "token-0", "launch-0")
+	stale := gone.endpoint()
+	stale.PID = os.Getpid()
+	gone.stop()
+	lf := &launchFile{}
+	lf.set(stale, true)
+	var f *fakeFh
+	ep, started, err := ensure(lf.find, fhBusy, func() (int, <-chan error, error) {
+		f = newFakeFh(t, "token-1", "launch-1")
+		lf.set(f.endpoint(), true)
+		return f.endpoint().PID, make(chan error), nil
+	}, "the start log", 5*time.Second)
+	if err != nil || !started || ep != f.endpoint() {
+		t.Fatalf("ensure = %v, %v, %v; want the fh it started", ep, started, err)
+	}
 }
 
 func noStart(t *testing.T) func() (int, <-chan error, error) {
