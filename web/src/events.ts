@@ -230,7 +230,10 @@ export type AutopilotReason =
   | "conflicts"
   // The Project's own Stop point, on a status with feature "": nothing in
   // Now is Startable, so Autopilot proposes Features to move to Now (#702).
-  | "roadmap-candidates";
+  | "roadmap-candidates"
+  // The Project's own Stop point at the end of a triage turn (#703): its
+  // ticket is the issue, its triage the proposal.
+  | "triage-proposal";
 export type AutopilotStatus = {
   project: string;
   feature: string;
@@ -259,6 +262,20 @@ export type AutopilotStatus = {
   // candidates is the list of the Project's Roadmap candidates Stop point
   // (#702), whose status has feature "".
   candidates?: RoadmapCandidate[];
+  // triage is the proposal of the Project's Triage proposal Stop point
+  // (#703).
+  triage?: TriageProposal;
+};
+
+// TriageProposal matches autopilot.TriageProposal: what a triage turn
+// proposes to write to its issue. raw and error are set instead when fh
+// couldn't read the turn's fh-triage block.
+export type TriageProposal = {
+  labels?: string[];
+  parent?: string;
+  comment?: string;
+  raw?: string;
+  error?: string;
 };
 
 // RoadmapCandidate matches autopilot.Candidate: a Feature Autopilot

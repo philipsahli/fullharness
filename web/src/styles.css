@@ -3277,6 +3277,25 @@ svg.flow .fl-node[role="button"]:hover circle {
 .ibox.stop .cands a {
   color: var(--accent);
 }
+/* Triage proposal (#703): the labels as chips, then the comment as the
+   Agent wrote it, line breaks kept. */
+.ibox.stop .tlabels {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ibox.stop .comment {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
 .ibox.stop .acts {
   align-self: start;
   padding-top: 4px;
