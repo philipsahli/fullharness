@@ -37,7 +37,7 @@ test("a Session without agentScript reaches the agent guard, not the real Claude
     await form.getByRole("radio", { name: /main/ }).check();
     await form.getByRole("button", { name: "Start Session" }).click();
 
-    await expect.poll(() => fh.guardCalls(), { timeout: 15_000 }).toEqual(["npx"]);
+    await expect.poll(() => fh.guardCalls()).toEqual(["npx"]);
   } finally {
     await fh.dispose();
   }

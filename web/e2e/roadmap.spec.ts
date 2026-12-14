@@ -150,9 +150,7 @@ test("a Roadmap card's Autopilot badge changes without a reload", async ({ page 
     await expect(login).toHaveAttribute("data-ap", "running");
     await expect(login.getByRole("button", { name: /Turn on/ })).toHaveCount(0);
     writeFileSync(gate, ""); // the turn ends now
-    await expect(badge).toHaveAccessibleName("Autopilot status: Waiting at Agent asking", {
-      timeout: 10_000,
-    });
+    await expect(badge).toHaveAccessibleName("Autopilot status: Waiting at Agent asking");
     await expect(login).toHaveAttribute("data-ap", "waiting");
   } finally {
     await fh.dispose();
@@ -268,7 +266,7 @@ test("a card moved out of Now mid-turn shows Session running outside Now until t
     );
 
     // The turn ends: outside Now and nothing runs, so the card is quiet.
-    await expect(mark).toHaveCount(0, { timeout: 15_000 });
+    await expect(mark).toHaveCount(0);
     await expect(inNext.getByRole("img", { name: /^Autopilot status/ })).toHaveCount(0);
   } finally {
     await fh.dispose();

@@ -16,10 +16,6 @@ import { tempRepoWith } from "./repo";
 //
 // Autopilot doesn't run /to-spec for a Spec that already exists, so a Spec
 // moved into Now goes straight to waiting at Approve spec; nothing runs first.
-//
-// Every wait on Autopilot gets 30 s: that only bounds a wait on a busy
-// machine (#220), it isn't what the test checks.
-const autopilotWait = { timeout: 30_000 };
 
 test("a Feature moved into Now waits at Approve spec, and Approve starts /to-tickets at once", async ({
   page,
@@ -67,10 +63,7 @@ test("a Feature moved into Now waits at Approve spec, and Approve starts /to-tic
 
     // 3. Its card waits at Approve spec.
     const badge = card.getByRole("img", { name: /^Autopilot status/ });
-    await expect(badge).toHaveAccessibleName(
-      "Autopilot status: Waiting at Approve spec",
-      autopilotWait,
-    );
+    await expect(badge).toHaveAccessibleName("Autopilot status: Waiting at Approve spec");
 
     // 4. The Approve spec item is in the Inbox.
     const inboxTab = page.getByRole("tab", { name: /^Inbox/ });
@@ -95,17 +88,13 @@ test("a Feature moved into Now waits at Approve spec, and Approve starts /to-tic
     const row = inbox.locator(".jn");
     await expect(row.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(
       "Autopilot status: Running /to-tickets",
-      autopilotWait,
     );
 
     // The same Feature on the Roadmap runs too, then waits once the turn ends.
     await page.getByRole("tab", { name: "Roadmap" }).click();
     await expect(badge).toHaveAccessibleName("Autopilot status: Running /to-tickets");
     writeFileSync(gate, "");
-    await expect(badge).toHaveAccessibleName(
-      "Autopilot status: Waiting at Agent asking",
-      autopilotWait,
-    );
+    await expect(badge).toHaveAccessibleName("Autopilot status: Waiting at Agent asking");
   } finally {
     await fh.dispose();
   }

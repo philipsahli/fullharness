@@ -87,9 +87,7 @@ test("a GitHub issue labelled spec waits at Approve spec in the Inbox", async ({
 
     await projects.getByRole("checkbox", { name: "Autopilot" }).click();
     const inboxTab = page.getByRole("tab", { name: /^Inbox/ });
-    // Autopilot's step reads the board through gh first; on a busy machine
-    // that takes longer than the default 5 s. 30 s only bounds the wait.
-    await expect(inboxTab).toContainText("1", { timeout: 30_000 });
+    await expect(inboxTab).toContainText("1");
     await inboxTab.click();
     const item = page
       .getByRole("region", { name: "Inbox" })
@@ -155,7 +153,7 @@ test("Reject a Spec with a note revises it and brings it back to Approve spec", 
     );
 
     // The revision ended done: the Spec waits at Approve spec again.
-    await expect(item).toBeVisible({ timeout: 30_000 });
+    await expect(item).toBeVisible();
     await expect(inboxTab).toContainText("1");
   } finally {
     await fh.dispose();

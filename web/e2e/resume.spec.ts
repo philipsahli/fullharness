@@ -45,9 +45,6 @@ test("Autopilot resumes a branch with no Session, and says why once a resume mad
     agentScript: { default: [{ say: "Done." }] },
     verdict: "done",
   });
-  // Every wait on Autopilot gets 30 s: that only bounds a wait on a busy
-  // machine (#220), it isn't what the test checks.
-  const autopilotWait = { timeout: 30_000 };
   try {
     await page.goto(fh.launchURL);
     await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
@@ -67,7 +64,7 @@ test("Autopilot resumes a branch with no Session, and says why once a resume mad
     const feature = page.getByRole("region", { name: "Feature Login" });
     const graph = feature.getByRole("group", { name: /^Flow graph of/ });
     const resumed = graph.getByRole("button", { name: /^#01 \/implement \(resume\): passed/ });
-    await expect(resumed).toBeVisible(autopilotWait);
+    await expect(resumed).toBeVisible();
     await shot(page, "flow-resume");
 
     // The user closes the resume's Session. Its turn made no commit, so the
@@ -88,7 +85,7 @@ test("Autopilot resumes a branch with no Session, and says why once a resume mad
       .getByRole("listitem")
       .filter({ hasText: "Login" });
     const badge = card.getByRole("img", { name: /^Autopilot status/ });
-    await expect(badge).toHaveAccessibleName("Autopilot status: Idle", autopilotWait);
+    await expect(badge).toHaveAccessibleName("Autopilot status: Idle");
     await expect(badge).toHaveAccessibleDescription("#01 has a branch but no Session");
     await expect(card.locator(".ap-why")).toHaveText("#01 has a branch but no Session");
     await shot(page, "roadmap-no-session");

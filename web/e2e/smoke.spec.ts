@@ -144,9 +144,7 @@ test("a tab left open across a restart tells the user to run fh", async ({ page,
   await fh.restart();
 
   // The tab retries every 2 s while fh is down, then gets 401 from the new launch.
-  await expect(page.getByRole("alert")).toHaveText("fh restarted. Run fh to open it again.", {
-    timeout: 10_000,
-  });
+  await expect(page.getByRole("alert")).toHaveText("fh restarted. Run fh to open it again.");
 });
 
 test("adding a Project shows its main tree, and a non-repo shows why not", async ({ page, fh }) => {
@@ -312,9 +310,7 @@ test("the Autopilot badge follows a Feature through Approve spec without a reloa
     await expect(badge).toHaveAccessibleName("Autopilot status: Running /to-tickets");
     await expect(badge).toHaveClass(/changed/);
 
-    await expect(badge).toHaveAccessibleName("Autopilot status: Waiting at Agent asking", {
-      timeout: 10_000,
-    });
+    await expect(badge).toHaveAccessibleName("Autopilot status: Waiting at Agent asking");
 
     const fresh = await context.newPage();
     await fresh.goto(fh.origin);
@@ -376,7 +372,6 @@ test("a running Feature's card follows its Agent's tool calls live", async ({ pa
 
     await expect(card.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(
       "Autopilot status: Waiting at Agent asking",
-      { timeout: 10_000 },
     );
     await expect(live).toHaveCount(0);
   } finally {
@@ -425,7 +420,7 @@ test("a Feature moved out of Now mid-turn shows Session running outside Now unti
 
     // The turn ends: the Feature is outside Now and nothing runs, so the
     // card is quiet again.
-    await expect(mark).toHaveCount(0, { timeout: 10_000 });
+    await expect(mark).toHaveCount(0);
     await expect(badge).toHaveCount(0);
   } finally {
     await fh.dispose();
@@ -444,9 +439,7 @@ test("in dev mode a restarted fh reloads the open tab instead of stopping it", a
     await fh.restart();
 
     // A reload clears the marker; the reloaded page connects to the new build.
-    await expect
-      .poll(() => page.evaluate(() => "beforeRestart" in window), { timeout: 10_000 })
-      .toBe(false);
+    await expect.poll(() => page.evaluate(() => "beforeRestart" in window)).toBe(false);
     await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
     await expect(page.getByRole("alert")).toHaveCount(0);
   } finally {
@@ -822,9 +815,7 @@ test("a Session that starts Waiting while you look elsewhere notifies, and the c
     await page.getByRole("tab", { name: /Inbox/ }).click(); // look elsewhere
 
     await expect
-      .poll(() => page.evaluate(() => (window as unknown as { shown: unknown[] }).shown.length), {
-        timeout: 10_000,
-      })
+      .poll(() => page.evaluate(() => (window as unknown as { shown: unknown[] }).shown.length))
       .toBe(1);
     await page.evaluate(() =>
       (window as unknown as { shown: { click: () => void }[] }).shown[0].click(),
@@ -863,7 +854,7 @@ test("after a restart a Session can be reopened with its history, then closed", 
     const row = page
       .getByRole("region", { name: "Sessions" })
       .getByRole("button", { name: /main/ });
-    await expect(row).toContainText("fh quit", { timeout: 10_000 });
+    await expect(row).toContainText("fh quit");
     await row.click();
     await conversation.getByRole("button", { name: "Reopen" }).click();
     await expect(conversation.getByText("Done, login works.")).toBeVisible();

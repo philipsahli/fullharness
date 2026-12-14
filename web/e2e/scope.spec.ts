@@ -7,10 +7,6 @@ import { shopRepo, tempRepo } from "./repo";
 // Session's Purpose is held back as a refused message, with Do it here and
 // Dismiss. The fake classifier calls a message out when it holds "[out]".
 
-// started bounds the wait for a Session's page after Start Session; it only
-// guards against a hang.
-const started = 30_000;
-
 // sessionWithPurpose starts a Session on main without a prompt and types
 // "Tidy the README" as its Purpose.
 async function sessionWithPurpose(page: Page, fh: Fh) {
@@ -21,7 +17,7 @@ async function sessionWithPurpose(page: Page, fh: Fh) {
   await form.getByRole("button", { name: "Start Session" }).click();
   const conversation = page.getByRole("region", { name: "Session main" });
   const purpose = conversation.locator(".mhead .purpose");
-  await expect(purpose).toHaveText("PurposeNone yet. Add one…", { timeout: started });
+  await expect(purpose).toHaveText("PurposeNone yet. Add one…");
   await purpose.click();
   await conversation.getByRole("textbox", { name: "Purpose" }).fill("Tidy the README");
   await conversation.getByRole("textbox", { name: "Purpose" }).press("Enter");
@@ -130,7 +126,7 @@ test("in a Ticket's Session Do it here adds to the Purpose; the Ticket stays and
     await page.getByRole("region", { name: "Sessions" }).locator(".srow").click();
     const conversation = page.getByRole("region", { name: "Session 01-form" });
     const purpose = conversation.locator(".mhead .purpose");
-    await expect(purpose).toHaveText(/^PurposeTicket #01: /, { timeout: started });
+    await expect(purpose).toHaveText(/^PurposeTicket #01: /);
     const ticket = await purpose.textContent();
 
     const message = conversation.getByRole("textbox", { name: "Message" });
@@ -172,9 +168,7 @@ test("Start as new Session starts a Loose Session with the message and shows it;
 
     // The tab shows the new Session, which got the message as typed.
     const fresh = page.getByRole("region", { name: /^Session loose\// });
-    await expect(fresh.locator(".msg.user")).toHaveText(["[out] fix the billing page"], {
-      timeout: started,
-    });
+    await expect(fresh.locator(".msg.user")).toHaveText(["[out] fix the billing page"]);
     await expect(fresh.locator(".msg.agent")).toHaveText(["ok"]);
     // Both Sessions are Loose, so the Loose group holds both.
     const loose = page
@@ -211,9 +205,7 @@ test("with context, the new Session's first prompt begins with the old Session's
     await refused.getByRole("button", { name: "Start as new Session" }).click();
 
     const fresh = page.getByRole("region", { name: /^Session loose\// });
-    await expect(fresh.locator(".msg.user")).toHaveText(["ok\n\n[out] fix the billing page"], {
-      timeout: started,
-    });
+    await expect(fresh.locator(".msg.user")).toHaveText(["ok\n\n[out] fix the billing page"]);
     // The old Session shows the note prompt as one fh sent.
     const loose = page
       .getByRole("region", { name: "Sessions" })
@@ -259,7 +251,7 @@ test("a Ticket's Session sends a sibling Ticket, moves another Feature's work ou
     await login.locator(".srow").click();
     const conversation = page.getByRole("region", { name: "Session 01-form" });
     const purpose = conversation.locator(".mhead .purpose");
-    await expect(purpose).toHaveText("PurposeTicket #01: Login form", { timeout: started });
+    await expect(purpose).toHaveText("PurposeTicket #01: Login form");
     const message = conversation.getByRole("textbox", { name: "Message" });
     const refused = conversation.getByRole("status", { name: "Refused message" });
 
@@ -275,7 +267,7 @@ test("a Ticket's Session sends a sibling Ticket, moves another Feature's work ou
     await conversation.getByRole("button", { name: "Send" }).click();
     await refused.getByRole("button", { name: "Start as new Session" }).click();
     const fresh = page.getByRole("region", { name: /^Session loose\// });
-    await expect(fresh.locator(".msg.user")).toHaveText([other], { timeout: started });
+    await expect(fresh.locator(".msg.user")).toHaveText([other]);
     await expect(rail.getByRole("group", { name: /^Loose/ }).locator(".srow")).toHaveCount(1);
 
     // Back in the Ticket's Session: it never got that message.
