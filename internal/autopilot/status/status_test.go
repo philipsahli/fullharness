@@ -435,6 +435,22 @@ func TestStampKeepsTheTimeWhileTheStatusStaysTheSame(t *testing.T) {
 	}
 }
 
+// A Project waits at Roadmap candidates and a Triage proposal at once:
+// both have no Feature, and each keeps its own time (#703).
+func TestStampKeepsTheTimeOfEachStopPointOfTheProject(t *testing.T) {
+	project := []status.Status{
+		{Project: "/repo", Kind: status.Waiting, Reason: status.RoadmapCandidates},
+		{Project: "/repo", Kind: status.Waiting, Reason: status.TriageProposal, Ticket: "1"},
+	}
+	prev := status.Stamp(nil, project, t1)
+	got := status.Stamp(prev, project, t2)
+	for _, s := range got {
+		if !s.Since.Equal(t1) {
+			t.Errorf("%s since %v, want it kept at %v", s.Reason, s.Since, t1)
+		}
+	}
+}
+
 func TestStampSetsANewTimeWhenAMergeWaitTurnsIdle(t *testing.T) {
 	waiting := want(status.Waiting, func(s *status.Status) { s.Skill, s.Ticket, s.Reason = "code-review", "11", status.Merge })
 	prev := status.Stamp(nil, []status.Status{waiting}, t1)

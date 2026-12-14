@@ -1,11 +1,15 @@
 package app_test
 
 import (
+	"bytes"
+	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/philipsahli/fullharness/internal/app"
 	"github.com/philipsahli/fullharness/internal/autopilot"
+	"github.com/philipsahli/fullharness/internal/autopilot/status"
 )
 
 // The triage turn (#703): with nothing to build, Autopilot runs /triage on
@@ -69,5 +73,30 @@ func TestAutopilotTriagesTheOldestUntriagedIssueAndWritesNothing(t *testing.T) {
 	}
 	if w := g.edits() + g.issueComments() + g.unexpected(); w != "" {
 		t.Errorf("gh was asked to write:\n%s\nwant nothing before the user accepts", w)
+	}
+}
+
+// fh.log has one "autopilot status" line for each of the Project's Stop
+// points, also while it waits at Roadmap candidates and a Triage proposal
+// at once: both have no Feature, and neither logs again while it stays.
+func TestATriageProposalAndRoadmapCandidatesLogOneLineEach(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	note := app.StatusLog(slog.New(slog.NewTextHandler(&out, nil)))
+	statuses := []status.Status{
+		{Project: "/repo", Kind: status.Waiting, Reason: status.RoadmapCandidates,
+			Candidates: []autopilot.Candidate{{Feature: "search", Why: "in Next"}}},
+		{Project: "/repo", Kind: status.Waiting, Reason: status.TriageProposal, Skill: autopilot.SkillTriage, Ticket: "1",
+			Triage: &autopilot.TriageProposal{Labels: []string{"bug"}}},
+	}
+
+	for range 3 {
+		note("/repo", true, nil, statuses)
+	}
+
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], "reason=roadmap-candidates") ||
+		!strings.Contains(lines[1], "reason=triage-proposal") || !strings.Contains(lines[1], "ticket=1") {
+		t.Errorf("fh.log has\n%s\nwant one line for each Stop point", out.String())
 	}
 }

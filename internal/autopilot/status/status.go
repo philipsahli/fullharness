@@ -43,7 +43,10 @@ const (
 	// (#702). It is a wait class of its own: it is no turn's wait and no
 	// PR's, and a list the board changes is still the same wait.
 	RoadmapCandidates Reason = autopilot.ReasonRoadmapCandidates
-	Asking                   = autopilot.ReasonAsking
+	// TriageProposal: the Project's own Stop point at the end of a triage
+	// turn, with no Feature and the issue as its Ticket (#703).
+	TriageProposal Reason = autopilot.ReasonTriageProposal
+	Asking                = autopilot.ReasonAsking
 	Stuck                    = autopilot.ReasonStuck
 	Unsure                   = autopilot.ReasonUnsure
 	Changes                  = autopilot.ReasonChanges
@@ -194,15 +197,26 @@ func waitClass(r Reason) string {
 // is new. A new tool call in the same turn is the same Autopilot status.
 // It doesn't change next.
 func Stamp(prev, next []Status, now time.Time) []Status {
-	type key struct{ project, feature string }
+	// A Project's own Stop points have no Feature, and a Project can wait
+	// at several at once (#703): their reason tells them apart.
+	type key struct {
+		project, feature string
+		reason           Reason
+	}
+	keyOf := func(s Status) key {
+		if s.Feature == "" {
+			return key{s.Project, "", s.Reason}
+		}
+		return key{s.Project, s.Feature, ""}
+	}
 	before := map[key]Status{}
 	for _, s := range prev {
-		before[key{s.Project, s.Feature}] = s
+		before[keyOf(s)] = s
 	}
 	out := make([]Status, len(next))
 	for i, s := range next {
 		s.Since = now
-		if p, ok := before[key{s.Project, s.Feature}]; ok {
+		if p, ok := before[keyOf(s)]; ok {
 			same := p
 			same.Since, same.Tool = now, s.Tool
 			// Reasons is a slice, so Status has no ==.
