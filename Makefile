@@ -41,6 +41,12 @@
 #             test nightly on main with STRESS_COUNT=20
 #             (.github/workflows/stress.yml, ADR 0024). Not part of make
 #             check. STRESS_PKGS=./... runs everything.
+# make pr-base: fails when GITHUB_BASE_REF names a branch other than main.
+#             CI runs it first in the required check jobs, so a PR stacked on
+#             another branch shows a red check that wait-ci.sh and a human
+#             see (scripts/pr-base.sh). GitHub enforces the check only for a
+#             merge to main, so it can't stop the merge itself. Locally it
+#             always passes.
 # make smoke: the release smoke test against the real Claude Code, Copilot CLI
 #             and OpenCode (scripts/smoke). Needs them installed and logged in,
 #             spends real tokens, never runs in CI (ADR 0007). Run before tagging.
@@ -80,7 +86,7 @@ APP_TAGS  := app,production
 # the last tag's.
 APP_VERSION := $(shell echo "$(VERSION)" | grep -oE '^v?[0-9]+\.[0-9]+\.[0-9]+' | tr -d v || true)
 
-.PHONY: ui build app dev lint lint-go lint-web check-prep test load stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke scope-replay web-deps install site
+.PHONY: ui build app dev lint lint-go lint-web check-prep test load stress stress-unlocked e2e e2e-bins e2e-visual e2e-visual-update check check-unlocked smoke scope-replay web-deps install site pr-base
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci
@@ -189,7 +195,11 @@ test: web-deps
 	sh scripts/side-by-side_test.sh
 	sh scripts/wait-ci_test.sh
 	sh scripts/mockup-drift_test.sh
-	go test -race ./...
+	sh scripts/pr-base_test.sh
+	# go test's default is 10 minutes per package. On macOS CI internal/app
+	# takes 270 to 410 s and once ran past 600 s and failed (PR #713, #364). CI's
+	# job limit leaves room for 12m: see timeout-minutes in ci.yml.
+	go test -race -timeout 12m ./...
 ifeq ($(UNAME),Darwin)
 	# Nothing tests the window build, so at least prove that it compiles.
 	$(APP_ENV) go build -tags $(APP_TAGS) -o /dev/null ./cmd/fh
@@ -257,6 +267,9 @@ ifdef CI
 	@$(PART_MAKE) load
 endif
 endif
+
+pr-base:
+	@sh scripts/pr-base.sh
 
 smoke:
 	go run ./scripts/smoke

@@ -25,9 +25,14 @@ jobs:
     # The macOS job compiles Wails for the app build (#384). With the parts
     # of make check one after another it took 7 to 10 minutes and ubuntu 2 to
     # 4; side by side, both took about 3 on the first run (#524).
-    timeout-minutes: 20
+    # make test gives go test -timeout 12m. In the slowest macOS run seen
+    # (#713) internal/app started about 6 minutes into the job: 6 + 12 + the
+    # app build and make load (under 1) is about 19, too close to 20.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      # A PR whose base isn't main fails here, before anything is set up.
+      - run: make pr-base
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod # uses the toolchain line

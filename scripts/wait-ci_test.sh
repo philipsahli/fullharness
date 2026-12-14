@@ -283,11 +283,12 @@ wait_ci 2 WAIT_CI_TIME_LIMIT=5m
 echo "ok: exit 2 on wrong usage"
 
 # 16. The defaults follow .github/workflows/ci.yml: the required jobs are
-# its matrix, and the time limit is above the job's timeout.
+# its matrix, and the time limit is the job's timeout plus at least 5
+# minutes for a queued runner.
 want=$(sed -n 's/^ *os: \[\(.*\)\]$/\1/p' "$ci_yml" | sed 's/, */),check (/g; s/^/check (/; s/$/)/')
 grep -qFx "jobs='$want'" "$run" || fail "default jobs differ from the matrix in ci.yml: $want"
 timeout=$(sed -n 's/^ *timeout-minutes: *//p' "$ci_yml")
 # shellcheck disable=SC2016 # the script's text, not a variable of this test
 limit=$(sed -n 's/^time_limit=\${WAIT_CI_TIME_LIMIT:-\([0-9]*\)}$/\1/p' "$run")
-[ "$limit" -gt $((timeout * 60)) ] || fail "default time limit ${limit}s is not above ci.yml's timeout of $timeout minutes"
+[ "$limit" -ge $((timeout * 60 + 300)) ] || fail "default time limit ${limit}s is not ci.yml's timeout of $timeout minutes plus 5 minutes"
 echo "ok: defaults match ci.yml"
