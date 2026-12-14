@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/philipsahli/fullharness/internal/app"
 	"github.com/philipsahli/fullharness/internal/autopilot"
@@ -73,6 +74,23 @@ func TestAutopilotTriagesTheOldestUntriagedIssueAndWritesNothing(t *testing.T) {
 	}
 	if w := g.edits() + g.issueComments() + g.unexpected(); w != "" {
 		t.Errorf("gh was asked to write:\n%s\nwant nothing before the user accepts", w)
+	}
+
+	// fh status reads the status goroutine's last round: poll until that
+	// round has the Stop point.
+	const line = "  Waiting · Triage proposal · #1\n"
+	var text string
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
+		var out bytes.Buffer
+		if err := app.PrintStatus(f.opts.Dir, &out, false); err != nil {
+			t.Fatal(err)
+		}
+		if text = out.String(); strings.Contains(text, line) {
+			break
+		}
+	}
+	if !strings.Contains(text, line) {
+		t.Errorf("fh status printed\n%s\nwant a line %q", text, line)
 	}
 }
 
