@@ -1,5 +1,5 @@
 ---
-status: accepted, amended by #706
+status: accepted, amended by #706 and #718
 ---
 
 # fh status reads Autopilot's status with its own read-only credential
@@ -32,3 +32,14 @@ Every `/api/` route needs the tab token, which `launch.json` holds (as a cookie,
 - **A request with the header needs no `Origin`**, on a command or on `/ws`. The Origin check is there because a browser attaches the cookie to any request to fh, whichever page sent it. A browser never attaches an `Authorization` header by itself. A page on another site would have to set it in `fetch` with the token, which it can't read. Such a request also needs a CORS preflight, and fh answers no CORS headers.
 - **A wrong token in the header gets a 401, even next to a good cookie.** The header says which credential the client means, so fh doesn't fall back to the cookie.
 - Browser requests keep the cookie and the Origin check as before.
+
+## Amendment: `/auth?to=<path>` (2026-12-11, #718)
+
+`fh watch` opens a Session in the browser with its `o` key (#709). The browser may hold no cookie for this fh yet: `fh watch` can start fh without opening a tab. So the window opens `/auth?token=<launch token>&to=/sessions/<id>`. `/auth` sets the cookie from the token as before, then redirects to `to` instead of `/`.
+
+- **`to` is only a path on fh itself.** It must start with `/`. fh sends the browser to `/` instead when `to` has a scheme or a host, starts with `//`, or holds a `\`. Browsers read `//host` and `/\host` as another host.
+- **`/auth` still needs the launch token or fh's cookie first.** A link from another site carries neither, since SameSite=Strict keeps the cookie off it: it gets a 401 and no redirect.
+- **Why a local path only:** the link holds the token in its query, and `/auth` would otherwise be an open redirect on fh's port: a link that sends the browser from fh to any site. A local path keeps the browser, and the token, on 127.0.0.1.
+- `internal/app/auth_to_test.go` checks each case above.
+
+Considered: a one-time code in place of the token, which `fh watch` would ask fh for. It keeps the token out of the browser's history, but `/auth?token=` already puts it there for the app and the first tab, and the cookie moves it out of the address bar right away. Not worth a new route for now.

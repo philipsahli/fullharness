@@ -6,10 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -246,6 +246,84 @@ func TestFeedShowsWhatTheFollowedSessionSaidBefore(t *testing.T) {
 	requireGolden(t, m)
 }
 
+// The connection drops while the followed Session goes on; after the
+// reconnect, its Detail holds what it said meanwhile. Those lines go
+// after the Session's last line in the feed, not right after the follow
+// line above the older ones: the Session's lines stay in its order.
+//
+// The window follows the first Session of the recording live until both
+// Sessions wait on their Permission requests, then misses the rest of its
+// turn. The reconnect's snapshot would fetch the Detail (observe); the
+// test hands the fetch's answer, the recorded Detail, to the window.
+func TestFeedAfterAReconnectKeepsTheSessionsOrder(t *testing.T) {
+	details := recordedDetails(t)
+	at, msgs := feedRecording(t)
+	m := newModel(func() time.Time { return at.Add(2 * time.Second) }, nil)
+	m.w, m.h = 100, 40
+	m.subscribe = func(string) bool { return true }
+	update := func(msg tea.Msg) {
+		if _, cmd := m.Update(msg); cmd != nil {
+			t.Fatalf("%T started a command; the test hands answers in itself", msg)
+		}
+	}
+	update(connected())
+	inboxes := 0
+	for _, msg := range msgs {
+		update(msg)
+		var ev struct{ Type string }
+		if json.Unmarshal(msg, &ev) == nil && ev.Type == "inbox" {
+			if inboxes++; inboxes == 2 { // both requests listed
+				break
+			}
+		}
+	}
+	id := m.fd.following
+	d, ok := details[id]
+	if !ok {
+		t.Fatalf("following %q, which the recording has no Detail of", id)
+	}
+	update(detailMsg{id: id, detail: d})
+
+	var want, got []string
+	for _, it := range d.Transcript {
+		if line := itemLine(it); line != "" {
+			want = append(want, line)
+		}
+	}
+	for _, e := range m.fd.entries {
+		if e.kind == entrySession {
+			got = append(got, e.text)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the Session's lines:\n%s\nwant its conversation's order:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A long message in chunks keeps its line's start and stops growing it:
+// the line shows only what fits the window.
+func TestFeedLongMessageStopsGrowingItsLine(t *testing.T) {
+	at, _ := feedRecording(t)
+	m := newModel(func() time.Time { return at.Add(2 * time.Second) }, nil)
+	m.subscribe = func(string) bool { return true }
+	m.Update(connected())
+	for _, msg := range firstTurn(t) {
+		m.Update(msg)
+	}
+	id := m.fd.following
+	for i := range 2000 {
+		b, err := json.Marshal(map[string]any{"type": "chunk", "session": id, "seq": 1000 + i, "index": 99, "text": "word "})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Update(eventMsg(b))
+	}
+	e := m.fd.items[itemKey{id, 99}]
+	if e == nil || !strings.HasPrefix(e.text, "  » word word") || len(e.agent) > agentCap+len("word ") {
+		t.Fatalf("the long message's entry: %+v", e)
+	}
+}
+
 // The URL o opens signs the browser in with the launch token, then shows
 // the Session's screen (/auth?to=, tested in internal/app).
 func TestOpenerOpensTheSessionsScreen(t *testing.T) {
@@ -288,9 +366,7 @@ func fhFollowing(t *testing.T) (app.Launch, <-chan string) {
 		<-conn.CloseRead(r.Context()).Done()
 	}))
 	t.Cleanup(srv.Close)
-	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
-	p, _ := strconv.Atoi(port)
-	return app.Launch{Port: p, Token: "t"}, sessions
+	return app.Launch{Port: portOf(srv), Token: "t"}, sessions
 }
 
 // Following another Session connects again with its ?session=, and the
@@ -306,21 +382,28 @@ func TestClientConnectsAgainForAnotherSession(t *testing.T) {
 	c := &client{find: func() (app.Launch, bool) { return ep, true }, retry: time.Hour, sub: sub}
 	go func() { defer wg.Done(); c.follow(ctx, func(m tea.Msg) { msgs <- m }) }()
 
-	if got := <-sessions; got != "" {
+	if got := nextSession(t, sessions); got != "" {
 		t.Fatalf("first connection follows %q, want none yet", got)
 	}
 	wantConn(t, msgs, stateConnected)
 	wantSnapshot(t, msgs, "l1")
 
 	sub.set("abc12")
-	select {
-	case got := <-sessions:
-		if got != "abc12" {
-			t.Fatalf("second connection follows %q, want abc12", got)
-		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("the client didn't connect again for the new Session")
+	if got := nextSession(t, sessions); got != "abc12" {
+		t.Fatalf("second connection follows %q, want abc12", got)
 	}
 	wantConn(t, msgs, stateConnected)
 	wantSnapshot(t, msgs, "l1")
+}
+
+// nextSession is the ?session= of the client's next connection.
+func nextSession(t *testing.T, sessions <-chan string) string {
+	t.Helper()
+	select {
+	case got := <-sessions:
+		return got
+	case <-time.After(20 * time.Second):
+		t.Fatal("the client didn't connect")
+		return ""
+	}
 }

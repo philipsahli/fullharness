@@ -32,14 +32,14 @@ const feedMin = 5
 // Waiting for you block and the feed, each line cut to the window's width.
 func (m *model) View() string {
 	now := m.now()
-	lines := []string{m.header(now)}
+	var body []string
 	if m.st.launch == "" {
-		lines = append(lines, "", dim.Render("Waiting for fh's state…"))
+		body = []string{"", dim.Render("Waiting for fh's state…")}
 	} else {
-		lines = append(lines, m.summary())
+		body = []string{m.summary()}
 		// underBlock: a prompt whose wait went, or such a wait's error.
 		under := m.underBlock()
-		room := m.h - len(lines) - 2 - len(under)
+		room := m.h - 1 - len(body) - 2 - len(under)
 		// The waits come first; the feed keeps a few lines only in a
 		// window that has room for both.
 		reserve := 0
@@ -47,14 +47,33 @@ func (m *model) View() string {
 			reserve = feedMin
 		}
 		waits := append(m.waitBlock(now, room-reserve), under...)
-		lines = append(lines, waits...)
-		lines = append(lines, m.feedLines(room+len(under)-len(waits))...)
+		body = append(body, waits...)
+		body = append(body, m.feedLines(room+len(under)-len(waits))...)
 	}
-	lines = append(lines, "", dim.Render(footer))
+	lines := fit(m.header(now), body, []string{"", dim.Render(footer)}, m.h)
 	for i, l := range lines {
 		lines[i] = ansi.Truncate(l, m.w, "…")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// fit is the window in at most h lines: head, body, then foot. Bubble Tea
+// drops the lines over the terminal's height from the top, which would
+// take the header. So fit cuts the blank line over the key line first,
+// then body from the bottom up (the feed, then the waits), then the key
+// line, and keeps the header and the summary longest.
+func fit(head string, body, foot []string, h int) []string {
+	if 1+len(body)+len(foot) > h {
+		foot = foot[len(foot)-1:]
+	}
+	if n := h - 1 - len(foot); len(body) > n {
+		if n < 1 {
+			foot, n = nil, h-1
+		}
+		body = body[:max(n, 0)]
+	}
+	out := append([]string{head}, body...)
+	return append(out, foot...)
 }
 
 // header says how the window stands with fh, with the clock on the right.
@@ -241,8 +260,12 @@ func (m *model) itemLines(now time.Time, w wait, selected bool) []string {
 	if selected {
 		bar = keyStyle.Render("▌ ")
 	}
+	head := bar + bold.Render(strings.ToUpper(w.kind))
+	if !w.since.IsZero() {
+		head += " · waited " + duration(now.Sub(w.since))
+	}
 	out := []string{
-		bar + bold.Render(strings.ToUpper(w.kind)) + " · waited " + duration(now.Sub(w.since)),
+		head,
 		bar + w.title,
 		bar + dim.Render(w.where),
 	}
@@ -253,7 +276,9 @@ func (m *model) itemLines(now time.Time, w wait, selected bool) []string {
 		return append(out, bar+p.act.question, bar+"> "+p.text+"▏", bar+dim.Render("enter sends · esc cancels"))
 	}
 	out = append(out, bar+m.keyLine(w))
-	if st, ok := m.ans.status[w.key]; ok {
+	// "fh took it" goes with the lock: then the keys show again. A warning
+	// (a merge whose Ticket close failed) stays.
+	if st, ok := m.ans.status[w.key]; ok && (st.state != answerTaken || st.text != "" || m.locked(w)) {
 		text, bad := st.line()
 		style := dim
 		if bad {
