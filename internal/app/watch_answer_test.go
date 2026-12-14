@@ -52,7 +52,7 @@ func TestWatchWindowAnswersAPermissionRequest(t *testing.T) {
 	go func() {
 		closed <- watch.Run(watch.Options{
 			Find:    func() (app.Launch, bool) { return li, true },
-			Start:   func() (<-chan error, error) { return nil, errors.New("fh runs already") },
+			Start:   func() (int, <-chan error, error) { return 0, nil, errors.New("fh runs already") },
 			In:      keys,
 			Out:     &out,
 			Bell:    io.Discard,

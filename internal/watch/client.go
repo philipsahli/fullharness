@@ -17,21 +17,51 @@ import (
 // errNotRunning: launch.json names no fh.
 var errNotRunning = errors.New("no fh is running")
 
-// ensure returns the fh that find names when it answers. Else it starts
-// one with start and waits up to timeout for an fh to answer; started says
-// so. start returns a channel that gets the started fh's exit. A failed
-// exit is reported at once instead of after timeout. A clean exit is no
-// failure: that fh handed off to one that started at the same moment (a
-// second fh watch) or that answered late, so ensure waits on for it.
-// logs says where to read what the started fh printed, for the errors.
-func ensure(find func() (app.Launch, bool), start func() (<-chan error, error), logs string, timeout time.Duration) (li app.Launch, started bool, err error) {
-	if li, ok := find(); ok && li.Answers() {
+// ensure returns the fh that find names when it answers. When it doesn't
+// answer but its process runs (alive), it is busy: ensure waits up to
+// timeout for it rather than start a second fh. Else it starts one with
+// start and waits up to timeout for an fh to answer. started says the fh
+// that answers is the one ensure started: the started one may hand off to
+// another. start returns the started fh's PID and a channel that gets its
+// exit. A failed exit is reported at once instead of after timeout. A
+// clean exit is no failure: that fh handed off to one that started at the
+// same moment (a second fh watch) or that answered late, so ensure waits
+// on for it. logs says where to read what the started fh printed, for the
+// errors.
+func ensure(find func() (app.Launch, bool), alive func(pid int) bool, start func() (int, <-chan error, error), logs string, timeout time.Duration) (li app.Launch, started bool, err error) {
+	li, ok := find()
+	switch {
+	case ok && li.Answers():
 		return li, false, nil
+	case ok && alive(li.PID):
+		pid := li.PID
+		li, err := waitForFh(find, nil, func() bool { return alive(pid) }, timeout)
+		switch {
+		case err == nil:
+			return li, false, nil
+		case !errors.Is(err, errFhGone):
+			return app.Launch{}, false, fmt.Errorf("fh (pid %d) runs but didn't answer within %s; see %s", pid, timeout, logs)
+		}
+		// It stopped while ensure waited: start one.
 	}
-	exited, err := start()
+	pid, exited, err := start()
 	if err != nil {
 		return app.Launch{}, false, fmt.Errorf("start fh: %w", err)
 	}
+	li, err = waitForFh(find, exited, nil, timeout)
+	if err != nil {
+		return app.Launch{}, true, fmt.Errorf("%w; see %s", err, logs)
+	}
+	return li, li.PID == pid, nil
+}
+
+// errFhGone: the fh ensure waited for stopped.
+var errFhGone = errors.New("fh stopped")
+
+// waitForFh polls find until the fh it names answers, for up to timeout.
+// exited, when not nil, gets the exit of an fh ensure started; running,
+// when not nil, says whether the fh waited for still runs.
+func waitForFh(find func() (app.Launch, bool), exited <-chan error, running func() bool, timeout time.Duration) (app.Launch, error) {
 	deadline := time.After(timeout)
 	poll := time.NewTicker(100 * time.Millisecond)
 	defer poll.Stop()
@@ -39,14 +69,17 @@ func ensure(find func() (app.Launch, bool), start func() (<-chan error, error), 
 		select {
 		case err := <-exited:
 			if err != nil {
-				return app.Launch{}, true, fmt.Errorf("fh stopped at its start (%w); see %s", err, logs)
+				return app.Launch{}, fmt.Errorf("fh stopped at its start (%w)", err)
 			}
 			exited = nil // a nil channel never sends: poll on
 		case <-deadline:
-			return app.Launch{}, true, fmt.Errorf("fh didn't answer within %s; see %s", timeout, logs)
+			return app.Launch{}, fmt.Errorf("fh didn't answer within %s", timeout)
 		case <-poll.C:
 			if li, ok := find(); ok && li.Answers() {
-				return li, true, nil
+				return li, nil
+			}
+			if running != nil && !running() {
+				return app.Launch{}, errFhGone
 			}
 		}
 	}

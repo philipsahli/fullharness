@@ -2,8 +2,10 @@ package watch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -15,9 +17,10 @@ import (
 type Options struct {
 	// Find reads launch.json of the fh to watch.
 	Find func() (app.Launch, bool)
-	// Start starts that fh detached from the terminal. Its channel gets
-	// the fh's exit. StartLog is where that fh's output goes.
-	Start    func() (<-chan error, error)
+	// Start starts that fh detached from the terminal and returns its PID.
+	// Its channel gets the fh's exit. StartLog is where that fh's output
+	// goes.
+	Start    func() (pid int, exited <-chan error, err error)
 	StartLog string
 	// Open opens a URL in the browser: the o key opens the followed
 	// Session.
@@ -30,14 +33,25 @@ type Options struct {
 	Context context.Context
 }
 
-// startTimeout is how long Run waits for an fh it started to answer.
+// startTimeout is how long Run waits for an fh to answer: one it started,
+// or a slow one that launch.json names and whose process runs.
 const startTimeout = 30 * time.Second
+
+// processRuns reports whether process pid runs. Signal 0 checks without
+// sending; EPERM means it runs as another user.
+func processRuns(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
+}
 
 // Run opens the Watch window on the fh Find names, starting one with
 // Start when none answers, and returns when the user closes the window.
 // fh runs on after that.
 func Run(opts Options) error {
-	li, started, err := ensure(opts.Find, opts.Start, opts.StartLog, startTimeout)
+	li, started, err := ensure(opts.Find, processRuns, opts.Start, opts.StartLog, startTimeout)
 	if err != nil {
 		return err
 	}

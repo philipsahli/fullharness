@@ -6,9 +6,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,14 +28,26 @@ type fakeFh struct {
 	token string
 	drop  chan struct{}
 	once  sync.Once
+	// slow: GET /api/state fails, as for an fh too busy to answer within
+	// Answers' 2 s, and asked gets a value.
+	slow  atomic.Bool
+	asked chan struct{}
 }
 
 func newFakeFh(t *testing.T, token, launch string) *fakeFh {
 	t.Helper()
-	f := &fakeFh{token: token, drop: make(chan struct{})}
+	f := &fakeFh{token: token, drop: make(chan struct{}), asked: make(chan struct{}, 1)}
 	snap := []byte(`{"type":"snapshot","launch":"` + launch + `","inbox":[],"autopilot":[],"prItems":[]}`)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
+		if f.slow.Load() {
+			select {
+			case f.asked <- struct{}{}:
+			default: // one is pending already
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		// fh takes the token in either place; app.Launch.Answers sends
 		// it in the query.
 		if r.Header.Get("Authorization") != "Bearer "+token && r.URL.Query().Get("token") != token {
@@ -247,14 +261,23 @@ func TestClientNoticesAConnectionThatStopsAnswering(t *testing.T) {
 	}
 }
 
+// alive is a process check for ensure: only pids run.
+func alive(pids ...int) func(int) bool {
+	return func(pid int) bool { return slices.Contains(pids, pid) }
+}
+
+func noStart(t *testing.T) func() (int, <-chan error, error) {
+	return func() (int, <-chan error, error) {
+		t.Error("started an fh though one runs")
+		return 0, nil, errors.New("no start")
+	}
+}
+
 func TestEnsureAttachesToARunningFh(t *testing.T) {
 	f := newFakeFh(t, "token-1", "launch-1")
 	lf := &launchFile{}
 	lf.set(f.endpoint(), true)
-	ep, started, err := ensure(lf.find, func() (<-chan error, error) {
-		t.Fatal("started an fh though one runs")
-		return nil, nil
-	}, "the start log", time.Second)
+	ep, started, err := ensure(lf.find, alive(1), noStart(t), "the start log", time.Second)
 	if err != nil || started || ep != f.endpoint() {
 		t.Fatalf("ensure = %v, %v, %v; want the running fh", ep, started, err)
 	}
@@ -268,10 +291,12 @@ func TestEnsureStartsFhWhenNoneAnswers(t *testing.T) {
 	lf.set(gone.endpoint(), true)
 	gone.stop()
 	var f *fakeFh
-	ep, started, err := ensure(lf.find, func() (<-chan error, error) {
+	// The fh launch.json names is gone (pid 1 no longer runs); the one
+	// ensure starts is pid 1 again.
+	ep, started, err := ensure(lf.find, alive(), func() (int, <-chan error, error) {
 		f = newFakeFh(t, "token-1", "launch-1")
 		lf.set(f.endpoint(), true)
-		return make(chan error), nil
+		return f.endpoint().PID, make(chan error), nil
 	}, "the start log", 10*time.Second)
 	if err != nil || !started || ep != f.endpoint() {
 		t.Fatalf("ensure = %v, %v, %v; want the fh it started", ep, started, err)
@@ -280,29 +305,48 @@ func TestEnsureStartsFhWhenNoneAnswers(t *testing.T) {
 
 // The fh started hands off to one that started at the same moment (a
 // second fh watch, or a busy fh that answered late) and exits 0. That is
-// no failure: ensure waits on for the fh that runs.
+// no failure: ensure waits on for the fh that runs. That fh is not the
+// one ensure started, so the window doesn't say it started fh.
 func TestEnsureWaitsOnAfterTheStartedFhHandsOff(t *testing.T) {
 	lf := &launchFile{}
 	f := newFakeFh(t, "token-1", "launch-1")
-	ep, started, err := ensure(lf.find, func() (<-chan error, error) {
+	ep, started, err := ensure(lf.find, alive(), func() (int, <-chan error, error) {
 		exited := make(chan error)
 		go func() {
 			exited <- nil // ensure has read the clean exit
 			lf.set(f.endpoint(), true)
 		}()
-		return exited, nil
+		return 4242, exited, nil
 	}, "the start log", 30*time.Second)
-	if err != nil || !started || ep != f.endpoint() {
-		t.Fatalf("ensure = %v, %v, %v; want the fh that runs", ep, started, err)
+	if err != nil || started || ep != f.endpoint() {
+		t.Fatalf("ensure = %v, %v, %v; want the fh that runs, not started by ensure", ep, started, err)
+	}
+}
+
+// launch.json names an fh whose process runs but that doesn't answer
+// within Answers' 2 s, as a busy fh may not: ensure waits for it rather
+// than start a second fh.
+func TestEnsureWaitsForASlowFh(t *testing.T) {
+	f := newFakeFh(t, "token-1", "launch-1")
+	f.slow.Store(true)
+	go func() {
+		<-f.asked // ensure asked once and got no answer
+		f.slow.Store(false)
+	}()
+	lf := &launchFile{}
+	lf.set(f.endpoint(), true)
+	ep, started, err := ensure(lf.find, alive(f.endpoint().PID), noStart(t), "the start log", 30*time.Second)
+	if err != nil || started || ep != f.endpoint() {
+		t.Fatalf("ensure = %v, %v, %v; want the slow fh that runs", ep, started, err)
 	}
 }
 
 func TestEnsureReportsAnFhThatExitsAtStart(t *testing.T) {
 	lf := &launchFile{}
-	_, _, err := ensure(lf.find, func() (<-chan error, error) {
+	_, _, err := ensure(lf.find, alive(), func() (int, <-chan error, error) {
 		exited := make(chan error, 1)
 		exited <- errors.New("exit status 1")
-		return exited, nil
+		return 4242, exited, nil
 	}, "the start log", 10*time.Second)
 	if err == nil || !strings.Contains(err.Error(), "the start log") {
 		t.Fatalf("ensure: %v, want an error that names the start log", err)

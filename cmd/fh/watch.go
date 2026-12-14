@@ -37,7 +37,7 @@ func runWatch(args []string) error {
 	startLog := filepath.Join(*dir, startLogName)
 	return watch.Run(watch.Options{
 		Find:     func() (app.Launch, bool) { return app.ReadLaunch(*dir) },
-		Start:    func() (<-chan error, error) { return startDetached(*dir, startLog) },
+		Start:    func() (int, <-chan error, error) { return startDetached(*dir, startLog) },
 		StartLog: fmt.Sprintf("%s and %s", startLog, filepath.Join(*dir, "fh.log")),
 		Open:     openURL,
 		In:       os.Stdin,
@@ -51,30 +51,31 @@ func runWatch(args []string) error {
 // Its stdout and stderr go to logPath, a file, never a pipe: a pipe would
 // end when fh watch exits, and fh's next write would fail. --browser keeps
 // the app build from opening a window; --no-open keeps it from opening a
-// tab. The channel gets the fh's exit, for a start that fails.
-func startDetached(dir, logPath string) (<-chan error, error) {
+// tab. It returns the fh's PID, and a channel that gets its exit, for a
+// start that fails.
+func startDetached(dir, logPath string) (int, <-chan error, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	defer func() { _ = log.Close() }() // the child holds its own copy
 	cmd := exec.Command(exe, "--no-open", "--browser", "--dir", dir)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	// The PID before the window takes the screen: it is the one thing
 	// that finds an fh which hangs before it writes launch.json.
 	fmt.Fprintf(os.Stderr, "fh watch: starting fh (pid %d) for %s\n", cmd.Process.Pid, dir)
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
-	return exited, nil
+	return cmd.Process.Pid, exited, nil
 }
