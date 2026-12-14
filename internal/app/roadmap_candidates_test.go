@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"bytes"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/philipsahli/fullharness/internal/app"
 	"github.com/philipsahli/fullharness/internal/autopilot"
 )
 
@@ -142,6 +144,36 @@ func TestDismissNeedsTheList(t *testing.T) {
 	}
 	if status, _ := f.acceptCandidate(c, repo, "nope"); status != http.StatusNotFound {
 		t.Errorf("accept of a Feature not on the board: status %d, want 404", status)
+	}
+}
+
+// fh status prints the Project's Stop point on a line of its own, and
+// still says no Feature is in Now. It reads the status goroutine's last
+// round, so the test polls it until that round has the Stop point.
+func TestStatusPrintsRoadmapCandidates(t *testing.T) {
+	t.Parallel()
+	f := startSlowAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "asking")
+	c := f.authorisedClient()
+	repo := candidatesRepo(t)
+	f.addProject(c, repo)
+	f.setAutopilot(c, repo, true)
+	f.waitsAtCandidates(repo, candidatesWant)
+
+	const want = "  Waiting · Roadmap candidates · #search, #billing\n"
+	var text string
+	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
+		var out bytes.Buffer
+		if err := app.PrintStatus(f.opts.Dir, &out, false); err != nil {
+			t.Fatal(err)
+		}
+		if text = out.String(); strings.Contains(text, want) {
+			break
+		}
+	}
+	for _, line := range []string{want, "  No Feature in Now\n"} {
+		if !strings.Contains(text, line) {
+			t.Errorf("fh status printed\n%s\nwant a line %q", text, line)
+		}
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -225,7 +226,9 @@ func PrintStatus(dir string, w io.Writer, asJSON bool) error {
 			on = "Autopilot on"
 		}
 		fmt.Fprintf(&b, "%s  %s  (%s)\n", p.Name, on, p.Path)
-		if p.Autopilot && len(p.Features) == 0 {
+		// The Project's own status (feature "", Roadmap candidates) is no
+		// Feature in Now.
+		if p.Autopilot && !slices.ContainsFunc(p.Features, func(f StatusFeature) bool { return f.Feature != "" }) {
 			b.WriteString("  No Feature in Now\n")
 		}
 		for _, f := range p.Features {
