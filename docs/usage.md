@@ -519,7 +519,7 @@ A Stop point stays one across restarts. Closing the waiting Session hands the Pr
 
 Autopilot starts Claude Code; pick another Agent next to the Autopilot box. fh keeps what it started in `state.json`, so a restart doesn't start a step twice.
 
-fh also keeps a history per Feature in `state.json`: each skill Autopilot started, how each of its turns ended, each Stop point it reached, and each skill that failed to start. An Update branch that Autopilot ran is in it too, as `"kind": "update-branch"` with the PR's number.
+fh also keeps a history per Feature in `state.json`: each skill Autopilot started, how each of its turns ended, each Stop point it reached, and each skill that failed to start. An Update branch that Autopilot ran is in it too, as `"kind": "update-branch"` with the PR's number. Each Roadmap candidates list and your Accept or Dismiss on it belong to the Project, so they are listed under `"feature": ""`, with the Features in `"candidates"`.
 
 To read it, open `/api/autopilot?project=<path>` in the browser where fh runs (shortened here):
 
