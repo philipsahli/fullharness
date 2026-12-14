@@ -249,7 +249,11 @@ func (m *model) waitLines(now time.Time) {
 	}
 	slices.SortFunc(ended, func(a, b wait) int { return cmp.Or(a.since.Compare(b.since), strings.Compare(a.key, b.key)) })
 	for _, w := range ended {
-		f.add(now, entryEnded, fmt.Sprintf("✓ %s ended after %s · %s · %s", strings.ToUpper(w.kind), duration(now.Sub(w.since)), w.title, w.where))
+		after := ""
+		if !w.since.IsZero() {
+			after = " after " + duration(now.Sub(w.since))
+		}
+		f.add(now, entryEnded, fmt.Sprintf("✓ %s ended%s · %s · %s", strings.ToUpper(w.kind), after, w.title, w.where))
 	}
 	f.waits = next
 }

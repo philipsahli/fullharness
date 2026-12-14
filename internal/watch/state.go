@@ -4,6 +4,7 @@
 package watch
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -247,8 +248,23 @@ func (s *state) waits() []wait {
 		}
 		out = append(out, w)
 	}
-	slices.SortStableFunc(out, func(a, b wait) int { return a.since.Compare(b.since) })
+	slices.SortStableFunc(out, func(a, b wait) int {
+		// A wait of unknown start (a PR item from an fh before #710 with no
+		// Autopilot status to fall back on) goes last, in fh's order: a
+		// zero time would sort it first.
+		if a.since.IsZero() || b.since.IsZero() {
+			return cmp.Compare(boolInt(a.since.IsZero()), boolInt(b.since.IsZero()))
+		}
+		return a.since.Compare(b.since)
+	})
 	return out
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // mergeKey names a merge wait by its Project and Ticket, which both its

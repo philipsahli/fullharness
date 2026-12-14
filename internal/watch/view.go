@@ -241,8 +241,12 @@ func (m *model) itemLines(now time.Time, w wait, selected bool) []string {
 	if selected {
 		bar = keyStyle.Render("▌ ")
 	}
+	head := bar + bold.Render(strings.ToUpper(w.kind))
+	if !w.since.IsZero() {
+		head += " · waited " + duration(now.Sub(w.since))
+	}
 	out := []string{
-		bar + bold.Render(strings.ToUpper(w.kind)) + " · waited " + duration(now.Sub(w.since)),
+		head,
 		bar + w.title,
 		bar + dim.Render(w.where),
 	}
