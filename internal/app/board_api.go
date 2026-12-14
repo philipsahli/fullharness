@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -251,6 +253,12 @@ type boards struct {
 	// background runs a background read with a context that ends when fh
 	// stops, so a running gh call doesn't hold up the stop.
 	background func(func(context.Context))
+	// log gets a line when a repo's gh read fails, once per distinct
+	// error, so a board that shows nothing and an Autopilot that starts
+	// nothing have a reason in fh.log (#719). failed is the error last
+	// logged for each repo whose last read failed; guarded by mu.
+	log    *slog.Logger
+	failed map[string]string
 }
 
 // ghEntry is one repository's cached gh read. Its own lock is held during
@@ -436,6 +444,7 @@ func (b *boards) gh(ctx context.Context, repo string, withIssues bool, want ghWa
 		if r.issues, r.err = tracker.FetchIssues(ctx, repo); r.err == nil {
 			e.ghResult = r
 		}
+		b.logRead(ctx, repo, r.err)
 		return r
 	}
 	// A failed read is not sent past ghCacheFor: gh may work again. An
@@ -477,5 +486,33 @@ func (b *boards) fetch(ctx context.Context, repo string, withIssues bool) ghResu
 	if r.err == nil {
 		r.prs, r.err = tracker.FetchPRs(ctx, repo)
 	}
+	b.logRead(ctx, repo, r.err)
 	return r
 }
+
+// logRead logs a failed gh read of repo, unless the last read failed the
+// same way: boards are read every minute and Autopilot looks more often.
+// A read that fh's stop cut short is not logged.
+func (b *boards) logRead(ctx context.Context, repo string, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err == nil {
+		delete(b.failed, repo)
+		return
+	}
+	// A dial error names addresses, which change from read to read: the
+	// server's, IPv4 or IPv6, and for a read error the local port too.
+	key := netAddress.ReplaceAllString(err.Error(), "<addr>")
+	if b.failed[repo] == key {
+		return
+	}
+	b.failed[repo] = key
+	b.log.Warn("board read failed", "repo", repo, "err", tracker.Note(err))
+}
+
+// netAddress is an IPv4 or bracketed IPv6 address with an optional port,
+// or two of them as Go writes a connection (local->remote).
+var netAddress = regexp.MustCompile(`(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\])(?::\d+)?(?:->(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\])(?::\d+)?)?`)

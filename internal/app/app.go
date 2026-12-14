@@ -376,7 +376,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	if now == nil {
 		now = time.Now
 	}
-	boards := &boards{cache: map[string]*ghEntry{}, now: now, background: inst.goBackground}
+	boards := &boards{cache: map[string]*ghEntry{}, now: now, background: inst.goBackground, log: log, failed: map[string]string{}}
 	reg.ReadPRs(boards.prs)
 	registerBoardRoutes(srv, reg, boards, sessions, statuses.Kick)
 	registerTrackerWrites(srv, reg, boards, statuses.Kick)

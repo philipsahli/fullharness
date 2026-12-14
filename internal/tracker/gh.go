@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -42,18 +43,71 @@ const issuesQuery = `query($owner: String!, $repo: String!, $endCursor: String) 
   }
 }`
 
-// CheckGh returns ErrNoGh or ErrGhLogin when gh can't read GitHub.
+// CheckGh returns why gh can't read GitHub: ErrNoGh, a login error that
+// is ErrGhLogin, or gh's own error when it failed for another reason.
+// Only the active account on github.com is checked, the one gh reads
+// with: another account or host that fails doesn't stop fh's reads. fh
+// reads only repos with a github.com remote (HasGitHubRemote).
 func CheckGh(ctx context.Context, repo string) error {
 	if _, err := exec.LookPath("gh"); err != nil {
 		return ErrNoGh
 	}
-	// Any auth status failure reads as "not logged in": it is the usual
-	// cause, and the note's command is what fixes it.
-	if _, err := gh(ctx, repo, "auth", "status"); err != nil {
+	_, err := gh(ctx, repo, "auth", "status", "--active", "--hostname", "github.com")
+	ge := (*GhError)(nil)
+	if errors.As(err, &ge) && strings.Contains(ge.Stderr, "unknown flag: --active") {
+		// gh before 2.57 has no --active; it checks every account.
+		_, err = gh(ctx, repo, "auth", "status", "--hostname", "github.com")
+	}
+	if err == nil || !errors.As(err, &ge) {
+		return err
+	}
+	if strings.Contains(ge.Stderr, "not logged in") {
 		return ErrGhLogin
 	}
-	return nil
+	// gh 2.x calls every failed check but a dial timeout "the token is
+	// invalid" and names a fix command, also when a proxy refused, DNS
+	// failed or GitHub answered 502 (#719). Only GitHub refusing the
+	// token is a login problem; for anything else gh's Error lines say
+	// what happened, and the fix command doesn't fix it.
+	errLines := ghErrorLines(ge.Stderr)
+	if !badCredentials.MatchString(errLines) {
+		return &GhError{Command: ge.Command, Stderr: errLines}
+	}
+	if m := fixCommand.FindStringSubmatch(ge.Stderr); m != nil {
+		return loginError{fix: m[1]}
+	}
+	// No command to name, as for a bad GH_TOKEN: gh's words say which
+	// token.
+	return err
 }
+
+// badCredentials is in gh's Error line when GitHub refused the token.
+var badCredentials = regexp.MustCompile(`\b401\b|Bad credentials`)
+
+// fixCommand is the command gh names for a bad token: `gh auth refresh -h
+// <host>` when the token can be refreshed, else `gh auth login -h <host>`.
+var fixCommand = regexp.MustCompile(`To re-authenticate, run: (gh auth \S+(?: -h \S+)?)`)
+
+// ghErrorLines returns the text of gh's "- Error:" lines, or all of stderr
+// when it has none.
+func ghErrorLines(stderr string) string {
+	var lines []string
+	for _, l := range strings.Split(stderr, "\n") {
+		if _, e, ok := strings.Cut(l, "- Error: "); ok {
+			lines = append(lines, e)
+		}
+	}
+	if len(lines) == 0 {
+		return stderr
+	}
+	return strings.Join(lines, "; ")
+}
+
+// loginError is ErrGhLogin with the command gh named to fix the login.
+type loginError struct{ fix string }
+
+func (e loginError) Error() string        { return "`gh`'s token is invalid: run `" + e.fix + "`" }
+func (e loginError) Is(target error) bool { return target == ErrGhLogin }
 
 // Note is what the board says for a failed gh read: the error itself when
 // it says what to do, else that GitHub couldn't be read and why.
@@ -178,6 +232,7 @@ type GhError struct {
 func (e *GhError) Error() string { return "gh " + e.Command + ": " + e.Stderr }
 
 func gh(ctx context.Context, repo string, args ...string) ([]byte, error) {
+	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, ghTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", args...)
@@ -188,6 +243,16 @@ func gh(ctx context.Context, repo string, args ...string) ([]byte, error) {
 	if err != nil {
 		if msg := strings.TrimSpace(string(stderr)); msg != "" {
 			return nil, &GhError{Command: args[0], Stderr: msg}
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			// gh was killed before it said why. `gh auth status` prints
+			// nothing until its checks end, and without a network or
+			// proxy they can take longer than ghTimeout (#719).
+			limit := ghTimeout
+			if dl, ok := ctx.Deadline(); ok {
+				limit = dl.Sub(start).Round(time.Second) // the caller's may be shorter
+			}
+			return nil, fmt.Errorf("gh %s: no answer in %s (network or proxy?)", args[0], limit)
 		}
 		return nil, fmt.Errorf("gh %s: %w", args[0], err)
 	}
