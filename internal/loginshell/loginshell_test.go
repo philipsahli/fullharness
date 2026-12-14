@@ -75,6 +75,20 @@ PATH=/usr/bin:/bin; export PATH`)
 	}
 }
 
+// macOS grep reads GREP_OPTIONS; a start file that sets --color=always
+// would colour the lines so that none is read as a variable.
+func TestReadIgnoresGrepOptionsFromTheStartFiles(t *testing.T) {
+	shell := fakeShell(t, `PATH=/usr/bin:/bin GREP_OPTIONS=--color=always GREP_COLOR='01;31' GREP_COLORS='mt=01;31'
+export PATH GREP_OPTIONS GREP_COLOR GREP_COLORS`)
+	got, err := loginshell.Read(context.Background(), shell)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["PATH"] != "/usr/bin:/bin" {
+		t.Errorf("PATH = %q, want /usr/bin:/bin", got["PATH"])
+	}
+}
+
 // What the shell prints goes through a file (internal/proc); a token the
 // start files export must not be in it.
 func TestReadLetsTheShellPrintOnlyItsVariables(t *testing.T) {

@@ -503,8 +503,9 @@ func (b *boards) logRead(ctx context.Context, repo string, err error) {
 		delete(b.failed, repo)
 		return
 	}
-	// A dial error names an address, which changes from read to read.
-	key := ipAddress.ReplaceAllString(err.Error(), "<ip>")
+	// A dial error names addresses, which change from read to read: the
+	// server's, IPv4 or IPv6, and for a read error the local port too.
+	key := netAddress.ReplaceAllString(err.Error(), "<addr>")
 	if b.failed[repo] == key {
 		return
 	}
@@ -512,4 +513,6 @@ func (b *boards) logRead(ctx context.Context, repo string, err error) {
 	b.log.Warn("board read failed", "repo", repo, "err", tracker.Note(err))
 }
 
-var ipAddress = regexp.MustCompile(`\d{1,3}(?:\.\d{1,3}){3}`)
+// netAddress is an IPv4 or bracketed IPv6 address with an optional port,
+// or two of them as Go writes a connection (local->remote).
+var netAddress = regexp.MustCompile(`(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\])(?::\d+)?(?:->(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\])(?::\d+)?)?`)

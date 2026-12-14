@@ -147,6 +147,8 @@ type ghFake struct {
 	// failAuth makes `auth status` fail with msg on stderr, as gh does
 	// when it can't reach GitHub or its token is bad (#719).
 	failAuth func(msg string)
+	// beOldGh makes gh refuse `--active` as gh before 2.57 does.
+	beOldGh func()
 }
 
 // newFakeGh writes this test's fake gh. gh runs it in the repos linkFakeGh
@@ -194,12 +196,15 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	updatesFile := filepath.Join(dir, "branch-updates")
 	updateFails := filepath.Join(dir, "branch-update-fails")
 	authFails := filepath.Join(dir, "auth-fails")
+	oldGh := filepath.Join(dir, "old-gh")
 	write("repo.json", map[string]bool{"squashMergeAllowed": true, "mergeCommitAllowed": true, "rebaseMergeAllowed": true})
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
-		// Only the active account is checked: another account or host
-		// that fails must not fail the board (#719). A plain `auth
-		// status` is unexpected.
-		"  \"auth status --active\") if [ -f \"" + authFails + "\" ]; then cat \"" + authFails + "\" >&2; exit 1; fi\n" +
+		// Only github.com's active account is checked: another account
+		// or host that fails must not fail the board (#719). gh before
+		// 2.57 has no --active. A check of every host is unexpected.
+		"  \"auth status --active --hostname github.com\"|\"auth status --hostname github.com\")\n" +
+		"    case \"$*\" in *--active*) if [ -f \"" + oldGh + "\" ]; then printf 'unknown flag: --active\\n\\nUsage:  gh auth status [flags]\\n' >&2; exit 1; fi ;; esac\n" +
+		"    if [ -f \"" + authFails + "\" ]; then cat \"" + authFails + "\" >&2; exit 1; fi\n" +
 		"    [ " + auth + " = 0 ] || echo 'You are not logged into any GitHub hosts' >&2; exit " + auth + " ;;\n" +
 		"  *graphql*) echo x >> \"" + callsFile + "\"\n" +
 		"    if [ -f \"" + graphqlFails + "\" ]; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n" +
@@ -264,6 +269,7 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		},
 		failBranchUpdates: func(msg string) { writeFile(t, updateFails, msg+"\n") },
 		failAuth:          func(msg string) { writeFile(t, authFails, msg+"\n") },
+		beOldGh:           func() { writeFile(t, oldGh, "") },
 		afterBranchUpdate: func(prs []map[string]any) { write("prs-after-update.json", prs) },
 		merges: func() string {
 			b, _ := os.ReadFile(mergesFile) // no file yet means none
@@ -607,6 +613,10 @@ func TestAGhThatCannotReachGitHubSaysWhatHappened(t *testing.T) {
 		{"bad GH_TOKEN", ghAuthFailure("Failed to log in to github.com using token (GH_TOKEN)", "GH_TOKEN", "",
 			`non-200 OK status code: 401 Unauthorized body: "{\"message\": \"Bad credentials\"}"`),
 			[]string{"The token in GH_TOKEN is invalid"}},
+		// gh calls any failed check "invalid", a GitHub outage too.
+		{"GitHub outage", ghAuthFailure(keyring, "keyring", "gh auth refresh -h github.com",
+			`non-200 OK status code: 502 Bad Gateway body: ""`),
+			[]string{"Couldn't read GitHub", "502 Bad Gateway"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -646,11 +656,33 @@ func TestAFailedBoardReadIsOneLineInTheLog(t *testing.T) {
 	f.addProject(c, repo)
 
 	f.board(c, repo)
-	g.failAuth(timeout("192.0.2.2"))
-	boardRefresh(t, f, c, repo)
+	// Another address, IPv6, and a read error that names the local port.
+	for _, addr := range []string{"192.0.2.2:443", "[2001:db8::1]:443", "10.0.0.5:52344->192.0.2.3:443"} {
+		g.failAuth(ghAuthFailure("Timeout trying to log in to github.com account someone (keyring)", "", "",
+			`Get "https://api.github.com/": dial tcp `+addr+`: i/o timeout`))
+		boardRefresh(t, f, c, repo)
+	}
 	log := readFile(t, filepath.Join(f.opts.Dir, "fh.log"))
 	if n := strings.Count(log, "board read failed"); n != 1 || !strings.Contains(log, "i/o timeout") {
 		t.Errorf("fh.log has %d \"board read failed\" lines, want 1 with gh's timeout:\n%s", n, log)
+	}
+}
+
+// gh before 2.57 has no `auth status --active`; fh checks it without.
+func TestAnOldGhWithoutActiveStillReadsTheBoard(t *testing.T) {
+	t.Parallel()
+	repo := githubRepo(t)
+	g := newFakeGh(t, []ghIssue{{Number: 1, Title: "Login", State: "OPEN", Labels: []string{"ready-for-agent"}}}, nil, true)
+	g.beOldGh()
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+
+	if note, _ := f.board(c, repo)["note"].(string); strings.Contains(note, "gh") || strings.Contains(note, "GitHub:") {
+		t.Errorf("note = %q, want no gh failure", note)
+	}
+	if n := g.graphqlCalls(); n != 1 {
+		t.Errorf("gh GraphQL calls = %d, want 1: the issues were read", n)
 	}
 }
 

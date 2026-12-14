@@ -35,8 +35,9 @@ const marker = "--- fh login shell env ---"
 func Read(ctx context.Context, shell string) (map[string]string, error) {
 	// The shell prints only Vars: its output goes through a file
 	// (proc.Run), and start files often export tokens. Full paths, so an
-	// alias from .zshrc doesn't change env or grep.
-	script := "printf '\\n%s\\n' '" + marker + "'; /usr/bin/env | /usr/bin/grep -E '^(" + strings.Join(Vars, "|") + ")='"
+	// alias from .zshrc doesn't change env or grep; --color=never, as
+	// macOS grep reads GREP_OPTIONS, which a start file may set.
+	script := "printf '\\n%s\\n' '" + marker + "'; /usr/bin/env | /usr/bin/grep --color=never -E '^(" + strings.Join(Vars, "|") + ")='"
 	cmd := exec.CommandContext(ctx, shell, "-ilc", script)
 	// proc.Run: a start file may leave a child (an ssh-agent) holding the
 	// output open after the shell exited.

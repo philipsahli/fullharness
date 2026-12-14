@@ -45,37 +45,44 @@ const issuesQuery = `query($owner: String!, $repo: String!, $endCursor: String) 
 
 // CheckGh returns why gh can't read GitHub: ErrNoGh, a login error that
 // is ErrGhLogin, or gh's own error when it failed for another reason.
-// Only the active account is checked: another account or host that fails
-// doesn't stop fh's reads.
+// Only the active account on github.com is checked, the one gh reads
+// with: another account or host that fails doesn't stop fh's reads. fh
+// reads only repos with a github.com remote (HasGitHubRemote).
 func CheckGh(ctx context.Context, repo string) error {
 	if _, err := exec.LookPath("gh"); err != nil {
 		return ErrNoGh
 	}
-	_, err := gh(ctx, repo, "auth", "status", "--active")
+	_, err := gh(ctx, repo, "auth", "status", "--active", "--hostname", "github.com")
 	ge := (*GhError)(nil)
+	if errors.As(err, &ge) && strings.Contains(ge.Stderr, "unknown flag: --active") {
+		// gh before 2.57 has no --active; it checks every account.
+		_, err = gh(ctx, repo, "auth", "status", "--hostname", "github.com")
+	}
 	if err == nil || !errors.As(err, &ge) {
 		return err
-	}
-	// gh 2.x calls every failed check but a dial timeout "the token is
-	// invalid" and names a fix command, also when a proxy refused or DNS
-	// failed (#719). So the network is ruled out first, from gh's Error
-	// line, and only its Error lines are kept: the fix doesn't fix it.
-	errLines := ghErrorLines(ge.Stderr)
-	if networkSign.MatchString(errLines) {
-		return &GhError{Command: ge.Command, Stderr: errLines}
 	}
 	if strings.Contains(ge.Stderr, "not logged in") {
 		return ErrGhLogin
 	}
+	// gh 2.x calls every failed check but a dial timeout "the token is
+	// invalid" and names a fix command, also when a proxy refused, DNS
+	// failed or GitHub answered 502 (#719). Only GitHub refusing the
+	// token is a login problem; for anything else gh's Error lines say
+	// what happened, and the fix command doesn't fix it.
+	errLines := ghErrorLines(ge.Stderr)
+	if !badCredentials.MatchString(errLines) {
+		return &GhError{Command: ge.Command, Stderr: errLines}
+	}
 	if m := fixCommand.FindStringSubmatch(ge.Stderr); m != nil {
 		return loginError{fix: m[1]}
 	}
+	// No command to name, as for a bad GH_TOKEN: gh's words say which
+	// token.
 	return err
 }
 
-// networkSign is in gh's Error line when GitHub wasn't reached: what Go's
-// net/http says for a dial, proxy, DNS or TLS failure.
-var networkSign = regexp.MustCompile(`dial tcp|proxyconnect|no such host|i/o timeout|TLS handshake|connection refused|connection reset|network is unreachable`)
+// badCredentials is in gh's Error line when GitHub refused the token.
+var badCredentials = regexp.MustCompile(`\b401\b|Bad credentials`)
 
 // fixCommand is the command gh names for a bad token: `gh auth refresh -h
 // <host>` when the token can be refreshed, else `gh auth login -h <host>`.
@@ -240,8 +247,7 @@ func gh(ctx context.Context, repo string, args ...string) ([]byte, error) {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			// gh was killed before it said why. `gh auth status` prints
 			// nothing until its checks end, and without a network or
-			// proxy they can take longer than ghTimeout (60 s for two
-			// accounts on the machine of #719).
+			// proxy they can take longer than ghTimeout (#719).
 			limit := ghTimeout
 			if dl, ok := ctx.Deadline(); ok {
 				limit = dl.Sub(start).Round(time.Second) // the caller's may be shorter
