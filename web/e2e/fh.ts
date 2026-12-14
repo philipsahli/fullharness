@@ -304,10 +304,10 @@ function fakeClassifier(verdict: string, scopeCalls?: string): string {
     scope=$(printf '%s\\n' "$input" | sed -n '/^Scope:$/,/^The agent.s last message:$/p')
     case "$msg" in
       *"[out]"*) case "$scope" in
-          *billing*) answer 'in - the scope covers billing' ;;
-          *) answer 'out - asks about billing, not the README' ;;
+          *billing*) answer 'the scope covers billing - in' ;;
+          *) answer 'asks about billing, not the README - out' ;;
         esac ;;
-      *) answer 'in - about the Purpose' ;;
+      *) answer 'about the Purpose - in' ;;
     esac ;;
   *"covers both"*)
     old=$(printf '%s\\n' "$input" | sed -n '2p')

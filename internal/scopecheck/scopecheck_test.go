@@ -62,7 +62,7 @@ func message(text string) scopecheck.Input {
 
 func TestASlashCommandIsInWithoutACall(t *testing.T) {
 	for _, text := range []string{"/code-review", "  /compact keep the plan", "/mattpocock-skills:tdd"} {
-		p := &fakeProvider{text: "out - another topic"}
+		p := &fakeProvider{text: "another topic - out"}
 		ch, _ := newChecker(t, p)
 		r := ch.Check(context.Background(), message(text))
 		if r.Verdict != scopecheck.In || !r.Send() {
@@ -73,7 +73,7 @@ func TestASlashCommandIsInWithoutACall(t *testing.T) {
 		}
 	}
 	// A path is no slash command: it goes to the classifier.
-	p := &fakeProvider{text: "out - another topic"}
+	p := &fakeProvider{text: "another topic - out"}
 	ch, _ := newChecker(t, p)
 	if r := ch.Check(context.Background(), message("/etc/hosts has a wrong line, fix it")); r.Verdict != scopecheck.Out || p.calls != 1 {
 		t.Errorf("a message that starts with a path: verdict %q after %d calls, want out after 1", r.Verdict, p.calls)
@@ -87,9 +87,9 @@ func TestTheClassifierAnswersInOutOrUnsureWithAReason(t *testing.T) {
 		reason string
 		send   bool
 	}{
-		{"in - a fix of the settings page", scopecheck.In, "a fix of the settings page", true},
-		{"out - asks for a billing export", scopecheck.Out, "asks for a billing export", false},
-		{"unsure - too short to tell", scopecheck.Unsure, "too short to tell", true},
+		{"a fix of the settings page - in", scopecheck.In, "a fix of the settings page", true},
+		{"asks for a billing export - out", scopecheck.Out, "asks for a billing export", false},
+		{"too short to tell - unsure", scopecheck.Unsure, "too short to tell", true},
 	}
 	for _, tc := range cases {
 		p := &fakeProvider{text: tc.answer}
@@ -118,7 +118,7 @@ func TestTheClassifierAnswersInOutOrUnsureWithAReason(t *testing.T) {
 }
 
 func TestALongAgentMessageIsCutToItsEnd(t *testing.T) {
-	p := &fakeProvider{text: "in - answers the question"}
+	p := &fakeProvider{text: "answers the question - in"}
 	ch, _ := newChecker(t, p)
 	long := strings.Repeat("A long report line about the settings page. ", 500) + "Which colour for the toggle, blue or grey?"
 	in := message("grey")
@@ -137,8 +137,10 @@ func TestALongAgentMessageIsCutToItsEnd(t *testing.T) {
 func TestAFailedCheckIsIn(t *testing.T) {
 	cases := map[string]*fakeProvider{
 		"the command fails":              {err: errors.New("claude: not logged in")},
-		"an answer of none of the three": {text: "maybe - it's close"},
+		"an answer of none of the three": {text: "it's close - maybe"},
 		"an empty answer":                {text: ""},
+		// The verdict-first format of before #630 has no verdict at its end.
+		"a verdict first": {text: "out - asks for a billing export"},
 	}
 	for name, p := range cases {
 		ch, _ := newChecker(t, p)
@@ -157,7 +159,7 @@ func TestACheckThatRunsOutOfTimeIsIn(t *testing.T) {
 		t.Errorf("the check's timeout %v is not shorter than the turn-end one, %v", scopecheck.Timeout, classify.Timeout)
 	}
 	// The call gets the check's timeout.
-	p := &fakeProvider{text: "in - same page"}
+	p := &fakeProvider{text: "same page - in"}
 	ch, _ := newChecker(t, p)
 	before := time.Now()
 	ch.Check(context.Background(), message("Make the toggle round."))
@@ -175,7 +177,7 @@ func TestACheckThatRunsOutOfTimeIsIn(t *testing.T) {
 }
 
 func TestEachCallIsRecordedUnderTheScopeKind(t *testing.T) {
-	p := &fakeProvider{text: "out - another topic"}
+	p := &fakeProvider{text: "another topic - out"}
 	ch, c := newChecker(t, p)
 	ch.Check(context.Background(), message("Export the invoices as CSV."))
 	ch.Check(context.Background(), message("Rename the billing table."))

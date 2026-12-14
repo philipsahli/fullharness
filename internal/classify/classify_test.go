@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -558,27 +559,52 @@ func TestTheTotalsCountTurnEndCallsOnly(t *testing.T) {
 	}
 }
 
-// fitsWhy is fits with a reason after the verdict.
+// fitsWhy is fits with a reason before the verdict (#630).
 var fitsWhy = classify.Kind{
 	Name:        "fits-why",
-	Instruction: "Does the message fit the topic? Answer in or out, then a dash and why.",
+	Instruction: "Does the message fit the topic? Say why, then a dash and in or out.",
 	Verdicts:    []classify.Verdict{"in", "out"},
 	Reason:      true,
 }
 
-func TestAKindWithAReasonReadsTheVerdictAndTheReason(t *testing.T) {
+func TestAKindWithAReasonReadsTheReasonThenTheVerdict(t *testing.T) {
 	cases := []struct {
 		answer string
 		want   classify.Verdict
 		reason string
 	}{
-		{"out - asks about the billing page", "out", "asks about the billing page"},
-		{"In: a fix of the form", "in", "a fix of the form"},
-		{"in — the same Ticket.", "in", "the same Ticket."},
-		{"OUT. Another topic\nand a second line", "out", "Another topic"},
+		{"asks about the billing page - out", "out", "asks about the billing page"},
+		{"a fix of the form: In", "in", "a fix of the form"},
+		{"the same Ticket — in.", "in", "the same Ticket"},
+		{"Another topic,\nnot the form - OUT", "out", "Another topic, not the form"},
 		{" in\n", "in", ""},
+		// The verdict is the last word: a reason that ends in a verdict word
+		// after the verdict does not count, nor does the old verdict-first
+		// format.
+		{"out - asks about the billing page", classify.Unsure, ""},
+		{"OUT. Another topic\nand a second line", classify.Unsure, ""},
 		{"inside the scope", classify.Unsure, ""},
-		{"maybe - can't tell", classify.Unsure, ""},
+		{"can't tell - maybe", classify.Unsure, ""},
+		{"stand-in", classify.Unsure, ""},
+		// Any Unicode space, or none, between the separator and the verdict.
+		{"the same Ticket —in", "in", "the same Ticket"},
+		{"another topic - out", "out", "another topic"},
+		{"another topic -　out", "out", "another topic"},
+		{"another topic -out", "out", "another topic"},
+		// Markdown or brackets around the verdict.
+		{"**out**", "out", ""},
+		{"`in`", "in", ""},
+		{"(out)", "out", ""},
+		{"another topic - **out**.", "out", "another topic"},
+		{"a billing export\n\n**out**", "out", "a billing export"},
+		// A note after the verdict's line is not part of the answer; two
+		// lines that end in different verdicts are no answer.
+		{"another topic - out\nNote: the scope names only the form.", "out", "another topic"},
+		{"the form - in\nthe billing page - out", classify.Unsure, ""},
+		// The verdict follows a separator or stands alone on its line: a
+		// reason that happens to end in a verdict word is no answer.
+		{"the user wants to check it out", classify.Unsure, ""},
+		{"it is a fix of the form and in", classify.Unsure, ""},
 	}
 	for _, tc := range cases {
 		c, _ := newClassifier(t, &fakeProvider{name: "fake", text: tc.answer})
@@ -589,11 +615,16 @@ func TestAKindWithAReasonReadsTheVerdictAndTheReason(t *testing.T) {
 		if (tc.want == classify.Unsure) != errors.Is(err, classify.ErrAnswer) {
 			t.Errorf("answer %q: error %v", tc.answer, err)
 		}
+		// The error carries the raw answer, so a failed call can be
+		// diagnosed from it.
+		if err != nil && !strings.Contains(err.Error(), strconv.Quote(tc.answer)) {
+			t.Errorf("answer %q: error %q lacks the raw answer", tc.answer, err)
+		}
 	}
 	// A kind that takes unsure as an answer: a garbled answer is still
 	// ErrAnswer, an unsure one is not.
 	maybe := classify.Kind{Name: "maybe", Verdicts: []classify.Verdict{"in", "out", classify.Unsure}, Reason: true}
-	for answer, wantErr := range map[string]bool{"unsure - can't tell": false, "perhaps": true} {
+	for answer, wantErr := range map[string]bool{"can't tell - unsure": false, "perhaps": true} {
 		c, _ := newClassifier(t, &fakeProvider{name: "fake", text: answer})
 		r, err := c.Ask(context.Background(), maybe, "s1", "Fix the typo.")
 		if r.Verdict != classify.Unsure || errors.Is(err, classify.ErrAnswer) != wantErr {
@@ -601,7 +632,7 @@ func TestAKindWithAReasonReadsTheVerdictAndTheReason(t *testing.T) {
 		}
 	}
 	// A kind without a reason still takes one word only.
-	c, _ := newClassifier(t, &fakeProvider{name: "fake", text: "out - another topic"})
+	c, _ := newClassifier(t, &fakeProvider{name: "fake", text: "another topic - out"})
 	if r, _ := c.Ask(context.Background(), fits, "s1", "Fix the typo."); r.Verdict != classify.Unsure {
 		t.Errorf("verdict %q for a reason the kind takes none of, want unsure", r.Verdict)
 	}
