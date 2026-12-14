@@ -112,6 +112,23 @@ func TestOnlyAPermissionItemGetsAllowKeys(t *testing.T) {
 	}
 }
 
+// A terminal too short for the window shows its top: the header first,
+// then the summary and the key line, and cuts the waits and the feed.
+// Bubble Tea drops the lines over the terminal's height from the top.
+func TestShortTerminalKeepsTheHeader(t *testing.T) {
+	for h := 1; h <= 8; h++ {
+		m := closeWindow(t, openAnswers(t, newFakeAPI(t), h))
+		lines := strings.Split(stripped(m), "\n")
+		if len(lines) > h || !strings.HasPrefix(lines[0], "fh watch · connected") {
+			t.Errorf("%d lines high, the window is %d lines:\n%s", h, len(lines), strings.Join(lines, "\n"))
+			continue
+		}
+		if h >= 3 && !strings.HasPrefix(lines[1], "Now ") || h >= 3 && !strings.HasPrefix(lines[len(lines)-1], "↑↓ select") {
+			t.Errorf("%d lines high: want the summary second and the key line last:\n%s", h, strings.Join(lines, "\n"))
+		}
+	}
+}
+
 // openAnswersWith is openAnswers on snapshot snap instead of answers.json.
 func openAnswersWith(t *testing.T, api *fakeAPI, h int, snap tea.Msg) *teatest.TestModel {
 	t.Helper()
