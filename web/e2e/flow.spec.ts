@@ -60,7 +60,7 @@ test("the flow graph follows Autopilot live and a dot opens its Session", async 
 
     // The turn ends asking: Autopilot now waits there, ◉, without a reload.
     const asking = node(graph, "01", "asking", "waiting");
-    await expect(asking).toHaveAttribute("data-current", "true", { timeout: 10_000 });
+    await expect(asking).toHaveAttribute("data-current", "true");
     await expect(asking).toContainText("◉");
     await expect(node(graph, "01", "implement", "passed")).toBeVisible();
 

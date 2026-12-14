@@ -73,7 +73,7 @@ test("the Loop view draws a Feature in Now with a branch per Ticket, and a dot o
 
     // implement on 01 ends asking: Autopilot waits there, ◉, without a reload.
     const asking = node(graph, "01", "asking", "waiting");
-    await expect(asking).toHaveAttribute("data-current", "true", { timeout: 10_000 });
+    await expect(asking).toHaveAttribute("data-current", "true");
     await expect(asking).toContainText("◉");
     await expect(feature.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(
       "Autopilot status: Waiting at Agent asking",

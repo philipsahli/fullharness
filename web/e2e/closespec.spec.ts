@@ -219,10 +219,9 @@ test("Close Spec starts the retro Session at once for a Feature in Now", async (
     );
     await dialog.getByRole("button", { name: "Done" }).click();
     // The retro Session runs, without a click on Start Retro and without
-    // waiting for Autopilot's next look, a minute later. The 30 s only
-    // bound the wait on a busy machine (#220); they aren't what is checked.
+    // waiting for Autopilot's next look, a minute later.
     await expect(feature.getByRole("button", { name: "Start Retro" })).toHaveCount(0);
-    await expect(feature).toContainText("Autopilot runs /retro for Login", { timeout: 30_000 });
+    await expect(feature).toContainText("Autopilot runs /retro for Login");
     await expect(feature.getByRole("button", { name: "Start Retro" })).toHaveCount(0);
     await shot(page, "feature-retro-running");
     writeFileSync(gate, "");
@@ -356,10 +355,9 @@ test("closing the Spec from the Inbox starts the retro Session at once for a Fea
     await expect(item.locator(".resolved")).toHaveText("Closed");
     await dialog.getByRole("button", { name: "Open Feature" }).click();
     // The retro Session runs without a click on Start Retro and without
-    // waiting for Autopilot's next look, a minute later. The 30 s only
-    // bound the wait on a busy machine (#220); they aren't what is checked.
+    // waiting for Autopilot's next look, a minute later.
     const feature = page.getByRole("region", { name: "Feature Login" });
-    await expect(feature).toContainText("Autopilot runs /retro for Login", { timeout: 30_000 });
+    await expect(feature).toContainText("Autopilot runs /retro for Login");
     await expect(feature.getByRole("button", { name: "Start Retro" })).toHaveCount(0);
     writeFileSync(gate, "");
   } finally {

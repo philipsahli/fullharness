@@ -375,7 +375,6 @@ for (const scheme of ["light", "dark"] as const) {
         const card = page.getByRole("region", { name: "Now", exact: true }).getByRole("listitem");
         await expect(card.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(
           "Autopilot status: Waiting at Permission: allow Edit web/src/Board.tsx",
-          { timeout: 30_000 },
         );
         await expect(card).toHaveScreenshot(`roadmap-card-permission-${scheme}.png`, {
           mask: dynamic(page),
@@ -421,7 +420,6 @@ for (const scheme of ["light", "dark"] as const) {
     // Screenshot review in the Inbox (#226): PR #5 changes web/src, so after
     // Autopilot's review it waits here with the Agent's screenshot.
     test("Inbox with Screenshot review", async ({ page }) => {
-      test.setTimeout(90_000);
       const slug = test.info().titlePath.slice(1).join("-").replace(/\W+/g, "-");
       const setup = await startScreenshotReview(path.join(tmpdir(), "fh-visual", slug));
       try {
@@ -881,9 +879,7 @@ for (const scheme of ["light", "dark"] as const) {
           .getByRole("region", { name: "Now", exact: true })
           .getByRole("listitem")
           .filter({ hasText: "Search" });
-        await expect(card.locator(".ap-why")).toHaveText("Project busy with #10", {
-          timeout: 30_000,
-        });
+        await expect(card.locator(".ap-why")).toHaveText("Project busy with #10");
         await expect(card).toHaveScreenshot(`roadmap-card-project-busy-${scheme}.png`, {
           mask: dynamic(page),
         });

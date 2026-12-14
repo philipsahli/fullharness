@@ -8,10 +8,6 @@ import { tempRepoWith, ticket } from "./repo";
 // Waiting, not running, while an Autopilot Session asks for permission
 // (#561): the badge says what the request asks to run and links to its
 // Inbox item; once the user answers, the turn runs on.
-//
-// Every wait on Autopilot gets 30 s: that only bounds a wait on a busy
-// machine (#220), it isn't what the test checks.
-const autopilotWait = { timeout: 30_000 };
 
 test("an Autopilot turn asking for permission reads waiting, links to the Inbox item, and runs again after Allow", async ({
   page,
@@ -53,7 +49,6 @@ test("an Autopilot turn asking for permission reads waiting, links to the Inbox 
     const badge = card.getByRole("img", { name: /^Autopilot status/ });
     await expect(badge).toHaveAccessibleName(
       "Autopilot status: Waiting at Permission: allow Edit web/src/Board.tsx",
-      autopilotWait,
     );
     await expect(badge).toHaveText(/Waiting · allow Edit web\/src\/Board\.tsx/);
     await expect(card.locator(".ap-live")).toHaveCount(0); // no pulse: nothing runs
@@ -70,10 +65,7 @@ test("an Autopilot turn asking for permission reads waiting, links to the Inbox 
     // Allow: the turn runs on.
     await item.getByRole("button", { name: "Allow", exact: true }).click();
     await page.getByRole("tab", { name: "Roadmap" }).click();
-    await expect(badge).toHaveAccessibleName(
-      "Autopilot status: Running /implement on #01",
-      autopilotWait,
-    );
+    await expect(badge).toHaveAccessibleName("Autopilot status: Running /implement on #01");
     await expect(card.getByRole("link", { name: /Autopilot status/ })).toHaveCount(0);
     writeFileSync(gate, "");
   } finally {

@@ -185,9 +185,6 @@ test("while one Feature's Autopilot turn runs, the other Feature in Now says Pro
     verdict: "done",
   });
   const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
-  // Every wait on Autopilot gets 30 s: that only bounds a wait on a busy
-  // machine (#220), it isn't what the test checks.
-  const autopilotWait = { timeout: 30_000 };
   try {
     await open(page, fh, repo);
     const autopilot = page
@@ -200,10 +197,7 @@ test("while one Feature's Autopilot turn runs, the other Feature in Now says Pro
     const login = cardIn(page, "Login").getByRole("img", { name: /^Autopilot status/ });
     const search = cardIn(page, "Search");
     const searchBadge = search.getByRole("img", { name: /^Autopilot status/ });
-    await expect(login).toHaveAccessibleName(
-      "Autopilot status: Running /implement on #11",
-      autopilotWait,
-    );
+    await expect(login).toHaveAccessibleName("Autopilot status: Running /implement on #11");
     // The badge stays idle, in the idle colour; the tooltip and the line
     // under it say why.
     await expect(searchBadge).toHaveAccessibleName("Autopilot status: Idle");
@@ -234,10 +228,7 @@ test("while one Feature's Autopilot turn runs, the other Feature in Now says Pro
 
     // Login's turn ends done: the Project goes to Search, whose reason goes.
     openGate(repo, 11);
-    await expect(searchBadge).toHaveAccessibleName(
-      "Autopilot status: Running /implement on #21",
-      autopilotWait,
-    );
+    await expect(searchBadge).toHaveAccessibleName("Autopilot status: Running /implement on #21");
     await expect(search.getByText("Project busy with #10")).toHaveCount(0);
     openGate(repo, 21);
   } finally {

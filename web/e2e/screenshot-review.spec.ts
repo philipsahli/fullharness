@@ -11,7 +11,6 @@ import { boardShot, reachScreenshotReview, startScreenshotReview } from "./scree
 test("Screenshot review shows the Agent's screenshot, and Looks good moves the PR on", async ({
   page,
 }) => {
-  test.setTimeout(90_000);
   const setup = await startScreenshotReview();
   try {
     const item = await reachScreenshotReview(page, setup);
@@ -58,7 +57,6 @@ test("Screenshot review shows the Agent's screenshot, and Looks good moves the P
 test("Request changes sends the note back, and the PR returns with a new screenshot", async ({
   page,
 }) => {
-  test.setTimeout(90_000);
   const setup = await startScreenshotReview();
   try {
     const item = await reachScreenshotReview(page, setup);
@@ -86,9 +84,7 @@ test("Request changes sends the note back, and the PR returns with a new screens
     expect(fakeGhComments(setup.PATH)).toContain("The badge covers the card's title.");
 
     // The fix turn ended done: a new item, with after.png marked new.
-    await expect(item.getByRole("button", { name: "Show after.png full size" })).toBeVisible({
-      timeout: 30_000,
-    });
+    await expect(item.getByRole("button", { name: "Show after.png full size" })).toBeVisible();
     await expect(item.getByRole("button", { name: "Show after.png full size" })).toContainText(
       "new",
     );

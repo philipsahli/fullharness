@@ -103,7 +103,7 @@ export async function reachScreenshotReview(page: Page, { fh, PATH, repo, gate }
 
   // Autopilot starts /implement #11 in a new Worktree on 11-form.
   const worktree = path.join(path.dirname(repo), `${path.basename(repo)}.worktrees`, "11-form");
-  await expect.poll(() => existsSync(worktree), { timeout: 30_000 }).toBe(true);
+  await expect.poll(() => existsSync(worktree)).toBe(true);
   const shots = path.join(worktree, ".fh", "screenshots");
   mkdirSync(shots, { recursive: true });
   writeFileSync(path.join(shots, "board.png"), boardShot());
@@ -119,9 +119,7 @@ export async function reachScreenshotReview(page: Page, { fh, PATH, repo, gate }
 
   await page.getByRole("tab", { name: /^Inbox/ }).click();
   const item = page.getByRole("group", { name: "Screenshot review: Login" });
-  await expect(item.getByRole("button", { name: "Show board.png full size" })).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(item.getByRole("button", { name: "Show board.png full size" })).toBeVisible();
   return item;
 }
 

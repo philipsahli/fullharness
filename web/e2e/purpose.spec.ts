@@ -6,11 +6,6 @@ import { shopRepo, tempRepo } from "./repo";
 // A Session has a Purpose (#510, #570): from its Ticket or Idea, shown in
 // the Session header, where the user edits it.
 
-// started bounds the wait for a Session's page after Start Session: fh
-// creates a Worktree first, which took 5 s on a Mac that ran other checks.
-// It only guards against a hang; a passing test goes on at once.
-const started = 30_000;
-
 test("a Ticket's Session shows the Ticket as its Purpose; an edit shows in every tab and stays after a restart", async ({
   page,
   context,
@@ -31,7 +26,7 @@ test("a Ticket's Session shows the Ticket as its Purpose; an edit shows in every
 
     const conversation = page.getByRole("region", { name: "Session 01-form" });
     const purpose = conversation.locator(".mhead .purpose");
-    await expect(purpose).toHaveText("PurposeTicket #01: Login form", { timeout: started });
+    await expect(purpose).toHaveText("PurposeTicket #01: Login form");
     // Under its Feature's header the row keeps its title.
     const rail = page.getByRole("region", { name: "Sessions" });
     await expect(rail.locator(".srow .t")).toHaveText(["01-form"]);
@@ -86,9 +81,7 @@ test("an Idea's Session shows the Idea's name as its Purpose, in the header and 
     await form.getByRole("button", { name: "Start Session" }).click();
 
     const conversation = page.getByRole("region", { name: "Session idea/dark-mode" });
-    await expect(conversation.locator(".mhead .purpose")).toHaveText("PurposeDark mode", {
-      timeout: started,
-    });
+    await expect(conversation.locator(".mhead .purpose")).toHaveText("PurposeDark mode");
     const loose = page.getByRole("region", { name: "Sessions" }).getByRole("group", {
       name: /^Loose/,
     });
@@ -112,7 +105,7 @@ test("a Session with no Purpose shows a placeholder; typing one names its Loose 
     const conversation = page.getByRole("region", { name: "Session main" });
     const purpose = conversation.locator(".mhead .purpose");
     const row = page.getByRole("region", { name: "Sessions" }).locator(".srow .t");
-    await expect(purpose).toHaveText("PurposeNone yet. Add one…", { timeout: started });
+    await expect(purpose).toHaveText("PurposeNone yet. Add one…");
     await expect(row).toHaveText(["main"]);
 
     // Escape leaves it as it was.
