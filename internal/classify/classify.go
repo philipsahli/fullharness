@@ -113,11 +113,8 @@ type Kind struct {
 	// Timeout bounds one call; zero means Timeout.
 	Timeout time.Duration
 	// Reason: the answer is a reason, then the verdict as its last word, as
-	// in "asks about the billing page - out". Asked for the verdict first,
-	// the Scope check's model answered "in" to 4 messages its own reason
-	// called outside the scope; with the reason first, it got all 4 right
-	// in 2 runs of make scope-replay (#630). Without Reason the answer is
-	// one word and nothing more.
+	// in "asks about the billing page - out"; parse says what it reads.
+	// Without Reason the answer is one word and nothing more.
 	Reason bool
 }
 
@@ -132,8 +129,12 @@ var TurnEnd = Kind{
 }
 
 // ErrAnswer is what Ask returns when the Provider answered, but with none
-// of the Kind's Verdicts.
+// of the Kind's Verdicts. Ask wraps it with the answer, quoted.
 var ErrAnswer = errors.New("the classifier's answer is not one of the kind's verdicts")
+
+// maxAnswerInError caps the answer an ErrAnswer quotes. An answer's verdict
+// is at its end, so the end is kept.
+const maxAnswerInError = 300
 
 // Errors Override returns.
 var (
@@ -212,7 +213,8 @@ func (c *Classifier) Ask(ctx context.Context, k Kind, session, message string) (
 	case err != nil:
 		call.Verdict, call.Error, reason = Unsure, err.Error(), ""
 	case !answered:
-		err = fmt.Errorf("%s: %w", k.Name, ErrAnswer)
+		// The raw answer, quoted onto one line, says why it didn't parse.
+		err = fmt.Errorf("%s: %w: %q", k.Name, ErrAnswer, Tail(a.Text, maxAnswerInError))
 	}
 	if call.LatencyMS == 0 {
 		call.LatencyMS = 1 // under a millisecond still took time; 0 reads as unmeasured
@@ -263,10 +265,21 @@ func Tail(s string, max int) string {
 // parse reads a provider's answer: one of the kind's verdicts, any case,
 // with surrounding space and a full stop allowed; anything else is Unsure.
 // For a kind without verdicts, any text is the empty Verdict and no text is
-// Unsure. For a kind with a Reason, the verdict is the answer's last word
-// and the reason the text before it, up to a dash, colon or comma, on one
-// line. ok is false when the answer is none of the verdicts, also for a kind
-// that takes Unsure as one.
+// Unsure. ok is false when the answer is none of the verdicts, also for a
+// kind that takes Unsure as one.
+//
+// For a kind with a Reason, the verdict is the last word of a line, and
+// that word either stands alone on its line or follows a separator: a
+// colon, an en or em dash, or a hyphen with a space or the line's start
+// before it. Any Unicode space, or none, may sit between the separator
+// and the verdict, and the verdict may be wrapped in markdown, quotes or
+// brackets and end in a full stop or "!". Without a separator a reason
+// that ends in a verdict word ("check it out", "stand-in") is no answer.
+// The verdict's line is the last line that has one; lines after it are a
+// note and dropped. Two lines with different verdicts are no answer. The
+// reason is the lines before the verdict's line and the text before its
+// separator, without a trailing ".", "," or ";", and with each run of
+// space, line breaks too, made one space.
 func (k Kind) parse(text string) (v Verdict, reason string, ok bool) {
 	text = strings.TrimSpace(text)
 	if len(k.Verdicts) == 0 {
@@ -282,19 +295,60 @@ func (k Kind) parse(text string) (v Verdict, reason string, ok bool) {
 		}
 		return Unsure, "", false
 	}
-	text = strings.TrimRight(text, ". \t\n")
-	// The verdict is the run of letters at the end, after a space or at the
-	// start: "stand-in" ends in no verdict.
-	start := strings.LastIndexFunc(text, func(r rune) bool { return !unicode.IsLetter(r) }) + 1
-	if start > 0 && !unicode.IsSpace(rune(text[start-1])) {
+	lines := strings.Split(text, "\n")
+	at := -1
+	for i := len(lines) - 1; i >= 0; i-- {
+		lv, before, found := k.lineVerdict(lines[i])
+		if !found {
+			continue
+		}
+		if at < 0 {
+			at, v, reason = i, lv, before
+		} else if lv != v {
+			return Unsure, "", false
+		}
+	}
+	if at < 0 {
 		return Unsure, "", false
 	}
-	v = Verdict(strings.ToLower(text[start:]))
-	if !slices.Contains(k.Verdicts, v) {
-		return Unsure, "", false
-	}
-	reason = strings.TrimRight(text[:start], " \t\n.,:;-–—")
+	reason = strings.Join(append(slices.Clone(lines[:at]), reason), "\n")
+	reason = strings.TrimRightFunc(reason, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(".,;", r) })
 	return v, strings.Join(strings.Fields(reason), " "), true
+}
+
+// wrappers may stand around a Reason kind's verdict: markdown, quotes and
+// brackets.
+const wrappers = "*_`\"'“”‘’()[]"
+
+// lineVerdict reads one line of a Reason kind's answer. found is true when
+// the line ends in one of k's verdicts, as parse describes; before is the
+// line up to the separator, without it.
+func (k Kind) lineVerdict(line string) (v Verdict, before string, found bool) {
+	line = strings.TrimRightFunc(line, func(r rune) bool {
+		return unicode.IsSpace(r) || r == '.' || r == '!' || strings.ContainsRune(wrappers, r)
+	})
+	start := len(strings.TrimRightFunc(line, unicode.IsLetter))
+	v = Verdict(strings.ToLower(line[start:]))
+	if !slices.Contains(k.Verdicts, v) {
+		return "", "", false
+	}
+	rest := strings.TrimRightFunc(line[:start], func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(wrappers, r) })
+	if rest == "" {
+		return v, "", true // the verdict alone on its line
+	}
+	sep, size := utf8.DecodeLastRuneInString(rest)
+	before = rest[:len(rest)-size]
+	switch sep {
+	case ':', '–', '—':
+		return v, before, true
+	case '-':
+		// "stand-in" has a hyphen, "reason -in" a separator.
+		prev, _ := utf8.DecodeLastRuneInString(before)
+		if before == "" || unicode.IsSpace(prev) {
+			return v, before, true
+		}
+	}
+	return "", "", false
 }
 
 // valid reports whether v is one of the four turn-end answers; Unsure is

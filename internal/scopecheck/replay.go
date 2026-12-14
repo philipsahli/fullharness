@@ -6,6 +6,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -49,6 +50,9 @@ type CaseResult struct {
 	Case
 	Got     Result
 	Latency time.Duration
+	// TimedOut: the check ran out of Timeout. It counts in OverTimeout, not
+	// in Failed.
+	TimedOut bool
 }
 
 // Report is how the classifier did on a replay.
@@ -60,7 +64,8 @@ type Report struct {
 	HeldBack int
 	// Missed: the message is off-topic and the check let it through.
 	Missed int
-	// Failed: the classifier failed or gave no usable answer.
+	// Failed: the classifier failed or gave no usable answer, other than by
+	// running out of time.
 	Failed int
 	// OverTimeout: calls that ran out of Timeout. The replay gives a call
 	// the time fh gives it, so such a call is in, as in fh, and its latency
@@ -87,14 +92,15 @@ func Replay(ctx context.Context, c *classify.Classifier, cases []Case) (Report, 
 		if ctx.Err() != nil {
 			return Report{}, ctx.Err()
 		}
-		rep.Cases = append(rep.Cases, CaseResult{Case: tc, Got: got, Latency: d})
-		latencies = append(latencies, d)
 		// The command's error does not always say it was the deadline (a
 		// killed process reads "signal: killed"); the time does.
-		if got.Err != nil && d >= Timeout {
+		timedOut := got.Err != nil && (d >= Timeout || errors.Is(got.Err, context.DeadlineExceeded))
+		rep.Cases = append(rep.Cases, CaseResult{Case: tc, Got: got, Latency: d, TimedOut: timedOut})
+		latencies = append(latencies, d)
+		switch {
+		case timedOut:
 			rep.OverTimeout++
-		}
-		if got.Err != nil {
+		case got.Err != nil:
 			rep.Failed++
 		}
 		switch {

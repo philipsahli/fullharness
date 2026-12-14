@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -581,9 +582,29 @@ func TestAKindWithAReasonReadsTheReasonThenTheVerdict(t *testing.T) {
 		// after the verdict does not count, nor does the old verdict-first
 		// format.
 		{"out - asks about the billing page", classify.Unsure, ""},
+		{"OUT. Another topic\nand a second line", classify.Unsure, ""},
 		{"inside the scope", classify.Unsure, ""},
 		{"can't tell - maybe", classify.Unsure, ""},
 		{"stand-in", classify.Unsure, ""},
+		// Any Unicode space, or none, between the separator and the verdict.
+		{"the same Ticket —in", "in", "the same Ticket"},
+		{"another topic - out", "out", "another topic"},
+		{"another topic -　out", "out", "another topic"},
+		{"another topic -out", "out", "another topic"},
+		// Markdown or brackets around the verdict.
+		{"**out**", "out", ""},
+		{"`in`", "in", ""},
+		{"(out)", "out", ""},
+		{"another topic - **out**.", "out", "another topic"},
+		{"a billing export\n\n**out**", "out", "a billing export"},
+		// A note after the verdict's line is not part of the answer; two
+		// lines that end in different verdicts are no answer.
+		{"another topic - out\nNote: the scope names only the form.", "out", "another topic"},
+		{"the form - in\nthe billing page - out", classify.Unsure, ""},
+		// The verdict follows a separator or stands alone on its line: a
+		// reason that happens to end in a verdict word is no answer.
+		{"the user wants to check it out", classify.Unsure, ""},
+		{"it is a fix of the form and in", classify.Unsure, ""},
 	}
 	for _, tc := range cases {
 		c, _ := newClassifier(t, &fakeProvider{name: "fake", text: tc.answer})
@@ -593,6 +614,11 @@ func TestAKindWithAReasonReadsTheReasonThenTheVerdict(t *testing.T) {
 		}
 		if (tc.want == classify.Unsure) != errors.Is(err, classify.ErrAnswer) {
 			t.Errorf("answer %q: error %v", tc.answer, err)
+		}
+		// The error carries the raw answer, so a failed call can be
+		// diagnosed from it.
+		if err != nil && !strings.Contains(err.Error(), strconv.Quote(tc.answer)) {
+			t.Errorf("answer %q: error %q lacks the raw answer", tc.answer, err)
 		}
 	}
 	// A kind that takes unsure as an answer: a garbled answer is still

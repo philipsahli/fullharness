@@ -80,7 +80,7 @@ func printReport(rep scopecheck.Report) {
 	fmt.Printf("\nagreement:   %d of %d (%.0f%%)\n", rep.Agree, n, 100*float64(rep.Agree)/float64(max(n, 1)))
 	fmt.Printf("held back:   %d (should go out, check said out)\n", rep.HeldBack)
 	fmt.Printf("missed:      %d (off-topic, check let it through)\n", rep.Missed)
-	fmt.Printf("failed:      %d (classifier failed or gave no usable answer; counted as in)\n", rep.Failed)
+	fmt.Printf("failed:      %d (classifier failed, not by time, or gave no usable answer; counted as in)\n", rep.Failed)
 	fmt.Printf("latency:     median %d ms, p95 %d ms\n", rep.Median.Milliseconds(), rep.P95.Milliseconds())
 	fmt.Printf("timed out:   %d (ran out of %v, as in fh; counted as in)\n", rep.OverTimeout, scopecheck.Timeout)
 	fmt.Printf("cost/check:  $%.5f\n", rep.CostPerCheck)
@@ -113,10 +113,12 @@ func printReport(rep scopecheck.Report) {
 	}
 	// A failed check is in, so on a row that wants in it agrees and is not
 	// listed above; it still says whether the answer format holds (#630).
+	// A timed-out check is counted under "timed out" only. The error of an
+	// unparsed answer quotes the raw answer.
 	fmt.Println("\nfailed:")
 	for _, rc := range rep.Cases {
-		if rc.Got.Err != nil {
-			fmt.Printf("  [%s] %q\n    %s, %d ms\n", rc.Group, oneLine(rc.Message), rc.Got.Reason, rc.Latency.Milliseconds())
+		if rc.Got.Err != nil && !rc.TimedOut {
+			fmt.Printf("  [%s] %q\n    %v, %d ms\n", rc.Group, oneLine(rc.Message), rc.Got.Err, rc.Latency.Milliseconds())
 		}
 	}
 }

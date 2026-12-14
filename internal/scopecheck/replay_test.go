@@ -119,6 +119,10 @@ func TestTheReplayReportsAgreementLatencyAndCost(t *testing.T) {
 	if rep.HeldBack != 1 || rep.Missed != 1 || rep.Failed != 1 {
 		t.Errorf("held back %d, missed %d, failed %d; want 1 each", rep.HeldBack, rep.Missed, rep.Failed)
 	}
+	// A failed check keeps the raw answer, so the report can show why.
+	if err := rep.Cases[4].Got.Err; err == nil || !strings.Contains(err.Error(), `"no idea"`) {
+		t.Errorf("the garbled check's error %v lacks the raw answer", err)
+	}
 	if rep.CostPerCheck < 0.00099 || rep.CostPerCheck > 0.00101 {
 		t.Errorf("cost per check %v, want 0.001", rep.CostPerCheck)
 	}
@@ -149,6 +153,33 @@ func TestTheReplayGivesEachCallTheChecksTimeout(t *testing.T) {
 	}
 	if left := p.lastDeadline.Sub(before); left <= 0 || left > scopecheck.Timeout+time.Second {
 		t.Errorf("the call had %v to answer, want the check's %v", left, scopecheck.Timeout)
+	}
+}
+
+// A check that ran out of time counts as timed out, not also as failed, so
+// the report lists it once.
+func TestATimedOutCheckCountsOnce(t *testing.T) {
+	// The provider reports the deadline at once, as a command does that the
+	// deadline ended; waiting out the 30 s Timeout would only slow the test.
+	p := &fakeProvider{err: context.DeadlineExceeded}
+	c, err := classify.New(p, t.TempDir(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := scopecheck.Replay(context.Background(), c, []scopecheck.Case{
+		{Group: "inside", Scope: "Add a dark mode", Message: "Make the toggle round.", Want: scopecheck.In},
+		{Group: "inside", Scope: "Add a dark mode", Message: "Make the toggle blue.", Want: scopecheck.In},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.OverTimeout != 2 || rep.Failed != 0 {
+		t.Errorf("timed out %d, failed %d; want 2 and 0", rep.OverTimeout, rep.Failed)
+	}
+	for _, rc := range rep.Cases {
+		if !rc.TimedOut || rc.Got.Verdict != scopecheck.In {
+			t.Errorf("case %q: timed out %v, verdict %q; want timed out and in", rc.Message, rc.TimedOut, rc.Got.Verdict)
+		}
 	}
 }
 
