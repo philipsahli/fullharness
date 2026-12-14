@@ -147,7 +147,7 @@ func useLoginShellEnv() {
 	defer cancel()
 	vars, err := loginshell.Read(ctx, shell)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "fh: could not read PATH from %s (%v); Agent CLIs outside %s will not be found\n", shell, err, os.Getenv("PATH"))
+		fmt.Fprintf(os.Stderr, "fh: could not read PATH and proxy variables from %s (%v); Agent CLIs outside %s will not be found, and gh gets no proxy\n", shell, err, os.Getenv("PATH"))
 		return
 	}
 	for k, v := range vars {

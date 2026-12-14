@@ -196,7 +196,10 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	authFails := filepath.Join(dir, "auth-fails")
 	write("repo.json", map[string]bool{"squashMergeAllowed": true, "mergeCommitAllowed": true, "rebaseMergeAllowed": true})
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
-		"  *\"auth status\"*) if [ -f \"" + authFails + "\" ]; then cat \"" + authFails + "\" >&2; exit 1; fi\n" +
+		// Only the active account is checked: another account or host
+		// that fails must not fail the board (#719). A plain `auth
+		// status` is unexpected.
+		"  \"auth status --active\") if [ -f \"" + authFails + "\" ]; then cat \"" + authFails + "\" >&2; exit 1; fi\n" +
 		"    [ " + auth + " = 0 ] || echo 'You are not logged into any GitHub hosts' >&2; exit " + auth + " ;;\n" +
 		"  *graphql*) echo x >> \"" + callsFile + "\"\n" +
 		"    if [ -f \"" + graphqlFails + "\" ]; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n" +
@@ -556,34 +559,98 @@ func TestAMissingOrLoggedOutGhSaysWhatToDo(t *testing.T) {
 	}
 }
 
+// ghAuthFailure is what gh 2.105 prints on stderr for `auth status
+// --active` when the account's check fails: headline, then gh's error.
+// gh calls every failure but a dial timeout "invalid", and names a fix
+// command, also when the cause is the network (#719).
+func ghAuthFailure(headline, invalid, fix, errLine string) string {
+	s := "github.com\n  X " + headline + "\n  - Active account: true\n"
+	if invalid != "" {
+		s += "  - The token in " + invalid + " is invalid.\n"
+	}
+	if fix != "" {
+		s += "  - To re-authenticate, run: " + fix + "\n  - To forget about this account, run: gh auth logout -h github.com -u someone\n"
+	}
+	return s + "  - Error: " + errLine
+}
+
 // A gh that can't reach GitHub, as fh.app's gh without the shell's
-// https_proxy (#719), is not "not logged in": the note says what gh said,
-// and fh.log says it once however often the board is read.
+// https_proxy (#719), is not "not logged in": the note gives gh's error,
+// not the fix command gh prints for a bad token. A bad token gets gh's fix.
+// The texts are gh 2.105's, from runs with a bad https_proxy, a bad
+// GH_TOKEN, and a keyring token.
 func TestAGhThatCannotReachGitHubSaysWhatHappened(t *testing.T) {
+	t.Parallel()
+	keyring := "Failed to log in to github.com account someone (keyring)"
+	for _, tc := range []struct {
+		name, stderr string
+		want         []string // in the note
+	}{
+		{"dial timeout", ghAuthFailure("Timeout trying to log in to github.com account someone (keyring)", "", "",
+			`Get "https://api.github.com/": dial tcp 192.0.2.1:443: i/o timeout`),
+			[]string{"Couldn't read GitHub", "dial tcp 192.0.2.1:443: i/o timeout"}},
+		{"proxy refused", ghAuthFailure(keyring, "keyring", "gh auth refresh -h github.com",
+			`Get "https://api.github.com/": proxyconnect tcp: dial tcp 127.0.0.1:1: connect: connection refused`),
+			[]string{"Couldn't read GitHub", "connection refused"}},
+		{"proxy host unknown", ghAuthFailure(keyring, "keyring", "gh auth login -h github.com",
+			`Get "https://api.github.com/": proxyconnect tcp: dial tcp: lookup proxy.invalid: no such host`),
+			[]string{"Couldn't read GitHub", "no such host"}},
+		{"TLS", ghAuthFailure(keyring, "keyring", "gh auth refresh -h github.com",
+			`Get "https://api.github.com/": net/http: TLS handshake timeout`),
+			[]string{"Couldn't read GitHub", "TLS handshake timeout"}},
+		{"refreshable bad token", ghAuthFailure(keyring, "keyring", "gh auth refresh -h github.com",
+			`non-200 OK status code: 401 Unauthorized body: "{\"message\": \"Bad credentials\"}"`),
+			[]string{"run `gh auth refresh -h github.com`"}},
+		{"bad token", ghAuthFailure(keyring, "keyring", "gh auth login -h github.com",
+			`non-200 OK status code: 401 Unauthorized body: "{\"message\": \"Bad credentials\"}"`),
+			[]string{"run `gh auth login -h github.com`"}},
+		{"bad GH_TOKEN", ghAuthFailure("Failed to log in to github.com using token (GH_TOKEN)", "GH_TOKEN", "",
+			`non-200 OK status code: 401 Unauthorized body: "{\"message\": \"Bad credentials\"}"`),
+			[]string{"The token in GH_TOKEN is invalid"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo := githubRepo(t)
+			g := newFakeGh(t, nil, nil, true)
+			g.failAuth(tc.stderr)
+			f := startFh(t, t.TempDir())
+			c := f.authorisedClient()
+			f.addProject(c, repo)
+
+			note, _ := f.board(c, repo)["note"].(string)
+			for _, w := range tc.want {
+				if !strings.Contains(note, w) {
+					t.Errorf("note = %q, want %q in it", note, w)
+				}
+			}
+			if strings.HasPrefix(note, "Couldn't read GitHub") && (strings.Contains(note, "gh auth refresh") || strings.Contains(note, "gh auth login")) {
+				t.Errorf("note = %q names a gh auth command for a network failure", note)
+			}
+		})
+	}
+}
+
+// fh.log says why a board read failed, once while it fails the same way:
+// a new dial address is the same failure.
+func TestAFailedBoardReadIsOneLineInTheLog(t *testing.T) {
 	t.Parallel()
 	repo := githubRepo(t)
 	g := newFakeGh(t, nil, nil, true)
-	// What gh 2.x prints when it can't reach api.github.com.
-	timeout := "github.com\n  X Timeout trying to log in to github.com account someone (keyring)\n  - Active account: true\n  - Error: Get \"https://api.github.com/\": dial tcp 192.0.2.1:443: i/o timeout"
-	g.failAuth(timeout)
+	timeout := func(ip string) string {
+		return ghAuthFailure("Timeout trying to log in to github.com account someone (keyring)", "", "",
+			`Get "https://api.github.com/": dial tcp `+ip+`:443: i/o timeout`)
+	}
+	g.failAuth(timeout("192.0.2.1"))
 	f := startFh(t, t.TempDir())
 	c := f.authorisedClient()
 	f.addProject(c, repo)
 
-	note, _ := f.board(c, repo)["note"].(string)
-	if strings.Contains(note, "gh auth login") || !strings.Contains(note, "i/o timeout") {
-		t.Errorf("note = %q, want gh's timeout and no gh auth login", note)
-	}
+	f.board(c, repo)
+	g.failAuth(timeout("192.0.2.2"))
 	boardRefresh(t, f, c, repo)
 	log := readFile(t, filepath.Join(f.opts.Dir, "fh.log"))
 	if n := strings.Count(log, "board read failed"); n != 1 || !strings.Contains(log, "i/o timeout") {
 		t.Errorf("fh.log has %d \"board read failed\" lines, want 1 with gh's timeout:\n%s", n, log)
-	}
-
-	// A bad token is a login problem, whatever else gh prints.
-	g.failAuth("X Failed to log in to github.com account someone (keyring)\n  - The token in keyring is invalid.\n  - To re-authenticate, run: gh auth login -h github.com")
-	if note := boardRefresh(t, f, c, repo)["note"]; note != "`gh` is not logged in: run `gh auth login`" {
-		t.Errorf("bad token: note = %v, want the gh auth login note", note)
 	}
 }
 

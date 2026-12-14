@@ -13,13 +13,13 @@ import (
 
 // fakeShell writes a shell that runs its -ilc command with body's
 // variables set, as a login shell runs its start files first, which may
-// print.
+// print. What the command prints is also kept in <shell>.out.
 func fakeShell(t *testing.T, body string) string {
 	t.Helper()
 	shell := filepath.Join(t.TempDir(), "zsh")
 	// The proxy variables of the shell running the test are dropped, so
 	// only body's are there.
-	script := "#!/bin/sh\nunset " + strings.Join(loginshell.Vars, " ") + "\n" + body + "\n[ \"$1\" = -ilc ] || exit 3\nexec /bin/sh -c \"$2\"\n"
+	script := "#!/bin/sh\nunset " + strings.Join(loginshell.Vars, " ") + "\n" + body + "\n[ \"$1\" = -ilc ] || exit 3\n/bin/sh -c \"$2\" > \"$0.out\"; s=$?; cat \"$0.out\"; exit $s\n"
 	if err := os.WriteFile(shell, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -61,16 +61,32 @@ func TestReadFailsWithoutAnAbsolutePath(t *testing.T) {
 	}
 }
 
-func TestPickIgnoresWhatTheStartFilesPrint(t *testing.T) {
-	// A start file that prints a line like a variable is before the
-	// marker, so it is not taken.
-	out := "PATH=/wrong\n" + loginshell.Marker + "\nPATH=/usr/bin\nhttp_proxy=http://p.test:8080\nTERM=xterm\n"
-	got := loginshell.Pick(out)
-	want := map[string]string{"PATH": "/usr/bin", "http_proxy": "http://p.test:8080"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Pick = %v, want %v", got, want)
+func TestReadIgnoresWhatTheStartFilesPrint(t *testing.T) {
+	// A start file that prints a line like a variable prints it before
+	// fh's command runs, so it is not taken.
+	shell := fakeShell(t, `echo PATH=/wrong; echo http_proxy=http://wrong.test
+PATH=/usr/bin:/bin; export PATH`)
+	got, err := loginshell.Read(context.Background(), shell)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := loginshell.Pick(strings.ReplaceAll(out, loginshell.Marker, "")); len(got) != 0 {
-		t.Errorf("Pick without the marker = %v, want nothing", got)
+	if want := map[string]string{"PATH": "/usr/bin:/bin"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Read = %v, want %v", got, want)
+	}
+}
+
+// What the shell prints goes through a file (internal/proc); a token the
+// start files export must not be in it.
+func TestReadLetsTheShellPrintOnlyItsVariables(t *testing.T) {
+	shell := fakeShell(t, `PATH=/usr/bin:/bin GH_TOKEN=ghp_secret; export PATH GH_TOKEN`)
+	if _, err := loginshell.Read(context.Background(), shell); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.ReadFile(shell + ".out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "ghp_secret") || !strings.Contains(string(out), "PATH=/usr/bin:/bin") {
+		t.Errorf("the shell printed %q, want PATH and no GH_TOKEN", out)
 	}
 }
