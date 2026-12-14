@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -56,6 +57,9 @@ func ensure(find func() (app.Launch, bool), start func() (<-chan error, error), 
 type client struct {
 	find  func() (app.Launch, bool)
 	retry time.Duration
+	// ping is how often the client pings fh, and how long it waits for
+	// the pong; zero is pingEvery.
+	ping time.Duration
 	// sub is the Session whose conversation to ask for (follow.go); nil
 	// asks for every Session's, as a browser tab does.
 	sub *subscription
@@ -118,15 +122,53 @@ func (c *client) read(ctx context.Context, send func(tea.Msg)) (connected bool, 
 	defer func() { _ = conn.CloseNow() }() // fails only if already closed
 	conn.SetReadLimit(-1)                  // the snapshot is far over the 32 KiB default
 	send(connMsg{state: stateConnected, port: li.Port})
+	// stopPing stops keepAlive and returns its error; it can run twice.
+	pctx, cancelPing := context.WithCancel(ctx)
+	var pingErr error
+	pinged := make(chan struct{})
+	go func() { pingErr = c.keepAlive(pctx, conn); close(pinged) }()
+	stopPing := func() error { cancelPing(); <-pinged; return pingErr }
+	defer func() { _ = stopPing() }() // only a drop reports its error, below
 	for {
 		_, b, err := conn.Read(ctx)
 		if err != nil {
 			if context.Cause(ctx) == errSwitch {
 				return true, errSwitch
 			}
+			if err := stopPing(); err != nil {
+				return true, err
+			}
 			return true, errors.New("fh closed the connection")
 		}
 		send(eventMsg(b))
+	}
+}
+
+// pingEvery is how often the client pings fh, and how long it waits for
+// the pong. fh's /ws reads all the time (CloseRead), so it answers.
+const pingEvery = 15 * time.Second
+
+// keepAlive pings fh until ctx ends. A connection that went half-open
+// (sleep, a network change) gets no close and no error on Read, only no
+// pong: keepAlive then closes it, so Read fails and the client connects
+// again. It returns that ping's error, nil when ctx ended.
+func (c *client) keepAlive(ctx context.Context, conn *websocket.Conn) error {
+	every := cmp.Or(c.ping, pingEvery)
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		}
+		pctx, cancel := context.WithTimeout(ctx, every)
+		err := conn.Ping(pctx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			_ = conn.CloseNow() // ends the Read; an error means it is closed already
+			return fmt.Errorf("fh didn't answer a ping within %s", every)
+		}
 	}
 }
 

@@ -55,9 +55,11 @@ func newFakeFh(t *testing.T, token, launch string) *fakeFh {
 		if conn.Write(r.Context(), websocket.MessageText, snap) != nil {
 			return
 		}
+		// Reads as fh does (internal/server, handleWS), which answers
+		// the client's pings.
 		select {
 		case <-f.drop:
-		case <-r.Context().Done():
+		case <-conn.CloseRead(r.Context()).Done():
 		}
 	})
 	f.srv = httptest.NewServer(mux)
@@ -200,6 +202,49 @@ func TestClientWithAWrongToken(t *testing.T) {
 		t.Fatal("no reason given")
 	}
 	wantConn(t, msgs, stateReconnecting)
+}
+
+// A half-open connection (the laptop slept, the network changed) sends no
+// close: the client finds it by a ping that gets no pong, says so and
+// connects again. This fh accepts /ws and sends the snapshot, then never
+// reads, so it never answers a ping.
+func TestClientNoticesAConnectionThatStopsAnswering(t *testing.T) {
+	conns := make(chan struct{}, 10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.CloseNow() }() // done either way
+		conns <- struct{}{}
+		if conn.Write(r.Context(), websocket.MessageText, []byte(`{"type":"snapshot","launch":"l1"}`)) != nil {
+			return
+		}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String()) // httptest listens on 127.0.0.1:<port>
+	p, _ := strconv.Atoi(port)                                    // as above: always a number
+	msgs := make(chan tea.Msg, 100)
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Add(1)
+	t.Cleanup(func() { cancel(); wg.Wait() })
+	c := &client{find: func() (app.Launch, bool) { return app.Launch{Port: p, Token: "t"}, true }, retry: 10 * time.Millisecond, ping: 20 * time.Millisecond}
+	go func() { defer wg.Done(); c.follow(ctx, func(m tea.Msg) { msgs <- m }) }()
+
+	wantConn(t, msgs, stateConnected)
+	wantSnapshot(t, msgs, "l1")
+	if down := wantConn(t, msgs, stateDisconnected); !strings.Contains(down.err, "ping") {
+		t.Errorf("disconnected with %q, want the failed ping as the reason", down.err)
+	}
+	for range 2 {
+		select {
+		case <-conns:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the client didn't connect again")
+		}
+	}
 }
 
 func TestEnsureAttachesToARunningFh(t *testing.T) {
