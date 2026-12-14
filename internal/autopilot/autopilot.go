@@ -564,6 +564,12 @@ func (r *Runner) Step(p Project, refresh bool) (look Look) {
 	defer r.updateBranches(p, features, ok)
 
 	s := r.snapshot(p.Path, features, ok)
+	// Only a look starts a triage turn, so only a look reads the Untriaged
+	// issues: WaitsForUser, which the Inbox calls for every Project, must
+	// not read the tracker past its cache.
+	if ok && r.d.Untriaged != nil {
+		s.Untriaged = r.d.Untriaged(p.Path)
+	}
 	if ok {
 		for _, f := range features {
 			if f.Roadmap == tracker.RoadmapNow {
@@ -678,9 +684,6 @@ func (r *Runner) snapshot(project string, features []tracker.Feature, ok bool) S
 	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: TurnLimit, Now: time.Now()}
 	if r.d.Now != nil {
 		s.Now = r.d.Now()
-	}
-	if ok && r.d.Untriaged != nil {
-		s.Untriaged = r.d.Untriaged(project)
 	}
 	// Both records under one lock, not through Runner.Actions and
 	// Runner.History, so no turn end lands between the two reads.
