@@ -24,6 +24,66 @@ import (
 //	go test ./internal/app/ -run TestRecordWatchFeed -args -record-watch=$PWD/internal/watch/testdata/feed.jsonl
 var recordWatch = flag.String("record-watch", "", "write the /ws messages of TestRecordWatchFeed to this file")
 
+// recordCandidates is a file to write the /ws messages of a Project that
+// waits at Roadmap candidates (#702) to, for the Watch window's golden
+// file of that Stop point:
+//
+//	go test ./internal/app/ -run TestRecordWatchCandidates -args -record-watch-candidates=$PWD/internal/watch/testdata/candidates.jsonl
+var recordCandidates = flag.String("record-watch-candidates", "", "write the /ws messages of TestRecordWatchCandidates to this file")
+
+// TestRecordWatchCandidates turns Autopilot on for a Project with nothing
+// in Now and records every /ws message fh watch gets until the Project
+// waits at Roadmap candidates. It runs only with -record-watch-candidates.
+func TestRecordWatchCandidates(t *testing.T) {
+	if *recordCandidates == "" {
+		t.Skip("records only with -record-watch-candidates")
+	}
+	f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "asking")
+	c := f.authorisedClient()
+	repo := candidatesRepo(t)
+	f.addProject(c, repo)
+
+	conn, status, err := f.dialWSPathWith(noRedirectClient(t), "", "/ws",
+		http.Header{"Authorization": {"Bearer " + launchToken(t, f.opts.Dir)}})
+	if err != nil {
+		t.Fatalf("dial /ws: status %d, %v", status, err)
+	}
+	f.setAutopilot(c, repo, true)
+
+	start := time.Now()
+	var out bytes.Buffer
+	for waits := false; !waits; {
+		ctx, cancel := context.WithTimeout(context.Background(), waitBudget)
+		_, b, err := conn.Read(ctx)
+		cancel()
+		if err != nil {
+			t.Fatalf("read /ws: %v", err)
+		}
+		out.Write(bytes.TrimRight(b, "\n"))
+		out.WriteByte('\n')
+		var ev struct {
+			Type     string           `json:"type"`
+			Statuses []map[string]any `json:"statuses"`
+		}
+		if json.Unmarshal(b, &ev) == nil && ev.Type == "autopilot" {
+			for _, st := range ev.Statuses {
+				waits = waits || st["reason"] == "roadmap-candidates"
+			}
+		}
+	}
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+
+	head, err := json.Marshal(map[string]any{"type": "recorded", "at": start.UTC()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := append(append(head, '\n'), out.Bytes()...)
+	b = bytes.ReplaceAll(b, []byte(filepath.Dir(repo)), []byte("/repos"))
+	if err := os.WriteFile(*recordCandidates, bytes.ReplaceAll(b, []byte(f.opts.Dir), []byte("/fh")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestRecordWatchFeed runs three Autopilot turns in two Projects, each
 // with tool calls, text and a Permission request that it answers, and
 // records every /ws

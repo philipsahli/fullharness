@@ -141,11 +141,25 @@ func (s *state) project(path string) (projectEntry, bool) {
 }
 
 // nowStatuses are the Autopilot statuses of the Now Features: those of a
-// Project with Autopilot on, other than off, in fh's order.
+// Project with Autopilot on, other than off, in fh's order. Not the
+// Project's own status (projectStops).
 func (s *state) nowStatuses() []autopilot.Status {
 	var out []autopilot.Status
 	for _, st := range s.statuses {
-		if p, ok := s.project(st.Project); !ok || !p.Autopilot || st.Kind == autopilot.StatusOff {
+		if p, ok := s.project(st.Project); !ok || !p.Autopilot || st.Kind == autopilot.StatusOff || st.OfProject() {
+			continue
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// projectStops are the Stop points of the Projects themselves, with no
+// Feature: Roadmap candidates (#702), of a Project with Autopilot on.
+func (s *state) projectStops() []autopilot.Status {
+	var out []autopilot.Status
+	for _, st := range s.statuses {
+		if p, ok := s.project(st.Project); !ok || !p.Autopilot || !st.OfProject() || st.Kind != autopilot.StatusWaiting {
 			continue
 		}
 		out = append(out, st)
@@ -174,7 +188,8 @@ type wait struct {
 }
 
 // waits lists what waits for the user, oldest first: each permission
-// request, each Stop point of a Now Feature, and each Merge PR #N item.
+// request, each Stop point of a Now Feature or of a Project, and each
+// Merge PR #N item.
 // A permission wait's Autopilot status is skipped, since its request is
 // listed; so is a Merge Stop point whose PR item is listed. A merge wait
 // takes its start from the PR item, which keeps it across the Autopilot
@@ -246,6 +261,14 @@ func (s *state) waits() []wait {
 			}
 		}
 		out = append(out, w)
+	}
+	for _, st := range s.projectStops() {
+		// Its answers name Features of the list, which the window can't
+		// pick: it has no keys, and is answered in the app.
+		out = append(out, wait{key: strings.Join([]string{"stop", st.Project, "", string(st.Reason)}, "\n"),
+			kind: waitStop, title: st.Reason.Name() + " · " + s.projectName(st.Project),
+			where: "#" + strings.Join(autopilot.CandidateIDs(st.Candidates), ", #"), since: statusSince(st),
+			to: target{project: st.Project, reason: st.Reason}})
 	}
 	slices.SortStableFunc(out, func(a, b wait) int { return a.since.Compare(b.since) })
 	return out
