@@ -106,6 +106,11 @@ type ghFake struct {
 	prComments func() string
 	// issueComments are the `issue comment` commands, one per line (#225).
 	issueComments func() string
+	// failIssueComments makes every `issue comment` fail with msg on
+	// stderr, after it is recorded. subIssues are the sub-issue writes
+	// (`api --method POST …/sub_issues`), one per line (#704).
+	failIssueComments func(msg string)
+	subIssues         func() string
 	// setIssue sets what `api repos/{owner}/{repo}/issues/<n>` answers for
 	// n (#255); a number without one gets GitHub's 404. issueCalls counts
 	// those reads; failIssues makes each fail, as a GitHub outage would.
@@ -179,6 +184,8 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	created := filepath.Join(dir, "labels-created")
 	commentsFile := filepath.Join(dir, "pr-comments")
 	issueCommentsFile := filepath.Join(dir, "issue-comments")
+	commentFails := filepath.Join(dir, "issue-comment-fails")
+	subIssuesFile := filepath.Join(dir, "sub-issues")
 	issueCallsFile := filepath.Join(dir, "issue-calls")
 	issueFails := filepath.Join(dir, "issue-fails")
 	mergesFile := filepath.Join(dir, "merges")
@@ -219,7 +226,9 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		"  \"issue reopen \"*) echo \"$*\" >> \"" + reopensFile + "\"\n" +
 		"    if [ -f \"" + reopenFails + "\" ]; then cat \"" + reopenFails + "\" >&2; exit 1; fi\n" +
 		"    if [ -f \"" + dir + "/issues-after-reopen.json\" ]; then mv \"" + dir + "/issues-after-reopen.json\" \"" + dir + "/issues.json\"; fi ;;\n" +
-		"  \"issue comment \"*) echo \"$*\" >> \"" + issueCommentsFile + "\" ;;\n" +
+		"  \"issue comment \"*) echo \"$*\" >> \"" + issueCommentsFile + "\"\n" +
+		"    if [ -f \"" + commentFails + "\" ]; then cat \"" + commentFails + "\" >&2; exit 1; fi ;;\n" +
+		"  \"api --method POST repos/\"*\"/sub_issues \"*) echo \"$*\" >> \"" + subIssuesFile + "\" ;;\n" +
 		"  \"api repos/\"*) echo x >> \"" + issueCallsFile + "\"; n=\"${2##*/}\"\n" +
 		"    if [ -f \"" + issueFails + "\" ]; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n" +
 		"    if [ -f \"" + dir + "/issue-$n.json\" ]; then cat \"" + dir + "/issue-$n.json\"; else echo '{\"message\":\"Not Found\"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi ;;\n" +
@@ -316,6 +325,11 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		},
 		issueComments: func() string {
 			b, _ := os.ReadFile(issueCommentsFile) // no file yet means none
+			return string(b)
+		},
+		failIssueComments: func(msg string) { writeFile(t, commentFails, msg+"\n") },
+		subIssues: func() string {
+			b, _ := os.ReadFile(subIssuesFile) // no file yet means none
 			return string(b)
 		},
 		setIssue:   func(n int, v map[string]any) { write(fmt.Sprintf("issue-%d.json", n), v) },

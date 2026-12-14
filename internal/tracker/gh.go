@@ -137,6 +137,9 @@ func FetchPRChanges(ctx context.Context, repo string, n int) (PR, error) {
 
 // Numbered is one issue or PR as GitHub's REST API answers for its number.
 type Numbered struct {
+	// ID is GitHub's id of the issue, not its number: the sub-issue write
+	// names the child by it (#704).
+	ID     int64  `json:"id"`
 	Number int    `json:"number"`
 	Title  string `json:"title"`
 	State  string `json:"state"` // open or closed

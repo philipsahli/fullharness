@@ -333,6 +333,8 @@ type Event struct {
 	Candidates []string `json:"candidates,omitempty"`
 	// Triage is the proposal of a Triage proposal Stop point (#703).
 	Triage *TriageProposal `json:"triage,omitempty"`
+	// Note is the user's reason for rejecting a Triage proposal (#704).
+	Note string `json:"note,omitempty"`
 }
 
 // AsideFromSteps reports whether e happened next to the Feature's steps
@@ -671,6 +673,14 @@ func (r *Runner) AnsweredCandidates(project, answer string, features []string) {
 	r.save()
 }
 
+// now is the time by Deps.Now, the clock the triage cap and skip read.
+func (r *Runner) now() time.Time {
+	if r.d.Now != nil {
+		return r.d.Now()
+	}
+	return time.Now()
+}
+
 // full reports whether d, made from s, has every turn slot in use: the
 // runner starts no turn then.
 func (s Snapshot) full(d Decision) bool { return len(d.Turns) >= s.limit() }
@@ -681,10 +691,7 @@ func (s Snapshot) full(d Decision) bool { return len(d.Turns) >= s.limit() }
 // runner looks only at Projects with Autopilot on, and the turn slots
 // don't depend on the switch.
 func (r *Runner) snapshot(project string, features []tracker.Feature, ok bool) Snapshot {
-	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: TurnLimit, Now: time.Now()}
-	if r.d.Now != nil {
-		s.Now = r.d.Now()
-	}
+	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: TurnLimit, Now: r.now()}
 	// Both records under one lock, not through Runner.Actions and
 	// Runner.History, so no turn end lands between the two reads.
 	r.mu.Lock()

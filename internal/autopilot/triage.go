@@ -124,7 +124,8 @@ func triageProposal(msg string) *TriageProposal {
 func (e Event) isTriage() bool { return e.Feature == "" && e.Skill == SkillTriage }
 
 // openProposals are the Project's Triage proposal Stop points the user
-// hasn't answered, oldest first.
+// hasn't answered, oldest first. One whose Accept failed to write carries
+// the last write's error in Error (#704).
 func (s Snapshot) openProposals() []Event {
 	var out []Event
 	for _, e := range s.History {
@@ -134,11 +135,52 @@ func (s Snapshot) openProposals() []Event {
 		switch e.Kind {
 		case KindStop:
 			out = append(out, e)
+		case KindFailed:
+			for i := range out {
+				if out[i].Ticket == e.Ticket {
+					out[i].Error = e.Error
+				}
+			}
 		case KindUser:
 			out = slices.DeleteFunc(out, func(o Event) bool { return o.Ticket == e.Ticket })
 		}
 	}
 	return out
+}
+
+// OpenTriage is the proposal of the Triage proposal Stop point on issue
+// (its number) in project; ok is false when none waits.
+func (r *Runner) OpenTriage(project, issue string) (p TriageProposal, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range (Snapshot{Project: project, History: r.rec.History}).openProposals() {
+		if e.Ticket == issue && e.Triage != nil {
+			p, ok = *e.Triage, true
+		}
+	}
+	return p, ok
+}
+
+// AnsweredTriage records the user's answer at the Triage proposal on issue
+// in project: AnswerAccept once fh wrote the proposal, or AnswerReject
+// with the user's reason in note. Either closes the Stop point and leaves
+// the issue out of the triage turns for TriageSkip, by the runner's clock.
+func (r *Runner) AnsweredTriage(project, issue, answer, note string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rec.History = append(r.rec.History, Event{Step: Step{Project: project, Ticket: issue, Skill: SkillTriage},
+		Kind: KindUser, Time: r.now().UTC(), Reason: ReasonTriageProposal, Answer: answer, Note: note})
+	r.save()
+}
+
+// TriageWriteFailed records that writing the proposal on issue failed
+// with err: the Stop point stays open and shows err until a write works.
+func (r *Runner) TriageWriteFailed(project, issue string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rec.History = append(r.rec.History, Event{Step: Step{Project: project, Ticket: issue, Skill: SkillTriage},
+		Kind: KindFailed, Time: r.now().UTC(), Reason: ReasonTriageProposal, Error: err.Error()})
+	r.save()
 }
 
 // triage is the Untriaged issue the runner starts a triage turn on, or
@@ -178,5 +220,5 @@ func (s Snapshot) triage(held []Turn) *tracker.Untriaged {
 // proposalStatus is the waiting status of the Triage proposal e.
 func (s Snapshot) proposalStatus(e Event) Status {
 	return Status{Project: s.Project, Kind: StatusWaiting, Reason: ReasonTriageProposal,
-		Skill: e.Skill, Ticket: e.Ticket, Session: e.Session, Triage: e.Triage}
+		Skill: e.Skill, Ticket: e.Ticket, Session: e.Session, Triage: e.Triage, Error: e.Error}
 }
