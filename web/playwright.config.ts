@@ -13,10 +13,11 @@ export default defineConfig({
   // expect waits on a change in the page, so its timeout only guards against
   // a hang: 60 s, the Go tests' waitBudget (internal/app/fh_test.go).
   // Playwright's 5 s default failed six tests at load averages of 165 to 284
-  // (#360). No test sets its own longer timeout. The test timeout is three
-  // budgets, so one slow step can use its whole budget and the test still
-  // reports that expect, not the test timeout.
-  timeout: 180_000,
+  // (#360). No test sets its own longer timeout. The test timeout is five
+  // budgets: a test runs several server waits one after another, plus fh's
+  // start and stop, and one slow step can still use its whole budget and be
+  // reported as that expect, not as the test timeout.
+  timeout: 300_000,
   // Baselines are per contributor and gitignored, so no OS or browser suffix.
   snapshotPathTemplate: "{testDir}/__visual__/{arg}{ext}",
   // At most 100 different pixels, not the Spec's 1 %: an accent colour change
