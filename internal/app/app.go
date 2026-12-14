@@ -410,7 +410,8 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	// is set below, before Autopilot's first look.
 	//
 	// The three Autopilot functions below read PRs from the board's cache,
-	// so their gh calls end with fh as the board's do (#282).
+	// so fh's stop cancels their gh calls, as it does the board's (#282).
+	// A cancelled branch update is tried again on Autopilot's next look.
 	var merges merger
 	autopilotUpdate := func(project, feature, ticket string, pr int) (bool, error) {
 		return merges.updateOwn(inst.bgCtx, sessions.List(), project, feature, ticket, pr)

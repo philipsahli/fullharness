@@ -278,8 +278,9 @@ type boards struct {
 	// ctx ends when fh stops. A board read's gh call runs under it: the
 	// read holds the repo's cache entry during the call, and the Worktree
 	// refresh, which Close waits for, may be waiting for that entry (#282).
-	// Not a request's context: the read is cached for every caller, so a
-	// tab that went away must not turn it into an error for the others.
+	// read and kept use it, not a request's context: their result is cached
+	// for every caller, so a tab that went away must not turn it into an
+	// error for the others. prs still takes its caller's context.
 	ctx context.Context
 }
 
