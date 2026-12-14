@@ -395,14 +395,29 @@ func (m *model) feedUpdate(msg feedMsg) {
 }
 
 // seed puts the last lines of the followed Session's conversation, as its
-// Detail holds it, after the line that says the feed follows it. A line the
-// feed has already changes only when the Detail is newer.
+// Detail holds it, among the Session's lines in the feed, in the
+// conversation's order: each before the first line of a later item, else
+// after the Session's last line, else after the line that says the feed
+// follows it. After a reconnect, what the Session said meanwhile so goes
+// after its older lines. A line the feed has already changes only when the
+// Detail is newer.
 func (m *model) seed(now time.Time, d session.Detail) {
 	f := &m.fd
 	if f.items == nil {
 		f.items = map[itemKey]*entry{}
 	}
-	var fresh []*entry
+	// The item index of each line the feed has of the Session.
+	index := map[*entry]int{}
+	for k, e := range f.items {
+		if k.session == f.following {
+			index[e] = k.index
+		}
+	}
+	type freshLine struct {
+		i int
+		e *entry
+	}
+	var fresh []freshLine
 	shown := 0
 	for i := len(d.Transcript) - 1; i >= 0 && shown < seedLines; i-- {
 		line := itemLine(d.Transcript[i])
@@ -419,14 +434,33 @@ func (m *model) seed(now time.Time, d session.Detail) {
 		}
 		e := &entry{at: now, kind: entrySession, text: line, agent: d.Transcript[i].Text, seq: d.Seq}
 		f.items[k] = e
-		fresh = append([]*entry{e}, fresh...)
+		fresh = append([]freshLine{{i, e}}, fresh...)
 	}
 	f.seq = max(f.seq, d.Seq)
-	at := len(f.entries)
-	if i := slices.Index(f.entries, f.followLine); i >= 0 {
-		at = i + 1
+	base := slices.Index(f.entries, f.followLine) + 1 // 0 when the follow line left the feed
+	for _, fr := range fresh {
+		at, last := -1, -1
+		for j := base; j < len(f.entries) && at < 0; j++ {
+			switch i, ok := index[f.entries[j]]; {
+			case !ok:
+			case i > fr.i:
+				at = j
+			default:
+				last = j
+			}
+		}
+		switch {
+		case at >= 0:
+		case last >= 0:
+			at = last + 1
+		case base > 0:
+			at = base
+		default:
+			at = len(f.entries)
+		}
+		f.entries = slices.Insert(f.entries, at, fr.e)
+		index[fr.e] = fr.i
 	}
-	f.entries = slices.Insert(f.entries, at, fresh...)
 	if len(f.entries) > feedCap {
 		f.drop(f.entries[:len(f.entries)-feedCap])
 		f.entries = f.entries[len(f.entries)-feedCap:]

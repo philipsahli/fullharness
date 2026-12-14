@@ -9,7 +9,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -244,6 +246,60 @@ func TestFeedShowsWhatTheFollowedSessionSaidBefore(t *testing.T) {
 		t.Errorf("fetched %v, following %q: want the first Session's conversation, then the other's", fetched, m.fd.following)
 	}
 	requireGolden(t, m)
+}
+
+// The connection drops while the followed Session goes on; after the
+// reconnect, its Detail holds what it said meanwhile. Those lines go
+// after the Session's last line in the feed, not right after the follow
+// line above the older ones: the Session's lines stay in its order.
+//
+// The window follows the first Session of the recording live until both
+// Sessions wait on their Permission requests, then misses the rest of its
+// turn. The reconnect's snapshot would fetch the Detail (observe); the
+// test hands the fetch's answer, the recorded Detail, to the window.
+func TestFeedAfterAReconnectKeepsTheSessionsOrder(t *testing.T) {
+	details := recordedDetails(t)
+	at, msgs := feedRecording(t)
+	m := newModel(func() time.Time { return at.Add(2 * time.Second) }, nil)
+	m.w, m.h = 100, 40
+	m.subscribe = func(string) bool { return true }
+	update := func(msg tea.Msg) {
+		if _, cmd := m.Update(msg); cmd != nil {
+			t.Fatalf("%T started a command; the test hands answers in itself", msg)
+		}
+	}
+	update(connected())
+	inboxes := 0
+	for _, msg := range msgs {
+		update(msg)
+		var ev struct{ Type string }
+		if json.Unmarshal(msg, &ev) == nil && ev.Type == "inbox" {
+			if inboxes++; inboxes == 2 { // both requests listed
+				break
+			}
+		}
+	}
+	id := m.fd.following
+	d, ok := details[id]
+	if !ok {
+		t.Fatalf("following %q, which the recording has no Detail of", id)
+	}
+	update(detailMsg{id: id, detail: d})
+
+	var want, got []string
+	for _, it := range d.Transcript {
+		if line := itemLine(it); line != "" {
+			want = append(want, line)
+		}
+	}
+	for _, e := range m.fd.entries {
+		if e.kind == entrySession {
+			got = append(got, e.text)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the Session's lines:\n%s\nwant its conversation's order:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
 }
 
 // The URL o opens signs the browser in with the launch token, then shows
