@@ -2,7 +2,6 @@ package app_test
 
 import (
 	"bytes"
-	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/philipsahli/fullharness/internal/app"
 	"github.com/philipsahli/fullharness/internal/autopilot"
-	"github.com/philipsahli/fullharness/internal/autopilot/status"
 )
 
 // The triage turn (#703): with nothing to build, Autopilot runs /triage on
@@ -99,22 +97,57 @@ func TestAutopilotTriagesTheOldestUntriagedIssueAndWritesNothing(t *testing.T) {
 // at once: both have no Feature, and neither logs again while it stays.
 func TestATriageProposalAndRoadmapCandidatesLogOneLineEach(t *testing.T) {
 	t.Parallel()
-	var out bytes.Buffer
-	note := app.StatusLog(slog.New(slog.NewTextHandler(&out, nil)))
-	statuses := []status.Status{
-		{Project: "/repo", Kind: status.Waiting, Reason: status.RoadmapCandidates,
-			Candidates: []autopilot.Candidate{{Feature: "search", Why: "in Next"}}},
-		{Project: "/repo", Kind: status.Waiting, Reason: status.TriageProposal, Skill: autopilot.SkillTriage, Ticket: "1",
-			Triage: &autopilot.TriageProposal{Labels: []string{"bug"}}},
+	// #1 is Untriaged; Next is empty, so the triage turn's proposal waits
+	// alone first.
+	g := newFakeGh(t, []ghIssue{{Number: 1, Title: "A plain bug", State: "OPEN"}}, nil, true)
+	said := "A bug.\n\n```fh-triage\nlabels: bug\nparent: none\ncomment:\nA plain bug.\n```"
+	logs := newLogSink()
+	opts := autopilotOptions(t, t.TempDir(), script{"default": []any{map[string]any{"say": said}}}, verdicts(t, "done"))
+	opts.AutopilotInterval = time.Hour
+	opts.Stderr = logs
+	f := startFhWith(t, opts)
+	c := f.authorisedClient()
+	repo := githubRepo(t)
+	f.addProject(c, repo)
+	f.setAutopilot(c, repo, true)
+	wantIn(t, nextReason(t, logs, repo, autopilot.ReasonTriageProposal), "kind=waiting", "ticket=1")
+
+	// A Spec moves to Next: the Project waits at Roadmap candidates too.
+	g.setIssues([]ghIssue{
+		{Number: 1, Title: "A plain bug", State: "OPEN"},
+		{Number: 5, Title: "Search", State: "OPEN", Labels: []string{"spec", "roadmap:next"}},
+	})
+	boardRefresh(t, f, c, repo)
+	wantIn(t, nextReason(t, logs, repo, autopilot.ReasonRoadmapCandidates), "kind=waiting", "candidates=5")
+
+	// Two more status rounds, each made by a Project added: the second
+	// Project's line comes once the round before it ended.
+	for range 2 {
+		other := candidatesRepo(t)
+		f.addProject(c, other)
+		f.setAutopilot(c, other, true)
+		nextReason(t, logs, other, autopilot.ReasonRoadmapCandidates)
 	}
 
-	for range 3 {
-		note("/repo", true, nil, statuses)
+	var reasons []string
+	for _, line := range statusLines(logs, "") {
+		if field(line, "project") == repo {
+			reasons = append(reasons, field(line, "reason"))
+		}
 	}
+	if want := []string{string(autopilot.ReasonTriageProposal), string(autopilot.ReasonRoadmapCandidates)}; !reflect.DeepEqual(reasons, want) {
+		t.Errorf("fh.log has the Project's own lines %q, want one for each Stop point: %q\n%s", reasons, want, logs.all())
+	}
+}
 
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 2 || !strings.Contains(lines[0], "reason=roadmap-candidates") ||
-		!strings.Contains(lines[1], "reason=triage-proposal") || !strings.Contains(lines[1], "ticket=1") {
-		t.Errorf("fh.log has\n%s\nwant one line for each Stop point", out.String())
+// nextReason waits for the next "autopilot status" line of project's own
+// Stop point with reason, and returns it.
+func nextReason(t *testing.T, logs *logSink, project string, reason autopilot.Reason) string {
+	t.Helper()
+	for {
+		line := nextStatus(t, logs, "", "")
+		if field(line, "project") == project && field(line, "reason") == string(reason) {
+			return line
+		}
 	}
 }
