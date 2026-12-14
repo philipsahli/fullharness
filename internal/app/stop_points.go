@@ -93,6 +93,65 @@ func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *board
 		w.WriteHeader(http.StatusNoContent)
 		stepAtOnce(reg, pilot, background, p.Path)
 	})
+
+	// Accept at Roadmap candidates (#702): the Feature moves to Now through
+	// the Roadmap write, so Autopilot can start its work at once.
+	srv.Handle("POST /api/autopilot/accept-candidate", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Project string `json:"project"`
+			Feature string `json:"feature"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Feature == "" {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…"}`)
+			return
+		}
+		p, ok := reg.Get(req.Project)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		board, ok := b.read(p.Path, false)
+		if !ok {
+			server.WriteError(w, http.StatusBadGateway, board.Note)
+			return
+		}
+		i := slices.IndexFunc(board.Features, func(f tracker.Feature) bool { return f.ID == req.Feature })
+		switch {
+		case i < 0:
+			server.WriteError(w, http.StatusNotFound, "no such Feature")
+			return
+		case board.Features[i].Closed || board.Features[i].Roadmap == tracker.RoadmapNow:
+			server.WriteError(w, http.StatusConflict, "this Feature is closed or in Now already")
+			return
+		}
+		if !moveRoadmap(w, r, b, p.Path, board.Features[i].Ref, tracker.RoadmapNow) {
+			return
+		}
+		pilot.AnsweredCandidates(p.Path, autopilot.AnswerAccept, []string{req.Feature})
+		w.WriteHeader(http.StatusNoContent)
+		stepAtOnce(reg, pilot, background, p.Path)
+	})
+
+	// Dismiss at Roadmap candidates (#702): {"project", "candidates"}, the
+	// list the user saw. The decision keeps that list away until the board
+	// makes another one; a list that changed meanwhile still shows.
+	srv.Handle("POST /api/autopilot/dismiss-candidates", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Project    string   `json:"project"`
+			Candidates []string `json:"candidates"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || len(req.Candidates) == 0 {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "candidates": ["…"]}`)
+			return
+		}
+		p, ok := reg.Get(req.Project)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		pilot.AnsweredCandidates(p.Path, autopilot.AnswerDismiss, req.Candidates)
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 // specAtApproval is Feature feature of Project project when its Spec waits

@@ -41,6 +41,14 @@ func TestTheSameWaitThroughAChangeThatDoesntEndIt(t *testing.T) {
 			idle(mergeWaits11),
 			waitingAt(status.Merge, "11", func(s *status.Status) { s.Skill = "code-review" }),
 		},
+		// The Project's own Stop point (#702): the user still hasn't moved
+		// anything to Now while the board changes the list.
+		"Roadmap candidates, then another list": {
+			{Project: "/repo", Kind: status.Waiting, Reason: status.RoadmapCandidates,
+				Candidates: []autopilot.Candidate{{Feature: "search", Why: "in Next"}}},
+			{Project: "/repo", Kind: status.Waiting, Reason: status.RoadmapCandidates,
+				Candidates: []autopilot.Candidate{{Feature: "search", Why: "in Next"}, {Feature: "export", Why: "in Next"}}},
+		},
 		"a new skill name at Approve spec": {
 			waitingAt(status.SpecApproval, ""),
 			waitingAt(status.SpecApproval, "", func(s *status.Status) { s.Skill = "to-tickets" }),

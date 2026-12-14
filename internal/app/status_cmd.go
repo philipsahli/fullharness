@@ -229,6 +229,11 @@ func PrintStatus(dir string, w io.Writer, asJSON bool) error {
 			b.WriteString("  No Feature in Now\n")
 		}
 		for _, f := range p.Features {
+			if f.Feature == "" {
+				// The Project's own Stop point: Roadmap candidates (#702).
+				fmt.Fprintf(&b, "  %s\n", f.Text)
+				continue
+			}
 			fmt.Fprintf(&b, "  #%s", f.Feature)
 			if f.Title != "" {
 				fmt.Fprintf(&b, " %s", f.Title)
@@ -254,6 +259,12 @@ func statusText(s status.Status) string {
 		t += " · " + s.Why.Text()
 	case s.Kind == status.Running && s.OutsideNow:
 		t += " · Session running outside Now"
+	case len(s.Candidates) > 0:
+		fs := make([]string, len(s.Candidates))
+		for i, c := range s.Candidates {
+			fs[i] = "#" + c.Feature
+		}
+		t += " · " + strings.Join(fs, ", ")
 	}
 	return t
 }
