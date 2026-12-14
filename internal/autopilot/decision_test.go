@@ -383,6 +383,35 @@ func TestTheDecision(t *testing.T) {
 			triage: "#1",
 		},
 		{
+			// Nothing to build: only the user's answer moves the Spec on.
+			name: "a triage turn while a Spec in Now waits at Approve spec",
+			in: func() autopilot.Snapshot {
+				s := triageSnap()
+				s.Board = []tracker.Feature{feature("login", func(f *tracker.Feature) {
+					f.Stage, f.Approved, f.Tickets = tracker.StageSpec, false, nil
+				})}
+				return s
+			}(),
+			want: []autopilot.Status{status("login", autopilot.StatusWaiting, func(st *autopilot.Status) {
+				st.Skill, st.Reason = "to-tickets", autopilot.ReasonSpecApproval
+			})},
+			triage: "#1",
+		},
+		{
+			// Autopilot's resume at this head made no progress, so it waits
+			// for the user's Resume or Discard branch: nothing to build.
+			name: "a triage turn while a Branch with no Session waits",
+			in: func() autopilot.Snapshot {
+				resume := step("login", "11", autopilot.ResumeSkill())
+				resume.Resume = "abc123"
+				s := triageSnap(autopilot.Event{Step: resume, Kind: autopilot.KindStop, Time: t0, Reason: autopilot.ReasonNoSession})
+				s.NoSession = []autopilot.NoSession{{Feature: "login", Ticket: "11", Ref: "#11", Branch: "11-login", Head: "abc123"}}
+				return s
+			}(),
+			want:   []autopilot.Status{idle("login", autopilot.Why{Reason: autopilot.ReasonNoSession, Ticket: "11"})},
+			triage: "#1",
+		},
+		{
 			name: "no triage turn when a Ticket in Now is Startable",
 			in: func() autopilot.Snapshot {
 				s := triageSnap()
