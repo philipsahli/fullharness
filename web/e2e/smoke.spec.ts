@@ -436,10 +436,16 @@ test("in dev mode a restarted fh reloads the open tab instead of stopping it", a
       () => ((window as unknown as { beforeRestart: boolean }).beforeRestart = true),
     );
 
+    // Wait for the reload's load event, not a poll of page.evaluate: an
+    // evaluate that runs while the tab reloads fails with "Execution context
+    // was destroyed" (#408). The tab reloads once: the reloaded page takes
+    // the new build's launch id as its own.
+    const reloaded = page.waitForEvent("load", { timeout: 10_000 });
     await fh.restart();
+    await reloaded;
 
     // A reload clears the marker; the reloaded page connects to the new build.
-    await expect.poll(() => page.evaluate(() => "beforeRestart" in window)).toBe(false);
+    expect(await page.evaluate(() => "beforeRestart" in window)).toBe(false);
     await expect(page.locator("[data-connection]")).toHaveAttribute("data-connection", "open");
     await expect(page.getByRole("alert")).toHaveCount(0);
   } finally {
