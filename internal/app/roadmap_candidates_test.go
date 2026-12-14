@@ -41,7 +41,7 @@ var candidatesWant = []autopilot.Candidate{
 // status with no Feature. ok is false when the Project waits at none.
 func candidatesOf(l autopilot.Look) (st autopilot.Status, ok bool) {
 	for _, s := range l.Statuses {
-		if s.Feature == "" && s.Reason == autopilot.ReasonRoadmapCandidates {
+		if autopilot.ProjectOwn(s.Feature) && s.Reason == autopilot.ReasonRoadmapCandidates {
 			return s, true
 		}
 	}
@@ -129,6 +129,34 @@ func TestDismissedRoadmapCandidatesComeBackOnlyWhenTheBoardChangesThem(t *testin
 	}
 	if len(f.autopilotSessions(c)) > 0 {
 		t.Error("Autopilot started a Session; Roadmap candidates start nothing")
+	}
+}
+
+// Accept refreshes the Autopilot statuses at once, as the Roadmap's own
+// move does: fh's looks and status rounds are an hour apart here.
+func TestAcceptARoadmapCandidateUpdatesTheAutopilotStatusAtOnce(t *testing.T) {
+	t.Parallel()
+	f := startSlowAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "asking")
+	c := f.authorisedClient()
+	// notes is an unapproved Spec in Next: in Now it waits at Approve spec,
+	// so no Session starts.
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	scratch(t, repo, "notes/spec.md", "# Notes\n\n**Roadmap:** next\n\n**Status:** needs-triage\n")
+	f.addProject(c, repo)
+	tab, _, err := f.dialWS(c, f.origin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	readEvent(t, tab) // the snapshot
+	f.setAutopilot(c, repo, true)
+	f.waitsAtCandidates(repo, []autopilot.Candidate{{Feature: "notes", Ref: ".scratch/notes/spec.md", Title: "Notes", Why: "in Next"}})
+
+	if status, body := f.acceptCandidate(c, repo, "notes"); status != http.StatusNoContent {
+		t.Fatalf("accept: status %d, body %v", status, body)
+	}
+
+	if st := waitStatus(t, tab, "notes", "waiting"); st["reason"] != string(autopilot.ReasonSpecApproval) {
+		t.Errorf("notes' Autopilot status %v, want waiting at Approve spec", st)
 	}
 }
 

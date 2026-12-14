@@ -426,7 +426,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	registerUIPathsRoute(srv, reg)
 	registerScreenshotReviewRoutes(srv, reg, boards, changes, sessions, pilot, inst.goBackground)
 	registerRequestChangesRoute(srv, reg, boards, sessions, pilot, inst.goBackground)
-	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground)
+	registerStopPointRoutes(srv, reg, boards, sessions, pilot, inst.goBackground, statuses.Kick)
 	merges = merger{reg: reg, boards: boards, changes: changes, pilot: pilot, background: inst.goBackground, changed: statuses.Kick,
 		sessions: deps, fixes: newConflictFixes(), waits: waits}
 	registerMergeRoutes(srv, merges)

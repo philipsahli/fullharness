@@ -149,6 +149,16 @@ type Numbered struct {
 	PullRequest *struct {
 		MergedAt *string `json:"merged_at"`
 	} `json:"pull_request"`
+	// Labels and ParentURL are what an accepted Triage proposal may have
+	// written already; ParentURL is the parent issue's API URL, empty for
+	// none (#704).
+	Labels    []Label `json:"labels"`
+	ParentURL string  `json:"parent_issue_url"`
+}
+
+// Label is one label of a Numbered issue.
+type Label struct {
+	Name string `json:"name"`
 }
 
 // FetchNumbered reads the issue or PR numbered n of the repo's GitHub
