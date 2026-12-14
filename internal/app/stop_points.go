@@ -19,8 +19,9 @@ import (
 // point in the Inbox (#199, ADR-0014). Each action writes through the
 // tracker write path (#192), records the action in the Autopilot history
 // as the user's, and steps that Project at once instead of at the next
-// tick.
-func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *boards, sessions *session.Manager, pilot *autopilot.Runner, background func(func(context.Context))) {
+// tick. changed refreshes the Autopilot statuses, as after a tracker
+// write (registerTrackerWrites).
+func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *boards, sessions *session.Manager, pilot *autopilot.Runner, background func(func(context.Context)), changed func()) {
 	// Approve spec (#229): the Spec becomes ready-for-agent, so Autopilot's
 	// next step on it starts.
 	srv.Handle("POST /api/autopilot/approve", func(w http.ResponseWriter, r *http.Request) {
@@ -127,6 +128,9 @@ func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *board
 		if !moveRoadmap(w, r, b, p.Path, board.Features[i].Ref, tracker.RoadmapNow) {
 			return
 		}
+		// The answer's history save kicks the statuses too, but the move is
+		// what changes them, as with the Roadmap's own move.
+		changed()
 		pilot.AnsweredCandidates(p.Path, autopilot.AnswerAccept, []string{req.Feature})
 		w.WriteHeader(http.StatusNoContent)
 		stepAtOnce(reg, pilot, background, p.Path)
