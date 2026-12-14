@@ -405,8 +405,9 @@ function IdeaCard({ idea, onLinked }: { idea: Idea; onLinked: () => Promise<unkn
 }
 
 // NeedsTriage lists the Project's Untriaged issues at the top of the Idea
-// column. Its count shows while it is collapsed. Triage is the user's to
-// start: the button opens the Start dialog, and Autopilot never runs it.
+// column. Its count shows while it is collapsed. The button opens the Start
+// dialog; Autopilot also triages one issue at a time when it has nothing to
+// build, ending at a Triage proposal in the Inbox (#703).
 function NeedsTriage({
   issues,
   open,

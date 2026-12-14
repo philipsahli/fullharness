@@ -268,6 +268,8 @@ func statusText(s status.Status) string {
 			fs[i] = "#" + c.Feature
 		}
 		t += " · " + strings.Join(fs, ", ")
+	case s.Reason == status.TriageProposal:
+		t += " · #" + s.Ticket // the issue (#703)
 	}
 	return t
 }

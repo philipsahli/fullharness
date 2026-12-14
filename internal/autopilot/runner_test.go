@@ -28,6 +28,25 @@ import (
 type fakeSessions struct {
 	mu   sync.Mutex
 	list []session.Summary
+	// said is each Session's last Agent message, which Get returns as its
+	// transcript.
+	said map[string]string
+}
+
+// say ends Session id's turn with the Agent message text: the Session is
+// idle again.
+func (f *fakeSessions) say(id, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.said == nil {
+		f.said = map[string]string{}
+	}
+	f.said[id] = text
+	for i := range f.list {
+		if f.list[i].ID == id {
+			f.list[i].State = session.Idle
+		}
+	}
 }
 
 func (f *fakeSessions) List() []session.Summary {
@@ -41,7 +60,11 @@ func (f *fakeSessions) Get(id string) (session.Detail, error) {
 	defer f.mu.Unlock()
 	for _, s := range f.list {
 		if s.ID == id {
-			return session.Detail{Summary: s}, nil
+			d := session.Detail{Summary: s}
+			if text, ok := f.said[id]; ok {
+				d.Transcript = []session.Item{{Type: "agent", Text: text}}
+			}
+			return d, nil
 		}
 	}
 	return session.Detail{}, errors.New("no Session " + id)
@@ -57,9 +80,17 @@ func (f *fakeSessions) add(s session.Summary) {
 // Session "started-N" and is kept in starts.
 func runner(t *testing.T, board []tracker.Feature, sessions []session.Summary, rec autopilot.Record) (*autopilot.Runner, *[]autopilot.Start) {
 	t.Helper()
+	r, starts, _ := runnerWith(t, board, sessions, rec, nil)
+	return r, starts
+}
+
+// runnerWith is runner with its Deps changed by mod (nil: none), and its
+// fake Sessions.
+func runnerWith(t *testing.T, board []tracker.Feature, sessions []session.Summary, rec autopilot.Record, mod func(*autopilot.Deps)) (*autopilot.Runner, *[]autopilot.Start, *fakeSessions) {
+	t.Helper()
 	ss := &fakeSessions{list: sessions}
 	var starts []autopilot.Start
-	r, err := autopilot.New(autopilot.Deps{
+	d := autopilot.Deps{
 		Projects: func() []autopilot.Project { return []autopilot.Project{{Path: proj, Agent: "claude"}} },
 		Board: func(string, bool) ([]tracker.Feature, bool) {
 			return board, board != nil
@@ -77,11 +108,15 @@ func runner(t *testing.T, board []tracker.Feature, sessions []session.Summary, r
 		Load:     func(r *autopilot.Record) error { *r = rec; return nil },
 		Save:     func(autopilot.Record) error { return nil },
 		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
-	})
+	}
+	if mod != nil {
+		mod(&d)
+	}
+	r, err := autopilot.New(d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return r, &starts
+	return r, &starts, ss
 }
 
 // startable11 makes Ticket 11 Startable at Tickets, as the board derives it.
@@ -249,6 +284,65 @@ func TestATurnEndWithoutItsVerdictKeepsTheTicketBusy(t *testing.T) {
 	r.TurnEnded(context.Background(), session.TurnEnd{Session: "s1", StopReason: "end_turn"}, t0.Add(time.Minute))
 	if !slices.Equal(updates, []int{5}) {
 		t.Errorf("updated PRs %v after the verdict, want [5]", updates)
+	}
+}
+
+// The triage turn (#703): a look with nothing to build starts /triage on
+// the oldest Untriaged issue. Its turn end records the Triage proposal of
+// the Project from the turn's last message, which takes no turn slot and
+// keeps the next look from starting another triage turn. A message with
+// no valid block still records the Stop point, with the raw text and the
+// parse error.
+func TestATriageTurnStartsWhenIdleAndItsEndRecordsTheTriageProposal(t *testing.T) {
+	block := "I read #1. It belongs under the Autopilot Spec.\n\n```fh-triage\n" +
+		"labels: ready-for-agent, enhancement\nparent: #701\ncomment:\nFits #701.\nSecond line.\n```"
+	for _, c := range []struct {
+		name, said string
+		want       autopilot.TriageProposal
+	}{
+		{name: "a proposal block", said: block, want: autopilot.TriageProposal{
+			Labels: []string{"ready-for-agent", "enhancement"}, Parent: "#701", Comment: "Fits #701.\nSecond line."}},
+		{name: "no block", said: "I couldn't decide.", want: autopilot.TriageProposal{
+			Raw: "I couldn't decide.", Error: "no fh-triage block"}},
+		{name: "a block with no labels", said: "```fh-triage\nparent: none\ncomment:\nHm.\n```", want: autopilot.TriageProposal{
+			Raw: "```fh-triage\nparent: none\ncomment:\nHm.\n```", Error: "the block names no labels"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			board := []tracker.Feature{feature("login")}
+			r, starts, ss := runnerWith(t, board, nil, autopilot.Record{}, func(d *autopilot.Deps) {
+				d.Untriaged = func(string) []tracker.Untriaged { return untriaged() }
+				d.Classify = func(context.Context, classify.Input) classify.Result {
+					return classify.Result{Verdict: classify.Done}
+				}
+			})
+			p := autopilot.Project{Path: proj, Agent: "claude"}
+
+			look := r.Step(p, false)
+
+			wantDid := []autopilot.Event{{Step: triageStep("1"), Kind: autopilot.KindSkill, Session: "started-1"}}
+			if got := did(look); !reflect.DeepEqual(got, wantDid) {
+				t.Fatalf("did %+v, want the triage turn on #1 %+v", got, wantDid)
+			}
+			if want := []autopilot.Start{{Project: proj, Agent: "claude", Skill: autopilot.SkillTriage, Ref: "#1"}}; !reflect.DeepEqual(*starts, want) {
+				t.Errorf("starts %+v, want %+v", *starts, want)
+			}
+
+			ss.say("started-1", c.said)
+			r.TurnEnded(context.Background(), session.TurnEnd{Session: "started-1", StopReason: "end_turn"}, time.Now())
+
+			after := r.Step(p, false)
+			if len(after.Did) != 0 || after.Turns != nil {
+				t.Errorf("the look after the turn end did %+v with turns %+v, want nothing: the proposal is open and holds nothing", after.Did, after.Turns)
+			}
+			want := autopilot.Status{Project: proj, Kind: autopilot.StatusWaiting, Reason: autopilot.ReasonTriageProposal,
+				Skill: autopilot.SkillTriage, Ticket: "1", Session: "started-1", Triage: &c.want}
+			if got := after.Statuses[len(after.Statuses)-1]; !reflect.DeepEqual(got, want) {
+				t.Errorf("the Project's last status\n%+v %+v\nwant\n%+v %+v", got, got.Triage, want, want.Triage)
+			}
+			if r.WaitsForUser(proj, func() ([]tracker.Feature, bool) { return board, true }) {
+				t.Error("WaitsForUser, want not: a Triage proposal doesn't hold the Project")
+			}
+		})
 	}
 }
 

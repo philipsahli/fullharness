@@ -79,7 +79,8 @@ func (r Reason) WaitsAtReview() bool {
 type Why struct {
 	Reason Reason `json:"reason"`
 	// Ticket is the Ticket whose PR waits for the merge, the one that is
-	// blocked, or the one with a branch but no Session; Blocker is the
+	// blocked, or the one with a branch but no Session; for project-busy,
+	// the issue of the triage turn that takes a turn slot. Blocker is the
 	// open Ticket a blocked one waits for.
 	Ticket  string `json:"ticket,omitempty"`
 	Blocker string `json:"blocker,omitempty"`
@@ -130,6 +131,10 @@ type Status struct {
 	// point (#702), whose status has no Feature; empty for every other
 	// status.
 	Candidates []Candidate `json:"candidates,omitempty"`
+	// Triage is the proposal of the Project's Triage proposal Stop point
+	// (#703), whose status has no Feature and whose Ticket is the issue;
+	// nil for every other status.
+	Triage *TriageProposal `json:"triage,omitempty"`
 }
 
 // Candidate is one Feature the Roadmap candidates Stop point proposes to
@@ -172,6 +177,11 @@ type Snapshot struct {
 	// TurnLimit is how many Autopilot turns the Project runs at once; 1
 	// today (ADR-0009), raised by #320. Below 1 counts as 1.
 	TurnLimit int
+	// Untriaged is the board's Needs triage group, newest first, and Now
+	// the time of the snapshot: the triage turn reads both (#703). With no
+	// Untriaged issue no triage turn starts.
+	Untriaged []tracker.Untriaged
+	Now       time.Time
 }
 
 // Turn is one turn slot in use: the turn of Step in Session holds it.
@@ -201,6 +211,9 @@ type Decision struct {
 	// its look starts a turn (#702).
 	Candidates       []Candidate
 	RecordCandidates bool
+	// Triage is the Untriaged issue the runner starts a triage turn on
+	// when its look starts nothing else (#703); nil for none.
+	Triage *tracker.Untriaged
 }
 
 // Decide makes one Project's Autopilot decision from s.
@@ -249,10 +262,20 @@ func Decide(s Snapshot) Decision {
 }
 
 // idle adds the Project's Stop points for when Autopilot has nothing to
-// build to d (#701): Roadmap candidates. They take no turn slot, so a
-// Ticket that becomes Startable starts while they wait. The triage turn
-// (#703) is the next thing to come here.
+// build to d (#701): Roadmap candidates, then each open Triage proposal.
+// They take no turn slot, so a Ticket that becomes Startable starts while
+// they wait. It also picks the issue of the next triage turn (#703).
 func (s Snapshot) idle(d *Decision) {
+	s.addCandidates(d)
+	for _, e := range s.openProposals() {
+		d.Statuses = append(d.Statuses, s.proposalStatus(e))
+	}
+	d.Triage = s.triage(d.Turns)
+}
+
+// addCandidates adds the Roadmap candidates Stop point to d, unless the
+// user dismissed the same list.
+func (s Snapshot) addCandidates(d *Decision) {
 	list := s.candidates(d.Turns)
 	if len(list) == 0 {
 		return
@@ -267,20 +290,25 @@ func (s Snapshot) idle(d *Decision) {
 	d.Statuses = append(d.Statuses, Status{Project: s.Project, Kind: StatusWaiting, Reason: ReasonRoadmapCandidates, Candidates: list})
 }
 
-// candidates is the Project's Roadmap candidates, when Autopilot has
-// nothing to build: it is on, the board was read, fh isn't updating, no
-// turn takes a turn slot, and no Feature in Now has a Startable Ticket.
-// First the open Features in Next, then the approved Specs outside Now
-// with ready-for-agent Tickets, each in board order, at most
-// MaxCandidates.
-func (s Snapshot) candidates(held []Turn) []Candidate {
+// mayIdle reports whether Autopilot has nothing to build, so it may
+// propose: it is on, the board was read, fh isn't updating, no turn takes
+// a turn slot, and no Feature in Now has a Startable Ticket.
+func (s Snapshot) mayIdle(held []Turn) bool {
 	if !s.On || s.NoBoard || s.Updating || len(held) > 0 {
-		return nil
+		return false
 	}
-	for _, f := range s.Board {
-		if !f.Closed && f.Roadmap == tracker.RoadmapNow && slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool { return t.Startable }) {
-			return nil
-		}
+	return !slices.ContainsFunc(s.Board, func(f tracker.Feature) bool {
+		return !f.Closed && f.Roadmap == tracker.RoadmapNow && slices.ContainsFunc(f.Tickets, func(t tracker.Ticket) bool { return t.Startable })
+	})
+}
+
+// candidates is the Project's Roadmap candidates, when Autopilot has
+// nothing to build (mayIdle). First the open Features in Next, then the
+// approved Specs outside Now with ready-for-agent Tickets, each in board
+// order, at most MaxCandidates.
+func (s Snapshot) candidates(held []Turn) []Candidate {
+	if !s.mayIdle(held) {
+		return nil
 	}
 	var out []Candidate
 	add := func(f tracker.Feature, ready int) {
@@ -531,13 +559,17 @@ func (s Snapshot) idleReasons(f *tracker.Feature, held []Turn) []Why {
 	var busy []Why
 	if len(held) >= s.limit() {
 		var others []string
+		triage := ""
 		for _, t := range held {
-			if t.Step.Feature != f.ID {
+			switch {
+			case t.Step.Feature == "" && t.Step.Skill == SkillTriage:
+				triage = t.Step.Ticket // a triage turn, which has no Feature (#703)
+			case t.Step.Feature != f.ID:
 				others = append(others, t.Step.Feature)
 			}
 		}
-		if len(others) > 0 {
-			busy = []Why{{Reason: ReasonProjectBusy, Features: others}}
+		if len(others) > 0 || triage != "" {
+			busy = []Why{{Reason: ReasonProjectBusy, Features: others, Ticket: triage}}
 		}
 	}
 	// A Feature with a Startable Ticket would start it but for the hold,

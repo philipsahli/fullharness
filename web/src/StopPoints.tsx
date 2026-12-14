@@ -35,6 +35,12 @@ export function roadmapCandidates(statuses: AutopilotStatus[]): AutopilotStatus[
   return statuses.filter((s) => s.kind === "waiting" && s.reason === "roadmap-candidates");
 }
 
+// triageProposals is every Project's open Triage proposal (#703): a status
+// of the Project, with no Feature, whose ticket is the issue.
+export function triageProposals(statuses: AutopilotStatus[]): AutopilotStatus[] {
+  return statuses.filter((s) => s.kind === "waiting" && s.reason === "triage-proposal");
+}
+
 // awaitingUser is every Stop point item the Inbox shows.
 export function awaitingUser(statuses: AutopilotStatus[]): AutopilotStatus[] {
   return [
@@ -42,6 +48,7 @@ export function awaitingUser(statuses: AutopilotStatus[]): AutopilotStatus[] {
     ...awaitingScreens(statuses),
     ...stuckAfterRework(statuses),
     ...roadmapCandidates(statuses),
+    ...triageProposals(statuses),
   ];
 }
 
@@ -117,18 +124,27 @@ export function StopPoints({
               answering={answering(key)}
             />
           );
+        // A Session the user closed can't be opened any more.
+        const open =
+          s.session && sessions.some((x) => x.id === s.session)
+            ? () => onOpen(s.session ?? "")
+            : undefined;
+        if (s.reason === "triage-proposal")
+          return (
+            <TriageProposalItem
+              key={key}
+              status={s}
+              project={projectName(s.project)}
+              onOpen={open}
+            />
+          );
         return (
           <StuckAfterRework
             key={key}
             status={s}
             title={f?.title ?? s.feature}
             project={projectName(s.project)}
-            // A Session the user closed can't be opened any more.
-            onOpen={
-              s.session && sessions.some((x) => x.id === s.session)
-                ? () => onOpen(s.session ?? "")
-                : undefined
-            }
+            onOpen={open}
           />
         );
       })}
@@ -412,6 +428,69 @@ function RoadmapCandidates(props: {
           Dismiss
         </BusyButton>
       </Acts>
+    </div>
+  );
+}
+
+// TriageProposalItem is a Project's "Triage proposal" item (#703): a
+// triage turn on an Untriaged issue ended, and this is what it proposes to
+// write to the issue. When fh couldn't read the turn's block, it shows why
+// and the Agent's last message. Accept and Reject come with #704.
+function TriageProposalItem(props: {
+  status: AutopilotStatus;
+  project: string;
+  onOpen?: () => void;
+}) {
+  const issue = `#${props.status.ticket ?? ""}`;
+  const p = props.status.triage ?? {};
+  return (
+    <div
+      className="ibox stop"
+      data-ap="waiting"
+      role="group"
+      aria-label={`Triage proposal: ${props.project} ${issue}`}
+    >
+      <div>
+        <div className="meta">
+          <AutopilotBadge status={props.status} />
+          <span>{props.project}</span>
+        </div>
+        <div className="kind">
+          <strong>Triage proposal</strong>
+          <span className="mono">{issue}</span>
+        </div>
+        <div className="why">
+          Autopilot ran <b className="mono">/triage</b> on {issue} and wrote nothing to GitHub.
+        </div>
+        {p.error ? (
+          <p className="error" role="alert">
+            fh couldn&apos;t read the proposal: {p.error}
+          </p>
+        ) : (
+          <>
+            <ul className="tlabels" aria-label="Labels">
+              {(p.labels ?? []).map((l) => (
+                <li key={l} className="lbl">
+                  {l}
+                </li>
+              ))}
+            </ul>
+            {p.parent && (
+              <div className="why">
+                Parent <span className="mono">{p.parent}</span>
+              </div>
+            )}
+          </>
+        )}
+        <p className="comment">{p.error ? p.raw : p.comment}</p>
+      </div>
+      {props.onOpen && (
+        <div className="acts">
+          <button type="button" className="btn" onClick={props.onOpen}>
+            Open Session
+          </button>
+        </div>
+      )}
     </div>
   );
 }

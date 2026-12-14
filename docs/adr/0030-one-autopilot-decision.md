@@ -14,6 +14,7 @@ Autopilot worked out what it waits on in three places. The runner's hold (`hold`
 - **Only the live layer on top.** The Autopilot status is the decision plus the running tool call and an open permission request, which change between reads of the Session. Nothing else is added.
 - **Fresh each time.** Each refresh of the Autopilot statuses makes the decision on a fresh snapshot. It never reuses the runner's last Look, so a Session that exits between two Looks shows on the next refresh.
 - **The Autopilot status types live with the decision**, in package `autopilot`, so the runner can return them in a Look (#682) without an import cycle. Package `status` keeps their names for the rest of fh.
+- **The idle step (Spec #701).** When Autopilot has nothing to build (no Feature in Now has a Startable Ticket, no turn slot is in use, the board was read, fh isn't updating), the decision also gives the Project's own Stop points and the issue of the next triage turn. Roadmap candidates (#702) come from the board. The triage turn (#703) is the oldest Untriaged issue, at most 5 a day and none while a Triage proposal is open, so the snapshot also carries the Untriaged issues and the time. Each open Triage proposal is a waiting status with no Feature. The runner records the candidates and starts the triage turn only in a Look that starts nothing else, so building always comes first. Neither Stop point holds the Project: a triage turn holds its turn slot only while it runs.
 
 ## Order of the work
 

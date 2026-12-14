@@ -48,6 +48,14 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			tracker.Derive(board.Features, d.sessions.Links(path))
 			return board.Features, ok
 		},
+		// Read right after Board, so through the cache it just filled.
+		Untriaged: func(path string) []tracker.Untriaged {
+			board, ok := b.read(path, false)
+			if !ok {
+				return nil
+			}
+			return board.Untriaged
+		},
 		Sessions: d.sessions,
 		Start: func(s autopilot.Start) (string, error) {
 			if s.Resume {
@@ -61,9 +69,13 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			if err != nil {
 				return "", err
 			}
-			link := s.Link
 			prompt = withReviewNote(prompt, s.Skill, s.Note)
-			req := starter.Request{Project: s.Project, Agent: s.Agent, Prompt: prompt, Link: &link, Autopilot: true}
+			req := starter.Request{Project: s.Project, Agent: s.Agent, Prompt: prompt, Autopilot: true}
+			// A triage turn has no Feature, so no link, as the board's
+			// Triage button (#703).
+			if link := s.Link; link.Feature != "" {
+				req.Link = &link
+			}
 			branch := s.Branch
 			if branch == "" {
 				branch = featureBranch(s.Project, s.Link.Feature)
@@ -117,8 +129,9 @@ const resumeNote = "\n\nThis Ticket's branch already has commits, and no Session
 	"continue from the commits already on this branch."
 
 // startPrompt is the prompt of an Autopilot start of skill on ref with
-// Agent agentID in project: the skill's command, and the screenshot note
-// for implement. It keeps .fh/ out of git first, where the screenshots go.
+// Agent agentID in project: the skill's command, the screenshot note for
+// implement, and the propose-only note for triage (#703). It keeps .fh/
+// out of git first, where the screenshots go.
 func (d sessionDeps) startPrompt(project, agentID, skill, ref string) (string, error) {
 	prompt, err := d.skillPrompt(agentID, skill, ref)
 	if err != nil {
@@ -127,8 +140,11 @@ func (d sessionDeps) startPrompt(project, agentID, skill, ref string) (string, e
 	if err := excludeFh(project); err != nil {
 		d.log.Warn("add .fh/ to .git/info/exclude failed", "project", project, "err", err)
 	}
-	if strings.HasPrefix(skill, "implement") {
+	switch {
+	case strings.HasPrefix(skill, "implement"):
 		prompt += screenshotNote
+	case skill == autopilot.SkillTriage:
+		prompt += autopilot.TriageNote
 	}
 	return prompt, nil
 }

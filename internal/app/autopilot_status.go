@@ -90,7 +90,19 @@ type statusLog struct {
 	last map[featureKey][]any // the attributes last logged
 }
 
-type featureKey struct{ project, feature string }
+// featureKey is whose line it is: a Feature's, or, with no Feature, one of
+// the Project's own Stop points, which its reason tells apart (#703).
+type featureKey struct {
+	project, feature string
+	reason           status.Reason
+}
+
+func keyOf(s status.Status) featureKey {
+	if s.Feature == "" {
+		return featureKey{s.Project, "", s.Reason}
+	}
+	return featureKey{s.Project, s.Feature, ""}
+}
 
 func newStatusLog(log *slog.Logger) *statusLog {
 	return &statusLog{log: log, last: map[featureKey][]any{}}
@@ -108,16 +120,21 @@ func (l *statusLog) note(project string, on bool, board []tracker.Feature, statu
 	for _, f := range board {
 		follow[f.ID] = on && f.Roadmap == tracker.RoadmapNow
 	}
-	// "" is the Project's own status, the Roadmap candidates Stop point
-	// (#702). It comes and goes, so it logs again each time it comes back.
-	follow[""] = on && slices.ContainsFunc(statuses, func(s status.Status) bool { return s.Feature == "" })
+	// "" is the Project's own statuses, its Roadmap candidates (#702) and
+	// Triage proposal (#703) Stop points. Each comes and goes, so it logs
+	// again each time it comes back.
+	follow[""] = on
+	listed := map[featureKey]bool{}
+	for _, s := range statuses {
+		listed[keyOf(s)] = true
+	}
 	for key := range l.last {
-		if key.project == project && !follow[key.feature] {
+		if key.project == project && (!follow[key.feature] || !listed[key]) {
 			delete(l.last, key)
 		}
 	}
 	for _, s := range statuses {
-		key := featureKey{project, s.Feature}
+		key := keyOf(s)
 		attrs := statusAttrs(s)
 		if !follow[s.Feature] || slices.Equal(l.last[key], attrs) {
 			continue
