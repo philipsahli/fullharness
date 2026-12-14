@@ -644,7 +644,8 @@ Select an item with `↑` `↓` (or `j` `k`); the selected one has a `▌` bar. 
 - A PR behind `main`, or one whose updated branch waits for its checks, has no `m`: use Update branch in the app.
 - After a key, the item says "sending" and then that fh took the answer; fh then drops the item.
 - An error from fh shows in red on the item, which stays.
-- The keys of an answered item do nothing for 30 seconds, so a second press can't merge twice. After that, the item no longer says fh took the answer, and its keys work again.
+- The keys of an answered item do nothing for 30 seconds, so a second press can't merge twice.
+- After those 30 seconds, the item no longer says fh took the answer, and its keys work again.
 - When the selected item goes, nothing is selected until you press `↑` or `↓`.
 - When the item of an open note or merge question goes, the question stays, says so, and takes no key but `Esc`: nothing is sent.
 - An error that arrives after its item went shows under the list until your next key.

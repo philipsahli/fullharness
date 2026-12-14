@@ -3,12 +3,10 @@ package watch
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -84,9 +82,7 @@ func newFakeFh(t *testing.T, token, launch string) *fakeFh {
 
 // endpoint is the fake's launch.json.
 func (f *fakeFh) endpoint() app.Launch {
-	_, port, _ := net.SplitHostPort(f.srv.Listener.Addr().String()) // httptest listens on 127.0.0.1:<port>: it splits
-	p, _ := strconv.Atoi(port)                                      // as above: the port is a number
-	return app.Launch{PID: 1, Port: p, Token: f.token}
+	return app.Launch{PID: 1, Port: portOf(f.srv), Token: f.token}
 }
 
 func (f *fakeFh) stop() {
@@ -237,8 +233,7 @@ func TestClientNoticesAConnectionThatStopsAnswering(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	t.Cleanup(srv.Close)
-	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String()) // httptest listens on 127.0.0.1:<port>: it splits
-	p, _ := strconv.Atoi(port)                                    // as above: the port is a number
+	p := portOf(srv)
 	msgs := make(chan tea.Msg, 100)
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup

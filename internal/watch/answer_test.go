@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -80,10 +79,11 @@ func (a *fakeAPI) reply(route string, status int, body string) {
 }
 
 func (a *fakeAPI) find() (app.Launch, bool) {
-	_, port, _ := net.SplitHostPort(a.srv.Listener.Addr().String()) // httptest listens on 127.0.0.1:<port>: it splits
-	p, _ := strconv.Atoi(port)                                      // as above: the port is a number
-	return app.Launch{PID: 1, Port: p, Token: apiToken}, true
+	return app.Launch{PID: 1, Port: portOf(a.srv), Token: apiToken}, true
 }
+
+// portOf is the port a test server listens on: httptest listens on TCP.
+func portOf(srv *httptest.Server) int { return srv.Listener.Addr().(*net.TCPAddr).Port }
 
 // next is the next request the window sent.
 func (a *fakeAPI) next(t *testing.T) request {

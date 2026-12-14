@@ -39,7 +39,7 @@ Every `/api/` route needs the tab token, which `launch.json` holds (as a cookie,
 
 - **`to` is only a path on fh itself.** It must start with `/`. fh sends the browser to `/` instead when `to` has a scheme or a host, starts with `//`, or holds a `\`. Browsers read `//host` and `/\host` as another host.
 - **`/auth` still needs the launch token or fh's cookie first.** A link from another site carries neither, since SameSite=Strict keeps the cookie off it: it gets a 401 and no redirect.
-- **Why a local path only:** the link holds the token in its query. A redirect to another site would put that link in front of the site's page: a Referer header may carry it, depending on the browser's referrer policy. A local redirect keeps the token on 127.0.0.1. `/auth` would otherwise also be an open redirect on fh's port.
+- **Why a local path only:** the link holds the token in its query, and `/auth` would otherwise be an open redirect on fh's port: a link that sends the browser from fh to any site. A local path keeps the browser, and the token, on 127.0.0.1.
 - `internal/app/auth_to_test.go` checks each case above.
 
 Considered: a one-time code in place of the token, which `fh watch` would ask fh for. It keeps the token out of the browser's history, but `/auth?token=` already puts it there for the app and the first tab, and the cookie moves it out of the address bar right away. Not worth a new route for now.

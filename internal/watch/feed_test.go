@@ -6,11 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -368,9 +366,7 @@ func fhFollowing(t *testing.T) (app.Launch, <-chan string) {
 		<-conn.CloseRead(r.Context()).Done()
 	}))
 	t.Cleanup(srv.Close)
-	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String()) // httptest listens on 127.0.0.1:<port>: it splits
-	p, _ := strconv.Atoi(port)                                    // as above: the port is a number
-	return app.Launch{Port: p, Token: "t"}, sessions
+	return app.Launch{Port: portOf(srv), Token: "t"}, sessions
 }
 
 // Following another Session connects again with its ?session=, and the

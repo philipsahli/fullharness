@@ -247,7 +247,12 @@ func (s *state) waits() []wait {
 			if st.Ticket == "" {
 				// No Ticket to match the item on: the Feature's one merge
 				// item is this wait; with none or several, the Stop point
-				// is a wait of its own, named by its Feature.
+				// is a wait of its own, named by its Feature. Should the
+				// status come before its item, the key changes and the
+				// bell rings twice. fh doesn't send such a Stop point
+				// today: Autopilot stops at Merge only after a Ticket's
+				// review (autopilot.Runner.review), so this guards a
+				// malformed status, no case fh reaches.
 				w.key = "merge\n" + st.Project + "\nfeature " + st.Feature
 				if keys := byFeature[st.Project+"\n"+st.Feature]; len(keys) == 1 {
 					w.key = keys[0]

@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,8 +25,10 @@ func waitLine(t *testing.T, view, title string) (head string, index int) {
 	index = -1
 	for i, l := range lines {
 		// An item's first line is its bar, then its kind in capitals.
-		kind := strings.TrimPrefix(strings.TrimPrefix(l, "┃ "), "▌ ")
-		if kind == l || !strings.HasPrefix(kind, "MERGE") && !strings.HasPrefix(kind, "STOP POINT") && !strings.HasPrefix(kind, "PERMISSION") {
+		rest := strings.TrimPrefix(strings.TrimPrefix(l, "┃ "), "▌ ")
+		if rest == l || !slices.ContainsFunc([]string{waitPermission, waitStop, waitMerge}, func(k string) bool {
+			return strings.HasPrefix(rest, strings.ToUpper(k))
+		}) {
 			continue
 		}
 		index++
