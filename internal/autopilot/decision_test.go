@@ -426,6 +426,16 @@ func TestTheDecision(t *testing.T) {
 			triage: "#2",
 		},
 		{
+			name: "a failed write keeps the Triage proposal open, with gh's error",
+			in: triageSnap(proposed("1"), autopilot.Event{Step: triageStep("1"), Kind: autopilot.KindFailed, Time: t0,
+				Reason: autopilot.ReasonTriageProposal, Error: "gh issue: no such label"}),
+			want: []autopilot.Status{idle("login", nothingToStart), func() autopilot.Status {
+				st := triageProposal("1")
+				st.Error = "gh issue: no such label"
+				return st
+			}()},
+		},
+		{
 			name: "a running triage turn holds the turn slot",
 			in: func() autopilot.Snapshot {
 				s := snap([]tracker.Feature{feature("login")}, []session.Summary{sess("s1", session.Working)},

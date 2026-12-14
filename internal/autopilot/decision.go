@@ -103,7 +103,9 @@ type Status struct {
 	Ticket  string `json:"ticket,omitempty"`
 	Reason  Reason `json:"reason,omitempty"`
 	Session string `json:"session,omitempty"`
-	Error   string `json:"error,omitempty"` // why the skill didn't start
+	// Error is why the skill didn't start, or, at a Triage proposal, why
+	// writing it failed (#704).
+	Error string `json:"error,omitempty"`
 	// Tool is the tool call a running turn's Session is on (the live
 	// pulse, #205), or the one a permission wait asks to run; empty for
 	// every other Autopilot status.

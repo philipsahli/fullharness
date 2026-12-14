@@ -2,14 +2,14 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { Fh } from "./fh";
-import { fakeGhPath } from "./gh";
+import { fakeGhPath, fakeGhTriageWrites } from "./gh";
 import { open } from "./reads";
 import { tempRepo, withOrigin } from "./repo";
 
 // The Triage proposal in the Inbox (#703): with nothing to build, Autopilot
 // runs /triage on the oldest Untriaged issue, and the turn end is an Inbox
-// item with the labels, parent and comment the turn proposes. Accept and
-// Reject come with #704; until then the item opens the Session.
+// item with the labels, parent and comment the turn proposes. Accept writes
+// them to the issue; Reject takes a reason and writes nothing (#704).
 
 // A test that sets FH_SCREENSHOTS to a folder also saves the changed
 // screens there, for the PR's Screenshot review (AGENTS.md, UI changes).
@@ -25,8 +25,15 @@ const proposal =
 
 // openProposal adds shop, on GitHub with Untriaged issue #1, turns
 // Autopilot on and opens the Triage proposal item the agent's said ends.
-async function openProposal(page: Page, said: string) {
-  const PATH = fakeGhPath([{ number: 1, title: "A plain bug" }], { prs: [] });
+// editFails makes gh's label write fail with that message.
+async function openProposal(page: Page, said: string, editFails?: string) {
+  const PATH = fakeGhPath([{ number: 1, title: "A plain bug" }], {
+    prs: [],
+    editFails,
+    numbered: {
+      1: { title: "A plain bug", state: "open", url: "https://github.com/someone/shop/issues/1" },
+    },
+  });
   const fh = await Fh.start({
     env: { PATH },
     agentScript: { default: [{ say: said }] },
@@ -47,7 +54,7 @@ async function openProposal(page: Page, said: string) {
   await expect(item.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(
     "Autopilot status: Waiting at Triage proposal",
   );
-  return { fh, item };
+  return { fh, item, PATH };
 }
 
 test("a triage turn's end is a Triage proposal in the Inbox", async ({ page }) => {
@@ -59,8 +66,51 @@ test("a triage turn's end is a Triage proposal in the Inbox", async ({ page }) =
     ]);
     await expect(item).toContainText("Parent #701");
     await expect(item.locator(".comment")).toHaveText("A plain bug: ready to build.");
+    await expect(item.getByRole("button", { name: "Accept" })).toBeVisible();
+    await expect(item.getByRole("button", { name: "Reject" })).toBeVisible();
     await expect(item.getByRole("button", { name: "Open Session" })).toBeVisible();
     await shot(page, "inbox-triage-proposal");
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("Accept writes the Triage proposal to the issue", async ({ page }) => {
+  const { fh, item, PATH } = await openProposal(page, proposal);
+  try {
+    await item.getByRole("button", { name: "Accept" }).click();
+    await expect(item.locator(".resolved")).toHaveText("Accepted");
+    expect(fakeGhTriageWrites(PATH)).toContain("issue comment 1 --body");
+    expect(fakeGhTriageWrites(PATH)).toContain("issues/701/sub_issues");
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("a failed write shows gh's error on the Triage proposal", async ({ page }) => {
+  const { fh, item } = await openProposal(page, proposal, "could not add label: 'bug' not found");
+  try {
+    await item.getByRole("button", { name: "Accept" }).click();
+    await expect(item.getByRole("alert")).toContainText("could not add label: 'bug' not found");
+    await expect(item.getByRole("button", { name: "Accept" })).toBeEnabled();
+  } finally {
+    await fh.dispose();
+  }
+});
+
+test("Reject asks for a reason and closes the Triage proposal", async ({ page }) => {
+  const { fh, item, PATH } = await openProposal(page, proposal);
+  try {
+    await item.getByRole("button", { name: "Reject" }).click();
+    const reason = item.getByRole("textbox", { name: /^Why reject\?/ });
+    await expect(reason).toBeFocused();
+    const send = item.getByRole("button", { name: "Reject #1" });
+    await expect(send).toBeDisabled();
+    await reason.fill("Duplicate of #12.");
+    await shot(page, "inbox-triage-proposal-reject");
+    await send.click();
+    await expect(item.locator(".resolved")).toHaveText("Rejected");
+    expect(fakeGhTriageWrites(PATH)).toBe("");
   } finally {
     await fh.dispose();
   }

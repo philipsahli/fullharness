@@ -152,6 +152,95 @@ func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *board
 		pilot.AnsweredCandidates(p.Path, autopilot.AnswerDismiss, req.Candidates)
 		w.WriteHeader(http.StatusNoContent)
 	})
+
+	// Accept at a Triage proposal (#704): {"project", "issue"}, the issue's
+	// number. fh writes the labels, then the parent, then the comment, so
+	// a retry after a failure doesn't post the comment twice. A failed
+	// write keeps the Stop point open and shows gh's error on it.
+	srv.Handle("POST /api/autopilot/accept-triage", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Project string `json:"project"`
+			Issue   string `json:"issue"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Issue == "" {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "issue": "…"}`)
+			return
+		}
+		p, issue, prop, ok := openTriage(w, reg, pilot, req.Project, req.Issue)
+		if !ok {
+			return
+		}
+		if prop.Error != "" {
+			server.WriteError(w, http.StatusConflict, "fh couldn't read this proposal, so it has nothing to write: reject it")
+			return
+		}
+		// As with Approve, the writes run to the end if the tab goes away.
+		ctx := context.WithoutCancel(r.Context())
+		err := tracker.AddLabels(ctx, p.Path, issue, prop.Labels)
+		if err == nil && prop.Parent != "" {
+			err = tracker.SetParent(ctx, p.Path, issue, prop.Parent)
+		}
+		if err == nil {
+			err = tracker.CommentTriage(ctx, p.Path, issue, prop.Comment)
+		}
+		if err != nil {
+			pilot.TriageWriteFailed(p.Path, issue, err)
+			code := http.StatusBadGateway
+			if errors.Is(err, tracker.ErrBadRef) || errors.Is(err, tracker.ErrNoWrites) {
+				code = http.StatusBadRequest
+			}
+			server.WriteError(w, code, err.Error())
+			return
+		}
+		b.expire(p.Path)
+		pilot.AnsweredTriage(p.Path, issue, autopilot.AnswerAccept, "")
+		w.WriteHeader(http.StatusNoContent)
+		stepAtOnce(reg, pilot, background, p.Path)
+	})
+
+	// Reject at a Triage proposal (#704): {"project", "issue", "reason"}.
+	// Nothing goes to GitHub; the reason stays in the Autopilot history, and
+	// the issue is left out of the triage turns for 7 days.
+	srv.Handle("POST /api/autopilot/reject-triage", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Project string `json:"project"`
+			Issue   string `json:"issue"`
+			Reason  string `json:"reason"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Issue == "" {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "issue": "…", "reason": "…"}`)
+			return
+		}
+		reason := strings.TrimSpace(req.Reason)
+		if reason == "" {
+			server.WriteError(w, http.StatusBadRequest, "write a reason")
+			return
+		}
+		p, issue, _, ok := openTriage(w, reg, pilot, req.Project, req.Issue)
+		if !ok {
+			return
+		}
+		pilot.AnsweredTriage(p.Path, issue, autopilot.AnswerReject, reason)
+		w.WriteHeader(http.StatusNoContent)
+		stepAtOnce(reg, pilot, background, p.Path)
+	})
+}
+
+// openTriage is the Project at projectPath and its open Triage proposal on
+// issue ("12" or "#12"), with the issue's number. Otherwise it writes the
+// error and ok is false.
+func openTriage(w http.ResponseWriter, reg *project.Registry, pilot *autopilot.Runner, projectPath, issue string) (p project.Project, number string, prop autopilot.TriageProposal, ok bool) {
+	p, ok = reg.Get(projectPath)
+	if !ok {
+		server.WriteError(w, http.StatusNotFound, "no such Project")
+		return p, "", prop, false
+	}
+	number = strings.TrimPrefix(issue, "#")
+	if prop, ok = pilot.OpenTriage(p.Path, number); !ok {
+		server.WriteError(w, http.StatusConflict, "no Triage proposal waits on this issue")
+		return p, "", prop, false
+	}
+	return p, number, prop, true
 }
 
 // specAtApproval is Feature feature of Project project when its Spec waits

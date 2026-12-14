@@ -265,6 +265,9 @@ export type AutopilotStatus = {
   // triage is the proposal of the Project's Triage proposal Stop point
   // (#703).
   triage?: TriageProposal;
+  // error is why a skill didn't start, or, at a Triage proposal, why
+  // writing it to the issue failed (#704).
+  error?: string;
 };
 
 // TriageProposal matches autopilot.TriageProposal: what a triage turn
