@@ -113,7 +113,9 @@ func registerBoardRoutes(srv *server.Server, projects *project.Registry, b *boar
 // shows the change, and changed is called: a label or Roadmap group can
 // change a Feature's Autopilot status, which must not wait for Autopilot's
 // next look (#217, ADR-0013). A failed write answers with gh's own message.
-func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *boards, changed func()) {
+// leftNow records a Feature the user moved out of Now
+// (autopilot.Runner.LeftNow).
+func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *boards, changed func(), leftNow func(project, feature string)) {
 	srv.Handle("POST /api/tracker/mark-ready", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Project string `json:"project"`
@@ -162,40 +164,44 @@ func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *bo
 			server.WriteError(w, http.StatusNotFound, "no such Project")
 			return
 		}
-		if moveRoadmap(w, r, b, p.Path, req.Ref, req.Group) {
-			changed()
-			w.WriteHeader(http.StatusNoContent)
+		board, read := b.read(p.Path, false)
+		if !read && board.Tracker == tracker.KindGitHub {
+			// gh failed the read, so the board has no Features; the answer
+			// is gh's error, not a bad ref (#275). Unlike Approve spec, a
+			// Project with no tracker or an unsupported one still gets 400:
+			// no gh ran, and the user can't write a Roadmap group there.
+			server.WriteError(w, http.StatusBadGateway, board.Note)
+			return
 		}
+		i := slices.IndexFunc(board.Features, func(f tracker.Feature) bool { return f.Ref == req.Ref })
+		if i < 0 {
+			// Only a Spec on the board has a Roadmap group.
+			server.WriteError(w, http.StatusBadRequest, tracker.ErrBadRef.Error())
+			return
+		}
+		f := board.Features[i]
+		if !moveRoadmap(w, r, b, p.Path, f, req.Group) {
+			return
+		}
+		if f.Roadmap == tracker.RoadmapNow && req.Group != tracker.RoadmapNow {
+			// No Roadmap candidate for a while: proposing it back at once
+			// would undo the move (#702).
+			leftNow(p.Path, f.ID)
+		}
+		changed()
+		w.WriteHeader(http.StatusNoContent)
 	})
 }
 
-// moveRoadmap moves the Spec ref of the Project at path to Roadmap group
-// group and expires the board's cached read; Accept at Roadmap candidates
-// moves a Feature to Now the same way (#702). On failure it writes the
+// moveRoadmap moves Feature f, as the board of the Project at path just
+// read it, to Roadmap group group, and expires the board's cached read;
+// Accept at Roadmap candidates moves a Feature to Now the same way (#702).
+// The group it leaves is the one that read gave. On failure it writes the
 // error and reports false.
-func moveRoadmap(w http.ResponseWriter, r *http.Request, b *boards, path, ref, group string) bool {
-	board, read := b.read(path, false)
-	if !read && board.Tracker == tracker.KindGitHub {
-		// gh failed the read, so the board has no Features; the answer
-		// is gh's error, not a bad ref (#275). Unlike Approve spec, a
-		// Project with no tracker or an unsupported one still gets 400:
-		// no gh ran, and the user can't write a Roadmap group there.
-		server.WriteError(w, http.StatusBadGateway, board.Note)
-		return false
-	}
-	from, found := "", false
-	for _, f := range board.Features {
-		if f.Ref == ref {
-			from, found = f.Roadmap, true
-			break
-		}
-	}
-	err := tracker.ErrBadRef // only a Spec on the board has a Roadmap group
-	if found {
-		// A move the user made finishes even if the tab goes away
-		// meanwhile (a reload, a closed tab); gh still has its timeout.
-		err = tracker.SetRoadmap(context.WithoutCancel(r.Context()), path, ref, from, group)
-	}
+func moveRoadmap(w http.ResponseWriter, r *http.Request, b *boards, path string, f tracker.Feature, group string) bool {
+	// A move the user made finishes even if the tab goes away meanwhile
+	// (a reload, a closed tab); gh still has its timeout.
+	err := tracker.SetRoadmap(context.WithoutCancel(r.Context()), path, f.Ref, f.Roadmap, group)
 	switch {
 	case errors.Is(err, tracker.ErrBadRef) || errors.Is(err, tracker.ErrBadGroup) || errors.Is(err, tracker.ErrNoWrites):
 		server.WriteError(w, http.StatusBadRequest, err.Error())

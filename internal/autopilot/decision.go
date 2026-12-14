@@ -132,6 +132,10 @@ type Status struct {
 	Candidates []Candidate `json:"candidates,omitempty"`
 }
 
+// OfProject reports whether s is the Project's own status, not a
+// Feature's: the Roadmap candidates Stop point (#702), with no Feature.
+func (s Status) OfProject() bool { return s.Feature == "" }
+
 // Candidate is one Feature the Roadmap candidates Stop point proposes to
 // move to Now, read from the board: no Agent turn chose it (#701).
 type Candidate struct {
@@ -145,9 +149,6 @@ type Candidate struct {
 
 // MaxCandidates is how many Features one Roadmap candidates list names.
 const MaxCandidates = 3
-
-// roadmapNext is the Roadmap group Next (ADR 0005), as the board reads it.
-const roadmapNext = "next"
 
 // Snapshot is what one Project's Autopilot decision is made from: values
 // only, so Decide makes no git, gh or Session call.
@@ -172,6 +173,9 @@ type Snapshot struct {
 	// TurnLimit is how many Autopilot turns the Project runs at once; 1
 	// today (ADR-0009), raised by #320. Below 1 counts as 1.
 	TurnLimit int
+	// Now is the time of the snapshot: a Feature moved out of Now less
+	// than LeftNowWait before it is no Roadmap candidate.
+	Now time.Time
 }
 
 // Turn is one turn slot in use: the turn of Step in Session holds it.
@@ -215,7 +219,7 @@ func Decide(s Snapshot) Decision {
 	for _, e := range s.History {
 		// An Update branch leaves the Feature where it was; an event of the
 		// whole Project (Roadmap candidates) is no Feature's.
-		if e.Project != s.Project || e.AsideFromSteps() || e.Feature == "" {
+		if e.Project != s.Project || e.AsideFromSteps() || e.OfProject() {
 			continue
 		}
 		if _, ok := last[e.Feature]; !ok {
@@ -257,14 +261,59 @@ func (s Snapshot) idle(d *Decision) {
 	if len(list) == 0 {
 		return
 	}
-	ids := CandidateIDs(list)
-	last, ok := LastCandidates(s.History, s.Project)
-	same := ok && slices.Equal(last.Candidates, ids)
-	if same && last.Kind == KindUser {
-		return // dismissed: back only once the board makes another list
+	recorded, dismissed := CandidatesState(s.History, s.Project, CandidateIDs(list))
+	if dismissed {
+		return // back only once the board makes another list
 	}
-	d.Candidates, d.RecordCandidates = list, !same
-	d.Statuses = append(d.Statuses, Status{Project: s.Project, Kind: StatusWaiting, Reason: ReasonRoadmapCandidates, Candidates: list})
+	d.Candidates, d.RecordCandidates = list, !recorded
+	// Only a list the runner recorded shows. It records only in a look
+	// that starts no turn, so the status can't show the list in the moment
+	// between two turns of one Ticket, when the board has nothing
+	// Startable but the runner is about to start the review.
+	if recorded {
+		d.Statuses = append(d.Statuses, Status{Project: s.Project, Kind: StatusWaiting, Reason: ReasonRoadmapCandidates, Candidates: list})
+	}
+}
+
+// CandidatesState says how project's history stands to the Roadmap
+// candidates list ids. recorded: Autopilot recorded it as its latest
+// list, and started no skill since, so the Stop point waits. dismissed:
+// the user's latest Dismiss was of this list, after its latest record.
+// The time of a skill is compared, not its place: the status goroutine
+// gets the history grouped per Feature.
+func CandidatesState(history []Event, project string, ids []string) (recorded, dismissed bool) {
+	last, ok := LastCandidates(history, project)
+	if !ok || !slices.Equal(last.Candidates, ids) {
+		return false, false
+	}
+	if last.Kind == KindUser {
+		return false, true
+	}
+	for _, e := range history {
+		if e.Project == project && e.Kind == KindSkill && e.Time.After(last.Time) {
+			return false, false
+		}
+	}
+	return true, false
+}
+
+// LeftNowWait is how long a Feature the user moved out of Now is no
+// Roadmap candidate: proposing it back at once would undo the move.
+const LeftNowWait = 7 * 24 * time.Hour
+
+// leftNow is when the user last moved each Feature of project out of Now
+// with fh (AnswerLeftNow). A move made outside fh, such as a label edited
+// on GitHub, isn't in the history.
+func leftNow(history []Event, project string) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, e := range history {
+		if e.OfProject() && e.Project == project && e.Kind == KindUser && e.Answer == AnswerLeftNow && len(e.Candidates) == 1 {
+			if at := out[e.Candidates[0]]; e.Time.After(at) {
+				out[e.Candidates[0]] = e.Time
+			}
+		}
+	}
+	return out
 }
 
 // candidates is the Project's Roadmap candidates, when Autopilot has
@@ -272,7 +321,8 @@ func (s Snapshot) idle(d *Decision) {
 // turn takes a turn slot, and no Feature in Now has a Startable Ticket.
 // First the open Features in Next, then the approved Specs outside Now
 // with ready-for-agent Tickets, each in board order, at most
-// MaxCandidates.
+// MaxCandidates. A Feature the user moved out of Now with fh less than
+// LeftNowWait before s.Now is left out.
 func (s Snapshot) candidates(held []Turn) []Candidate {
 	if !s.On || s.NoBoard || s.Updating || len(held) > 0 {
 		return nil
@@ -282,19 +332,23 @@ func (s Snapshot) candidates(held []Turn) []Candidate {
 			return nil
 		}
 	}
+	left := leftNow(s.History, s.Project)
 	var out []Candidate
 	add := func(f tracker.Feature, ready int) {
+		if at, ok := left[f.ID]; ok && s.Now.Sub(at) < LeftNowWait {
+			return
+		}
 		if len(out) < MaxCandidates {
 			out = append(out, Candidate{Feature: f.ID, Ref: f.Ref, Title: f.Title, Why: candidateWhy(f, ready)})
 		}
 	}
 	for _, f := range s.Board {
-		if !f.Closed && f.Roadmap == roadmapNext {
+		if !f.Closed && f.Roadmap == tracker.RoadmapNext {
 			add(f, readyTickets(f))
 		}
 	}
 	for _, f := range s.Board {
-		if n := readyTickets(f); !f.Closed && f.Roadmap != tracker.RoadmapNow && f.Roadmap != roadmapNext && f.Approved && n > 0 {
+		if n := readyTickets(f); !f.Closed && f.Roadmap != tracker.RoadmapNow && f.Roadmap != tracker.RoadmapNext && f.Approved && n > 0 {
 			add(f, n)
 		}
 	}
@@ -316,7 +370,7 @@ func readyTickets(f tracker.Feature) int {
 // Tickets, is a Roadmap candidate.
 func candidateWhy(f tracker.Feature, ready int) string {
 	var parts []string
-	if f.Roadmap == roadmapNext {
+	if f.Roadmap == tracker.RoadmapNext {
 		parts = append(parts, "in Next")
 	}
 	if ready > 0 {
@@ -349,7 +403,7 @@ func CandidateIDs(list []Candidate) []string {
 func LastCandidates(history []Event, project string) (e Event, ok bool) {
 	for i := len(history) - 1; i >= 0; i-- {
 		h := history[i]
-		if h.Project != project || h.Feature != "" || h.Reason != ReasonRoadmapCandidates {
+		if h.Project != project || !h.OfProject() || h.Reason != ReasonRoadmapCandidates {
 			continue
 		}
 		if h.Kind == KindStop || (h.Kind == KindUser && h.Answer == AnswerDismiss) {

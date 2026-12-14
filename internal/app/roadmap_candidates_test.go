@@ -41,7 +41,7 @@ var candidatesWant = []autopilot.Candidate{
 // status with no Feature. ok is false when the Project waits at none.
 func candidatesOf(l autopilot.Look) (st autopilot.Status, ok bool) {
 	for _, s := range l.Statuses {
-		if s.Feature == "" && s.Reason == autopilot.ReasonRoadmapCandidates {
+		if s.OfProject() && s.Reason == autopilot.ReasonRoadmapCandidates {
 			return s, true
 		}
 	}
@@ -142,9 +142,52 @@ func TestDismissNeedsTheList(t *testing.T) {
 	if status, _ := f.dismissCandidates(c, repo); status != http.StatusBadRequest {
 		t.Errorf("dismiss with no list: status %d, want 400", status)
 	}
+}
+
+// Accept takes only a Feature of the list the Project waits at now: one
+// not on the board is 404, one on it but not proposed is 409, and neither
+// moves anything.
+func TestAcceptNeedsAFeatureOfTheCurrentList(t *testing.T) {
+	t.Parallel()
+	f := startSlowAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "asking")
+	c := f.authorisedClient()
+	repo := candidatesRepo(t)
+	// Not approved, no ready Ticket: on the board, never a candidate.
+	scratch(t, repo, "archive/spec.md", "# Archive\n\n**Roadmap:** later\n")
+	f.addProject(c, repo)
+	f.setAutopilot(c, repo, true)
+	f.waitsAtCandidates(repo, candidatesWant)
+
 	if status, _ := f.acceptCandidate(c, repo, "nope"); status != http.StatusNotFound {
 		t.Errorf("accept of a Feature not on the board: status %d, want 404", status)
 	}
+	if status, _ := f.acceptCandidate(c, repo, "archive"); status != http.StatusConflict {
+		t.Errorf("accept of a Feature that is no candidate: status %d, want 409", status)
+	}
+	if b, _ := os.ReadFile(filepath.Join(repo, ".scratch/archive/spec.md")); !strings.Contains(string(b), "**Roadmap:** later") {
+		t.Errorf("archive's spec.md after a refused Accept:\n%s\nwant it still in Later", b)
+	}
+}
+
+// A Feature the user moves out of Now with fh is no Roadmap candidate for
+// 7 days (autopilot.LeftNowWait): proposing it back at once would undo the
+// move.
+func TestAFeatureMovedOutOfNowIsNoCandidateForAWhile(t *testing.T) {
+	t.Parallel()
+	f := startSlowAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "asking")
+	c := f.authorisedClient()
+	repo := candidatesRepo(t)
+	scratch(t, repo, "export/spec.md", "# Export\n\n**Roadmap:** now\n")
+	f.addProject(c, repo)
+	f.setAutopilot(c, repo, true)
+	f.waitsAtCandidates(repo, candidatesWant)
+
+	if status, body := f.post(c, "/api/tracker/roadmap", map[string]any{"project": repo, "ref": ".scratch/export/spec.md", "group": "next"}); status != http.StatusNoContent {
+		t.Fatalf("move export to Next: status %d, body %v", status, body)
+	}
+
+	// export is in Next now, first in board order, yet not proposed.
+	f.waitsAtCandidates(repo, candidatesWant)
 }
 
 // fh status prints the Project's Stop point on a line of its own, and
@@ -178,8 +221,9 @@ func TestStatusPrintsRoadmapCandidates(t *testing.T) {
 }
 
 // fh.log names the Stop point (#661): one "autopilot status" line of the
-// Project, with no Feature, naming the reason and the list.
-func TestRoadmapCandidatesLogOneStatusLine(t *testing.T) {
+// Project, with no Feature, naming the reason and the list, and no second
+// line while the list stays the same.
+func TestRoadmapCandidatesLogOneStatusLinePerList(t *testing.T) {
 	t.Parallel()
 	logs := newLogSink()
 	opts := autopilotOptions(t, t.TempDir(), script{"default": []any{map[string]any{"say": "ok"}}}, verdicts(t, "asking"))
@@ -192,6 +236,18 @@ func TestRoadmapCandidatesLogOneStatusLine(t *testing.T) {
 	f.setAutopilot(c, repo, true)
 
 	line := nextStatus(t, logs, "", "waiting")
-
 	wantIn(t, line, "project="+repo, "reason=roadmap-candidates", "candidates=search,billing")
+
+	// A Feature waiting for its Spec's approval comes into Now: the list stays the
+	// same. Its own line marks a later status round, after which the
+	// Project still has its one line.
+	scratch(t, repo, "notes/spec.md", "# Notes\n\n**Roadmap:** later\n")
+	// The move kicks a status round.
+	if status, body := f.post(c, "/api/tracker/roadmap", map[string]any{"project": repo, "ref": ".scratch/notes/spec.md", "group": "now"}); status != http.StatusNoContent {
+		t.Fatalf("move notes to Now: status %d, body %v", status, body)
+	}
+	nextStatus(t, logs, "notes", "")
+	if lines := statusLines(logs, ""); len(lines) != 1 {
+		t.Errorf("the Project's status lines:\n%s\nwant one", strings.Join(lines, "\n"))
+	}
 }

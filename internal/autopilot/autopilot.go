@@ -251,6 +251,9 @@ const (
 	// event names to Now (Accept), or turned the whole list down (Dismiss).
 	AnswerAccept  = "accept"
 	AnswerDismiss = "dismiss"
+	// AnswerLeftNow: the user moved the one Feature the event names out of
+	// Now with fh, so it is no Roadmap candidate for LeftNowWait.
+	AnswerLeftNow = "left-now"
 )
 
 // Stop point reasons besides a turn-end verdict (asking, stuck, unsure,
@@ -318,8 +321,8 @@ type Event struct {
 	// whose conflict a Stop point or a failed rebase turn is about.
 	PR int `json:"pr,omitempty"`
 	// Candidates are the Features of a Roadmap candidates event, in its
-	// order: the list a Stop point recorded or the user dismissed, or the
-	// one the user accepted.
+	// order: the list a Stop point recorded or the user dismissed, the one
+	// the user accepted, or the one the user moved out of Now.
 	Candidates []string `json:"candidates,omitempty"`
 }
 
@@ -327,6 +330,11 @@ type Event struct {
 // without moving them: a Stop point recorded before e still waits after
 // it, and a turn started before e still runs.
 func (e Event) AsideFromSteps() bool { return e.Kind == KindUpdateBranch }
+
+// OfProject reports whether e is about the whole Project, not one of its
+// Features: a Roadmap candidates event, or a Feature moved out of Now
+// (#702). It has no Feature, and no Feature's history counts it.
+func (e Event) OfProject() bool { return e.Feature == "" }
 
 // FeatureHistory is one Feature's Events, oldest first.
 type FeatureHistory struct {
@@ -608,12 +616,34 @@ func (r *Runner) recordCandidates(project string, d Decision) {
 	ids := CandidateIDs(d.Candidates)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if last, ok := LastCandidates(r.rec.History, project); ok && slices.Equal(last.Candidates, ids) {
+	if recorded, dismissed := CandidatesState(r.rec.History, project, ids); recorded || dismissed {
 		return
 	}
 	e := Event{Step: Step{Project: project}, Kind: KindStop, Time: time.Now().UTC(), Reason: ReasonRoadmapCandidates, Candidates: ids}
 	r.rec.History = append(r.rec.History, e)
 	r.did(e)
+	r.save()
+}
+
+// Candidates is the Roadmap candidates list project waits at on the board
+// features (with Stages derived), nil when it waits at none: the
+// Features Accept may move to Now. It reads only.
+func (r *Runner) Candidates(project string, features []tracker.Feature) []Candidate {
+	for _, st := range Decide(r.snapshot(project, features, true)).Statuses {
+		if st.OfProject() && st.Reason == ReasonRoadmapCandidates {
+			return st.Candidates
+		}
+	}
+	return nil
+}
+
+// LeftNow records that the user moved Feature feature of project out of
+// Now with fh, so it is no Roadmap candidate for LeftNowWait (#702).
+func (r *Runner) LeftNow(project, feature string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rec.History = append(r.rec.History, Event{Step: Step{Project: project}, Kind: KindUser, Time: time.Now().UTC(),
+		Answer: AnswerLeftNow, Candidates: []string{feature}})
 	r.save()
 }
 
@@ -639,7 +669,7 @@ func (s Snapshot) full(d Decision) bool { return len(d.Turns) >= s.limit() }
 // runner looks only at Projects with Autopilot on, and the turn slots
 // don't depend on the switch.
 func (r *Runner) snapshot(project string, features []tracker.Feature, ok bool) Snapshot {
-	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: TurnLimit}
+	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: TurnLimit, Now: time.Now().UTC()}
 	// Both records under one lock, not through Runner.Actions and
 	// Runner.History, so no turn end lands between the two reads.
 	r.mu.Lock()

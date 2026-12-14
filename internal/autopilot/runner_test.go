@@ -252,6 +252,60 @@ func TestATurnEndWithoutItsVerdictKeepsTheTicketBusy(t *testing.T) {
 	}
 }
 
+// An implement turn ends done and its Ticket goes to Review: nothing in Now
+// is Startable, but the runner is about to start the review. The save of
+// the verdict kicks the status goroutine before that look, so a decision
+// made from the record then must not show Roadmap candidates, though the
+// same list was recorded before the turn (#702 review).
+func TestRoadmapCandidatesDontShowBetweenTwoTurnsOfATicket(t *testing.T) {
+	atReview := func(f *tracker.Feature) {
+		f.Tickets[0].Stage, f.Tickets[0].Ref = tracker.StageReview, "#11"
+		f.Tickets[0].Next = tracker.TicketStep(tracker.StageReview)
+	}
+	board := withNow(feature("login", atReview))
+	implement := step("login", "11", "implement")
+	a, h := turn(implement, "s1", "")
+	before := recorded("next1", "next0", "approved2")
+	before.Time = t0.Add(-time.Hour)
+	ss := &fakeSessions{list: []session.Summary{sess("s1", session.Idle)}}
+	var saves []autopilot.Decision
+	r, err := autopilot.New(autopilot.Deps{
+		Projects: func() []autopilot.Project { return []autopilot.Project{{Path: proj, Agent: "claude"}} },
+		Board:    func(string, bool) ([]tracker.Feature, bool) { return board, true },
+		Sessions: ss,
+		Start:    func(autopilot.Start) (string, error) { return "", errors.New("no start in this test") },
+		FollowUp: func(string, string, string, string) error { return nil },
+		Classify: func(context.Context, classify.Input) classify.Result {
+			return classify.Result{Verdict: classify.Done}
+		},
+		Load: func(r *autopilot.Record) error {
+			*r = autopilot.Record{Actions: []autopilot.Action{a}, History: append([]autopilot.Event{before}, h...)}
+			return nil
+		},
+		// What the status goroutine, kicked by this save, would decide.
+		Save: func(rec autopilot.Record) error {
+			saves = append(saves, autopilot.Decide(autopilot.Snapshot{Project: proj, On: true, Board: board,
+				Actions: rec.Actions, History: rec.History, Sessions: ss.List(), TurnLimit: 1, Now: time.Now().UTC()}))
+			return nil
+		},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r.TurnEnded(context.Background(), session.TurnEnd{Session: "s1", StopReason: "end_turn"}, t0.Add(time.Minute))
+
+	if len(saves) == 0 {
+		t.Fatal("the verdict was never saved")
+	}
+	for _, st := range saves[0].Statuses {
+		if st.OfProject() {
+			t.Errorf("the decision at the verdict's save shows %+v, want no Roadmap candidates before the review starts", st)
+		}
+	}
+}
+
 // Roadmap candidates (#702): a look that finds nothing Startable in Now
 // records the list once, as a Stop point of the Project that takes no turn
 // slot. A Ticket that becomes Startable starts at the next look, and the
@@ -271,15 +325,18 @@ func TestALookRecordsRoadmapCandidatesOnceAndDoesNotHoldTheProject(t *testing.T)
 	if look.Turns != nil {
 		t.Errorf("turns %+v, want none: Roadmap candidates take no turn slot", look.Turns)
 	}
-	if got := look.Statuses[len(look.Statuses)-1]; !reflect.DeepEqual(got, threeCandidates()) {
-		t.Errorf("the Project's last status %+v, want %+v", got, threeCandidates())
-	}
 	if r.WaitsForUser(proj, func() ([]tracker.Feature, bool) { return board, true }) {
 		t.Error("WaitsForUser, want not: Roadmap candidates don't hold the Project")
 	}
 
-	if again := r.Step(p, false); len(again.Did) != 0 {
+	again := r.Step(p, false)
+	if len(again.Did) != 0 {
 		t.Errorf("the next look did %+v, want nothing: the same list is recorded once", again.Did)
+	}
+	// The look decides before it records, so the recorded list shows from
+	// the next look on.
+	if got := again.Statuses[len(again.Statuses)-1]; !reflect.DeepEqual(got, threeCandidates()) {
+		t.Errorf("the Project's last status %+v, want %+v", got, threeCandidates())
 	}
 
 	startable11(&board[0])

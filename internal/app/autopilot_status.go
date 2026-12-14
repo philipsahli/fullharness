@@ -110,7 +110,7 @@ func (l *statusLog) note(project string, on bool, board []tracker.Feature, statu
 	}
 	// "" is the Project's own status, the Roadmap candidates Stop point
 	// (#702). It comes and goes, so it logs again each time it comes back.
-	follow[""] = on && slices.ContainsFunc(statuses, func(s status.Status) bool { return s.Feature == "" })
+	follow[""] = on && slices.ContainsFunc(statuses, status.Status.OfProject)
 	for key := range l.last {
 		if key.project == project && !follow[key.feature] {
 			delete(l.last, key)
@@ -193,7 +193,7 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 		// (ADR 0030). The runner's look makes the same decision, from the
 		// same Actions and history (Runner.Step).
 		in := status.Input{Project: p.Path, On: p.Autopilot, Sessions: all, Inbox: inbox, Updating: updating,
-			Actions: pilot.Actions(p.Path), TurnLimit: autopilot.TurnLimit}
+			Actions: pilot.Actions(p.Path), TurnLimit: autopilot.TurnLimit, Now: time.Now().UTC()}
 		for _, h := range pilot.History(p.Path) {
 			in.History = append(in.History, h.Events...)
 		}

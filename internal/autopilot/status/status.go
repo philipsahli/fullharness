@@ -91,6 +91,8 @@ type Input struct {
 	// TurnLimit is the Project's Autopilot turns at once
 	// (autopilot.Snapshot.TurnLimit).
 	TurnLimit int
+	// Now is the time of the inputs (autopilot.Snapshot.Now).
+	Now time.Time
 }
 
 // Of returns the Autopilot status of each Feature in in.Features, in their
@@ -100,7 +102,7 @@ type Input struct {
 func Of(in Input) []Status {
 	d := autopilot.Decide(autopilot.Snapshot{Project: in.Project, On: in.On,
 		Board: in.Features, NoBoard: in.NoBoard, Actions: in.Actions, History: in.History,
-		Sessions: in.Sessions, Updating: in.Updating, NoSession: in.NoSession, TurnLimit: in.TurnLimit})
+		Sessions: in.Sessions, Updating: in.Updating, NoSession: in.NoSession, TurnLimit: in.TurnLimit, Now: in.Now})
 	sessions := map[string]session.Summary{}
 	for _, s := range in.Sessions {
 		sessions[s.ID] = s

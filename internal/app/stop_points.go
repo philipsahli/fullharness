@@ -115,16 +115,21 @@ func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *board
 			server.WriteError(w, http.StatusBadGateway, board.Note)
 			return
 		}
+		// One read for the check and the move: the group the move leaves is
+		// the one the check saw.
+		tracker.Derive(board.Features, sessions.Links(p.Path))
 		i := slices.IndexFunc(board.Features, func(f tracker.Feature) bool { return f.ID == req.Feature })
-		switch {
-		case i < 0:
+		if i < 0 {
 			server.WriteError(w, http.StatusNotFound, "no such Feature")
 			return
-		case board.Features[i].Closed || board.Features[i].Roadmap == tracker.RoadmapNow:
-			server.WriteError(w, http.StatusConflict, "this Feature is closed or in Now already")
+		}
+		// Only a Feature of the list the Project waits at now: one the board
+		// has moved on from, or that was never proposed, is not Accept's.
+		if !slices.ContainsFunc(pilot.Candidates(p.Path, board.Features), func(c autopilot.Candidate) bool { return c.Feature == req.Feature }) {
+			server.WriteError(w, http.StatusConflict, "this Feature is not a Roadmap candidate now")
 			return
 		}
-		if !moveRoadmap(w, r, b, p.Path, board.Features[i].Ref, tracker.RoadmapNow) {
+		if !moveRoadmap(w, r, b, p.Path, board.Features[i], tracker.RoadmapNow) {
 			return
 		}
 		pilot.AnsweredCandidates(p.Path, autopilot.AnswerAccept, []string{req.Feature})

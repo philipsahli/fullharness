@@ -449,8 +449,9 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
 - A review that still finds problems after 2 Rework rounds: the Inbox shows **Stuck after rework** with a link to the Session.
 - Nothing to build: no Feature in Now has a Startable Ticket, and no Autopilot turn runs or waits. The Inbox shows **Roadmap candidates** for the Project.
   - It lists up to 3 Features to move into Now: those in Next first, then approved Specs outside Now with `ready-for-agent` Tickets. Each comes with its reason, such as "in Next, 2 ready Tickets" or "approved Spec with 3 ready Tickets".
+  - A Feature you moved out of Now with fh is left out for 7 days, so the list doesn't undo your move. A move made outside fh, such as a label edited on GitHub, doesn't count.
   - fh picks them from the board. No Agent turn runs for it.
-  - **Accept** on one moves it to Now, as the Roadmap's move does, and steps the Project at once.
+  - **Accept** on one moves it to Now, as the Roadmap's move does, and steps the Project at once. Only a Feature of the list shown now can be accepted.
   - **Dismiss** removes the item. The same list doesn't come back; a different one does, once the board changes.
   - It doesn't hold the Project: a Ticket that becomes Startable starts, and the item goes.
   - fh.log has an `autopilot status` line for it, with `reason=roadmap-candidates` and the Features, and `fh status` prints it under the Project.
@@ -519,7 +520,7 @@ A Stop point stays one across restarts. Closing the waiting Session hands the Pr
 
 Autopilot starts Claude Code; pick another Agent next to the Autopilot box. fh keeps what it started in `state.json`, so a restart doesn't start a step twice.
 
-fh also keeps a history per Feature in `state.json`: each skill Autopilot started, how each of its turns ended, each Stop point it reached, and each skill that failed to start. An Update branch that Autopilot ran is in it too, as `"kind": "update-branch"` with the PR's number. Each Roadmap candidates list and your Accept or Dismiss on it belong to the Project, so they are listed under `"feature": ""`, with the Features in `"candidates"`.
+fh also keeps a history per Feature in `state.json`: each skill Autopilot started, how each of its turns ended, each Stop point it reached, and each skill that failed to start. An Update branch that Autopilot ran is in it too, as `"kind": "update-branch"` with the PR's number. Each Roadmap candidates list, your Accept or Dismiss on it, and each move of a Feature out of Now you made with fh (`"answer": "left-now"`) belong to the Project, so they are listed under `"feature": ""`, with the Features in `"candidates"`.
 
 To read it, open `/api/autopilot?project=<path>` in the browser where fh runs (shortened here):
 
