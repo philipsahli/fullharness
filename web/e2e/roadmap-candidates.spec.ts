@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { Fh } from "./fh";
@@ -35,7 +36,8 @@ async function openCandidates(page: Page, fh: Fh, repo: string) {
   await projects.getByRole("checkbox", { name: "Autopilot" }).click();
 
   const inboxTab = page.getByRole("tab", { name: /^Inbox/ });
-  await expect(inboxTab).toContainText("1");
+  // The count alone: toContainText("1") would also match 10.
+  await expect(inboxTab.locator(".count")).toHaveText("1");
   await inboxTab.click();
   const item = page
     .getByRole("region", { name: "Inbox" })
@@ -54,9 +56,12 @@ test("Accept a Roadmap candidate moves it to Now and Autopilot starts its Ticket
   page,
 }) => {
   const repo = candidatesRepo();
+  // The /implement turn holds on a gate file until the test has seen it
+  // run, so its running status can't end before the check.
+  const gate = path.join(mkdtempSync(path.join(tmpdir(), "fh-gate-")), "gate");
   const fh = await Fh.start({
     ghPRs: [],
-    agentScript: { default: [{ sleepMs: 3000 }, { say: "Opened a PR." }] },
+    agentScript: { default: [{ waitFile: gate }, { say: "Opened a PR." }] },
     verdict: "asking",
   });
   try {
@@ -68,7 +73,7 @@ test("Accept a Roadmap candidate moves it to Now and Autopilot starts its Ticket
     expect(readFileSync(path.join(repo, ".scratch/search/spec.md"), "utf8")).toContain(
       "**Roadmap:** now",
     );
-    await expect(inboxTab).toContainText("0");
+    await expect(inboxTab.locator(".count")).toHaveText("0");
     // Once the user leaves the Inbox, the answer is a line under Just now,
     // with the accepted Feature's live Autopilot status.
     await page.getByRole("tab", { name: "Sessions" }).click();
@@ -79,6 +84,7 @@ test("Accept a Roadmap candidate moves it to Now and Autopilot starts its Ticket
     await expect(row.getByRole("img", { name: /^Autopilot status/ })).toHaveAccessibleName(
       "Autopilot status: Running /implement on #01",
     );
+    writeFileSync(gate, "");
   } finally {
     await fh.dispose();
   }
@@ -97,7 +103,7 @@ test("Dismiss removes the Roadmap candidates item", async ({ page }) => {
     await item.getByRole("button", { name: "Dismiss" }).click();
 
     await expect(item.locator(".resolved")).toHaveText("Dismissed");
-    await expect(inboxTab).toContainText("0");
+    await expect(inboxTab.locator(".count")).toHaveText("0");
     await page.getByRole("tab", { name: "Sessions" }).click();
     await page.getByRole("tab", { name: /^Inbox/ }).click();
     await expect(item).toHaveCount(0);

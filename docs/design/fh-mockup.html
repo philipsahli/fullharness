@@ -2294,7 +2294,7 @@ const STOPS = () => [
   { id: "sp3", kind: "stuck", pid: "io", fid: "f-io5", t: 97, pr: 98, sid: "s15", since: "26 min ago" },
   /* Roadmap candidates (#702): the Project's own Stop point, with no Feature. Nothing in Now has a Startable Ticket,
      so fh lists up to 3 Features from the board, Next first, then approved Specs with ready Tickets. */
-  { id: "sp4", kind: "candidates", pid: "io", since: "8 min ago", cands: [
+  { id: "sp4", kind: "candidates", pid: "io", cands: [
     { spec: 99, name: "Webhook retries", why: "in Next, 2 ready Tickets" },
     { spec: 101, name: "Inventory export", why: "in Next" },
     { spec: 84, name: "CRD pruning", why: "approved Spec with 3 ready Tickets" },
@@ -2383,8 +2383,8 @@ function stuckItem(sp, f, p) {
    Dismiss keeps this list away until the board changes it. It takes no turn slot: a Ticket that becomes Startable starts. */
 function candidatesItem(sp, p) {
   const ap = { st: "waiting", stop: "Roadmap candidates" };
-  const meta = `<div class="meta">${apBadge(ap)}<span>${p.name}</span><span>${sp.since}</span></div>`;
-  const rows = sp.cands.map(c => `<li><span class="cand">${issueLink(sp.pid, c.spec, `Spec #${c.spec}`, "ext")}<b>${esc(c.name)}</b><span class="cwhy">${esc(c.why)}</span></span>
+  const meta = `<div class="meta">${apBadge(ap)}<span>${p.name}</span></div>`;
+  const rows = sp.cands.map(c => `<li><span class="cand">${issueLink(sp.pid, c.spec, `#${c.spec}`, "ext")}<b>${esc(c.name)}</b><span class="cwhy">${esc(c.why)}</span></span>
     <button class="btn" data-cdok="${sp.id}:${c.spec}" aria-label="Accept ${esc(c.name)}">Accept</button></li>`).join("");
   const body = `<div class="kind"><strong>Roadmap candidates</strong></div>
     <div class="why">No Feature in Now has a Ticket Autopilot can start. Accept one to move it to Now, and Autopilot starts on it at once.</div>
