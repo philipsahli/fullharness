@@ -80,9 +80,8 @@ func (a *fakeAPI) reply(route string, status int, body string) {
 }
 
 func (a *fakeAPI) find() (app.Launch, bool) {
-	// httptest listens on 127.0.0.1:<port>, so neither call can fail.
-	_, port, _ := net.SplitHostPort(a.srv.Listener.Addr().String())
-	p, _ := strconv.Atoi(port)
+	_, port, _ := net.SplitHostPort(a.srv.Listener.Addr().String()) // httptest listens on 127.0.0.1:<port>: it splits
+	p, _ := strconv.Atoi(port)                                      // as above: the port is a number
 	return app.Launch{PID: 1, Port: p, Token: apiToken}, true
 }
 

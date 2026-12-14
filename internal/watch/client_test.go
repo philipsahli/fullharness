@@ -81,11 +81,10 @@ func newFakeFh(t *testing.T, token, launch string) *fakeFh {
 	return f
 }
 
-// endpoint is the fake's launch.json. httptest listens on 127.0.0.1:<n>,
-// so the address always splits and the port always parses.
+// endpoint is the fake's launch.json.
 func (f *fakeFh) endpoint() app.Launch {
-	_, port, _ := net.SplitHostPort(f.srv.Listener.Addr().String())
-	p, _ := strconv.Atoi(port)
+	_, port, _ := net.SplitHostPort(f.srv.Listener.Addr().String()) // httptest listens on 127.0.0.1:<port>: it splits
+	p, _ := strconv.Atoi(port)                                      // as above: the port is a number
 	return app.Launch{PID: 1, Port: p, Token: f.token}
 }
 
@@ -237,8 +236,8 @@ func TestClientNoticesAConnectionThatStopsAnswering(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	t.Cleanup(srv.Close)
-	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String()) // httptest listens on 127.0.0.1:<port>
-	p, _ := strconv.Atoi(port)                                    // as above: always a number
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String()) // httptest listens on 127.0.0.1:<port>: it splits
+	p, _ := strconv.Atoi(port)                                    // as above: the port is a number
 	msgs := make(chan tea.Msg, 100)
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup

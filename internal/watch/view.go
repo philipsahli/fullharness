@@ -276,7 +276,9 @@ func (m *model) itemLines(now time.Time, w wait, selected bool) []string {
 		return append(out, bar+p.act.question, bar+"> "+p.text+"▏", bar+dim.Render("enter sends · esc cancels"))
 	}
 	out = append(out, bar+m.keyLine(w))
-	if st, ok := m.ans.status[w.key]; ok {
+	// "fh took it" goes with the lock: then the keys show again. A warning
+	// (a merge whose Ticket close failed) stays.
+	if st, ok := m.ans.status[w.key]; ok && (st.state != answerTaken || st.text != "" || m.locked(w)) {
 		text, bad := st.line()
 		style := dim
 		if bad {

@@ -183,6 +183,47 @@ func TestAnsweredWaitUnlocks(t *testing.T) {
 	})
 }
 
+// A merge wait whose start fh changes without a new wait keeps its lock:
+// here the PR item has no waitingSince and takes its start from the
+// Feature's Merge Stop point; after the merge the status leaves Merge
+// while fh still lists the item, so its start becomes unknown. A second
+// m must not offer the merge again.
+func TestAnsweredMergeStaysLockedWhenItsStartChanges(t *testing.T) {
+	stop := map[string]any{"project": "/repos/fullharness", "feature": "380", "kind": "waiting", "reason": "merge", "skill": "code-review",
+		"ticket": "394", "since": "2026-12-11T08:24:00Z", "waitingSince": "2026-12-11T08:24:00Z"}
+	noWaitingSince := func(s map[string]any) { delete(object(list(s, "prItems")[0]), "waitingSince") }
+	api := newFakeAPI(t)
+	api.reply("GET /api/prs/merge", http.StatusOK, `{"method":"squash"}`)
+	tm := openAnswersWith(t, api, 44, edited(t, func(s map[string]any) {
+		noWaitingSince(s)
+		s["autopilot"] = append(list(s, "autopilot"), stop)
+	}))
+	press(tm, "m", "y")
+	api.next(t) // GET /api/prs/merge
+	api.next(t) // POST /api/prs/merge
+	waitFor(t, tm, "fh took it")
+	tm.Send(edited(t, noWaitingSince)) // the Stop point is gone, the item not yet
+	press(tm, "m", "y", "k", "a")      // the merge now sorts last; k selects the permission request
+	wantRequest(t, api.next(t), "POST", "/api/inbox/r1/answer", `{"choice":"allow"}`)
+	closeWindow(t, tm)
+}
+
+// Once the lock ends, the item no longer says fh took the answer: its
+// keys show again, and the two would contradict each other.
+func TestTakenLineGoesWhenTheLockEnds(t *testing.T) {
+	var clock atomic.Int64
+	clock.Store(now.UnixNano())
+	api := newFakeAPI(t)
+	tm := openAnswersAt(t, api, 44, func() time.Time { return time.Unix(0, clock.Load()).UTC() })
+	press(tm, at(4, "R")...)
+	api.next(t)
+	waitFor(t, tm, "fh took it")
+	clock.Store(now.Add(answerLock + time.Second).UnixNano())
+	if view := closeWindow(t, tm).View(); strings.Contains(view, "fh took it") {
+		t.Errorf("the item still says fh took the answer after the lock:\n%s", view)
+	}
+}
+
 // While a prompt is open, the feed's keys (tab, f, o) do nothing to the
 // feed: in a note they are text, a confirm takes them as "no", and a
 // prompt whose wait went swallows them. After Esc, o opens the followed

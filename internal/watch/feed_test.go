@@ -344,8 +344,8 @@ func fhFollowing(t *testing.T) (app.Launch, <-chan string) {
 		<-conn.CloseRead(r.Context()).Done()
 	}))
 	t.Cleanup(srv.Close)
-	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
-	p, _ := strconv.Atoi(port)
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String()) // httptest listens on 127.0.0.1:<port>: it splits
+	p, _ := strconv.Atoi(port)                                    // as above: the port is a number
 	return app.Launch{Port: p, Token: "t"}, sessions
 }
 
@@ -362,21 +362,28 @@ func TestClientConnectsAgainForAnotherSession(t *testing.T) {
 	c := &client{find: func() (app.Launch, bool) { return ep, true }, retry: time.Hour, sub: sub}
 	go func() { defer wg.Done(); c.follow(ctx, func(m tea.Msg) { msgs <- m }) }()
 
-	if got := <-sessions; got != "" {
+	if got := nextSession(t, sessions); got != "" {
 		t.Fatalf("first connection follows %q, want none yet", got)
 	}
 	wantConn(t, msgs, stateConnected)
 	wantSnapshot(t, msgs, "l1")
 
 	sub.set("abc12")
-	select {
-	case got := <-sessions:
-		if got != "abc12" {
-			t.Fatalf("second connection follows %q, want abc12", got)
-		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("the client didn't connect again for the new Session")
+	if got := nextSession(t, sessions); got != "abc12" {
+		t.Fatalf("second connection follows %q, want abc12", got)
 	}
 	wantConn(t, msgs, stateConnected)
 	wantSnapshot(t, msgs, "l1")
+}
+
+// nextSession is the ?session= of the client's next connection.
+func nextSession(t *testing.T, sessions <-chan string) string {
+	t.Helper()
+	select {
+	case got := <-sessions:
+		return got
+	case <-time.After(20 * time.Second):
+		t.Fatal("the client didn't connect")
+		return ""
+	}
 }
