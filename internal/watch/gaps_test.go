@@ -16,20 +16,21 @@ import (
 // by hand, each in the order fh sends its events: "autopilot" before
 // "prItems".
 
-// waitLine is the first line of the item whose title holds title, and
-// the index of that item among the waits.
+// waitLine is the first line of the item whose title, its second line,
+// holds title, and the index of that item among the items shown.
 func waitLine(t *testing.T, view, title string) (head string, index int) {
 	t.Helper()
 	lines := strings.Split(view, "\n")
 	index = -1
 	for i, l := range lines {
-		if strings.Contains(l, " · waited") || strings.Contains(l, "MERGE") || strings.Contains(l, "STOP POINT") || strings.Contains(l, "PERMISSION") {
-			if strings.HasPrefix(l, "┃ ") || strings.HasPrefix(l, "▌ ") {
-				index++
-				if i+1 < len(lines) && strings.Contains(lines[i+1], title) {
-					return l, index
-				}
-			}
+		// An item's first line is its bar, then its kind in capitals.
+		kind := strings.TrimPrefix(strings.TrimPrefix(l, "┃ "), "▌ ")
+		if kind == l || !strings.HasPrefix(kind, "MERGE") && !strings.HasPrefix(kind, "STOP POINT") && !strings.HasPrefix(kind, "PERMISSION") {
+			continue
+		}
+		index++
+		if i+1 < len(lines) && strings.Contains(lines[i+1], title) {
+			return l, index
 		}
 	}
 	t.Fatalf("no wait %q in:\n%s", title, view)
