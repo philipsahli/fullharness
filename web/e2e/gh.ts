@@ -105,8 +105,19 @@ export function setFakeGhPRs(PATH: string, prs: GhPR[]) {
 
 // fakeGhComments are the `gh pr comment` commands the fake got, one per line.
 export function fakeGhComments(PATH: string): string {
+  return fakeGhLog(PATH, "comments");
+}
+
+// fakeGhTriageWrites are the `issue comment` and sub-issue (`api --method
+// POST`) commands the fake got, one per line: what an accepted Triage
+// proposal writes besides its labels (#704).
+export function fakeGhTriageWrites(PATH: string): string {
+  return fakeGhLog(PATH, "sub-issues") + fakeGhLog(PATH, "issue-comments");
+}
+
+function fakeGhLog(PATH: string, name: string): string {
   try {
-    return readFileSync(path.join(fakeGhDir(PATH), "comments"), "utf8");
+    return readFileSync(path.join(fakeGhDir(PATH), name), "utf8");
   } catch {
     return ""; // no file yet means none
   }
@@ -250,6 +261,8 @@ export function fakeGhPath(
       `    if [ -f "${dir}/after-close.json" ]; then mv "${dir}/after-close.json" "${dir}/issues.json"; fi ;;`,
       `  "issue reopen "*) echo "$*" >> "${dir}/reopens"`,
       `    if [ -f "${dir}/after-reopen.json" ]; then mv "${dir}/after-reopen.json" "${dir}/issues.json"; fi ;;`,
+      `  "issue comment "*) echo "$*" >> "${dir}/issue-comments" ;;`,
+      `  "api --method POST "*) echo "$*" >> "${dir}/sub-issues" ;;`,
       `  "api repos/"*) n="\${2##*/}"; if [ -f "${dir}/issue-$n.json" ]; then cat "${dir}/issue-$n.json"; else echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi ;;`,
       `  "issue edit "*) if [ -f "${dir}/edit-fails" ]; then cat "${dir}/edit-fails" >&2; exit 1; fi`,
       `    if [ -f "${dir}/after.json" ]; then mv "${dir}/after.json" "${dir}/issues.json"; fi ;;`,

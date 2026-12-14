@@ -136,6 +136,7 @@ export function StopPoints({
               status={s}
               project={projectName(s.project)}
               onOpen={open}
+              answering={answering(key)}
             />
           );
         return (
@@ -435,14 +436,56 @@ function RoadmapCandidates(props: {
 // TriageProposalItem is a Project's "Triage proposal" item (#703): a
 // triage turn on an Untriaged issue ended, and this is what it proposes to
 // write to the issue. When fh couldn't read the turn's block, it shows why
-// and the Agent's last message. Accept and Reject come with #704.
+// and the Agent's last message. Accept writes the proposal to the issue;
+// Reject takes a reason, writes nothing, and leaves the issue out of
+// Autopilot's triage for 7 days (#704).
 function TriageProposalItem(props: {
   status: AutopilotStatus;
   project: string;
   onOpen?: () => void;
+  answering: Answering; // keeps the item in place once answered (#426)
 }) {
-  const issue = `#${props.status.ticket ?? ""}`;
+  const [busy, run] = useBusy();
+  const [error, setError] = useState("");
+  // reason is the open Reject reason box's text; undefined while it is closed.
+  const [reason, setReason] = useState<string>();
+  const ticket = props.status.ticket ?? "";
+  const issue = `#${ticket}`;
   const p = props.status.triage ?? {};
+  const answered = !!props.answering.label;
+  const target = { project: props.status.project, issue: ticket };
+  const accept = async () => {
+    const r = await run("accept", () =>
+      props.answering.send(
+        "Accepted",
+        {
+          mark: "✓",
+          text: `Accepted the Triage proposal for ${issue}`,
+          what: `labels${p.parent ? ", parent" : ""} and comment written to ${issue}`,
+          project: props.status.project,
+        },
+        () => command("/api/autopilot/accept-triage", target),
+      ),
+    );
+    if (r) setError(r.ok ? "" : r.error);
+  };
+  const reject = async () => {
+    const r = await run("reject", () =>
+      props.answering.send(
+        "Rejected",
+        {
+          mark: "↩",
+          text: `Rejected the Triage proposal for ${issue}`,
+          what: "nothing written · Autopilot leaves it for 7 days",
+          project: props.status.project,
+        },
+        () => command("/api/autopilot/reject-triage", { ...target, reason: reason ?? "" }),
+      ),
+    );
+    if (r) setError(r.ok ? "" : r.error);
+  };
+  // A failed write shows here at once, and after a reload from the status.
+  const shownError = answered ? "" : error || props.status.error;
   return (
     <div
       className="ibox stop"
@@ -483,14 +526,73 @@ function TriageProposalItem(props: {
           </>
         )}
         <p className="comment">{p.error ? p.raw : p.comment}</p>
+        {reason !== undefined && (
+          <div className="note-box">
+            <label htmlFor={`reason-${props.status.project}-${ticket}`}>
+              Why reject? fh keeps this in the Autopilot history and posts nothing on {issue}.
+            </label>
+            <textarea
+              id={`reason-${props.status.project}-${ticket}`}
+              value={reason}
+              placeholder="What the proposal gets wrong"
+              onChange={(e) => setReason(e.target.value)}
+              readOnly={answered}
+              autoFocus
+            />
+            <span className="goes">Autopilot leaves {issue} out of its triage for 7 days.</span>
+            <div className="row">
+              <button
+                type="button"
+                className="btn"
+                disabled={answered}
+                onClick={() => setReason(undefined)}
+              >
+                Cancel
+              </button>
+              <BusyButton
+                className="btn primary"
+                busy={busy === "reject"}
+                during="Rejecting…"
+                disabled={busy !== "" || reason.trim() === "" || answered}
+                onClick={() => void reject()}
+              >
+                Reject {issue}
+              </BusyButton>
+            </div>
+          </div>
+        )}
+        {shownError && (
+          <p className="error" role="alert">
+            {shownError}
+          </p>
+        )}
       </div>
-      {props.onOpen && (
-        <div className="acts">
+      <Acts label={props.answering.label}>
+        <BusyButton
+          className="btn primary"
+          busy={busy === "accept"}
+          during="Writing…"
+          // A proposal fh couldn't read has nothing to write.
+          disabled={busy !== "" || !!p.error}
+          onClick={() => void accept()}
+        >
+          Accept
+        </BusyButton>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy !== ""}
+          aria-expanded={reason !== undefined}
+          onClick={() => setReason((n) => (n === undefined ? "" : undefined))}
+        >
+          Reject
+        </button>
+        {props.onOpen && (
           <button type="button" className="btn" onClick={props.onOpen}>
             Open Session
           </button>
-        </div>
-      )}
+        )}
+      </Acts>
     </div>
   );
 }
