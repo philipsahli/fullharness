@@ -280,8 +280,8 @@ type answerStatus struct {
 	text string
 	// at is when fh took it; since is the wait's start then. A taken
 	// answer locks the wait's keys for answerLock, or until a new wait
-	// starts under the same key (a later since): fh lists a wait for a
-	// moment after its answer, and a second merge must not go out.
+	// starts under the same key (a later since, newWait): fh lists a wait
+	// for a moment after its answer, and a second merge must not go out.
 	at, since time.Time
 	title     string
 }
@@ -365,9 +365,17 @@ func (m *model) locked(w wait) bool {
 	case st.state == answerSending:
 		return true
 	case st.state == answerTaken:
-		return st.since.Equal(w.since) && m.now().Sub(st.at) < answerLock
+		return !newWait(st, w) && m.now().Sub(st.at) < answerLock
 	}
 	return false
+}
+
+// newWait reports whether w, listed under the key of an answer fh took,
+// is a wait that started after it: its start is later. A start that
+// becomes unknown, or moves for the same wait (a merge item falling back
+// to its Merge Stop point's start), is no new wait.
+func newWait(st answerStatus, w wait) bool {
+	return !st.since.IsZero() && w.since.After(st.since)
 }
 
 // answerKey handles k when it is an answer key, a move of the selection,

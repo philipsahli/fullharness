@@ -598,13 +598,36 @@ Now 5: 2 waiting, 1 running, 2 idle │ ●#313 /implement #320  ◐#287 Approve
 ```
 
 - The first line says whether the window is connected to fh.
-- The second line counts the Features in Now of each Project with Autopilot on, then names each one that runs (●), failed to start (✗), is done (✓) or waits (◐).
-- **Waiting for you** lists, oldest first, each Permission request, each Stop point of a Feature in Now, and each PR that waits for your merge. Each item says how long it has waited. That time stays right across a restart of fh.
+- The second line counts the Features in Now of each Project with Autopilot on.
+- After the counts, it names each Feature that runs (●), failed to start (✗), is done (✓) or waits (◐).
+- **Waiting for you** lists, oldest first, each Stop point of a Feature in Now, each Permission request, also of a Session you started, and each PR that waits for your merge.
+- Each item's first line names its kind: PERMISSION for a Permission request, MERGE for Merge PR #N, STOP POINT for any other Stop point.
+- Each item says how long it has waited. That time stays right across a restart of fh.
+- An item whose start fh doesn't send, as an older fh may not, shows no time and comes last.
 - The terminal bell rings once for each new item. The items there when the window opens ring nothing.
-- The **feed** below lists what happened since the window opened, newest last, each line with its time: a Feature in Now that starts a step, goes idle, fails or is done; each wait that starts (◐) and ends (✓); and the followed Autopilot Session's conversation, indented: each tool call with its status (… running, ✓ done, ✗ failed), the Agent's text, and the prompt fh sent. Each line is cut to the window's width. When the window is too low for both, Waiting for you comes first.
-- The feed follows the first Autopilot Session that runs or waits in a Feature in Now, and stays on it while it does. When its turn ends, the feed follows the next one that runs. When the feed starts to follow a Session, it first shows that Session's last 8 lines. Press `tab` to follow the next Autopilot Session instead, `f` to hide the Session's lines or show them again, and `o` to open the followed Session in the browser, where you can read the whole conversation or type to it.
-- The window has no prompt box: type to a Session in the app or the browser tab. What waits for you, you can answer from the window (below).
+- Each line is cut to the window's width.
+- In a window too low for everything, the first line stays. The feed goes first, then the items, then the key line at the bottom.
 - Press `q` to close the window. fh runs on.
+
+The window has no prompt box: type to a Session in the app or the browser tab. What waits for you, you can answer from the window (below).
+
+#### The feed
+
+The **feed** under Waiting for you lists what happened since the window opened, newest last, each line with its time:
+
+- A Feature in Now that starts a step, goes idle, fails or is done.
+- Each wait that starts (◐) and ends (✓).
+- The followed Autopilot Session's conversation, indented: each tool call with its status (… running, ✓ done, ✗ failed), the Agent's text, and the prompt fh sent.
+
+The feed follows one Autopilot Session at a time:
+
+- It follows the first Autopilot Session that runs or waits in a Feature in Now, and stays on it while it does.
+- When that Session's turn ends, the feed follows the next one that runs.
+- When the feed starts to follow a Session, it first shows that Session's last 8 lines.
+- After a reconnect, what the Session said meanwhile goes after its older lines.
+- Press `tab` to follow the next Autopilot Session instead.
+- Press `f` to hide the Session's lines, and again to show them.
+- Press `o` to open the followed Session in the browser, where you can read the whole conversation or type to it.
 
 #### Answering from the window
 
@@ -622,15 +645,24 @@ Select an item with `↑` `↓` (or `j` `k`); the selected one has a `▌` bar. 
 | Merge PR #N | `m` | Merge, after you press `y` at "Merge PR #N at <commit>? y/N" |
 
 - A note sends on `Enter` and closes on `Esc` without sending. An empty note sends nothing.
-- At the merge question, any key other than `y` closes it and sends nothing. The merge uses the repo's merge method and the head commit the question showed; fh refuses it when the PR has new commits since. When the app's Merge dialog would offer Also close, the merge closes the Ticket too, and the question says so. If that close fails, the item says so with gh's message; the PR stays merged.
+- At the merge question, any key other than `y` closes it and sends nothing.
+- The merge uses the repo's merge method and the head commit the question showed. fh refuses it when the PR has new commits since.
+- When the app's Merge dialog would offer Also close, the merge closes the Ticket too, and the question says so.
+- If that close fails, the item says so with gh's message. The PR stays merged.
 - A PR behind `main`, or one whose updated branch waits for its checks, has no `m`: use Update branch in the app.
-- After a key, the item says "sending" and then that fh took the answer; fh then drops the item. An error from fh shows in red on the item, which stays. The keys of an answered item do nothing for 30 seconds, so a second press can't merge twice.
-- When the selected item goes, nothing is selected until you press `↑` or `↓`. When the item of an open note or merge question goes, the question stays, says so, and takes no key but `Esc`: nothing is sent.
+- After a key, the item says "sending" and then that fh took the answer; fh then drops the item.
+- An error from fh shows in red on the item, which stays.
+- The keys of an answered item do nothing for 30 seconds, so a second press can't merge twice.
+- After those 30 seconds, the item no longer says fh took the answer, and its keys work again.
+- When the selected item goes, nothing is selected until you press `↑` or `↓`.
+- When the item of an open note or merge question goes, the question stays, says so, and takes no key but `Esc`: nothing is sent.
 - An error that arrives after its item went shows under the list until your next key.
 - A Stop point that needs a message to the Session (the Agent asks, is stuck or unsure, found problems, or is Stuck after rework) has no key: answer it in the app.
 - `--dir PATH` watches the fh that runs with that config and state folder.
 
-When no fh runs, `fh watch` starts one with `--no-open`, in a session of its own with no terminal, then opens the window on it. That fh runs on after you close the window or the terminal. It has no app window, so its UI has no Quit. To stop it, send it the signal Ctrl-C would. `fh watch` prints its PID when you close the window, and `launch.json` in fh's folder holds it as `pid`:
+When no fh runs, `fh watch` starts one with `--no-open`, in a session of its own with no terminal, then opens the window on it. When the fh in `launch.json` runs but is too busy to answer, `fh watch` waits up to 30 seconds for it and starts none.
+
+The fh that `fh watch` started runs on after you close the window or the terminal. It has no app window, so its UI has no Quit. To stop it, send it the signal Ctrl-C would. `fh watch` prints its PID when you close the window, and `launch.json` in fh's folder holds it as `pid`:
 
 ```bash
 kill <pid>
@@ -640,7 +672,13 @@ That fh logs to `fh.log` as every fh does. What it prints before its log opens, 
 
 When fh stops, the window says **DISCONNECTED** and keeps the last state fh sent, marked "last known state". It tries again each second (**RECONNECTING**) and attaches by itself once fh runs again.
 
-`fh watch` reads the port and the launch token from `launch.json` in fh's folder, readable only by you, and sends the token in an `Authorization: Bearer` header ([ADR 0031](adr/0031-fh-status-reads-with-its-own-read-only-credential.md), amended by #706). It asks fh's event channel for the followed Session's conversation only (`/ws?session=<id>`), not every Session's; a browser tab still gets every Session's. `o` opens `/auth?token=…&to=/sessions/<id>`, which signs the browser in, then shows the Session, so it works also when `fh watch` started fh and no tab has opened yet.
+The window pings fh every 15 seconds. When the connection went dead without closing, for example after the laptop slept, the ping gets no answer: the window then says **DISCONNECTED** and connects again.
+
+`fh watch` reads the port and the launch token from `launch.json` in fh's folder, readable only by you, and sends the token in an `Authorization: Bearer` header ([ADR 0031](adr/0031-fh-status-reads-with-its-own-read-only-credential.md), amended by #706).
+
+It asks fh's event channel for the followed Session's conversation only (`/ws?session=<id>`), not every Session's; a browser tab still gets every Session's.
+
+`o` opens `/auth?token=…&to=/sessions/<id>`, which signs the browser in, then shows the Session. So it works also when `fh watch` started fh and no tab has opened yet. `/auth` goes only to a path on fh itself (ADR 0031, amended by #718).
 
 ### Loop
 

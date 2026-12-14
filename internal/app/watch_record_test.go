@@ -169,7 +169,7 @@ func TestRecordWatchFeed(t *testing.T) {
 			}
 		}
 	}
-	_ = conn.Close(websocket.StatusNormalClosure, "")
+	_ = conn.Close(websocket.StatusNormalClosure, "") // the recording is complete; a failed close loses nothing
 
 	// Each Session's conversation as GET /api/sessions/{id} returns it,
 	// for the feed's lines from before it followed a Session.
