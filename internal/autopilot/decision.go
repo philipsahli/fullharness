@@ -261,40 +261,38 @@ func (s Snapshot) idle(d *Decision) {
 	if len(list) == 0 {
 		return
 	}
-	recorded, dismissed := CandidatesState(s.History, s.Project, CandidateIDs(list))
-	if dismissed {
-		return // back only once the board makes another list
-	}
-	d.Candidates, d.RecordCandidates = list, !recorded
-	// Only a list the runner recorded shows. It records only in a look
-	// that starts no turn, so the status can't show the list in the moment
-	// between two turns of one Ticket, when the board has nothing
-	// Startable but the runner is about to start the review.
-	if recorded {
+	same, show := CandidatesState(s.History, s.Project, CandidateIDs(list))
+	d.Candidates, d.RecordCandidates = list, !same
+	// Only a list the runner recorded shows, and only until Autopilot
+	// starts a skill. It records only in a look that starts no turn, so the
+	// status can't show the list in the moment between two turns of one
+	// Ticket, when the board has nothing Startable but the runner is about
+	// to start the review; and an unchanged list stays away after that.
+	if show {
 		d.Statuses = append(d.Statuses, Status{Project: s.Project, Kind: StatusWaiting, Reason: ReasonRoadmapCandidates, Candidates: list})
 	}
 }
 
 // CandidatesState says how project's history stands to the Roadmap
-// candidates list ids. recorded: Autopilot recorded it as its latest
-// list, and started no skill since, so the Stop point waits. dismissed:
-// the user's latest Dismiss was of this list, after its latest record.
-// The time of a skill is compared, not its place: the status goroutine
-// gets the history grouped per Feature.
-func CandidatesState(history []Event, project string, ids []string) (recorded, dismissed bool) {
+// candidates list ids. same: the latest list Autopilot recorded or the
+// user dismissed is ids, so it isn't recorded again (#701: only a new
+// list is). show: that is a record, and Autopilot started no skill since,
+// so the Stop point waits. The time of a skill is compared, not its
+// place: the status goroutine gets the history grouped per Feature.
+func CandidatesState(history []Event, project string, ids []string) (same, show bool) {
 	last, ok := LastCandidates(history, project)
 	if !ok || !slices.Equal(last.Candidates, ids) {
 		return false, false
 	}
 	if last.Kind == KindUser {
-		return false, true
+		return true, false // dismissed: back only once the board makes another list
 	}
 	for _, e := range history {
 		if e.Project == project && e.Kind == KindSkill && e.Time.After(last.Time) {
-			return false, false
+			return true, false
 		}
 	}
-	return true, false
+	return true, true
 }
 
 // LeftNowWait is how long a Feature the user moved out of Now is no

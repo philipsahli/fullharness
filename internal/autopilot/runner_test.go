@@ -304,6 +304,11 @@ func TestRoadmapCandidatesDontShowBetweenTwoTurnsOfATicket(t *testing.T) {
 			t.Errorf("the decision at the verdict's save shows %+v, want no Roadmap candidates before the review starts", st)
 		}
 	}
+	// The list is the one recorded before the turn: only a new list is
+	// recorded (#701).
+	if saves[0].RecordCandidates {
+		t.Errorf("the decision at the verdict's save records %+v again, want the unchanged list not recorded", saves[0].Candidates)
+	}
 }
 
 // Roadmap candidates (#702): a look that finds nothing Startable in Now

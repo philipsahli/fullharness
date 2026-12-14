@@ -112,7 +112,18 @@ func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *board
 		}
 		board, ok := b.read(p.Path, false)
 		if !ok {
-			server.WriteError(w, http.StatusBadGateway, board.Note)
+			// As the Roadmap move answers: gh's error is 502, a Project with
+			// no tracker, where no gh ran, 400.
+			code := http.StatusBadRequest
+			if board.Tracker == tracker.KindGitHub {
+				code = http.StatusBadGateway
+			}
+			server.WriteError(w, code, board.Note)
+			return
+		}
+		if !p.Autopilot {
+			// No Stop point waits with Autopilot off, so nothing to accept.
+			server.WriteError(w, http.StatusConflict, "Autopilot is off for this Project")
 			return
 		}
 		// One read for the check and the move: the group the move leaves is

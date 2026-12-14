@@ -616,7 +616,7 @@ func (r *Runner) recordCandidates(project string, d Decision) {
 	ids := CandidateIDs(d.Candidates)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if recorded, dismissed := CandidatesState(r.rec.History, project, ids); recorded || dismissed {
+	if same, _ := CandidatesState(r.rec.History, project, ids); same {
 		return
 	}
 	e := Event{Step: Step{Project: project}, Kind: KindStop, Time: time.Now().UTC(), Reason: ReasonRoadmapCandidates, Candidates: ids}

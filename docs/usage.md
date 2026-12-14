@@ -454,6 +454,7 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - **Accept** on one moves it to Now, as the Roadmap's move does, and steps the Project at once. Only a Feature of the list shown now can be accepted.
   - **Dismiss** removes the item. The same list doesn't come back; a different one does, once the board changes.
   - It doesn't hold the Project: a Ticket that becomes Startable starts, and the item goes.
+  - Only a new list comes back: once Autopilot has worked, the same list doesn't show again.
   - fh.log has an `autopilot status` line for it, with `reason=roadmap-candidates` and the Features, and `fh status` prints it under the Project.
 - A PR to merge: the Inbox shows **Merge PR #N**. Autopilot never merges.
   - Every Open Ticket PR whose checks passed gets the item, also a PR you opened by hand.

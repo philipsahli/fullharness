@@ -167,6 +167,30 @@ func TestAcceptNeedsAFeatureOfTheCurrentList(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(repo, ".scratch/archive/spec.md")); !strings.Contains(string(b), "**Roadmap:** later") {
 		t.Errorf("archive's spec.md after a refused Accept:\n%s\nwant it still in Later", b)
 	}
+
+	// With Autopilot off the Project waits at no Stop point: nothing to
+	// accept.
+	f.setAutopilot(c, repo, false)
+	if status, _ := f.acceptCandidate(c, repo, "search"); status != http.StatusConflict {
+		t.Errorf("accept with Autopilot off: status %d, want 409", status)
+	}
+	if b, _ := os.ReadFile(filepath.Join(repo, ".scratch/search/spec.md")); !strings.Contains(string(b), "**Roadmap:** next") {
+		t.Errorf("search's spec.md after Accept with Autopilot off:\n%s\nwant it still in Next", b)
+	}
+}
+
+// A Project with no tracker has no Roadmap to write: 400, as the Roadmap
+// move answers, not gh's 502.
+func TestAcceptInAProjectWithNoTracker(t *testing.T) {
+	t.Parallel()
+	f := startSlowAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "asking")
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "plain"))
+	f.addProject(c, repo)
+
+	if status, body := f.acceptCandidate(c, repo, "search"); status != http.StatusBadRequest {
+		t.Errorf("accept in a Project with no tracker: status %d (%v), want 400", status, body)
+	}
 }
 
 // A Feature the user moves out of Now with fh is no Roadmap candidate for

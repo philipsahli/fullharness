@@ -317,21 +317,43 @@ func TestTheDecision(t *testing.T) {
 		{
 			// An implement turn ended done, and its Ticket waits for the
 			// review the runner starts next: the list recorded before that
-			// turn doesn't show in between.
-			name: "a list recorded before the latest turn shows only once recorded again",
+			// turn doesn't show in between, and isn't recorded again (#701:
+			// only a new list is).
+			name:   "an unchanged list after a work period is neither recorded again nor shown",
+			in:     afterWork(withCandidateEvents(snap(withNow(feature("login")), []session.Summary{sess("s1", session.Idle)}), recorded("next1", "next0", "approved2"))),
+			want:   append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...),
+			record: false,
+		},
+		{
+			name:       "a list that changed after a work period is recorded",
+			in:         afterWork(withCandidateEvents(snap(withNow(feature("login")), []session.Summary{sess("s1", session.Idle)}), recorded("next1", "next0"))),
+			want:       append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...),
+			candidates: threeCandidates().Candidates,
+			record:     true,
+		},
+		{
+			name: "a list that changed after a work period shows once recorded",
 			in: func() autopilot.Snapshot {
-				s := withCandidateEvents(snap(withNow(feature("login")), []session.Summary{sess("s1", session.Idle)}),
-					recorded("next1", "next0", "approved2"))
-				a, h := turn(implement11, "s1", classify.Done)
-				a.Time = t0.Add(time.Minute)
-				for i := range h {
-					h[i].Time = t0.Add(time.Minute)
-				}
-				s.Actions, s.History = append(s.Actions, a), append(s.History, h...)
+				s := afterWork(withCandidateEvents(snap(withNow(feature("login")), []session.Summary{sess("s1", session.Idle)}), recorded("next1", "next0")))
+				e := recorded("next1", "next0", "approved2")
+				e.Time = t0.Add(2 * time.Minute)
+				s.History = append(s.History, e)
 				return s
 			}(),
-			want:   append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...),
-			record: true,
+			want: append(append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...), threeCandidates()),
+		},
+		{
+			// The board can't say when a Feature left Now: a move made
+			// outside fh leaves no left-now event.
+			name: "a Feature moved out of Now outside fh is a Roadmap candidate at once",
+			in: snap([]tracker.Feature{feature("login", leftNow), feature("search")}, []session.Summary{sess("s1", session.Waiting)},
+				ended(implement11, "s1", classify.Asking)),
+			want: []autopilot.Status{
+				status("login", autopilot.StatusOff, func(s *autopilot.Status) { s.Reason = autopilot.ReasonNotInNow }),
+				idle("search", nothingToStart),
+			},
+			candidates: []autopilot.Candidate{inNextCandidate("login")},
+			record:     true,
 		},
 		{
 			name: "no Roadmap candidates when a Ticket in Now is Startable",
@@ -497,6 +519,18 @@ func dismissed(ids ...string) autopilot.Event {
 }
 func accepted(id string) autopilot.Event {
 	return candidatesEvent(autopilot.KindUser, autopilot.AnswerAccept, id)
+}
+
+// afterWork adds to s an implement turn of login's Ticket 11 that ended
+// done a minute after t0, after the candidates events of t0: a work period.
+func afterWork(s autopilot.Snapshot) autopilot.Snapshot {
+	a, h := turn(step("login", "11", "implement"), "s1", classify.Done)
+	a.Time = t0.Add(time.Minute)
+	for i := range h {
+		h[i].Time = t0.Add(time.Minute)
+	}
+	s.Actions, s.History = append(s.Actions, a), append(s.History, h...)
+	return s
 }
 
 // movedOutOfNow is the user's move of Feature id out of Now with fh, at at.
