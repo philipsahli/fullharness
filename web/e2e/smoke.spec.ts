@@ -439,8 +439,13 @@ test("in dev mode a restarted fh reloads the open tab instead of stopping it", a
     // Wait for the reload's load event, not a poll of page.evaluate: an
     // evaluate that runs while the tab reloads fails with "Execution context
     // was destroyed" (#408). The tab reloads once: the reloaded page takes
-    // the new build's launch id as its own.
-    const reloaded = page.waitForEvent("load", { timeout: 10_000 });
+    // the new build's launch id as its own. The wait starts before the
+    // restart, so its 20 s cover the restart (up to 10 s for the new fh's
+    // URL) as well as the reload.
+    const reloaded = page.waitForEvent("load", { timeout: 20_000 });
+    // A restart that throws must not leave the wait's rejection unhandled;
+    // the await below still reports it.
+    reloaded.catch(() => {});
     await fh.restart();
     await reloaded;
 
