@@ -144,6 +144,9 @@ type ghFake struct {
 	branchUpdates     func() string
 	failBranchUpdates func(msg string)
 	afterBranchUpdate func(prs []map[string]any)
+	// failAuth makes `auth status` fail with msg on stderr, as gh does
+	// when it can't reach GitHub or its token is bad (#719).
+	failAuth func(msg string)
 }
 
 // newFakeGh writes this test's fake gh. gh runs it in the repos linkFakeGh
@@ -190,9 +193,11 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	reopenFails := filepath.Join(dir, "issue-reopen-fails")
 	updatesFile := filepath.Join(dir, "branch-updates")
 	updateFails := filepath.Join(dir, "branch-update-fails")
+	authFails := filepath.Join(dir, "auth-fails")
 	write("repo.json", map[string]bool{"squashMergeAllowed": true, "mergeCommitAllowed": true, "rebaseMergeAllowed": true})
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
-		"  *\"auth status\"*) [ " + auth + " = 0 ] || echo 'You are not logged into any GitHub hosts' >&2; exit " + auth + " ;;\n" +
+		"  *\"auth status\"*) if [ -f \"" + authFails + "\" ]; then cat \"" + authFails + "\" >&2; exit 1; fi\n" +
+		"    [ " + auth + " = 0 ] || echo 'You are not logged into any GitHub hosts' >&2; exit " + auth + " ;;\n" +
 		"  *graphql*) echo x >> \"" + callsFile + "\"\n" +
 		"    if [ -f \"" + graphqlFails + "\" ]; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n" +
 		"    cat \"" + dir + "/issues.json\" ;;\n" +
@@ -255,6 +260,7 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 			return string(b)
 		},
 		failBranchUpdates: func(msg string) { writeFile(t, updateFails, msg+"\n") },
+		failAuth:          func(msg string) { writeFile(t, authFails, msg+"\n") },
 		afterBranchUpdate: func(prs []map[string]any) { write("prs-after-update.json", prs) },
 		merges: func() string {
 			b, _ := os.ReadFile(mergesFile) // no file yet means none
@@ -547,6 +553,37 @@ func TestAMissingOrLoggedOutGhSaysWhatToDo(t *testing.T) {
 	t.Setenv("PATH", bin)
 	if note := boardRefresh(t, f, c, repo)["note"]; !strings.Contains(note.(string), "brew install gh") {
 		t.Errorf("no gh: note = %v, want brew install gh", note)
+	}
+}
+
+// A gh that can't reach GitHub, as fh.app's gh without the shell's
+// https_proxy (#719), is not "not logged in": the note says what gh said,
+// and fh.log says it once however often the board is read.
+func TestAGhThatCannotReachGitHubSaysWhatHappened(t *testing.T) {
+	t.Parallel()
+	repo := githubRepo(t)
+	g := newFakeGh(t, nil, nil, true)
+	// What gh 2.x prints when it can't reach api.github.com.
+	timeout := "github.com\n  X Timeout trying to log in to github.com account someone (keyring)\n  - Active account: true\n  - Error: Get \"https://api.github.com/\": dial tcp 192.0.2.1:443: i/o timeout"
+	g.failAuth(timeout)
+	f := startFh(t, t.TempDir())
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+
+	note, _ := f.board(c, repo)["note"].(string)
+	if strings.Contains(note, "gh auth login") || !strings.Contains(note, "i/o timeout") {
+		t.Errorf("note = %q, want gh's timeout and no gh auth login", note)
+	}
+	boardRefresh(t, f, c, repo)
+	log := readFile(t, filepath.Join(f.opts.Dir, "fh.log"))
+	if n := strings.Count(log, "board read failed"); n != 1 || !strings.Contains(log, "i/o timeout") {
+		t.Errorf("fh.log has %d \"board read failed\" lines, want 1 with gh's timeout:\n%s", n, log)
+	}
+
+	// A bad token is a login problem, whatever else gh prints.
+	g.failAuth("X Failed to log in to github.com account someone (keyring)\n  - The token in keyring is invalid.\n  - To re-authenticate, run: gh auth login -h github.com")
+	if note := boardRefresh(t, f, c, repo)["note"]; note != "`gh` is not logged in: run `gh auth login`" {
+		t.Errorf("bad token: note = %v, want the gh auth login note", note)
 	}
 }
 

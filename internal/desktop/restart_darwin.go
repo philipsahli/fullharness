@@ -43,7 +43,7 @@ func openAgainAfterExit() error {
 	args := []string{"-c", waitThenRun, "fh-restart", strconv.Itoa(os.Getpid())}
 	if bundle, ok := bundleOf(exe); ok {
 		// Through macOS, as a click in Finder would: the app then gets its
-		// Dock icon and the login shell's PATH (useLoginShellPath).
+		// Dock icon and the login shell's PATH (useLoginShellEnv).
 		args = append(args, "/usr/bin/open", bundle, "--args")
 	} else {
 		args = append(args, exe) // a binary outside a bundle (go build -tags app)

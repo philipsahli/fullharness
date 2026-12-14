@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -251,6 +252,12 @@ type boards struct {
 	// background runs a background read with a context that ends when fh
 	// stops, so a running gh call doesn't hold up the stop.
 	background func(func(context.Context))
+	// log gets a line when a repo's gh read fails, once per distinct
+	// error, so a board that shows nothing and an Autopilot that starts
+	// nothing have a reason in fh.log (#719). failed is the error last
+	// logged for each repo whose last read failed; guarded by mu.
+	log    *slog.Logger
+	failed map[string]string
 }
 
 // ghEntry is one repository's cached gh read. Its own lock is held during
@@ -436,6 +443,7 @@ func (b *boards) gh(ctx context.Context, repo string, withIssues bool, want ghWa
 		if r.issues, r.err = tracker.FetchIssues(ctx, repo); r.err == nil {
 			e.ghResult = r
 		}
+		b.logRead(repo, r.err)
 		return r
 	}
 	// A failed read is not sent past ghCacheFor: gh may work again. An
@@ -477,5 +485,22 @@ func (b *boards) fetch(ctx context.Context, repo string, withIssues bool) ghResu
 	if r.err == nil {
 		r.prs, r.err = tracker.FetchPRs(ctx, repo)
 	}
+	b.logRead(repo, r.err)
 	return r
+}
+
+// logRead logs a failed gh read of repo, unless the last read failed the
+// same way: boards are read every minute and Autopilot looks more often.
+func (b *boards) logRead(repo string, err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err == nil {
+		delete(b.failed, repo)
+		return
+	}
+	if b.failed[repo] == err.Error() {
+		return
+	}
+	b.failed[repo] = err.Error()
+	b.log.Warn("board read failed", "repo", repo, "err", tracker.Note(err))
 }

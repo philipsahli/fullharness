@@ -42,17 +42,24 @@ const issuesQuery = `query($owner: String!, $repo: String!, $endCursor: String) 
   }
 }`
 
-// CheckGh returns ErrNoGh or ErrGhLogin when gh can't read GitHub.
+// CheckGh returns why gh can't read GitHub: ErrNoGh, ErrGhLogin, or gh's
+// own error when it failed for another reason.
 func CheckGh(ctx context.Context, repo string) error {
 	if _, err := exec.LookPath("gh"); err != nil {
 		return ErrNoGh
 	}
-	// Any auth status failure reads as "not logged in": it is the usual
-	// cause, and the note's command is what fixes it.
-	if _, err := gh(ctx, repo, "auth", "status"); err != nil {
+	_, err := gh(ctx, repo, "auth", "status")
+	if err == nil {
+		return nil
+	}
+	// Only a failure gh puts down to the login reads as "not logged in". A
+	// timeout or a DNS or proxy error keeps gh's words: `gh auth login`
+	// doesn't fix it (#719). gh names that command for no login and for a
+	// bad token, and not for a host it couldn't reach.
+	if ge := (*GhError)(nil); errors.As(err, &ge) && (strings.Contains(ge.Stderr, "not logged in") || strings.Contains(ge.Stderr, "gh auth login")) {
 		return ErrGhLogin
 	}
-	return nil
+	return err
 }
 
 // Note is what the board says for a failed gh read: the error itself when
@@ -188,6 +195,11 @@ func gh(ctx context.Context, repo string, args ...string) ([]byte, error) {
 	if err != nil {
 		if msg := strings.TrimSpace(string(stderr)); msg != "" {
 			return nil, &GhError{Command: args[0], Stderr: msg}
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			// gh was killed before it said why. One that can't reach
+			// GitHub is: its own dial timeout is longer than ghTimeout.
+			return nil, fmt.Errorf("gh %s: no answer in %s", args[0], ghTimeout)
 		}
 		return nil, fmt.Errorf("gh %s: %w", args[0], err)
 	}
