@@ -96,6 +96,40 @@ func TestAFailedTriageWriteShowsTheErrorAndKeepsTheStopPointOpen(t *testing.T) {
 	}
 }
 
+// The first Accept wrote the labels and the parent, and the comment
+// failed. GitHub may refuse a second sub-issue write of the same parent
+// as a duplicate, so the retry writes only what the issue still lacks.
+func TestAcceptAgainAfterAFailedCommentWritesOnlyTheComment(t *testing.T) {
+	t.Parallel()
+	f, c, repo, g := triageFh(t)
+	g.failIssueComments("HTTP 502: Server Error")
+	if status, body := f.acceptTriage(c, repo, "1"); status != http.StatusBadGateway {
+		t.Fatalf("first accept: status %d, body %v, want 502", status, body)
+	}
+	// GitHub now shows what the first Accept wrote.
+	g.setIssue(1, map[string]any{"id": 9001, "number": 1, "title": "Login fails", "state": "open",
+		"labels":           []map[string]any{{"name": "bug"}, {"name": "ready-for-agent"}},
+		"parent_issue_url": "https://api.github.com/repos/someone/shop/issues/701"})
+	g.failIssueComments("")
+
+	if status, body := f.acceptTriage(c, repo, "1"); status != http.StatusNoContent {
+		t.Fatalf("second accept: status %d, body %v", status, body)
+	}
+
+	if got, want := g.edits(), "issue edit 1 --add-label bug --add-label ready-for-agent\n"; got != want {
+		t.Errorf("label edits\n%q\nwant only the first Accept's\n%q", got, want)
+	}
+	if got, want := g.subIssues(), "api --method POST repos/{owner}/{repo}/issues/701/sub_issues -F sub_issue_id=9001 -F replace_parent=true\n"; got != want {
+		t.Errorf("parent writes\n%q\nwant only the first Accept's\n%q", got, want)
+	}
+	if got := strings.Count(g.issueComments(), "issue comment 1 --body "); got != 2 {
+		t.Errorf("comments\n%s\nwant 2: the failed one and the retry", g.issueComments())
+	}
+	if st, ok := triageOf(f.settle(repo)); ok {
+		t.Errorf("Triage proposal %+v after the retry, want the Stop point closed", st)
+	}
+}
+
 func TestRejectATriageProposalRecordsTheReasonAndSkipsTheIssue(t *testing.T) {
 	t.Parallel()
 	f, c, repo, g := triageFh(t)

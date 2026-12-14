@@ -107,7 +107,8 @@ type ghFake struct {
 	// issueComments are the `issue comment` commands, one per line (#225).
 	issueComments func() string
 	// failIssueComments makes every `issue comment` fail with msg on
-	// stderr, after it is recorded. subIssues are the sub-issue writes
+	// stderr, after it is recorded; "" makes them work again. subIssues
+	// are the sub-issue writes
 	// (`api --method POST …/sub_issues`), one per line (#704).
 	failIssueComments func(msg string)
 	subIssues         func() string
@@ -327,7 +328,13 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 			b, _ := os.ReadFile(issueCommentsFile) // no file yet means none
 			return string(b)
 		},
-		failIssueComments: func(msg string) { writeFile(t, commentFails, msg+"\n") },
+		failIssueComments: func(msg string) {
+			if msg != "" {
+				writeFile(t, commentFails, msg+"\n")
+			} else if err := os.Remove(commentFails); err != nil && !os.IsNotExist(err) {
+				t.Error(err)
+			}
+		},
 		subIssues: func() string {
 			b, _ := os.ReadFile(subIssuesFile) // no file yet means none
 			return string(b)
