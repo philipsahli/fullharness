@@ -2304,7 +2304,7 @@ const STOPS = () => [
     { spec: 84, name: "CRD pruning", why: "approved Spec with 3 ready Tickets" },
   ] },
   /* Triage proposal (#703): the Project's own Stop point at the end of a triage turn on the oldest Untriaged issue.
-     The Agent wrote nothing to GitHub; Accept and Reject come with #704. */
+     The Agent wrote nothing to GitHub; Accept writes the proposal, Reject takes a reason (#704). */
   { id: "sp5", kind: "triage", pid: "io", issue: 102, sid: "s15", since: "3 min ago",
     labels: ["bug", "ready-for-agent"], parent: 96,
     comment: "A plain bug with a clear fix: the drift check skips clusters added after start.\nIt belongs under Spec #96." },
@@ -2403,16 +2403,23 @@ function candidatesItem(sp, p) {
 }
 
 /* Triage proposal (#703): the labels, parent and comment the triage turn proposes for one issue, as chips and text.
-   It takes no turn slot. Its one action until #704 is the Session. */
+   It takes no turn slot. #704: Accept writes the labels, the parent (sub-issue) and the comment, marked as AI-generated;
+   Reject opens a reason box, writes nothing, and Autopilot leaves the issue out of triage for 7 days. */
 function triageItem(sp, p) {
   const ap = { st: "waiting", stop: "Triage proposal" };
+  const open = stopNote[sp.id] !== undefined;
   const meta = `<div class="meta">${apBadge(ap)}<span>${p.name}</span><span>${sp.since}</span></div>`;
   const body = `<div class="kind"><strong>Triage proposal</strong>${issueLink(sp.pid, sp.issue, `#${sp.issue}`, "ext")}</div>
     <div class="why">Autopilot ran <b class="mono">/triage</b> on #${sp.issue} and wrote nothing to GitHub.</div>
     <ul class="tlabels" aria-label="Labels">${sp.labels.map(l => `<li class="lbl">${esc(l)}</li>`).join("")}</ul>
     ${sp.parent ? `<div class="why">Parent <span class="mono">#${sp.parent}</span></div>` : ""}
     <p class="comment">${esc(sp.comment)}</p>`;
-  return `<div class="ibox stop" data-stop="${sp.id}" data-ap="waiting" role="group" aria-label="Triage proposal: ${esc(p.name)} #${sp.issue}"><div>${meta}${body}</div><div class="acts"><button class="btn" data-open="${sp.sid}">Open Session</button></div></div>`;
+  const note = !open ? "" : `<div class="note-box"><label for="note-${sp.id}">Why reject? fh keeps this in the Autopilot history and posts nothing on #${sp.issue}.</label>
+    <textarea id="note-${sp.id}" data-note="${sp.id}" placeholder="What the proposal gets wrong">${esc(stopNote[sp.id])}</textarea>
+    <span class="goes">Autopilot leaves #${sp.issue} out of its triage for 7 days.</span>
+    <div class="row"><button class="btn" data-notecancel="${sp.id}">Cancel</button><button class="btn primary" data-notesend="${sp.id}">Reject #${sp.issue}</button></div></div>`;
+  const acts = `<button class="btn primary" data-spok="${sp.id}">Accept</button><button class="btn" data-spno="${sp.id}" aria-expanded="${open}">Reject</button><button class="btn" data-open="${sp.sid}">Open Session</button>`;
+  return `<div class="ibox stop" data-stop="${sp.id}" data-ap="waiting" role="group" aria-label="Triage proposal: ${esc(p.name)} #${sp.issue}"><div>${meta}${body}${note}</div><div class="acts">${acts}</div></div>`;
 }
 
 function justNowList() {
@@ -2441,8 +2448,15 @@ function candidatesAct(id, spec) {
 function stopAct(id, ok) {
   const sp = stops.find(x => x.id === id); if (!sp) return;
   const note = (stopNote[id] || "").trim();
-  if (!ok && !note) { $(`#note-${id}`)?.focus(); return toast("Write a note first: fh posts it and sends it to the Agent"); }
+  if (!ok && !note) { $(`#note-${id}`)?.focus(); return toast(sp.kind === "triage" ? "Write a reason first" : "Write a note first: fh posts it and sends it to the Agent"); }
   stops = stops.filter(x => x !== sp); delete stopNote[id];
+  if (sp.kind === "triage") {
+    const p = proj(sp.pid);
+    justNow.unshift(ok
+      ? { visit: inboxVisit, id, mark: "✓", text: `Accepted the Triage proposal for #${sp.issue}`, what: `labels, parent and comment written to #${sp.issue}` }
+      : { visit: inboxVisit, id, mark: "↩", text: `Rejected the Triage proposal for #${sp.issue}`, what: "nothing written · Autopilot leaves it for 7 days" });
+    return toast(ok ? `Labels, parent #${sp.parent} and comment written to #${sp.issue} · Autopilot stepped ${p.name}` : `#${sp.issue} left out of triage for 7 days`);
+  }
   const { f } = feat(sp.fid);
   if (sp.kind === "approve" && ok) {
     f.unapproved = null;
@@ -2504,7 +2518,7 @@ document.addEventListener("click", e => {
   const id = d.spok || d.notesend, ok = !!d.spok;
   if (!ok && !(stopNote[id] || "").trim()) return stopAct(id, false);
   const sp = stops.find(x => x.id === id);
-  if (sp) keepAnswered($(`.ibox[data-stop="${id}"]`), sp.kind === "approve" ? (ok ? "Approved" : "Rejected") : ok ? "Looks good" : "Changes requested");
+  if (sp) keepAnswered($(`.ibox[data-stop="${id}"]`), sp.kind === "approve" ? (ok ? "Approved" : "Rejected") : sp.kind === "triage" ? (ok ? "Accepted" : "Rejected") : ok ? "Looks good" : "Changes requested");
   stopAct(id, ok); render();
 });
 // Show state: each Stop point state, reached the same way a click would.
