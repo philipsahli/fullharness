@@ -243,13 +243,7 @@ func TestQuittingFhCancelsAPRFetchThatABoardReadStarted(t *testing.T) {
 	}()
 	// The first `gh pr list` was the add's Worktree refresh; the second is
 	// the board's, or an Autopilot board read's, which shares the entry too.
-	deadline := time.Now().Add(waitBudget)
-	for g.prListCalls() < 2 {
-		if time.Now().After(deadline) {
-			t.Fatal("a board read's gh pr list never started")
-		}
-		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // polling the fake's call log; gh runs in its own process
-	}
+	waitCalls(t, "a board read's gh pr list", g.prListCalls, 2)
 	// The Worktree refresh now waits for the board's fetch.
 	if status, body := f.post(c, "/api/projects/refresh", nil); status != http.StatusNoContent {
 		t.Fatalf("refresh: status %d (%v)", status, body)
