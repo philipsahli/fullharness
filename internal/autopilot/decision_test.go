@@ -128,6 +128,9 @@ func TestTheDecision(t *testing.T) {
 		// record: the Roadmap candidates in want are a list the runner
 		// records now (#702).
 		record bool
+		// triage is the Ref of the Untriaged issue the runner starts a
+		// triage turn on (#703); "" for none.
+		triage string
 	}{
 		{
 			name: "the holder waits with its Session and reason: asking",
@@ -373,9 +376,105 @@ func TestTheDecision(t *testing.T) {
 			},
 			turns: []autopilot.Turn{{Step: review11, Session: "s1", Reason: autopilot.ReasonExited}},
 		},
+		{
+			name:   "a triage turn on the oldest Untriaged issue when idle",
+			in:     triageSnap(),
+			want:   []autopilot.Status{idle("login", nothingToStart)},
+			triage: "#1",
+		},
+		{
+			name: "no triage turn when a Ticket in Now is Startable",
+			in: func() autopilot.Snapshot {
+				s := triageSnap()
+				s.Board = []tracker.Feature{feature("login", startable13BlockedTicket12)}
+				return s
+			}(),
+			want: []autopilot.Status{idle("login", autopilot.Why{Reason: autopilot.ReasonBlocked, Ticket: "12", Blocker: "11"})},
+		},
+		{
+			name: "no triage turn once 5 ran today",
+			in:   triageSnap(triageStarts(t0.Add(-time.Hour), 5)...),
+			want: []autopilot.Status{idle("login", nothingToStart)},
+		},
+		{
+			name:   "the triage turns of yesterday don't count",
+			in:     triageSnap(triageStarts(t0.Add(-11*time.Hour), 5)...),
+			want:   []autopilot.Status{idle("login", nothingToStart)},
+			triage: "#1",
+		},
+		{
+			name: "no triage turn while a Triage proposal is open",
+			in:   triageSnap(proposed("3")),
+			want: []autopilot.Status{idle("login", nothingToStart), triageProposal("3")},
+		},
+		{
+			name:   "an issue whose proposal was rejected is skipped for 7 days",
+			in:     triageSnap(proposed("1"), answeredProposal("1", autopilot.AnswerReject, t0.Add(-6*24*time.Hour))),
+			want:   []autopilot.Status{idle("login", nothingToStart)},
+			triage: "#2",
+		},
+		{
+			name:   "an issue whose proposal was rejected comes back after 7 days",
+			in:     triageSnap(proposed("1"), answeredProposal("1", autopilot.AnswerReject, t0.Add(-8*24*time.Hour))),
+			want:   []autopilot.Status{idle("login", nothingToStart)},
+			triage: "#1",
+		},
+		{
+			name:   "an issue whose proposal was accepted but is still Untriaged is skipped for 7 days",
+			in:     triageSnap(proposed("1"), answeredProposal("1", autopilot.AnswerAccept, t0.Add(-time.Hour))),
+			want:   []autopilot.Status{idle("login", nothingToStart)},
+			triage: "#2",
+		},
+		{
+			name: "a running triage turn holds the turn slot",
+			in: func() autopilot.Snapshot {
+				s := snap([]tracker.Feature{feature("login")}, []session.Summary{sess("s1", session.Working)},
+					ended(triageStep("1"), "s1", ""))
+				s.Untriaged, s.Now = untriaged(), t0
+				return s
+			}(),
+			want:  []autopilot.Status{idle("login", autopilot.Why{Reason: autopilot.ReasonProjectBusy, Ticket: "1"})},
+			turns: []autopilot.Turn{{Step: triageStep("1"), Session: "s1", Running: true}},
+		},
+		{
+			name: "an ended triage turn doesn't hold: its Triage proposal waits",
+			in: func() autopilot.Snapshot {
+				s := snap([]tracker.Feature{feature("login")}, []session.Summary{sess("s1", session.Idle)},
+					ended(triageStep("1"), "s1", classify.Asking))
+				s.History = append(s.History, proposed("1"))
+				s.Untriaged, s.Now = untriaged(), t0
+				return s
+			}(),
+			want: []autopilot.Status{idle("login", nothingToStart), triageProposal("1")},
+		},
+		{
+			name: "no triage turn while fh is updating",
+			in: func() autopilot.Snapshot {
+				s := triageSnap()
+				s.Updating = true
+				return s
+			}(),
+			want: []autopilot.Status{idle("login", autopilot.Why{Reason: autopilot.ReasonUpdating})},
+		},
+		{
+			name: "no triage turn on a local markdown issue: it has no number",
+			in: func() autopilot.Snapshot {
+				s := triageSnap()
+				s.Untriaged = []tracker.Untriaged{{Ref: ".scratch/x/issues/a.md", Title: "A"}}
+				return s
+			}(),
+			want: []autopilot.Status{idle("login", nothingToStart)},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := autopilot.Decide(c.in)
+			ref := ""
+			if got.Triage != nil {
+				ref = got.Triage.Ref
+			}
+			if ref != c.triage {
+				t.Errorf("triage turn on %q, want %q", ref, c.triage)
+			}
 			if !reflect.DeepEqual(got.Statuses, c.want) {
 				t.Errorf("Autopilot statuses\n%+v\nwant\n%+v", got.Statuses, c.want)
 			}
@@ -465,4 +564,61 @@ func dismissed(ids ...string) autopilot.Event {
 }
 func accepted(id string) autopilot.Event {
 	return candidatesEvent(autopilot.KindUser, autopilot.AnswerAccept, id)
+}
+
+// The triage turn (#703): when Autopilot has nothing to build, the
+// decision names the oldest Untriaged issue to run /triage on, at most 5
+// times a day and never while a Triage proposal waits.
+
+// untriaged is the board's Needs triage group, newest first.
+func untriaged() []tracker.Untriaged {
+	return []tracker.Untriaged{
+		{Number: "3", Ref: "#3", Title: "Three"},
+		{Number: "2", Ref: "#2", Title: "Two"},
+		{Number: "1", Ref: "#1", Title: "One"},
+	}
+}
+
+// triageSnap is login in Now with nothing to start, the Untriaged issues
+// 1 to 3, the clock at t0, and history.
+func triageSnap(history ...autopilot.Event) autopilot.Snapshot {
+	s := snap([]tracker.Feature{feature("login")}, nil)
+	s.Untriaged, s.Now, s.History = untriaged(), t0, history
+	return s
+}
+
+func triageStep(issue string) autopilot.Step {
+	return autopilot.Step{Project: proj, Ticket: issue, Skill: autopilot.SkillTriage}
+}
+
+// triageStarts is n triage turns started at at.
+func triageStarts(at time.Time, n int) []autopilot.Event {
+	var out []autopilot.Event
+	for i := range n {
+		out = append(out, autopilot.Event{Step: triageStep("9" + string(rune('0'+i))), Kind: autopilot.KindSkill, Time: at, Session: "old"})
+	}
+	return out
+}
+
+// proposal is the Triage proposal the rows record.
+var proposal = autopilot.TriageProposal{Labels: []string{"ready-for-agent"}, Parent: "#701", Comment: "Fits #701."}
+
+// proposed is the Triage proposal Stop point of a turn on issue in
+// Session s1.
+func proposed(issue string) autopilot.Event {
+	p := proposal
+	return autopilot.Event{Step: triageStep(issue), Kind: autopilot.KindStop, Time: t0, Session: "s1",
+		Reason: autopilot.ReasonTriageProposal, Triage: &p}
+}
+
+func answeredProposal(issue, answer string, at time.Time) autopilot.Event {
+	return autopilot.Event{Step: triageStep(issue), Kind: autopilot.KindUser, Time: at,
+		Reason: autopilot.ReasonTriageProposal, Answer: answer}
+}
+
+// triageProposal is the Project's Triage proposal Stop point on issue.
+func triageProposal(issue string) autopilot.Status {
+	p := proposal
+	return autopilot.Status{Project: proj, Kind: autopilot.StatusWaiting, Reason: autopilot.ReasonTriageProposal,
+		Skill: autopilot.SkillTriage, Ticket: issue, Session: "s1", Triage: &p}
 }

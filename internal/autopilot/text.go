@@ -41,6 +41,7 @@ var names = map[Reason]string{
 	ReasonCloseSpec:         "Close Spec",
 	ReasonConflicts:         "Conflicts with main",
 	ReasonRoadmapCandidates: "Roadmap candidates",
+	ReasonTriageProposal:    "Triage proposal",
 }
 
 // ReasonNames lists every reason's name, for the UI: it names a Stop point also
@@ -70,9 +71,12 @@ func (w Why) Text() string {
 		return fmt.Sprintf("#%s's branch is in an Agent worktree", w.Ticket)
 	case ReasonProjectBusy:
 		// One Feature today; "#N, #M" once several run at once (#353).
-		fs := make([]string, len(w.Features))
-		for i, f := range w.Features {
-			fs[i] = "#" + f
+		fs := make([]string, 0, len(w.Features)+1)
+		for _, f := range w.Features {
+			fs = append(fs, "#"+f)
+		}
+		if w.Ticket != "" {
+			fs = append(fs, "triage of #"+w.Ticket)
 		}
 		return "Project busy with " + strings.Join(fs, ", ")
 	default:

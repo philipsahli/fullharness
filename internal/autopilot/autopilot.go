@@ -275,6 +275,10 @@ const (
 	// Project, not of a Feature: its events have no Feature, and it takes
 	// no turn slot.
 	ReasonRoadmapCandidates = "roadmap-candidates"
+	// ReasonTriageProposal: a triage turn ended, and its proposal (labels,
+	// parent, comment) waits for the user (#703). Like Roadmap candidates
+	// it is the Project's and takes no turn slot; its Ticket is the issue.
+	ReasonTriageProposal = "triage-proposal"
 )
 
 // SkillRework is the step of a Rework round: not a skill the Agent has,
@@ -321,6 +325,8 @@ type Event struct {
 	// order: the list a Stop point recorded or the user dismissed, or the
 	// one the user accepted.
 	Candidates []string `json:"candidates,omitempty"`
+	// Triage is the proposal of a Triage proposal Stop point (#703).
+	Triage *TriageProposal `json:"triage,omitempty"`
 }
 
 // AsideFromSteps reports whether e happened next to the Feature's steps
