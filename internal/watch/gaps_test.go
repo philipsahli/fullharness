@@ -56,6 +56,62 @@ func TestWaitWithNoStartShowsNoDuration(t *testing.T) {
 	}
 }
 
+// fhWith is a snapshot of one Project with Autopilot on, then msgs.
+func fhWith(msgs ...string) []tea.Msg {
+	out := []tea.Msg{connected(), eventMsg(`{"type":"snapshot","launch":"launch-1","projects":[{"path":"/repos/fullharness","name":"fullharness","autopilot":true}],"inbox":[],"autopilot":[],"prItems":[]}`)}
+	for _, m := range msgs {
+		out = append(out, eventMsg(m))
+	}
+	return out
+}
+
+// A Merge Stop point with no Ticket is one wait with the Merge PR #N item
+// of its Feature, and two such Stop points in two Features are two waits,
+// not one key ("pr 0") for both.
+func TestMergeStopPointWithoutATicket(t *testing.T) {
+	stop := func(features ...string) string {
+		var sts []string
+		for _, f := range features {
+			sts = append(sts, `{"project":"/repos/fullharness","feature":"`+f+`","kind":"waiting","reason":"merge","skill":"code-review","waitingSince":"2026-12-11T11:50:00Z"}`)
+		}
+		return `{"type":"autopilot","statuses":[` + strings.Join(sts, ",") + `]}`
+	}
+	item := `{"type":"prItems","items":[{"kind":"merge","project":"/repos/fullharness","feature":"382","featureTitle":"Login page","ticket":"394","ticketTitle":"Add the login form","pr":{"number":698},"waitingSince":"2026-12-11T11:50:00Z"}]}`
+
+	m := runWindow(t, nil, fhWith(stop("382", "470"))...)
+	ws := m.st.waits()
+	if len(ws) != 2 || ws[0].key == ws[1].key {
+		t.Errorf("two Features at Merge without a Ticket: %+v, want two waits with their own keys", ws)
+	}
+	m = runWindow(t, nil, fhWith(stop("382"), item)...)
+	if ws := m.st.waits(); len(ws) != 1 || ws[0].title != "PR #698 Add the login form" {
+		t.Errorf("a Merge Stop point without a Ticket and its PR item: %+v, want the one merge wait of PR #698", ws)
+	}
+}
+
+// A PR item with no Ticket and no waitingSince doesn't take its start from
+// a merge status of no Ticket: that status names another PR.
+func TestMergeItemWithoutATicketTakesNoStartFromAnotherStatus(t *testing.T) {
+	status := `{"type":"autopilot","statuses":[{"project":"/repos/fullharness","feature":"470","kind":"idle","reason":"merge-waits","why":{"reason":"merge-waits"},"since":"2026-12-11T09:00:00Z","waitingSince":"2026-12-11T09:00:00Z"}]}`
+	item := `{"type":"prItems","items":[{"kind":"merge","project":"/repos/fullharness","feature":"382","featureTitle":"Login page","pr":{"number":700,"head":"0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"}}]}`
+	m := runWindow(t, nil, fhWith(status, item)...)
+	if ws := m.st.waits(); len(ws) != 1 || !ws[0].since.IsZero() {
+		t.Errorf("waits %+v, want PR #700 with an unknown start", ws)
+	}
+}
+
+// Only an Inbox item of type permission is a permission wait with the
+// allow keys. An item of another type that fh may add later, with the
+// same request fields, is not: a key would send it an answer it can't
+// take.
+func TestOnlyAPermissionItemGetsAllowKeys(t *testing.T) {
+	inbox := `{"type":"inbox","inbox":[{"type":"question","id":"q1","session":"s1","sessionTitle":"Implement #690","project":"/repos/fullharness","title":"Which colour?","status":"pending","createdAt":"2026-12-11T11:58:00Z"}]}`
+	m := runWindow(t, nil, fhWith(inbox)...)
+	if ws := m.st.waits(); len(ws) != 0 {
+		t.Errorf("waits %+v, want none for an Inbox item that is no permission request", ws)
+	}
+}
+
 // openAnswersWith is openAnswers on snapshot snap instead of answers.json.
 func openAnswersWith(t *testing.T, api *fakeAPI, h int, snap tea.Msg) *teatest.TestModel {
 	t.Helper()

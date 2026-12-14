@@ -183,7 +183,9 @@ type wait struct {
 func (s *state) waits() []wait {
 	var out []wait
 	for _, it := range s.inbox {
-		if it.Request == nil {
+		// By type: an item of another type may carry the same fields, and
+		// the allow keys would answer it.
+		if it.Type != session.InboxPermission || it.Request == nil {
 			continue
 		}
 		since := it.WaitingSince
@@ -195,6 +197,9 @@ func (s *state) waits() []wait {
 			to: target{request: it.ID, always: it.Always, project: it.Project, session: it.Session}})
 	}
 	merges := map[string]bool{}
+	// The merge waits of each Feature, by Project and Feature, for a Merge
+	// Stop point with no Ticket to name.
+	byFeature := map[string][]string{}
 	conflicts := map[string]int{} // the PR of each Conflicts with main item
 	for _, p := range s.prItems {
 		if p.Kind == prConflict {
@@ -205,6 +210,7 @@ func (s *state) waits() []wait {
 		}
 		key := mergeKey(p.Project, p.Ticket, p.PR.Number)
 		merges[key] = true
+		byFeature[p.Project+"\n"+p.Feature] = append(byFeature[p.Project+"\n"+p.Feature], key)
 		title := fmt.Sprintf("PR #%d", p.PR.Number)
 		if p.TicketTitle != "" {
 			title += " " + p.TicketTitle
@@ -238,6 +244,15 @@ func (s *state) waits() []wait {
 			// #N item (the "autopilot" event, then "prItems"): the same
 			// wait, so it has the item's key, and the item replaces it.
 			w.key, w.kind = mergeKey(st.Project, st.Ticket, 0), waitMerge
+			if st.Ticket == "" {
+				// No Ticket to match the item on: the Feature's one merge
+				// item is this wait; with none or several, the Stop point
+				// is a wait of its own, named by its Feature.
+				w.key = "merge\n" + st.Project + "\nfeature " + st.Feature
+				if keys := byFeature[st.Project+"\n"+st.Feature]; len(keys) == 1 {
+					w.key = keys[0]
+				}
+			}
 			if merges[w.key] {
 				continue
 			}
@@ -287,8 +302,13 @@ func statusSince(st autopilot.Status) time.Time {
 }
 
 // mergeStatusSince is the start of the merge wait the Autopilot statuses
-// name for a Ticket: the fallback for a PR item without waitingSince.
+// name for a Ticket: the fallback for a PR item without waitingSince. A
+// PR item with no Ticket has none: a status of no Ticket may name another
+// PR.
 func (s *state) mergeStatusSince(project, ticket string) time.Time {
+	if ticket == "" {
+		return time.Time{}
+	}
 	for _, st := range s.statuses {
 		if st.Project == project && (st.Ticket == ticket || st.Why.Ticket == ticket) &&
 			(st.Reason == autopilot.ReasonMerge || st.Reason == autopilot.ReasonMergeWaits) {
