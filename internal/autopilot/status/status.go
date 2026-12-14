@@ -43,10 +43,7 @@ const (
 	// (#702). It is a wait class of its own: it is no turn's wait and no
 	// PR's, and a list the board changes is still the same wait.
 	RoadmapCandidates Reason = autopilot.ReasonRoadmapCandidates
-	// TriageProposal: the Project's own Stop point at the end of a triage
-	// turn, with no Feature and the issue as its Ticket (#703).
-	TriageProposal Reason = autopilot.ReasonTriageProposal
-	Asking                = autopilot.ReasonAsking
+	Asking                   = autopilot.ReasonAsking
 	Stuck                    = autopilot.ReasonStuck
 	Unsure                   = autopilot.ReasonUnsure
 	Changes                  = autopilot.ReasonChanges
@@ -62,6 +59,9 @@ const (
 	NothingToStart           = autopilot.ReasonNothingToStart
 	AllTicketsClosed         = autopilot.ReasonAllTicketsClosed
 	Permission               = autopilot.ReasonPermission
+	// TriageProposal: the Project's own Stop point at the end of a triage
+	// turn, with no Feature and the issue as its Ticket (#703).
+	TriageProposal Reason = autopilot.ReasonTriageProposal
 )
 
 // Names lists every reason's name as the user reads it, for the UI

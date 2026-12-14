@@ -27,9 +27,16 @@ const proposal =
 // Autopilot on and opens the Triage proposal item the agent's said ends.
 async function openProposal(page: Page, said: string) {
   const PATH = fakeGhPath([{ number: 1, title: "A plain bug" }], { prs: [] });
-  const fh = await Fh.start({ env: { PATH }, agentScript: { default: [{ say: said }] }, verdict: "done" });
+  const fh = await Fh.start({
+    env: { PATH },
+    agentScript: { default: [{ say: said }] },
+    verdict: "done",
+  });
   await open(page, fh, withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git"));
-  await page.getByRole("region", { name: "Projects" }).getByRole("checkbox", { name: "Autopilot" }).click();
+  await page
+    .getByRole("region", { name: "Projects" })
+    .getByRole("checkbox", { name: "Autopilot" })
+    .click();
 
   const inboxTab = page.getByRole("tab", { name: /^Inbox/ });
   await expect(inboxTab).toContainText("1");
@@ -62,7 +69,9 @@ test("a triage turn's end is a Triage proposal in the Inbox", async ({ page }) =
 test("a Triage proposal with no block shows the Agent's message and why", async ({ page }) => {
   const { fh, item } = await openProposal(page, "I couldn't decide.");
   try {
-    await expect(item.getByRole("alert")).toHaveText("fh couldn't read the proposal: no fh-triage block");
+    await expect(item.getByRole("alert")).toHaveText(
+      "fh couldn't read the proposal: no fh-triage block",
+    );
     await expect(item.locator(".comment")).toHaveText("I couldn't decide.");
   } finally {
     await fh.dispose();
