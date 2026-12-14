@@ -227,7 +227,10 @@ export type AutopilotReason =
   | "close-spec"
   // Conflicts with main: Autopilot's own PR still conflicts after its
   // rebase turns (#296). The item of a PR opened by hand names it too.
-  | "conflicts";
+  | "conflicts"
+  // The Project's own Stop point, on a status with feature "": nothing in
+  // Now is Startable, so Autopilot proposes Features to move to Now (#702).
+  | "roadmap-candidates";
 export type AutopilotStatus = {
   project: string;
   feature: string;
@@ -253,6 +256,18 @@ export type AutopilotStatus = {
   // UI builds for an Inbox item's badge has neither.
   text?: string;
   reasonText?: string;
+  // candidates is the list of the Project's Roadmap candidates Stop point
+  // (#702), whose status has feature "".
+  candidates?: RoadmapCandidate[];
+};
+
+// RoadmapCandidate matches autopilot.Candidate: a Feature Autopilot
+// proposes to move to Now, with the one-line reason fh words.
+export type RoadmapCandidate = {
+  feature: string;
+  ref?: string;
+  title?: string;
+  why: string;
 };
 
 // IdleWhy matches status.Why: one idle reason with the numbers it names.

@@ -168,7 +168,7 @@ When the Agent wants to edit a file or run a command, it asks first:
 
 - The request shows as a card in its Session, with **Allow**, **Deny** and, when the Agent offers it, **Always allow**.
 - The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session:
-  - Autopilot's Stop points.
+  - Autopilot's Stop points, also **Roadmap candidates** when nothing in Now can start.
   - A **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
   - A **Conflicts with main** item for each Ticket PR that conflicts with `main`.
   - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
@@ -447,6 +447,13 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
 - A Spec that isn't approved yet: the Inbox shows **Approve spec**. Approve it, or reject it with a note, and Autopilot revises it with `/to-spec`.
 - A PR that changes a screen: the Inbox shows the Agent's screenshots from `.fh/screenshots/` in the Worktree. Pick **Looks good**, or **Request changes** with a note, which goes to the Ticket's Session.
 - A review that still finds problems after 2 Rework rounds: the Inbox shows **Stuck after rework** with a link to the Session.
+- Nothing to build: no Feature in Now has a Startable Ticket, and no Autopilot turn runs or waits. The Inbox shows **Roadmap candidates** for the Project.
+  - It lists up to 3 Features to move into Now: those in Next first, then approved Specs outside Now with `ready-for-agent` Tickets. Each comes with its reason, such as "in Next, 2 ready Tickets" or "approved Spec with 3 ready Tickets".
+  - fh picks them from the board. No Agent turn runs for it.
+  - **Accept** on one moves it to Now, as the Roadmap's move does, and steps the Project at once.
+  - **Dismiss** removes the item. The same list doesn't come back; a different one does, once the board changes.
+  - It doesn't hold the Project: a Ticket that becomes Startable starts, and the item goes.
+  - fh.log has an `autopilot status` line for it, with `reason=roadmap-candidates` and the Features, and `fh status` prints it under the Project.
 - A PR to merge: the Inbox shows **Merge PR #N**. Autopilot never merges.
   - Every Open Ticket PR whose checks passed gets the item, also a PR you opened by hand.
   - A PR that changes a screen gets it after **Looks good**.
@@ -512,7 +519,7 @@ A Stop point stays one across restarts. Closing the waiting Session hands the Pr
 
 Autopilot starts Claude Code; pick another Agent next to the Autopilot box. fh keeps what it started in `state.json`, so a restart doesn't start a step twice.
 
-fh also keeps a history per Feature in `state.json`: each skill Autopilot started, how each of its turns ended, each Stop point it reached, and each skill that failed to start. An Update branch that Autopilot ran is in it too, as `"kind": "update-branch"` with the PR's number.
+fh also keeps a history per Feature in `state.json`: each skill Autopilot started, how each of its turns ended, each Stop point it reached, and each skill that failed to start. An Update branch that Autopilot ran is in it too, as `"kind": "update-branch"` with the PR's number. Each Roadmap candidates list and your Accept or Dismiss on it belong to the Project, so they are listed under `"feature": ""`, with the Features in `"candidates"`.
 
 To read it, open `/api/autopilot?project=<path>` in the browser where fh runs (shortened here):
 

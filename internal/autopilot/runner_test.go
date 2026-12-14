@@ -251,3 +251,45 @@ func TestATurnEndWithoutItsVerdictKeepsTheTicketBusy(t *testing.T) {
 		t.Errorf("updated PRs %v after the verdict, want [5]", updates)
 	}
 }
+
+// Roadmap candidates (#702): a look that finds nothing Startable in Now
+// records the list once, as a Stop point of the Project that takes no turn
+// slot. A Ticket that becomes Startable starts at the next look, and the
+// Stop point is gone from the decision then.
+func TestALookRecordsRoadmapCandidatesOnceAndDoesNotHoldTheProject(t *testing.T) {
+	board := candidatesBoard()
+	r, starts := runner(t, board, nil, autopilot.Record{})
+	p := autopilot.Project{Path: proj, Agent: "claude"}
+
+	look := r.Step(p, false)
+
+	want := []autopilot.Event{{Step: autopilot.Step{Project: proj}, Kind: autopilot.KindStop,
+		Reason: autopilot.ReasonRoadmapCandidates, Candidates: []string{"next1", "next0", "approved2"}}}
+	if got := did(look); !reflect.DeepEqual(got, want) {
+		t.Errorf("did %+v, want %+v", got, want)
+	}
+	if look.Turns != nil {
+		t.Errorf("turns %+v, want none: Roadmap candidates take no turn slot", look.Turns)
+	}
+	if got := look.Statuses[len(look.Statuses)-1]; !reflect.DeepEqual(got, threeCandidates()) {
+		t.Errorf("the Project's last status %+v, want %+v", got, threeCandidates())
+	}
+	if r.WaitsForUser(proj, func() ([]tracker.Feature, bool) { return board, true }) {
+		t.Error("WaitsForUser, want not: Roadmap candidates don't hold the Project")
+	}
+
+	if again := r.Step(p, false); len(again.Did) != 0 {
+		t.Errorf("the next look did %+v, want nothing: the same list is recorded once", again.Did)
+	}
+
+	startable11(&board[0])
+	started := r.Step(p, false)
+
+	wantStart := []autopilot.Event{{Step: step("login", "11", "implement"), Kind: autopilot.KindSkill, Session: "started-1"}}
+	if got := did(started); !reflect.DeepEqual(got, wantStart) {
+		t.Errorf("did %+v, want the start of Ticket 11 %+v", got, wantStart)
+	}
+	if len(*starts) != 1 || started.Candidates != nil {
+		t.Errorf("starts %+v, candidates %+v; want Ticket 11 started and no candidates", *starts, started.Candidates)
+	}
+}

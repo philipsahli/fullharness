@@ -247,6 +247,10 @@ const (
 	AnswerRequestChanges = "request-changes"
 	// Conflicts with main: the user clicked Ask the Agent to fix.
 	AnswerAskFix = "ask-fix"
+	// Roadmap candidates (#702): the user moved the one candidate the
+	// event names to Now (Accept), or turned the whole list down (Dismiss).
+	AnswerAccept  = "accept"
+	AnswerDismiss = "dismiss"
 )
 
 // Stop point reasons besides a turn-end verdict (asking, stuck, unsure,
@@ -266,6 +270,11 @@ const (
 	// branch's head where it started, so Autopilot doesn't resume it again
 	// until the head moves (ADR-0017, #563).
 	ReasonNoSession = "no-session"
+	// ReasonRoadmapCandidates: nothing in Now is Startable, so Autopilot
+	// proposes Features to move to Now (#702). It is a Stop point of the
+	// Project, not of a Feature: its events have no Feature, and it takes
+	// no turn slot.
+	ReasonRoadmapCandidates = "roadmap-candidates"
 )
 
 // SkillRework is the step of a Rework round: not a skill the Agent has,
@@ -308,6 +317,10 @@ type Event struct {
 	// PR is the PR whose branch Autopilot updated (KindUpdateBranch), or
 	// whose conflict a Stop point or a failed rebase turn is about.
 	PR int `json:"pr,omitempty"`
+	// Candidates are the Features of a Roadmap candidates event, in its
+	// order: the list a Stop point recorded or the user dismissed, or the
+	// one the user accepted.
+	Candidates []string `json:"candidates,omitempty"`
 }
 
 // AsideFromSteps reports whether e happened next to the Feature's steps
@@ -573,12 +586,47 @@ func (r *Runner) Step(p Project, refresh bool) (look Look) {
 	}
 	// Last: a Ticket's skills come before the rebase of its PR, so the
 	// review of a PR is never started on top of a rebase turn.
-	if sent, gone := r.fixConflicts(p, features); gone && !sent {
-		// A PR whose conflict is gone is back at its Stop point at Review
-		// in this look, not at the next one.
-		stepFeatures()
+	sent, gone := r.fixConflicts(p, features)
+	// A PR whose conflict is gone is back at its Stop point at Review in
+	// this look, not at the next one.
+	if sent || (gone && stepFeatures()) {
+		return look
 	}
+	// This look starts no turn: the idle path (#701). Building comes first,
+	// so it runs only here.
+	r.recordCandidates(p.Path, look.Decision)
 	return look
+}
+
+// recordCandidates records the Roadmap candidates Stop point d asks to
+// record (#702), unless the user dismissed that list since d's snapshot.
+// It is the Project's, so it has no Feature, and it takes no turn slot.
+func (r *Runner) recordCandidates(project string, d Decision) {
+	if !d.RecordCandidates {
+		return
+	}
+	ids := CandidateIDs(d.Candidates)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if last, ok := LastCandidates(r.rec.History, project); ok && slices.Equal(last.Candidates, ids) {
+		return
+	}
+	e := Event{Step: Step{Project: project}, Kind: KindStop, Time: time.Now().UTC(), Reason: ReasonRoadmapCandidates, Candidates: ids}
+	r.rec.History = append(r.rec.History, e)
+	r.did(e)
+	r.save()
+}
+
+// AnsweredCandidates records what the user did at the Roadmap candidates
+// Stop point of project (#702): AnswerAccept with the one Feature the
+// caller moved to Now, or AnswerDismiss with the list the user turned
+// down, which the decision then keeps away until the board makes another.
+func (r *Runner) AnsweredCandidates(project, answer string, features []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rec.History = append(r.rec.History, Event{Step: Step{Project: project}, Kind: KindUser, Time: time.Now().UTC(),
+		Reason: ReasonRoadmapCandidates, Answer: answer, Candidates: features})
+	r.save()
 }
 
 // full reports whether d, made from s, has every turn slot in use: the

@@ -162,40 +162,50 @@ func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *bo
 			server.WriteError(w, http.StatusNotFound, "no such Project")
 			return
 		}
-		board, read := b.read(p.Path, false)
-		if !read && board.Tracker == tracker.KindGitHub {
-			// gh failed the read, so the board has no Features; the answer
-			// is gh's error, not a bad ref (#275). Unlike Approve spec, a
-			// Project with no tracker or an unsupported one still gets 400:
-			// no gh ran, and the user can't write a Roadmap group there.
-			server.WriteError(w, http.StatusBadGateway, board.Note)
-			return
+		if moveRoadmap(w, r, b, p.Path, req.Ref, req.Group) {
+			changed()
+			w.WriteHeader(http.StatusNoContent)
 		}
-		from, found := "", false
-		for _, f := range board.Features {
-			if f.Ref == req.Ref {
-				from, found = f.Roadmap, true
-				break
-			}
-		}
-		err := tracker.ErrBadRef // only a Spec on the board has a Roadmap group
-		if found {
-			// A move the user made finishes even if the tab goes away
-			// meanwhile (a reload, a closed tab); gh still has its timeout.
-			err = tracker.SetRoadmap(context.WithoutCancel(r.Context()), p.Path, req.Ref, from, req.Group)
-		}
-		switch {
-		case errors.Is(err, tracker.ErrBadRef) || errors.Is(err, tracker.ErrBadGroup) || errors.Is(err, tracker.ErrNoWrites):
-			server.WriteError(w, http.StatusBadRequest, err.Error())
-			return
-		case err != nil:
-			server.WriteError(w, http.StatusBadGateway, err.Error())
-			return
-		}
-		b.expire(p.Path)
-		changed()
-		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// moveRoadmap moves the Spec ref of the Project at path to Roadmap group
+// group and expires the board's cached read; Accept at Roadmap candidates
+// moves a Feature to Now the same way (#702). On failure it writes the
+// error and reports false.
+func moveRoadmap(w http.ResponseWriter, r *http.Request, b *boards, path, ref, group string) bool {
+	board, read := b.read(path, false)
+	if !read && board.Tracker == tracker.KindGitHub {
+		// gh failed the read, so the board has no Features; the answer
+		// is gh's error, not a bad ref (#275). Unlike Approve spec, a
+		// Project with no tracker or an unsupported one still gets 400:
+		// no gh ran, and the user can't write a Roadmap group there.
+		server.WriteError(w, http.StatusBadGateway, board.Note)
+		return false
+	}
+	from, found := "", false
+	for _, f := range board.Features {
+		if f.Ref == ref {
+			from, found = f.Roadmap, true
+			break
+		}
+	}
+	err := tracker.ErrBadRef // only a Spec on the board has a Roadmap group
+	if found {
+		// A move the user made finishes even if the tab goes away
+		// meanwhile (a reload, a closed tab); gh still has its timeout.
+		err = tracker.SetRoadmap(context.WithoutCancel(r.Context()), path, ref, from, group)
+	}
+	switch {
+	case errors.Is(err, tracker.ErrBadRef) || errors.Is(err, tracker.ErrBadGroup) || errors.Is(err, tracker.ErrNoWrites):
+		server.WriteError(w, http.StatusBadRequest, err.Error())
+		return false
+	case err != nil:
+		server.WriteError(w, http.StatusBadGateway, err.Error())
+		return false
+	}
+	b.expire(path)
+	return true
 }
 
 // withIdeas adds p's Ideas to its board, names each linked Spec's Idea, and

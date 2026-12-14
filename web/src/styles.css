@@ -3245,6 +3245,38 @@ svg.flow .fl-node[role="button"]:hover circle {
   margin-top: 4px;
   font-size: 13px;
 }
+/* Roadmap candidates (#702): one row per Feature, its reason after its
+   title and its own Accept at the end. */
+.ibox.stop .cands {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.ibox.stop .cands li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.ibox.stop .cands .cand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.ibox.stop .cands .cwhy {
+  color: var(--muted);
+}
+.ibox.stop .cands a {
+  color: var(--accent);
+}
 .ibox.stop .acts {
   align-self: start;
   padding-top: 4px;

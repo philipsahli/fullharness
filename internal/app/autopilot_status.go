@@ -108,6 +108,9 @@ func (l *statusLog) note(project string, on bool, board []tracker.Feature, statu
 	for _, f := range board {
 		follow[f.ID] = on && f.Roadmap == tracker.RoadmapNow
 	}
+	// "" is the Project's own status, the Roadmap candidates Stop point
+	// (#702). It comes and goes, so it logs again each time it comes back.
+	follow[""] = on && slices.ContainsFunc(statuses, func(s status.Status) bool { return s.Feature == "" })
 	for key := range l.last {
 		if key.project == project && !follow[key.feature] {
 			delete(l.last, key)
@@ -139,12 +142,14 @@ func (l *statusLog) keep(projects map[string]bool) {
 // new tool call is no new status for the log, and a tool call's title must
 // not reach it (ADR 0022).
 func statusAttrs(s status.Status) []any {
-	attrs := []any{"project", s.Project, "feature", s.Feature, "kind", s.Kind}
+	attrs := []any{"project", s.Project}
 	add := func(k, v string) {
 		if v != "" {
 			attrs = append(attrs, k, v)
 		}
 	}
+	add("feature", s.Feature) // none on the Project's own status (#702)
+	attrs = append(attrs, "kind", s.Kind)
 	add("skill", s.Skill)
 	add("ticket", cmp.Or(s.Ticket, s.Why.Ticket)) // an idle status has no step of its own
 	add("session", s.Session)
@@ -154,6 +159,7 @@ func statusAttrs(s status.Status) []any {
 		attrs = append(attrs, "pr", s.Why.PR)
 	}
 	add("features", strings.Join(s.Why.Features, ","))
+	add("candidates", strings.Join(autopilot.CandidateIDs(s.Candidates), ","))
 	add("err", s.Error)
 	return attrs
 }

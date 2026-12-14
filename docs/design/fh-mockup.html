@@ -15,6 +15,7 @@
        flowGraph, flowNodes, apPanel ... Flow.tsx
        renderRoadmap ................... Roadmap.tsx
        renderInbox, stopItem, stopAct .. StopPoints.tsx, Sessions.tsx (Inbox, permission requests)
+       candidatesItem .................. StopPoints.tsx (RoadmapCandidates: the Roadmap candidates item, #702)
        prItem, checkChips, gitGraph, ring PRItems.tsx (Merge PR #N, with Update branch while the PR is behind; Conflicts with main; Close Spec #N;
                                         #N has a branch but no Session, with Resume, #564, and Discard branch, #565)
        discardBranch ................... PRItems.tsx (NoSession: the Discard branch dialog, through Confirm.tsx)
@@ -886,6 +887,12 @@ svg.flow text.glyph { font-size: 12px; font-weight: 700; fill: var(--c); }
 .ibox.stop .kind strong { font-family: var(--f-display); font-size: 15px; letter-spacing: -.01em; }
 .ibox.stop .why { margin-top: 4px; font-size: 13px; color: var(--fg); }
 .ibox.stop .why a { color: var(--accent); }
+/* Roadmap candidates (#702): one row per Feature, its reason after its title and its own Accept at the end. */
+.ibox.stop .cands { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.ibox.stop .cands li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.ibox.stop .cands .cand { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.ibox.stop .cands .cwhy { color: var(--muted); }
+.ibox.stop .cands a { color: var(--accent); }
 .spec-peek { margin-top: 8px; border-left: 2px solid var(--line); padding: 2px 0 2px 10px; font-size: 12.5px; color: var(--muted); display: grid; gap: 2px; }
 .spec-peek b { color: var(--fg); font-weight: 600; }
 .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; max-width: 640px; }
@@ -2285,6 +2292,13 @@ const STOPS = () => [
     files: [["web/src/PermissionCard.tsx", true], ["web/src/styles.css", true], ["internal/acp/permission.go", false]] },
   /* Stuck after rework (#113): nothing to answer here; the user takes the Ticket over in its Session. */
   { id: "sp3", kind: "stuck", pid: "io", fid: "f-io5", t: 97, pr: 98, sid: "s15", since: "26 min ago" },
+  /* Roadmap candidates (#702): the Project's own Stop point, with no Feature. Nothing in Now has a Startable Ticket,
+     so fh lists up to 3 Features from the board, Next first, then approved Specs with ready Tickets. */
+  { id: "sp4", kind: "candidates", pid: "io", since: "8 min ago", cands: [
+    { spec: 99, name: "Webhook retries", why: "in Next, 2 ready Tickets" },
+    { spec: 101, name: "Inventory export", why: "in Next" },
+    { spec: 84, name: "CRD pruning", why: "approved Spec with 3 ready Tickets" },
+  ] },
 ];
 let stops = STOPS(), justNow = [];
 /* #426: kept holds the answered items of this visit of the Inbox, each where it was. Leaving the Inbox starts a new visit: the answers of earlier visits are lines under Just now. */
@@ -2329,6 +2343,7 @@ function shotSvg(s, big) {
 }
 
 function stopItem(sp) {
+  if (sp.kind === "candidates") return candidatesItem(sp, proj(sp.pid));
   const { f } = feat(sp.fid), p = proj(sp.pid), approve = sp.kind === "approve";
   if (sp.kind === "stuck") return stuckItem(sp, f, p);
   const ap = { st: "waiting", stop: approve ? "Approve spec" : "Screenshot review" };
@@ -2364,11 +2379,39 @@ function stuckItem(sp, f, p) {
   return `<div class="ibox stop" data-stop="${sp.id}" data-ap="waiting"><div>${meta}${body}</div><div class="acts"><button class="btn primary" data-open="${sp.sid}">Open Session</button></div></div>`;
 }
 
+/* Roadmap candidates (#702): Accept moves that Feature to Now through the Roadmap write and steps the Project;
+   Dismiss keeps this list away until the board changes it. It takes no turn slot: a Ticket that becomes Startable starts. */
+function candidatesItem(sp, p) {
+  const ap = { st: "waiting", stop: "Roadmap candidates" };
+  const meta = `<div class="meta">${apBadge(ap)}<span>${p.name}</span><span>${sp.since}</span></div>`;
+  const rows = sp.cands.map(c => `<li><span class="cand">${issueLink(sp.pid, c.spec, `Spec #${c.spec}`, "ext")}<b>${esc(c.name)}</b><span class="cwhy">${esc(c.why)}</span></span>
+    <button class="btn" data-cdok="${sp.id}:${c.spec}" aria-label="Accept ${esc(c.name)}">Accept</button></li>`).join("");
+  const body = `<div class="kind"><strong>Roadmap candidates</strong></div>
+    <div class="why">No Feature in Now has a Ticket Autopilot can start. Accept one to move it to Now, and Autopilot starts on it at once.</div>
+    <ul class="cands">${rows}</ul>`;
+  return `<div class="ibox stop" data-stop="${sp.id}" data-ap="waiting" role="group" aria-label="Roadmap candidates: ${esc(p.name)}"><div>${meta}${body}</div><div class="acts"><button class="btn" data-cdno="${sp.id}">Dismiss</button></div></div>`;
+}
+
 function justNowList() {
   const shown = justNow.filter(j => j.visit !== inboxVisit).slice(0, 10);
   if (!shown.length) return "";
-  return `<div class="justnow"><h3>Just now</h3>${shown.map(j => { const { pid, f } = feat(j.fid);
-    return `<div class="jn"><span class="ok" aria-hidden="true">${j.mark}</span><strong>${j.text}</strong><span class="what">${j.what}</span>${apBadge(apStatus(pid, f), { key: "jn:" + j.id, fid: f.id })}${apLive(f.id, apStatus(pid, f))}</div>`; }).join("")}</div>`;
+  return `<div class="justnow"><h3>Just now</h3>${shown.map(j => { const { pid, f } = j.fid ? feat(j.fid) : {};
+    return `<div class="jn"><span class="ok" aria-hidden="true">${j.mark}</span><strong>${j.text}</strong><span class="what">${j.what}</span>${f ? apBadge(apStatus(pid, f), { key: "jn:" + j.id, fid: f.id }) + apLive(f.id, apStatus(pid, f)) : ""}</div>`; }).join("")}</div>`;
+}
+
+/* Accept and Dismiss at Roadmap candidates (#702). */
+function candidatesAct(id, spec) {
+  const sp = stops.find(x => x.id === id); if (!sp) return;
+  const p = proj(sp.pid), c = sp.cands.find(x => String(x.spec) === spec);
+  keepAnswered($(`.ibox[data-stop="${id}"]`), c ? `Accepted ${c.name}` : "Dismissed");
+  stops = stops.filter(x => x !== sp);
+  if (c) {
+    justNow.unshift({ visit: inboxVisit, id, mark: "✓", text: `Accepted ${esc(c.name)}`, what: `moved to Now · Autopilot stepped ${p.name} now` });
+    toast(`Spec #${c.spec} moved to Now · Autopilot stepped ${p.name}`);
+  } else {
+    justNow.unshift({ visit: inboxVisit, id, mark: "✕", text: `Dismissed the Roadmap candidates of ${p.name}`, what: "back when the board changes the list" });
+    toast("Dismissed · the list comes back when the board changes it");
+  }
 }
 
 /* What each action does, in the order fh does it (ADR 0014). */
@@ -2427,8 +2470,10 @@ document.addEventListener("input", e => {
   if (e.target.id === "uip-text") uipDraft = e.target.value;
 });
 document.addEventListener("click", e => {
-  const b = e.target.closest("[data-spok], [data-spno], [data-notecancel], [data-notesend], [data-shot], [data-shotgo], [data-uipaths]"); if (!b) return;
+  const b = e.target.closest("[data-spok], [data-spno], [data-notecancel], [data-notesend], [data-shot], [data-shotgo], [data-uipaths], [data-cdok], [data-cdno]"); if (!b) return;
   const d = b.dataset;
+  if (d.cdok) { const [id, spec] = d.cdok.split(":"); candidatesAct(id, spec); return render(); }
+  if (d.cdno) { candidatesAct(d.cdno, ""); return render(); }
   if (d.uipaths) return openUiPaths(d.uipaths);
   if (d.shot || d.shotgo) { const [id, i] = (d.shot || d.shotgo).split(":"); return openShot(id, +i); }
   if (d.spno) { stopNote[d.spno] = stopNote[d.spno] ?? ""; render(); return $(`#note-${d.spno}`)?.focus(); }
