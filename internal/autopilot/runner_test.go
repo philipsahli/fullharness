@@ -252,6 +252,69 @@ func TestATurnEndWithoutItsVerdictKeepsTheTicketBusy(t *testing.T) {
 	}
 }
 
+// endingSessions is fakeSessions whose first Get runs end first: a turn
+// that ends while a look reads the Session.
+type endingSessions struct {
+	*fakeSessions
+	end func()
+}
+
+func (e *endingSessions) Get(id string) (session.Detail, error) {
+	if end := e.end; end != nil {
+		e.end = nil
+		end()
+	}
+	return e.fakeSessions.Get(id)
+}
+
+// fh marks a turn as ending (TurnEnding) while its Session still shows
+// Working, then shows it idle. A look that reads the mark before that and
+// the Session after it would see neither and act on the verdict of the
+// turn before (#654 review). So the look reads the Session first.
+func TestATurnThatEndsWhileALookReadsItKeepsTheTicketBusy(t *testing.T) {
+	behind := func(f *tracker.Feature) {
+		f.Tickets[0].Stage = tracker.StageReview
+		f.Tickets[0].PRs = []tracker.PRRecord{{Number: 5, State: tracker.PROpen, Checks: tracker.ChecksPassed, Merge: tracker.MergeBehind}}
+	}
+	board := []tracker.Feature{feature("login", behind)}
+	a, h := turn(step("login", "11", "code-review"), "s1", classify.Done)
+	// The user's turn in s1 runs.
+	fake := &fakeSessions{list: []session.Summary{sess("s1", session.Working)}}
+	ss := &endingSessions{fakeSessions: fake}
+	var updates []int
+	r, err := autopilot.New(autopilot.Deps{
+		Projects:     func() []autopilot.Project { return []autopilot.Project{{Path: proj, Agent: "claude"}} },
+		Board:        func(string, bool) ([]tracker.Feature, bool) { return board, true },
+		Sessions:     ss,
+		Start:        func(autopilot.Start) (string, error) { return "", errors.New("no start in this test") },
+		FollowUp:     func(string, string, string, string) error { return nil },
+		ScreenReview: func(string, tracker.Ticket) (bool, bool) { return false, true },
+		UpdateBranch: func(_, _, _ string, pr int) (bool, error) { updates = append(updates, pr); return true, nil },
+		Classify: func(context.Context, classify.Input) classify.Result {
+			return classify.Result{Verdict: classify.Done}
+		},
+		Load: func(r *autopilot.Record) error {
+			*r = autopilot.Record{Actions: []autopilot.Action{a}, History: h}
+			return nil
+		},
+		Save: func(autopilot.Record) error { return nil },
+		Log:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The turn ends as the look first reads s1, in fh's order.
+	ss.end = func() {
+		r.TurnEnding("s1")
+		fake.mu.Lock()
+		fake.list[0].State = session.Idle
+		fake.mu.Unlock()
+	}
+	if look := r.Step(autopilot.Project{Path: proj, Agent: "claude"}, false); len(look.Did) != 0 || len(updates) != 0 {
+		t.Fatalf("a look as the turn ended did %+v and updated PRs %v, want nothing", look.Did, updates)
+	}
+}
+
 // An implement turn ends done and its Ticket goes to Review: nothing in Now
 // is Startable, but the runner is about to start the review. The save of
 // the verdict kicks the status goroutine before that look, so a decision

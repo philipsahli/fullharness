@@ -95,7 +95,9 @@ func TestEachTurnEndCallsTheHookWithItsSessionAndStopReason(t *testing.T) {
 // Autopilot marks a Session's turn as ending in the TurnEnding hook. A look
 // that reads the Session idle before that mark acts on the verdict of the
 // turn before (#654). So the hook runs while the Session still shows the
-// turn as Working.
+// turn as Working. Like the test above, it drives session.Manager
+// directly: TurnEnding is a Config callback that no HTTP or WebSocket
+// response shows.
 func TestTheTurnEndingHookRunsWhileTheSessionStillWorks(t *testing.T) {
 	type seen struct {
 		id, state string

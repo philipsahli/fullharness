@@ -314,8 +314,9 @@ type Config struct {
 	// Worktree refresh and for Autopilot (#107) to pick the next step.
 	TurnEnded func(TurnEnd)
 	// TurnEnding runs with the Session's id as a turn ends, before the
-	// Session leaves Working: whoever reads the state after it sees the mark
-	// it set (#654). TurnEnded follows once the state changed. It runs
+	// Session's state shows the turn as ended. A caller that reads the state
+	// and then what TurnEnding marked finds the mark for every turn the
+	// state shows as ended (#654). TurnEnded follows. TurnEnding runs
 	// without the Session's lock held and must not block.
 	TurnEnding func(id string)
 	// EnteredWaiting runs when a Session starts Waiting, with what it waits
@@ -1735,10 +1736,11 @@ func (s *session) prompt(text string, a *ask) {
 	s.finishTurn(end, TurnEnd{Session: s.sum.ID, StopReason: string(reason)})
 }
 
-// finishTurn calls the TurnEnding hook, ends the running turn, calls the
-// TurnEnded hook, and sends the
-// Queued message when endTurn says it goes out next. A failed turn never
-// sends it: endTurn gives it back as unsent text.
+// finishTurn calls the TurnEnding hook before it ends the running turn, so
+// the mark is set while the Session still shows Working (#654). Then it
+// calls the TurnEnded hook and sends the Queued message when endTurn says
+// it goes out next. A failed turn never sends it: endTurn gives it back as
+// unsent text.
 func (s *session) finishTurn(end turnEnd, e TurnEnd) {
 	s.mu.Lock()
 	attrs := []any{"session", s.sum.ID, "turn", s.turns}
