@@ -441,7 +441,9 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 }
 
 // TurnEnding notes at once that a turn of Session id ended; fh calls it
-// before TurnEnded, which classifies the turn in its own goroutine. Until
+// while the Session still shows the turn as Working (session.Config's
+// TurnEnding), so a look never reads the Session idle without this mark.
+// TurnEnded follows and classifies the turn in its own goroutine. Until
 // TurnEnded records the verdict, the Ticket of id's latest Action is not
 // at rest (ticketAtRest): a turn the user started there has no Action of
 // its own, so that Action still carries the verdict of the turn before,

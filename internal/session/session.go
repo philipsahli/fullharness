@@ -313,6 +313,11 @@ type Config struct {
 	// TurnEnded runs after each turn the Agent answered, e.g. for a
 	// Worktree refresh and for Autopilot (#107) to pick the next step.
 	TurnEnded func(TurnEnd)
+	// TurnEnding runs with the Session's id as a turn ends, before the
+	// Session leaves Working: whoever reads the state after it sees the mark
+	// it set (#654). TurnEnded follows once the state changed. It runs
+	// without the Session's lock held and must not block.
+	TurnEnding func(id string)
 	// EnteredWaiting runs when a Session starts Waiting, with what it waits
 	// for, for notifications (#8). viewed is set when a tab is looking at it.
 	// It runs before the Session's next state is broadcast, so it must not
@@ -1730,7 +1735,8 @@ func (s *session) prompt(text string, a *ask) {
 	s.finishTurn(end, TurnEnd{Session: s.sum.ID, StopReason: string(reason)})
 }
 
-// finishTurn ends the running turn, calls the TurnEnded hook, and sends the
+// finishTurn calls the TurnEnding hook, ends the running turn, calls the
+// TurnEnded hook, and sends the
 // Queued message when endTurn says it goes out next. A failed turn never
 // sends it: endTurn gives it back as unsent text.
 func (s *session) finishTurn(end turnEnd, e TurnEnd) {
@@ -1744,6 +1750,9 @@ func (s *session) finishTurn(end turnEnd, e TurnEnd) {
 		attrs = append(attrs, "stop", e.StopReason)
 	}
 	s.m.cfg.Log.Info("turn ended", append(attrs, "ms", ms, "tools", tools)...)
+	if s.m.cfg.TurnEnding != nil {
+		s.m.cfg.TurnEnding(e.Session)
+	}
 	next, a := s.endTurn(end)
 	s.turnEnded(e)
 	if next != "" {

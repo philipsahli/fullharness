@@ -299,13 +299,12 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 				upd.kick() // "Update when nothing runs" may have waited for this Session
 			}
 		},
+		// While the Session still shows the turn as Working: a look that
+		// read it idle before this mark would act on the verdict of the
+		// turn before (#654).
+		TurnEnding: func(id string) { pilot.TurnEnding(id) },
 		// A turn usually changes files; show it without waiting for a tick.
 		TurnEnded: func(e session.TurnEnd) {
-			// First, before the Refresh: a look in between would act on
-			// the verdict before this turn's (#654). The Session already
-			// shows the turn as ended when this hook runs, so a look in
-			// that short gap still can.
-			pilot.TurnEnding(e.Session)
 			reg.Refresh()
 			// pilot is set before fh serves, so before any turn can end.
 			// The time is taken here, in turn order; the classifier runs
