@@ -94,7 +94,7 @@ func registerRoadmapRoutes(srv *server.Server, projects *project.Registry, b *bo
 // else, empty included, is Later.
 func roadmapGroup(g string) string {
 	switch g {
-	case tracker.RoadmapNow, "next":
+	case tracker.RoadmapNow, tracker.RoadmapNext:
 		return g
 	}
 	return "later"

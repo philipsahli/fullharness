@@ -379,7 +379,8 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	boards := &boards{cache: map[string]*ghEntry{}, now: now, background: inst.goBackground, log: log, failed: map[string]string{}}
 	reg.ReadPRs(boards.prs)
 	registerBoardRoutes(srv, reg, boards, sessions, statuses.Kick)
-	registerTrackerWrites(srv, reg, boards, statuses.Kick)
+	// pilot is set before fh serves, so before any request can come.
+	registerTrackerWrites(srv, reg, boards, statuses.Kick, func(project, feature string) { pilot.LeftNow(project, feature) })
 	registerRoadmapRoutes(srv, reg, boards, sessions)
 	registerSwitcherRoutes(srv, reg, boards)
 	remover := worktreeRemover{sessions: sessions, state: st, log: log, beforeRemove: opts.BeforeWorktreeRemove}

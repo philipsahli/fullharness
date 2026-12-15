@@ -33,28 +33,32 @@ const (
 )
 
 const (
-	SpecApproval     Reason = autopilot.ReasonSpecApproval // Approve spec
-	Merge            Reason = autopilot.ReasonMerge
-	Screenshot       Reason = autopilot.ReasonScreenshot // Screenshot review
-	Exited           Reason = autopilot.ReasonExited     // the Session exited before its turn ended
-	Rework           Reason = autopilot.ReasonRework     // Stuck after rework (#113)
-	Conflicts        Reason = autopilot.ReasonConflicts  // a PR still conflicts with main after Autopilot's rebase turns
-	Asking                  = autopilot.ReasonAsking
-	Stuck                   = autopilot.ReasonStuck
-	Unsure                  = autopilot.ReasonUnsure
-	Changes                 = autopilot.ReasonChanges
-	CloseSpec               = autopilot.ReasonCloseSpec
-	AutopilotOff            = autopilot.ReasonAutopilotOff
-	NotInNow                = autopilot.ReasonNotInNow
-	Updating                = autopilot.ReasonUpdating
-	MergeWaits              = autopilot.ReasonMergeWaits
-	Blocked                 = autopilot.ReasonBlocked
-	NoSession        Reason = autopilot.ReasonNoSession
-	AgentWorktree           = autopilot.ReasonAgentWorktree
-	ProjectBusy             = autopilot.ReasonProjectBusy
-	NothingToStart          = autopilot.ReasonNothingToStart
-	AllTicketsClosed        = autopilot.ReasonAllTicketsClosed
-	Permission              = autopilot.ReasonPermission
+	SpecApproval Reason = autopilot.ReasonSpecApproval // Approve spec
+	Merge        Reason = autopilot.ReasonMerge
+	Screenshot   Reason = autopilot.ReasonScreenshot // Screenshot review
+	Exited       Reason = autopilot.ReasonExited     // the Session exited before its turn ended
+	Rework       Reason = autopilot.ReasonRework     // Stuck after rework (#113)
+	Conflicts    Reason = autopilot.ReasonConflicts  // a PR still conflicts with main after Autopilot's rebase turns
+	// RoadmapCandidates: the Project's own Stop point, with no Feature
+	// (#702). It is a wait class of its own: it is no turn's wait and no
+	// PR's, and a list the board changes is still the same wait.
+	RoadmapCandidates Reason = autopilot.ReasonRoadmapCandidates
+	Asking                   = autopilot.ReasonAsking
+	Stuck                    = autopilot.ReasonStuck
+	Unsure                   = autopilot.ReasonUnsure
+	Changes                  = autopilot.ReasonChanges
+	CloseSpec                = autopilot.ReasonCloseSpec
+	AutopilotOff             = autopilot.ReasonAutopilotOff
+	NotInNow                 = autopilot.ReasonNotInNow
+	Updating                 = autopilot.ReasonUpdating
+	MergeWaits               = autopilot.ReasonMergeWaits
+	Blocked                  = autopilot.ReasonBlocked
+	NoSession         Reason = autopilot.ReasonNoSession
+	AgentWorktree            = autopilot.ReasonAgentWorktree
+	ProjectBusy              = autopilot.ReasonProjectBusy
+	NothingToStart           = autopilot.ReasonNothingToStart
+	AllTicketsClosed         = autopilot.ReasonAllTicketsClosed
+	Permission               = autopilot.ReasonPermission
 )
 
 // Names lists every reason's name as the user reads it, for the UI
@@ -87,6 +91,8 @@ type Input struct {
 	// TurnLimit is the Project's Autopilot turns at once
 	// (autopilot.Snapshot.TurnLimit).
 	TurnLimit int
+	// Now is the time of the inputs (autopilot.Snapshot.Now).
+	Now time.Time
 }
 
 // Of returns the Autopilot status of each Feature in in.Features, in their
@@ -96,7 +102,7 @@ type Input struct {
 func Of(in Input) []Status {
 	d := autopilot.Decide(autopilot.Snapshot{Project: in.Project, On: in.On,
 		Board: in.Features, NoBoard: in.NoBoard, Actions: in.Actions, History: in.History,
-		Sessions: in.Sessions, Updating: in.Updating, NoSession: in.NoSession, TurnLimit: in.TurnLimit})
+		Sessions: in.Sessions, Updating: in.Updating, NoSession: in.NoSession, TurnLimit: in.TurnLimit, Now: in.Now})
 	sessions := map[string]session.Summary{}
 	for _, s := range in.Sessions {
 		sessions[s.ID] = s

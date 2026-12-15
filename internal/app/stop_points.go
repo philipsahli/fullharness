@@ -93,6 +93,81 @@ func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *board
 		w.WriteHeader(http.StatusNoContent)
 		stepAtOnce(reg, pilot, background, p.Path)
 	})
+
+	// Accept at Roadmap candidates (#702): the Feature moves to Now through
+	// the Roadmap write, so Autopilot can start its work at once.
+	srv.Handle("POST /api/autopilot/accept-candidate", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Project string `json:"project"`
+			Feature string `json:"feature"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Feature == "" {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…"}`)
+			return
+		}
+		p, ok := reg.Get(req.Project)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		board, ok := b.read(p.Path, false)
+		if !ok {
+			// As the Roadmap move answers: gh's error is 502, a Project with
+			// no tracker, where no gh ran, 400.
+			code := http.StatusBadRequest
+			if board.Tracker == tracker.KindGitHub {
+				code = http.StatusBadGateway
+			}
+			server.WriteError(w, code, board.Note)
+			return
+		}
+		if !p.Autopilot {
+			// No Stop point waits with Autopilot off, so nothing to accept.
+			server.WriteError(w, http.StatusConflict, "Autopilot is off for this Project")
+			return
+		}
+		// One read for the check and the move: the group the move leaves is
+		// the one the check saw.
+		tracker.Derive(board.Features, sessions.Links(p.Path))
+		i := slices.IndexFunc(board.Features, func(f tracker.Feature) bool { return f.ID == req.Feature })
+		if i < 0 {
+			server.WriteError(w, http.StatusNotFound, "no such Feature")
+			return
+		}
+		// Only a Feature of the list the Project waits at now: one the board
+		// has moved on from, or that was never proposed, is not Accept's.
+		if !slices.ContainsFunc(pilot.Candidates(p.Path, board.Features), func(c autopilot.Candidate) bool { return c.Feature == req.Feature }) {
+			server.WriteError(w, http.StatusConflict, "this Feature is not a Roadmap candidate now")
+			return
+		}
+		if !moveRoadmap(w, r, b, p.Path, board.Features[i], tracker.RoadmapNow) {
+			return
+		}
+		pilot.AnsweredCandidates(p.Path, autopilot.AnswerAccept, []string{req.Feature})
+		w.WriteHeader(http.StatusNoContent)
+		stepAtOnce(reg, pilot, background, p.Path)
+	})
+
+	// Dismiss at Roadmap candidates (#702): {"project", "candidates"}, the
+	// list the user saw. The decision keeps that list away until the board
+	// makes another one; a list that changed meanwhile still shows.
+	srv.Handle("POST /api/autopilot/dismiss-candidates", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Project    string   `json:"project"`
+			Candidates []string `json:"candidates"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || len(req.Candidates) == 0 {
+			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "candidates": ["…"]}`)
+			return
+		}
+		p, ok := reg.Get(req.Project)
+		if !ok {
+			server.WriteError(w, http.StatusNotFound, "no such Project")
+			return
+		}
+		pilot.AnsweredCandidates(p.Path, autopilot.AnswerDismiss, req.Candidates)
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 // specAtApproval is Feature feature of Project project when its Spec waits
