@@ -376,7 +376,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	if now == nil {
 		now = time.Now
 	}
-	boards := &boards{cache: map[string]*ghEntry{}, now: now, background: inst.goBackground, log: log, failed: map[string]string{}}
+	boards := &boards{cache: map[string]*ghEntry{}, now: now, background: inst.goBackground, ctx: inst.bgCtx, log: log, failed: map[string]string{}}
 	reg.ReadPRs(boards.prs)
 	registerBoardRoutes(srv, reg, boards, sessions, statuses.Kick)
 	// pilot is set before fh serves, so before any request can come.
@@ -408,15 +408,19 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	changes := newPRChanges()
 	// Autopilot's Update branch is the merger's, which needs pilot: merges
 	// is set below, before Autopilot's first look.
+	//
+	// The three Autopilot functions below read PRs from the board's cache,
+	// so fh's stop cancels their gh calls, as it does the board's (#282).
+	// A cancelled branch update is tried again on Autopilot's next look.
 	var merges merger
 	autopilotUpdate := func(project, feature, ticket string, pr int) (bool, error) {
-		return merges.updateOwn(context.Background(), sessions.List(), project, feature, ticket, pr)
+		return merges.updateOwn(inst.bgCtx, sessions.List(), project, feature, ticket, pr)
 	}
 	autopilotConflict := func(project, feature, ticket string, pr int) (autopilot.ConflictState, error) {
-		return merges.conflictOwn(context.Background(), sessions.List(), project, feature, ticket, pr)
+		return merges.conflictOwn(inst.bgCtx, sessions.List(), project, feature, ticket, pr)
 	}
 	autopilotFix := func(project, _, _ string, pr int) (string, error) {
-		return merges.fixOwn(context.Background(), project, pr)
+		return merges.fixOwn(inst.bgCtx, project, pr)
 	}
 	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick, autopilotUpdate, autopilotConflict, autopilotFix); err != nil {
 		return fail(fmt.Errorf("read autopilot from state.json: %w", err))

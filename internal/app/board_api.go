@@ -275,6 +275,13 @@ type boards struct {
 	// logged for each repo whose last read failed; guarded by mu.
 	log    *slog.Logger
 	failed map[string]string
+	// ctx ends when fh stops. A board read's gh call runs under it: the
+	// read holds the repo's cache entry during the call, and the Worktree
+	// refresh, which Close waits for, may be waiting for that entry (#282).
+	// read and kept use it, not a request's context: their result is cached
+	// for every caller, so a tab that went away must not turn it into an
+	// error for the others. prs still takes its caller's context.
+	ctx context.Context
 }
 
 // ghEntry is one repository's cached gh read. Its own lock is held during
@@ -337,7 +344,7 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 		var prs []tracker.PR
 		if gh {
 			// Without gh the board skips Review; the Tickets still show.
-			if gr := b.gh(context.Background(), repo, false, want); gr.err == nil {
+			if gr := b.gh(b.ctx, repo, false, want); gr.err == nil {
 				prs = gr.prs
 			}
 		}
@@ -346,7 +353,7 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 			board.Note = "No Specs in .scratch yet: run /to-spec in a Session to write one."
 		}
 	case tracker.KindGitHub:
-		gr := b.gh(context.Background(), repo, true, want)
+		gr := b.gh(b.ctx, repo, true, want)
 		if gr.err != nil {
 			board.Note = tracker.Note(gr.err)
 			break
@@ -392,7 +399,7 @@ func (b *boards) kept(repo string) (board tracker.Board, prs []tracker.PR, hasBo
 	if !readsGh(board.Tracker, repo) {
 		return board, nil, true, true
 	}
-	gr := b.gh(context.Background(), repo, false, ghKept)
+	gr := b.gh(b.ctx, repo, false, ghKept)
 	return board, gr.prs, true, gr.err == nil
 }
 
