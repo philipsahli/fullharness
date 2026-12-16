@@ -279,6 +279,7 @@ func registerUIPathsRoute(srv *server.Server, reg *project.Registry) {
 			server.WriteError(w, http.StatusBadRequest, `send {"path": "…", "uiPaths": ["web/src/**", …]}`)
 			return
 		}
+		logAbout(w, strings.TrimSpace(req.Path))
 		var paths []string
 		for _, p := range req.UIPaths {
 			if p = strings.TrimSpace(p); p != "" {

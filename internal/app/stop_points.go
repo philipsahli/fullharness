@@ -107,6 +107,7 @@ func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *board
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…"}`)
 			return
 		}
+		logAbout(w, req.Project)
 		p, ok := reg.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")
@@ -162,6 +163,7 @@ func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *board
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "candidates": ["…"]}`)
 			return
 		}
+		logAbout(w, req.Project)
 		p, ok := reg.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")

@@ -7,20 +7,25 @@ import (
 	"time"
 )
 
-// routeLog passes on fh's log lines about one route. slog writes one line
-// per call. fh writes a request's line after it has answered, so a test
-// waits for the line.
+// routeLog passes on fh's log lines that hold match: those about one
+// route, or every action line. slog writes one line per call. fh writes a
+// request's line after it has answered, so a test waits for the line.
 type routeLog struct {
-	route string
+	match string
 	lines chan string
 }
 
 func newRouteLog(route string) routeLog {
-	return routeLog{route: route, lines: make(chan string, 64)}
+	return routeLog{match: `route="` + route + `"`, lines: make(chan string, 64)}
+}
+
+// newActionLog passes on every action line.
+func newActionLog() routeLog {
+	return routeLog{match: "msg=action", lines: make(chan string, 64)}
 }
 
 func (l routeLog) Write(p []byte) (int, error) {
-	if strings.Contains(string(p), `route="`+l.route+`"`) {
+	if strings.Contains(string(p), l.match) {
 		l.lines <- string(p)
 	}
 	return len(p), nil
@@ -32,7 +37,7 @@ func (l routeLog) next(t *testing.T) string {
 	case line := <-l.lines:
 		return line
 	case <-time.After(waitBudget):
-		t.Fatalf("no log line for %s", l.route)
+		t.Fatalf("no log line with %s", l.match)
 		return ""
 	}
 }
@@ -62,8 +67,8 @@ func TestAFailedMergeIsALineInTheLogWithGhsOwnError(t *testing.T) {
 	}
 }
 
-// wantOneLine fails unless line has each of parts.
-func wantOneLine(t *testing.T, line string, parts ...string) {
+// wantInLine fails unless line has each of parts.
+func wantInLine(t *testing.T, line string, parts ...string) {
 	t.Helper()
 	for _, p := range parts {
 		if !strings.Contains(line, p) {
@@ -87,7 +92,7 @@ func TestAMergeLineNamesTheProjectAndThePR(t *testing.T) {
 		t.Fatalf("merge: status %d (%v), want 200", status, body)
 	}
 
-	wantOneLine(t, logs.next(t), "msg=action", "project="+repo, "pr=5", "status=200")
+	wantInLine(t, logs.next(t), "msg=action", "project="+repo, "pr=5", "status=200")
 }
 
 // The note is text the user typed: it stays out of the log.
@@ -107,7 +112,7 @@ func TestARejectLineNamesTheProjectButNotTheNote(t *testing.T) {
 	f.rejectSpec(c, repo, "10", "reject-note-marker")
 
 	line := logs.next(t)
-	wantOneLine(t, line, "msg=action", "project="+repo)
+	wantInLine(t, line, "msg=action", "project="+repo)
 	if strings.Contains(line, "reject-note-marker") {
 		t.Errorf("log line %q: holds the note", line)
 	}
@@ -129,23 +134,13 @@ func TestAMarkReadyLineNamesTheProjectAndTheIssue(t *testing.T) {
 		t.Fatalf("mark ready: status %d, body %v", status, body)
 	}
 
-	wantOneLine(t, logs.next(t), "msg=action", "project="+repo, `issue=#11`, "status=204")
-}
-
-// actionLog passes on fh's action lines.
-type actionLog chan string
-
-func (l actionLog) Write(p []byte) (int, error) {
-	if strings.Contains(string(p), "msg=action") {
-		l <- string(p)
-	}
-	return len(p), nil
+	wantInLine(t, logs.next(t), "msg=action", "project="+repo, `issue=#11`, "status=204")
 }
 
 // grep project=<path> fh.log lists every action on that Project.
 func TestEveryActionOnAProjectNamesIt(t *testing.T) {
 	t.Parallel()
-	logs := make(actionLog, 64)
+	logs := newActionLog()
 	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
 	opts := appOptions(t.TempDir())
 	opts.Stderr = logs
@@ -155,15 +150,11 @@ func TestEveryActionOnAProjectNamesIt(t *testing.T) {
 	f.addProject(c, repo)
 	f.post(c, "/api/projects/autopilot", map[string]any{"path": repo, "on": true})
 	f.post(c, "/api/projects/autopilot", map[string]any{"path": repo, "on": false})
+	f.post(c, "/api/projects/ui-paths", map[string]any{"path": repo, "uiPaths": []string{"web/**"}})
 	f.post(c, "/api/projects/remove", map[string]any{"path": repo})
 
-	for _, route := range []string{"POST /api/projects", "POST /api/projects/autopilot", "POST /api/projects/autopilot", "POST /api/projects/remove"} {
-		select {
-		case line := <-logs:
-			wantOneLine(t, line, `route="`+route+`"`, "project="+repo)
-		case <-time.After(waitBudget):
-			t.Fatalf("no action line for %s", route)
-		}
+	for _, route := range []string{"POST /api/projects", "POST /api/projects/autopilot", "POST /api/projects/autopilot", "POST /api/projects/ui-paths", "POST /api/projects/remove"} {
+		wantInLine(t, logs.next(t), `route="`+route+`"`, "project="+repo)
 	}
 }
 

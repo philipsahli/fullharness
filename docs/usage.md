@@ -839,12 +839,14 @@ The `level` of a line says how bad it is, so `grep level=ERROR fh.log` lists the
 
 Every line about one Session has `session=<id>`, and every line about one Project has `project=<path>`.
 
-Each thing you do in fh is one `action` line with its `route`, the `session` it was about, the `status` of the answer and how long it took in `ms`. An action on a Project also has its `project`: a merge adds the `pr` number, and Mark ready and a Roadmap move add the `issue`. So `grep project=<path> fh.log` lists what you did on that Project. A note you typed, such as the reason for a Reject, is never in the line. When it failed, the line also has the `error` the UI showed, including what `git` or `gh` reported, and a status of 500 or above is logged as `level=ERROR`. For example:
+Each thing you do in fh is one `action` line with its `route`, the `session` it was about, the `status` of the answer and how long it took in `ms`. When it failed, the line also has the `error` the UI showed, including what `git` or `gh` reported, and a status of 500 or above is logged as `level=ERROR`. For example:
 
 ```text
 level=INFO msg=action route="POST /api/sessions/{id}/prompt" session=qvj2zvkuvx status=202 ms=3
-level=ERROR msg=action route="POST /api/prs/merge" project=/Users/me/shop pr=42 status=502 ms=840 error="GraphQL: Head branch was modified."
+level=ERROR msg=action route="POST /api/prs/merge" project=/src/shop pr=42 status=502 ms=840 error="GraphQL: Head branch was modified."
 ```
+
+An action on a Project also has its `project`. An action on a PR adds the `pr` number; Mark ready and a Roadmap move add the `issue`. So `grep project=<path> fh.log` lists what you did on that Project. A note you typed, such as the reason for a Reject, is never in the line.
 
 What the Agent does in a Session is in the log by turn. Each line names the `session`, so `grep session=<id> fh.log` lists them in order:
 
