@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"net/http"
+	"os"
 	"reflect"
 	"slices"
 	"testing"
@@ -257,22 +258,31 @@ func TestAskTheAgentToFixAtAutopilotsStopPointIsTheUsersAnswer(t *testing.T) {
 
 func TestAConflictWhoseRebaseSessionExitedShowsTheItemAndTheClickComesBack(t *testing.T) {
 	t.Parallel()
-	// Every rebase turn's Agent exits before the turn ends.
-	o := ownConflictWith(t, []any{map[string]any{"exit": 3}})
+	// Every rebase turn's Agent exits before the turn ends, once the gate
+	// is open.
+	gate, openGate := turnGate(t)
+	o := ownConflictWith(t, []any{map[string]any{"waitFile": gate}, map[string]any{"exit": 3}})
 	f, c, repo := o.f, o.c, o.repo
 
 	// Autopilot's first try: the Session exits, the Project waits at
 	// "Session exited", and Autopilot can send no second try. The item
 	// shows so the user isn't left without a way forward.
+	openGate()
 	f.waitAutopilotState(c, o.session, "exited")
+	// The first try's Agent is gone, so closing the gate holds only the
+	// turns after it.
+	if err := os.Remove(gate); err != nil {
+		t.Fatal(err)
+	}
 	f.waitsAt(repo, "10", autopilot.ReasonExited)
 	it := f.waitConflictItems(c, 5)[5]
 	if it["starts"] != "Claude Code" {
 		t.Errorf("item %v, want Ask the Agent to fix to start a new Session", it)
 	}
 
-	// The click starts a new Session in the PR's Worktree. Its Agent exits
-	// too, the PR still conflicts, and the item is back for the next click.
+	// The click starts a new Session in the PR's Worktree. Its turn holds on
+	// the gate until the test has read it: once its Agent exits, Autopilot
+	// sends its own try in another Session and closes this one (#715).
 	status, body := f.askFix(c, repo, 5)
 	if status != http.StatusAccepted || body["started"] != true {
 		t.Fatalf("ask: status %d (%v), want 202 with a Session started", status, body)
@@ -280,5 +290,8 @@ func TestAConflictWhoseRebaseSessionExitedShowsTheItemAndTheClickComesBack(t *te
 	if got := f.waitFirstTurn(c, body["session"].(string)); got != rebasePrompt {
 		t.Errorf("the new Session's first turn is %q, want the rebase", got)
 	}
+	// Its Agent exits too, the PR still conflicts, and the item is back for
+	// the next click.
+	openGate()
 	f.waitConflictItems(c, 5)
 }
