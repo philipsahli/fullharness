@@ -258,8 +258,8 @@ func TestAskTheAgentToFixAtAutopilotsStopPointIsTheUsersAnswer(t *testing.T) {
 
 func TestAConflictWhoseRebaseSessionExitedShowsTheItemAndTheClickComesBack(t *testing.T) {
 	t.Parallel()
-	// Every rebase turn's Agent exits before the turn ends, once the gate
-	// is open.
+	// Every rebase turn's Agent waits until the gate is open, then exits
+	// before the turn ends. The test opens the gate twice.
 	gate, openGate := turnGate(t)
 	o := ownConflictWith(t, []any{map[string]any{"waitFile": gate}, map[string]any{"exit": 3}})
 	f, c, repo := o.f, o.c, o.repo
