@@ -241,8 +241,8 @@ func TestAFailedMergeAnswersWithGhsOwnError(t *testing.T) {
 
 func TestAPRThatChangesAScreenIsNotMergedBeforeLooksGood(t *testing.T) {
 	t.Parallel()
-	f, c, repo, g := mergeFhWith(t, func(g ghFake) {
-		g.setPRView(5, []string{"web/src/Board.tsx"}, "Adds the badge.")
+	f, c, repo, g := mergeFhWith(t, func(gh ghFake) {
+		gh.setPRView(5, []string{"web/src/Board.tsx"}, "Adds the badge.")
 	}, mergeablePR())
 
 	status, body := f.merge(c, repo, 5, greenHead)
