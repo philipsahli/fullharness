@@ -32,6 +32,7 @@ func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *board
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…"}`)
 			return
 		}
+		logAbout(w, req.Project)
 		p, f, ok := specAtApproval(w, reg, b, sessions, req.Project, req.Feature)
 		if !ok {
 			return
@@ -69,6 +70,7 @@ func registerStopPointRoutes(srv *server.Server, reg *project.Registry, b *board
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…", "note": "…"}`)
 			return
 		}
+		logAbout(w, req.Project) // never the note: the user typed it
 		note := strings.TrimSpace(req.Note)
 		if note == "" {
 			server.WriteError(w, http.StatusBadRequest, tracker.ErrEmptyNote.Error())

@@ -244,6 +244,7 @@ func registerAutopilotRoutes(srv *server.Server, reg *project.Registry, agents [
 			server.WriteError(w, http.StatusBadRequest, `send {"path": "…", "on": true | false, "agent": "…"}`)
 			return
 		}
+		logAbout(w, strings.TrimSpace(req.Path))
 		if req.Agent != "" && !slices.ContainsFunc(agents, func(a agent.Definition) bool { return a.ID == req.Agent }) {
 			server.WriteError(w, http.StatusBadRequest, "no Agent "+req.Agent)
 			return

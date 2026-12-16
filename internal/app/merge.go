@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -299,6 +300,7 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>, "head": "<head commit>", "method": "squash|merge|rebase"}`)
 			return
 		}
+		logAbout(w, req.Project, slog.Int("pr", req.Number))
 		p, ok := m.reg.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")

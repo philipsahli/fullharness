@@ -127,6 +127,7 @@ func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *bo
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "ref": "…"}`)
 			return
 		}
+		logAbout(w, req.Project, slog.String("issue", req.Ref))
 		p, ok := projects.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")
@@ -161,6 +162,7 @@ func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *bo
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "ref": "…", "group": "now|next|later"}`)
 			return
 		}
+		logAbout(w, req.Project, slog.String("issue", req.Ref))
 		p, ok := projects.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")
