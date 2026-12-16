@@ -98,17 +98,19 @@ var branchCases = []branchCase{
 	}},
 }
 
-// waitWorktreePRRead waits until the Worktree at path shows gh's answer: a
-// PR, or none.
-func waitWorktreePRRead(t *testing.T, f *fh, c *http.Client, path string) map[string]any {
+// waitWorktreePRRead waits until the Worktree at path shows the answer gh
+// now gives: its PR when withPR, else none. Any answer isn't enough: the
+// fetch from adding the Project says "no PR", and the Worktree shows that
+// until the fetch the board refresh starts in the background lands (#743).
+func waitWorktreePRRead(t *testing.T, f *fh, c *http.Client, path string, withPR bool) map[string]any {
 	t.Helper()
 	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
 		w := worktreeAt(t, projects(t, f.state(c))[0], path)
-		if w["pr"] != nil || w["noPR"] == true {
+		if (withPR && w["pr"] != nil) || (!withPR && w["noPR"] == true) {
 			return w
 		}
 	}
-	t.Fatalf("the Worktree at %s never showed gh's PRs", path)
+	t.Fatalf("the Worktree at %s never showed gh's PRs (want a PR: %v)", path, withPR)
 	return nil
 }
 
@@ -123,13 +125,14 @@ func TestTheBoardAndRemoveWorktreeReadAMergedBranchTheSame(t *testing.T) {
 			g := newFakeGh(t, mergedBranchIssues, nil, true)
 			f.addProject(c, repo)
 			wt := fhWorktree(t, f, c, repo, "11-form")
-			if prs := bc.work(t, repo, wt); prs != nil {
+			prs := bc.work(t, repo, wt)
+			if prs != nil {
 				g.setPRs(prs)
 			}
 
 			board := boardRefresh(t, f, c, repo) // reads the PRs past gh's cache
 			f.post(c, "/api/projects/refresh", nil)
-			w := waitWorktreePRRead(t, f, c, wt)
+			w := waitWorktreePRRead(t, f, c, wt, prs != nil)
 			tk := ticketByNumber(t, featureByID(t, board, "10"), "11")
 
 			wantStage, wantRemoval := "implementing", "its branch isn't merged into origin/main"
