@@ -91,3 +91,44 @@ func TestEachTurnEndCallsTheHookWithItsSessionAndStopReason(t *testing.T) {
 		t.Errorf("fail: %+v, want %s with an error and no stop reason", e, sum.ID)
 	}
 }
+
+// Autopilot marks a Session's turn as ending in the TurnEnding hook. A look
+// that reads the Session idle before that mark acts on the verdict of the
+// turn before (#654). So the hook runs while the Session still shows the
+// turn as Working. Like the test above, it drives session.Manager
+// directly: TurnEnding is a Config callback that no HTTP or WebSocket
+// response shows.
+func TestTheTurnEndingHookRunsWhileTheSessionStillWorks(t *testing.T) {
+	type seen struct {
+		id, state string
+	}
+	ending := make(chan seen, 1)
+	var m *session.Manager
+	m = session.New(session.Config{
+		LogDir:       t.TempDir(),
+		Broadcast:    func(any) {},
+		Log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+		StartTimeout: waitBudget,
+		TurnEnding: func(id string) {
+			d, err := m.Get(id)
+			if err != nil {
+				t.Errorf("get %s: %v", id, err)
+			}
+			ending <- seen{id, d.State}
+		},
+	})
+	t.Cleanup(m.StopAll)
+	def := agent.Definition{ID: "fake", Name: "Fake", Command: []string{fakeAgentBin}}
+	sum, err := m.Start(def, session.Launch{Project: t.TempDir(), Worktree: t.TempDir(), Branch: "main", Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-ending:
+		if got != (seen{sum.ID, session.Working}) {
+			t.Errorf("the hook saw %+v, want %s still %s", got, sum.ID, session.Working)
+		}
+	case <-time.After(waitBudget):
+		t.Fatal("the TurnEnding hook never ran")
+	}
+}

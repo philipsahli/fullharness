@@ -441,7 +441,9 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 }
 
 // TurnEnding notes at once that a turn of Session id ended; fh calls it
-// before TurnEnded, which classifies the turn in its own goroutine. Until
+// while the Session still shows the turn as Working (session.Config's
+// TurnEnding), so a look never reads the Session idle without this mark.
+// TurnEnded follows and classifies the turn in its own goroutine. Until
 // TurnEnded records the verdict, the Ticket of id's latest Action is not
 // at rest (ticketAtRest): a turn the user started there has no Action of
 // its own, so that Action still carries the verdict of the turn before,
@@ -1153,26 +1155,41 @@ func (r *Runner) workedOnTickets(project string) bool {
 // that Session and has no verdict yet counts as running (TurnEnding).
 func (r *Runner) ticketAtRest(project, feature, ticket string) bool {
 	r.mu.Lock()
-	var last *Action
-	for i := len(r.rec.Actions) - 1; i >= 0; i-- {
-		if a := r.rec.Actions[i]; a.Project == project && a.Feature == feature && a.Ticket == ticket {
-			last = &a
-			break
-		}
-	}
-	classifying := last != nil && r.ending[last.Session] > 0
+	last, ok := r.lastActionOfTicket(project, feature, ticket)
 	r.mu.Unlock()
-	if last == nil || classifying || r.revising(project, feature, ticket) {
+	if !ok || r.revising(project, feature, ticket) {
 		return false
 	}
+	// The Session first, then the mark and the verdict: fh sets the mark
+	// before the Session leaves Working, so a Session read as idle here
+	// has its mark or its verdict in the record. Read the other way round,
+	// a turn that ends in between shows neither (#654).
 	d, err := r.d.Sessions.Get(last.Session)
+	r.mu.Lock()
+	now, _ := r.lastActionOfTicket(project, feature, ticket)
+	classifying := r.ending[now.Session] > 0
+	r.mu.Unlock()
+	if classifying || now.Session != last.Session {
+		return false // a turn ends, or a new one started since the read
+	}
 	switch {
 	case err != nil || d.State == session.Exited:
 		return true
 	case d.State == session.Starting || d.State == session.Working || d.Waiting == session.WaitingPermission:
 		return false
 	}
-	return last.Verdict != ""
+	return now.Verdict != "" // read after the Session: a verdict TurnEnded just recorded counts
+}
+
+// lastActionOfTicket is Autopilot's latest Action on the Ticket. The caller
+// holds r.mu.
+func (r *Runner) lastActionOfTicket(project, feature, ticket string) (Action, bool) {
+	for i := len(r.rec.Actions) - 1; i >= 0; i-- {
+		if a := r.rec.Actions[i]; a.Project == project && a.Feature == feature && a.Ticket == ticket {
+			return a, true
+		}
+	}
+	return Action{}, false
 }
 
 func (r *Runner) recordBranchUpdate(step Step, pr int) {
