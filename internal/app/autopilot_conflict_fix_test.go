@@ -269,8 +269,9 @@ func TestAConflictWhoseRebaseSessionExitedShowsTheItemAndTheClickComesBack(t *te
 	// shows so the user isn't left without a way forward.
 	openGate()
 	f.waitAutopilotState(c, o.session, "exited")
-	// The first try's Agent is gone, so closing the gate holds only the
-	// turns after it.
+	// The first try's Agent got past the gate and is gone, and Autopilot
+	// sends no second try before the click, so closing the gate holds only
+	// the clicked Session's turn and the ones after it.
 	if err := os.Remove(gate); err != nil {
 		t.Fatal(err)
 	}
