@@ -7,31 +7,31 @@ import (
 	"time"
 )
 
-// routeLog passes on fh's log lines that hold match: those about one
-// route, or every action line. slog writes one line per call. fh writes a
+// matchLog passes on fh's log lines that hold match: the lines about one
+// route (newRouteLog), or every action line (newActionLog). slog writes one line per call. fh writes a
 // request's line after it has answered, so a test waits for the line.
-type routeLog struct {
+type matchLog struct {
 	match string
 	lines chan string
 }
 
-func newRouteLog(route string) routeLog {
-	return routeLog{match: `route="` + route + `"`, lines: make(chan string, 64)}
+func newRouteLog(route string) matchLog {
+	return matchLog{match: `route="` + route + `"`, lines: make(chan string, 64)}
 }
 
 // newActionLog passes on every action line.
-func newActionLog() routeLog {
-	return routeLog{match: "msg=action", lines: make(chan string, 64)}
+func newActionLog() matchLog {
+	return matchLog{match: "msg=action", lines: make(chan string, 64)}
 }
 
-func (l routeLog) Write(p []byte) (int, error) {
+func (l matchLog) Write(p []byte) (int, error) {
 	if strings.Contains(string(p), l.match) {
 		l.lines <- string(p)
 	}
 	return len(p), nil
 }
 
-func (l routeLog) next(t *testing.T) string {
+func (l matchLog) next(t *testing.T) string {
 	t.Helper()
 	select {
 	case line := <-l.lines:
@@ -115,6 +115,87 @@ func TestARejectLineNamesTheProjectButNotTheNote(t *testing.T) {
 	wantInLine(t, line, "msg=action", "project="+repo)
 	if strings.Contains(line, "reject-note-marker") {
 		t.Errorf("log line %q: holds the note", line)
+	}
+}
+
+// The note is in the request whether or not the Spec waits: an accepted
+// Reject, which writes it to the Spec, logs it no more than a refused one.
+func TestAnAcceptedRejectLineHoldsNoNote(t *testing.T) {
+	t.Parallel()
+	logs := newRouteLog("POST /api/autopilot/reject")
+	opts := slowAutopilotOptions(t, script{"default": []any{map[string]any{"say": "Revised the Spec."}}}, "done")
+	opts.Stderr = logs
+	f := startFhWith(t, opts)
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	scratch(t, repo, "search/spec.md", searchSpec)
+	f.addProject(c, repo)
+	f.waitApproveSpec(c, repo, "search")
+
+	if status, body := f.rejectSpec(c, repo, "search", "reject-note-marker"); status != http.StatusNoContent {
+		t.Fatalf("reject: status %d, body %v", status, body)
+	}
+
+	line := logs.next(t)
+	wantInLine(t, line, "project="+repo, "status=204")
+	if strings.Contains(line, "reject-note-marker") {
+		t.Errorf("log line %q: holds the note", line)
+	}
+}
+
+func TestACloseSpecLineNamesTheProjectAndTheSpec(t *testing.T) {
+	t.Parallel()
+	logs := newRouteLog("POST /api/specs/close")
+	repo := githubRepo(t)
+	newFakeGh(t, shippedIssues("OPEN", "CLOSED"), nil, true)
+	opts := appOptions(t.TempDir())
+	opts.Stderr = logs
+	f := startFhWith(t, opts)
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+
+	if status, body := f.closeSpec(c, repo, "10"); status != http.StatusOK {
+		t.Fatalf("close: status %d (%v)", status, body)
+	}
+
+	wantInLine(t, logs.next(t), "project="+repo, "issue=#10", "status=200")
+}
+
+// Also close: the merge line names the Ticket it closed too.
+func TestAMergeThatClosesItsTicketNamesTheTicket(t *testing.T) {
+	t.Parallel()
+	logs := newRouteLog("POST /api/prs/merge")
+	repo := githubRepo(t)
+	newFakeGh(t, mergeIssues, []map[string]any{mergeablePR()}, true)
+	opts := appOptions(t.TempDir())
+	opts.Stderr = logs
+	f := startFhWith(t, opts)
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+
+	if status, body := f.mergeAndClose(c, repo, 5, greenHead, true); status != http.StatusOK || body["closed"] != "11" {
+		t.Fatalf("merge: status %d (%v), want 200 with closed 11", status, body)
+	}
+
+	wantInLine(t, logs.next(t), "project="+repo, "pr=5", "issue=#11", "status=200")
+}
+
+func TestStartingASessionNamesTheProjectAndTheNewSession(t *testing.T) {
+	t.Parallel()
+	logs := newRouteLog("POST /api/sessions")
+	opts := appOptions(agentDir(t, script{"default": []any{map[string]any{"say": "done"}}}))
+	opts.Stderr = logs
+	f := startFhWith(t, opts)
+	c := f.authorisedClient()
+	repo := realPath(t, newRepo(t, t.TempDir(), "shop"))
+	f.addProject(c, repo)
+
+	id := f.startSession(c, map[string]any{"project": repo, "worktree": repo, "agent": "claude", "prompt": "prompt-marker"})
+
+	line := logs.next(t)
+	wantInLine(t, line, "project="+repo, "session="+id, "status=201")
+	if strings.Contains(line, "prompt-marker") {
+		t.Errorf("log line %q: holds the prompt", line)
 	}
 }
 

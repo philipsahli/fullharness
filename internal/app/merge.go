@@ -351,6 +351,7 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			if err := tracker.CloseTicket(ctx, p.Path, t.Ref, pr.Number); err != nil {
 				out["closeError"] = ghMessage(err)
 			} else {
+				logAbout(w, req.Project, slog.Int("pr", pr.Number), slog.String("issue", t.Ref))
 				out["closed"] = t.Number
 			}
 		}

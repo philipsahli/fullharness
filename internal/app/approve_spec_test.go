@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/philipsahli/fullharness/internal/app"
 	"github.com/philipsahli/fullharness/internal/autopilot"
 )
 
@@ -21,6 +22,13 @@ import (
 // hour apart, so a step a test sees came from the user's action, not
 // from the tick.
 func startSlowAutopilotFh(t *testing.T, s script, verdict string) *fh {
+	t.Helper()
+	return startFhWith(t, slowAutopilotOptions(t, s, verdict))
+}
+
+// slowAutopilotOptions are startSlowAutopilotFh's Options, for a test that
+// also sets Stderr.
+func slowAutopilotOptions(t *testing.T, s script, verdict string) app.Options {
 	t.Helper()
 	dir := t.TempDir()
 	raw, err := json.Marshal(s)
@@ -37,7 +45,7 @@ func startSlowAutopilotFh(t *testing.T, s script, verdict string) *fh {
 		"[classifier]\nname = \"fake\"\ncommand = [%q]\n", fakeAgentBin, raw, classifier))
 	opts := appOptions(dir)
 	opts.AutopilotInterval = time.Hour
-	return startFhWith(t, opts)
+	return opts
 }
 
 func (f *fh) approveSpec(c *http.Client, project, feature string) (int, map[string]any) {
