@@ -45,8 +45,17 @@ func namedCheck(name, status, conclusion string) map[string]any {
 // mergeFh serves mergeIssues and prs through a fake gh and adds the repo.
 func mergeFh(t *testing.T, prs ...map[string]any) (*fh, *http.Client, string, ghFake) {
 	t.Helper()
+	return mergeFhWith(t, func(ghFake) {}, prs...)
+}
+
+// mergeFhWith is mergeFh with setup run on the fake gh before the repo is
+// added. A PR view must be set there: once the repo is added, the Inbox
+// poller can read the PR's changes first and fh caches them (#714).
+func mergeFhWith(t *testing.T, setup func(ghFake), prs ...map[string]any) (*fh, *http.Client, string, ghFake) {
+	t.Helper()
 	repo := githubRepo(t)
 	g := newFakeGh(t, mergeIssues, prs, true)
+	setup(g)
 	f := startFh(t, t.TempDir())
 	c := f.authorisedClient()
 	f.addProject(c, repo)
@@ -232,8 +241,9 @@ func TestAFailedMergeAnswersWithGhsOwnError(t *testing.T) {
 
 func TestAPRThatChangesAScreenIsNotMergedBeforeLooksGood(t *testing.T) {
 	t.Parallel()
-	f, c, repo, g := mergeFh(t, mergeablePR())
-	g.setPRView(5, []string{"web/src/Board.tsx"}, "Adds the badge.")
+	f, c, repo, g := mergeFhWith(t, func(g ghFake) {
+		g.setPRView(5, []string{"web/src/Board.tsx"}, "Adds the badge.")
+	}, mergeablePR())
 
 	status, body := f.merge(c, repo, 5, greenHead)
 
