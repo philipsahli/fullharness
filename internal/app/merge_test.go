@@ -320,6 +320,29 @@ func TestAMergeStepsAutopilotAtOnce(t *testing.T) {
 	}
 }
 
+// #11's PR #5 is merged but has no closing keyword, so #11 stays open: Autopilot
+// never starts it again and takes #12 instead, although #11 comes first (#442).
+func TestAutopilotSkipsAnOpenTicketWhosePRIsMerged(t *testing.T) {
+	t.Parallel()
+	merged := mergeablePR()
+	merged["state"] = "MERGED"
+	newFakeGh(t, []ghIssue{
+		{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"roadmap:now", "ready-for-agent"}, SubIssues: []int{11, 12}},
+		{Number: 11, Title: "Form", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
+		{Number: 12, Title: "Errors", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
+	}, []map[string]any{merged}, true)
+	f := startSlowAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "done")
+	c := f.authorisedClient()
+	repo := githubRepo(t)
+	f.addProject(c, repo)
+	f.setAutopilot(c, repo, true)
+
+	s := f.waitAutopilotSessions(c, 1)[0]
+	if link, _ := s["link"].(map[string]any); link["ticket"] != "12" {
+		t.Errorf("Autopilot started %v, want #12: #11's PR is merged", s)
+	}
+}
+
 // A Worktree whose PR GitHub merged at the Worktree's HEAD lost nothing,
 // even before a fetch brings the merge in: "Close Session and remove
 // Worktree" after a merge works at once (#290). One more commit on it

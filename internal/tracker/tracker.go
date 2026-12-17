@@ -181,7 +181,7 @@ func Detect(repo string) (kind, name string) {
 //   - Ticket: closed → Shipped; an open linked PR → Review; a branch ahead
 //     or a linked Session → Implementing; else Tickets.
 //   - Startable: at the Tickets Stage (open, not started), labelled
-//     ready-for-agent, no open (or unknown) blocker. "Part of a Spec" is the adapter's job: it passes only
+//     ready-for-agent, no open (or unknown) blocker, no merged PR. "Part of a Spec" is the adapter's job: it passes only
 //     Tickets that belong to a Spec.
 //   - Feature: Spec closed → Shipped (with a Note if a Ticket is still
 //     open); no Tickets → Spec; open Tickets → the
@@ -233,8 +233,12 @@ func Derive(features []Feature, links []Link) {
 				blocked = blocked || b.Open
 			}
 			// Only a Ticket nobody has started: a branch ahead or an open PR
-			// means it is already in progress.
-			t.Startable = t.Stage == StageTickets && t.Label == ReadyLabel && !blocked
+			// means it is already in progress, and a merged PR that it is
+			// done although still open: between a merge and GitHub closing
+			// the issue, or for good when the PR has no closing keyword. It
+			// waits for the user's Close Ticket (#442).
+			merged := slices.ContainsFunc(t.PRs, func(r PRRecord) bool { return r.State == PRMerged })
+			t.Startable = t.Stage == StageTickets && t.Label == ReadyLabel && !blocked && !merged
 			t.Next = TicketStep(t.Stage)
 			f.Breakdown[t.Stage]++
 			if !t.Closed {
