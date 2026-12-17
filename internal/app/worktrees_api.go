@@ -49,6 +49,7 @@ func registerWorktreeRoutes(srv *server.Server, d worktreeDeps) {
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "path": "…", "confirm": true, "sessions": ["…"]}`)
 			return
 		}
+		logAbout(w, req.Project)
 		wt, status, reason := d.find(req.Project, req.Path)
 		if reason != "" {
 			server.WriteError(w, status, reason)

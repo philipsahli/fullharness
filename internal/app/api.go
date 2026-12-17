@@ -18,6 +18,7 @@ func registerProjectRoutes(srv *server.Server, reg *project.Registry, scanFolder
 		if !ok {
 			return
 		}
+		logAbout(w, path)
 		p, err := reg.Add(path)
 		var invalid *worktree.RefusedError
 		switch {
@@ -31,6 +32,7 @@ func registerProjectRoutes(srv *server.Server, reg *project.Registry, scanFolder
 			server.WriteError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		logAbout(w, p.Path) // the repo's top folder, which may differ from path
 		server.WriteJSON(w, http.StatusCreated, p)
 	})
 
@@ -39,6 +41,7 @@ func registerProjectRoutes(srv *server.Server, reg *project.Registry, scanFolder
 		if !ok {
 			return
 		}
+		logAbout(w, path)
 		switch err := reg.Remove(path); {
 		case errors.Is(err, project.ErrNotFound):
 			server.WriteError(w, http.StatusNotFound, err.Error())

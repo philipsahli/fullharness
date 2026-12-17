@@ -244,11 +244,13 @@ func registerAutopilotRoutes(srv *server.Server, reg *project.Registry, agents [
 			server.WriteError(w, http.StatusBadRequest, `send {"path": "…", "on": true | false, "agent": "…"}`)
 			return
 		}
+		path := strings.TrimSpace(req.Path)
+		logAbout(w, path)
 		if req.Agent != "" && !slices.ContainsFunc(agents, func(a agent.Definition) bool { return a.ID == req.Agent }) {
 			server.WriteError(w, http.StatusBadRequest, "no Agent "+req.Agent)
 			return
 		}
-		switch err := reg.SetAutopilot(strings.TrimSpace(req.Path), project.Settings{Autopilot: req.On, Agent: req.Agent}); {
+		switch err := reg.SetAutopilot(path, project.Settings{Autopilot: req.On, Agent: req.Agent}); {
 		case errors.Is(err, project.ErrNotFound):
 			server.WriteError(w, http.StatusNotFound, err.Error())
 			return
@@ -278,13 +280,15 @@ func registerUIPathsRoute(srv *server.Server, reg *project.Registry) {
 			server.WriteError(w, http.StatusBadRequest, `send {"path": "…", "uiPaths": ["web/src/**", …]}`)
 			return
 		}
+		path := strings.TrimSpace(req.Path)
+		logAbout(w, path)
 		var paths []string
 		for _, p := range req.UIPaths {
 			if p = strings.TrimSpace(p); p != "" {
 				paths = append(paths, p)
 			}
 		}
-		switch err := reg.SetUIPaths(strings.TrimSpace(req.Path), paths); {
+		switch err := reg.SetUIPaths(path, paths); {
 		case errors.Is(err, project.ErrNotFound):
 			server.WriteError(w, http.StatusNotFound, err.Error())
 		case err != nil:

@@ -228,6 +228,7 @@ func registerScreenshotReviewRoutes(srv *server.Server, reg *project.Registry, b
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…", "ticket": "…"}`)
 			return
 		}
+		logAbout(w, req.Project)
 		p, t, status, msg := reviewedTicket(reg, b, sessions, req.Project, req.Feature, req.Ticket)
 		if status != 0 {
 			server.WriteError(w, status, msg)
@@ -292,6 +293,7 @@ func registerRequestChangesRoute(srv *server.Server, reg *project.Registry, b *b
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…", "ticket": "…", "note": "…"}`)
 			return
 		}
+		logAbout(w, req.Project) // never the note: the user typed it
 		note := strings.TrimSpace(req.Note)
 		if note == "" {
 			server.WriteError(w, http.StatusBadRequest, "write a note: fh posts it on the PR and sends it to the Agent")

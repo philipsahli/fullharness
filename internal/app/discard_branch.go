@@ -101,6 +101,7 @@ func registerDiscardRoute(srv *server.Server, m merger, remover worktreeRemover)
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…", "ticket": "…", "branch": "…", "head": "…", "confirm": true, "sessions": ["…"]}`)
 			return
 		}
+		logAbout(w, req.Project)
 		p, ok := m.reg.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")
