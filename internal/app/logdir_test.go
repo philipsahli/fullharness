@@ -65,9 +65,9 @@ func TestMoveLogsMovesTheOldLogsOutOfTheConfigFolder(t *testing.T) {
 	}
 
 	for name, want := range map[string]string{
-		"fh.log":                              "old fh.log\n",
-		"crash.prev.log":                      "old crash\n",
-		"watch-start.log":                     "old watch start\n",
+		"fh.log":                            "old fh.log\n",
+		"crash.prev.log":                    "old crash\n",
+		"watch-start.log":                   "old watch start\n",
 		filepath.Join("logs", "abc123.log"): "old stderr\n",
 	} {
 		if got := readFile(t, filepath.Join(logs, name)); got != want {
