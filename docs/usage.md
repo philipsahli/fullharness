@@ -669,7 +669,7 @@ The fh that `fh watch` started runs on after you close the window or the termina
 kill <pid>
 ```
 
-That fh logs to `fh.log` as every fh does. What it prints before its log opens, such as an error in `config.toml`, goes to `watch-start.log` in the same folder. When it fails to start, `fh watch` names both files.
+That fh logs to `fh.log` as every fh does. What it prints before its log opens, such as an error in `config.toml`, goes to `watch-start.log` in the same [log folder](#logs). When it fails to start, `fh watch` names both files.
 
 When fh stops, the window says **DISCONNECTED** and keeps the last state fh sent, marked "last known state". It tries again each second (**RECONNECTING**) and attaches by itself once fh runs again.
 
@@ -827,9 +827,19 @@ A message the check calls out is not sent and not queued. It shows under the con
 
 ## Logs
 
-fh logs to the terminal and to `~/.config/fullharness/fh.log`, which it starts over at 10 MB.
+fh logs to the terminal and to `fh.log` in the log folder, which it starts over at 10 MB. The log folder is where your OS keeps logs:
 
-The first line of a run is `fh started`, with the `version`, the `commit` and the `build` (`cli`, or `app` for the macOS app), your `os` and `arch`, and the `port` and `dir` in use. Put it in a bug report.
+| OS | Log folder |
+|---|---|
+| macOS | `~/Library/Logs/fullharness`, which Console.app lists |
+| Windows | `%LOCALAPPDATA%\fullharness\Logs` |
+| Linux | `$XDG_STATE_HOME/fullharness`, else `~/.local/state/fullharness` |
+
+With `--dir PATH`, the log folder is that folder, with the config and state. `config.toml` and the state files stay in `~/.config/fullharness`.
+
+Earlier versions of fh kept their logs in `~/.config/fullharness`. At the first start without `--dir`, fh moves `fh.log`, `crash.log`, `crash.prev.log` and the Session logs to the log folder. It does this once: when the log folder has an `fh.log`, nothing moves.
+
+The first line of a run is `fh started`, with the `version`, the `commit` and the `build` (`cli`, or `app` for the macOS app), your `os` and `arch`, and the `port`, `dir` and `logs` folder in use. Put it in a bug report.
 
 The `level` of a line says how bad it is, so `grep level=ERROR fh.log` lists the failures:
 
@@ -881,9 +891,9 @@ With `--verbose`, fh also logs each read as a `request` line and every finished 
 
 `fh.log` never contains the launch token, the text of your messages or the Agent's replies, or the command or file of a tool call. Error messages can name your repos, branches and files, so read the file before you share it.
 
-If fh itself crashes, the stack is in `~/.config/fullharness/crash.log`. At the next start fh moves it to `crash.prev.log`, in place of an older one, and writes a `previous run crashed` line with that path to `fh.log`.
+If fh itself crashes, the stack is in `crash.log` in the log folder. At the next start fh moves it to `crash.prev.log`, in place of an older one, and writes a `previous run crashed` line with that path to `fh.log`.
 
-Each Session's Agent writes its own error output to `~/.config/fullharness/logs/<session-id>.log`, unfiltered. A Session whose Agent crashed shows the last 20 lines of it. After you close a Session its log stays: fh deletes it at a start more than 7 days after the last line was written to it.
+Each Session's Agent writes its own error output to `logs/<session-id>.log` in the log folder, unfiltered. A Session whose Agent crashed shows the last 20 lines of it. After you close a Session its log stays: fh deletes it at a start more than 7 days after the last line was written to it.
 
 Only you can read these files.
 

@@ -24,6 +24,22 @@ Spec #470 adds those lines. That needs a rule on what a line may hold, because e
   - the title of a tool call, which can be a shell command or a file path.
 - `fh.log` may hold error messages, as the UI shows them. That includes what `git` and `gh` wrote to stderr, with branch names, repo names and file paths.
 
+## The log folder
+
+Added by #481. A user looks for logs where their OS keeps them, and on macOS Console.app lists that folder. So `fh.log`, `crash.log`, `crash.prev.log`, `watch-start.log` and the Session logs (`logs/<session-id>.log`) live in the log folder, and `config.toml` and the state files stay in the config folder:
+
+| OS | Log folder |
+|---|---|
+| macOS | `~/Library/Logs/fullharness` |
+| Windows | `%LOCALAPPDATA%\fullharness\Logs` |
+| Linux and other Unix | `$XDG_STATE_HOME/fullharness` when it is an absolute path, else `~/.local/state/fullharness` |
+
+- `--dir` makes that folder the log folder as well. `make dev` and the tests keep their logs with their state, and nothing goes to the OS's log folder.
+- The folder has mode 0700, like the config folder.
+- The `fh started` line names it as `logs`.
+- Linux has no log folder for a user's programs. The XDG spec names `$XDG_STATE_HOME` for "actions history (logs, ...)", so fh uses it.
+- At start without `--dir`, when the log folder has no `fh.log` and the config folder has one, fh moves the old logs there once. `fh.log` moves last, so a move cut short is finished at the next start. A Session log keeps its name and modification time: a reopened Session appends to it, and the 7-day sweep (#480) ages it as before.
+
 ## Considered options
 
 - **Route and status without the message.** Rejected: "merge answered 502" says that it failed, not why. The user would have to make it fail again while watching.

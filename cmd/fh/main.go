@@ -41,7 +41,7 @@ func run() error {
 	noOpen := flag.Bool("no-open", false, "print the URL instead of opening the browser")
 	browser := flag.Bool("browser", false, "open the UI in a browser tab, also when this fh is the macOS app")
 	uiURL := flag.String("ui-url", "", "open the UI from this origin instead (make dev uses the Vite dev server)")
-	dir := flag.String("dir", "", "config and state folder (default ~/.config/fullharness)")
+	dir := flag.String("dir", "", "config, state and log folder (default ~/.config/fullharness, logs in the OS's log folder)")
 	verbose := flag.Bool("verbose", false, "log at debug level")
 	dev := flag.Bool("dev", false, "keep the token across restarts so open tabs reload (make dev); needs --dir")
 	releasesURL := flag.String("releases-url", app.DefaultReleasesURL, "where fh asks for newer releases; empty never asks (tests name a local server)")
@@ -59,20 +59,24 @@ func run() error {
 		return fmt.Errorf("--dev needs --dir, a separate folder from your real fh")
 	}
 
-	if *dir == "" {
-		d, err := app.DefaultDir()
-		if err != nil {
-			return err
-		}
-		*dir = d
+	config, logs, err := folders(*dir)
+	if err != nil {
+		return err
 	}
-	previousCrash, err := app.KeepCrashes(*dir)
+	if *dir == "" {
+		if err := app.MoveLogs(config, logs); err != nil {
+			// fh still runs; what didn't move stays in the config folder.
+			fmt.Fprintln(os.Stderr, "fh: move logs:", err)
+		}
+	}
+	previousCrash, err := app.KeepCrashes(logs)
 	if err != nil {
 		// fh still runs; only a crash of this run would leave no file.
 		fmt.Fprintln(os.Stderr, "fh: crash.log:", err)
 	}
 	opts := app.Options{
-		Dir:           *dir,
+		Dir:           config,
+		LogDir:        logs,
 		Version:       version,
 		Build:         build,
 		Dev:           *dev,
@@ -98,6 +102,22 @@ func run() error {
 			return u
 		},
 	})
+}
+
+// folders returns the config folder and the log folder for the --dir flag
+// dir. With --dir both are that folder; without, they are
+// ~/.config/fullharness and the OS's log folder (#481).
+func folders(dir string) (config, logs string, err error) {
+	if dir != "" {
+		return dir, dir, nil
+	}
+	if config, err = app.DefaultDir(); err != nil {
+		return "", "", err
+	}
+	if logs, err = app.DefaultLogDir(); err != nil {
+		return "", "", err
+	}
+	return config, logs, nil
 }
 
 // runStatus is "fh status": it prints Autopilot's status from the fh that
