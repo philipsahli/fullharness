@@ -43,6 +43,10 @@ const DefaultPort = 4815
 type Options struct {
 	// Dir holds config.toml and the runtime state files.
 	Dir string
+	// LogDir holds fh.log and the Session logs: the OS's log folder
+	// (DefaultLogDir) when cmd/fh got no --dir. "" means Dir, so make dev
+	// and the tests keep their logs with their state (#481).
+	LogDir string
 	// Port overrides config.toml's port. nil means config.toml, else
 	// DefaultPort; 0 picks a free port.
 	Port *int
@@ -239,7 +243,11 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	log, logFile, err := newLogger(opts.Dir, stderr, opts.Verbose)
+	logs := cmp.Or(opts.LogDir, opts.Dir)
+	if err := os.MkdirAll(filepath.Join(logs, sessionLogs), 0o700); err != nil {
+		return fail(err)
+	}
+	log, logFile, err := newLogger(logs, stderr, opts.Verbose)
 	if err != nil {
 		return fail(fmt.Errorf("open fh.log: %w", err))
 	}
@@ -247,10 +255,6 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	inst.log = log
 	if opts.PreviousCrash != "" {
 		log.Error("previous run crashed", "file", opts.PreviousCrash)
-	}
-	logDir := filepath.Join(opts.Dir, "logs")
-	if err := os.MkdirAll(logDir, 0o700); err != nil {
-		return fail(err)
 	}
 	st, err := state.Open(opts.Dir)
 	if err != nil {
@@ -289,7 +293,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	}
 	sessions = session.New(session.Config{
 		StartTimeout: startTimeout,
-		LogDir:       logDir,
+		LogDir:       filepath.Join(logs, sessionLogs),
 		Broadcast: func(ev any) {
 			srv.Broadcast(ev)
 			// A Session that starts, ends a turn, exits or closes can
@@ -455,7 +459,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		registerQuitRoute(srv, opts.Quit, log)
 	}
 	log.Info("fh started", "version", ver, "commit", commit(), "os", runtime.GOOS, "arch", runtime.GOARCH,
-		"build", cmp.Or(opts.Build, "cli"), "port", port, "dir", opts.Dir, "dev", opts.Dev)
+		"build", cmp.Or(opts.Build, "cli"), "port", port, "dir", opts.Dir, "logs", logs, "dev", opts.Dev)
 	// Nothing refreshes while no tab is open, so a tab that connects after a
 	// quiet spell gets the last state read, then the current one at once.
 	srv.OnConnect(reg.Refresh)
