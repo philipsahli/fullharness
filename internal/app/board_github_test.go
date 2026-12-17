@@ -104,6 +104,8 @@ type ghFake struct {
 	// `pr comment` commands, one per line.
 	setPRView  func(n int, files []string, body string)
 	prComments func() string
+	// failPRView makes every `pr view` fail with msg on stderr (#739).
+	failPRView func(msg string)
 	// issueComments are the `issue comment` commands, one per line (#225).
 	issueComments func() string
 	// setIssue sets what `api repos/{owner}/{repo}/issues/<n>` answers for
@@ -197,6 +199,7 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 	updateFails := filepath.Join(dir, "branch-update-fails")
 	authFails := filepath.Join(dir, "auth-fails")
 	oldGh := filepath.Join(dir, "old-gh")
+	viewFails := filepath.Join(dir, "pr-view-fails")
 	write("repo.json", map[string]bool{"squashMergeAllowed": true, "mergeCommitAllowed": true, "rebaseMergeAllowed": true})
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
 		// Only github.com's active account is checked: another account
@@ -215,7 +218,8 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		"    if [ -f \"" + after + "\" ]; then mv \"" + after + "\" \"" + dir + "/issues.json\"; fi ;;\n" +
 		"  \"label create \"*) echo \"$*\" >> \"" + created + "\"\n" +
 		"    if [ -f \"" + missing + "\" ]; then grep -vxF \"$3\" \"" + missing + "\" > \"" + missing + ".new\"; mv \"" + missing + ".new\" \"" + missing + "\"; fi ;;\n" +
-		"  \"pr view \"*) if [ -f \"" + dir + "/pr-$3.json\" ]; then cat \"" + dir + "/pr-$3.json\"; else echo '{\"files\":[],\"body\":\"\"}'; fi ;;\n" +
+		"  \"pr view \"*) if [ -f \"" + viewFails + "\" ]; then cat \"" + viewFails + "\" >&2; exit 1; fi\n" +
+		"    if [ -f \"" + dir + "/pr-$3.json\" ]; then cat \"" + dir + "/pr-$3.json\"; else echo '{\"files\":[],\"body\":\"\"}'; fi ;;\n" +
 		"  \"pr comment \"*) echo \"$*\" >> \"" + commentsFile + "\" ;;\n" +
 		"  \"repo view \"*) cat \"" + dir + "/repo.json\" ;;\n" +
 		"  \"pr merge \"*) echo \"$*\" >> \"" + mergesFile + "\"\n" +
@@ -269,6 +273,7 @@ func newFakeGh(t *testing.T, issues []ghIssue, prs []map[string]any, authOK bool
 		},
 		failBranchUpdates: func(msg string) { writeFile(t, updateFails, msg+"\n") },
 		failAuth:          func(msg string) { writeFile(t, authFails, msg+"\n") },
+		failPRView:        func(msg string) { writeFile(t, viewFails, msg+"\n") },
 		beOldGh:           func() { writeFile(t, oldGh, "") },
 		afterBranchUpdate: func(prs []map[string]any) { write("prs-after-update.json", prs) },
 		merges: func() string {

@@ -375,7 +375,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	if now == nil {
 		now = time.Now
 	}
-	boards := &boards{cache: map[string]*ghEntry{}, now: now, background: inst.goBackground, ctx: inst.bgCtx, log: log, failed: map[string]string{}}
+	boards := &boards{cache: map[string]*ghEntry{}, now: now, background: inst.goBackground, ctx: inst.bgCtx, failed: readFailures[string]{log: log}}
 	reg.ReadPRs(boards.prs)
 	registerBoardRoutes(srv, reg, boards, sessions, statuses.Kick)
 	// pilot is set before fh serves, so before any request can come.
@@ -404,7 +404,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 		log:    log,
 	}
 	registerSessionRoutes(srv, deps)
-	changes := newPRChanges()
+	changes := newPRChanges(log)
 	// Autopilot's Update branch is the merger's, which needs pilot: merges
 	// is set below, before Autopilot's first look.
 	//
