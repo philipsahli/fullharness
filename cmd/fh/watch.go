@@ -27,7 +27,7 @@ func runWatch(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	config, logs, err := folders(*dir)
+	config, logs, err := configAndLogDirs(*dir)
 	if err != nil {
 		return err
 	}

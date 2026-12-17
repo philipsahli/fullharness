@@ -35,10 +35,11 @@ Added by #481. A user looks for logs where their OS keeps them, and on macOS Con
 | Linux and other Unix | `$XDG_STATE_HOME/fullharness` when it is an absolute path, else `~/.local/state/fullharness` |
 
 - `--dir` makes that folder the log folder as well. `make dev` and the tests keep their logs with their state, and nothing goes to the OS's log folder.
-- The folder has mode 0700, like the config folder.
+- fh creates the folder with mode 0700, like the config folder. A folder that already exists keeps its mode.
 - The `fh started` line names it as `logs`.
 - Linux has no log folder for a user's programs. The XDG spec names `$XDG_STATE_HOME` for "actions history (logs, ...)", so fh uses it.
-- At start without `--dir`, when the log folder has no `fh.log` and the config folder has one, fh moves the old logs there once. `fh.log` moves last, so a move cut short is finished at the next start. A Session log keeps its name and modification time: a reopened Session appends to it, and the 7-day sweep (#480) ages it as before.
+- At start without `--dir`, when the log folder has no `fh.log` and the config folder has one, fh moves the old logs there once. A rename that can't cross volumes becomes a copy and a delete. When a file fails to move, fh logs to the config folder for that run, so the log folder still has no `fh.log` and the next start tries again; `fh.log` moves last for the same reason. A Session log keeps its name and modification time: a reopened Session appends to it, and the 7-day sweep (#480) ages it as before.
+- An older fh that still runs during the move keeps writing to the files it has open, which on Unix are now in the log folder. A Session log it creates after the move is in the config folder and stays there.
 
 ## Considered options
 

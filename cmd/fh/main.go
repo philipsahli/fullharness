@@ -59,13 +59,14 @@ func run() error {
 		return fmt.Errorf("--dev needs --dir, a separate folder from your real fh")
 	}
 
-	config, logs, err := folders(*dir)
+	config, logs, err := configAndLogDirs(*dir)
 	if err != nil {
 		return err
 	}
 	if *dir == "" {
-		if err := app.MoveLogs(config, logs); err != nil {
-			// fh still runs; what didn't move stays in the config folder.
+		if logs, err = app.MoveLogs(config, logs); err != nil {
+			// fh still runs, logging to the config folder this time, and
+			// tries the move again at the next start.
 			fmt.Fprintln(os.Stderr, "fh: move logs:", err)
 		}
 	}
@@ -104,10 +105,10 @@ func run() error {
 	})
 }
 
-// folders returns the config folder and the log folder for the --dir flag
-// dir. With --dir both are that folder; without, they are
+// configAndLogDirs returns the config folder and the log folder for the
+// --dir flag dir. With --dir both are that folder; without, they are
 // ~/.config/fullharness and the OS's log folder (#481).
-func folders(dir string) (config, logs string, err error) {
+func configAndLogDirs(dir string) (config, logs string, err error) {
 	if dir != "" {
 		return dir, dir, nil
 	}

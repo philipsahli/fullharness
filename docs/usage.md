@@ -835,9 +835,9 @@ fh logs to the terminal and to `fh.log` in the log folder, which it starts over 
 | Windows | `%LOCALAPPDATA%\fullharness\Logs` |
 | Linux | `$XDG_STATE_HOME/fullharness`, else `~/.local/state/fullharness` |
 
-With `--dir PATH`, the log folder is that folder, with the config and state. `config.toml` and the state files stay in `~/.config/fullharness`.
+Without `--dir`, `config.toml` and the state files stay in `~/.config/fullharness`. With `--dir PATH`, the log folder is that folder, with the config and state.
 
-Earlier versions of fh kept their logs in `~/.config/fullharness`. At the first start without `--dir`, fh moves `fh.log`, `crash.log`, `crash.prev.log` and the Session logs to the log folder. It does this once: when the log folder has an `fh.log`, nothing moves.
+Earlier versions of fh kept their logs in `~/.config/fullharness`. At the first start without `--dir`, fh moves `fh.log`, `crash.log`, `crash.prev.log`, `watch-start.log` and the Session logs to the log folder. It does this once: when the log folder has an `fh.log`, nothing moves. If a file fails to move, fh says so in the terminal, logs to `~/.config/fullharness` for that run, and tries again at the next start.
 
 The first line of a run is `fh started`, with the `version`, the `commit` and the `build` (`cli`, or `app` for the macOS app), your `os` and `arch`, and the `port`, `dir` and `logs` folder in use. Put it in a bug report.
 

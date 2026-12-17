@@ -50,6 +50,7 @@ func oldLogs(t *testing.T, config string) {
 	}
 	writeFile(t, filepath.Join(config, "fh.log"), "old fh.log\n")
 	writeFile(t, filepath.Join(config, "crash.prev.log"), "old crash\n")
+	writeFile(t, filepath.Join(config, "watch-start.log"), "old watch start\n")
 	writeFile(t, filepath.Join(config, "logs", "abc123.log"), "old stderr\n")
 	writeFile(t, filepath.Join(config, "config.toml"), "port = 1\n")
 }
@@ -59,13 +60,14 @@ func TestMoveLogsMovesTheOldLogsOutOfTheConfigFolder(t *testing.T) {
 	config, logs := t.TempDir(), filepath.Join(t.TempDir(), "fullharness")
 	oldLogs(t, config)
 
-	if err := app.MoveLogs(config, logs); err != nil {
-		t.Fatal(err)
+	if got, err := app.MoveLogs(config, logs); err != nil || got != logs {
+		t.Fatalf("MoveLogs = %q, %v; want the log folder", got, err)
 	}
 
 	for name, want := range map[string]string{
 		"fh.log":                              "old fh.log\n",
 		"crash.prev.log":                      "old crash\n",
+		"watch-start.log":                     "old watch start\n",
 		filepath.Join("logs", "abc123.log"): "old stderr\n",
 	} {
 		if got := readFile(t, filepath.Join(logs, name)); got != want {
@@ -89,8 +91,8 @@ func TestMoveLogsMovesNothingOnceTheLogFolderHasAnFhLog(t *testing.T) {
 	oldLogs(t, config)
 	writeFile(t, filepath.Join(logs, "fh.log"), "new fh.log\n")
 
-	if err := app.MoveLogs(config, logs); err != nil {
-		t.Fatal(err)
+	if got, err := app.MoveLogs(config, logs); err != nil || got != logs {
+		t.Fatalf("MoveLogs = %q, %v; want the log folder", got, err)
 	}
 
 	if got := readFile(t, filepath.Join(logs, "fh.log")); got != "new fh.log\n" {
@@ -105,15 +107,15 @@ func TestMoveLogsMovesNothingOnceTheLogFolderHasAnFhLog(t *testing.T) {
 
 func TestWithALogFolderEveryLogIsThereAndNoneInTheConfigFolder(t *testing.T) {
 	t.Parallel()
-	logs := newLogSink()
+	sink := newLogSink()
 	opts := appOptions(agentDir(t, script{}))
 	opts.LogDir = filepath.Join(t.TempDir(), "fullharness")
-	opts.Stderr = logs
+	opts.Stderr = sink
 	f := startFhWith(t, opts)
 
 	_, _, id, _ := newSessionIn(t, f, "")
 
-	wantIn(t, logs.next(t, "fh started"), "logs="+opts.LogDir, "dir="+opts.Dir)
+	wantIn(t, sink.next(t, "fh started"), "logs="+opts.LogDir, "dir="+opts.Dir)
 	for _, name := range []string{"fh.log", filepath.Join("logs", id+".log")} {
 		if _, err := os.Stat(filepath.Join(opts.LogDir, name)); err != nil {
 			t.Errorf("%s in the log folder: %v", name, err)
@@ -126,14 +128,14 @@ func TestWithALogFolderEveryLogIsThereAndNoneInTheConfigFolder(t *testing.T) {
 
 func TestWithoutALogFolderEveryLogIsInTheConfigFolder(t *testing.T) {
 	t.Parallel()
-	logs := newLogSink()
+	sink := newLogSink()
 	opts := appOptions(agentDir(t, script{}))
-	opts.Stderr = logs
+	opts.Stderr = sink
 	f := startFhWith(t, opts)
 
 	_, _, id, _ := newSessionIn(t, f, "")
 
-	wantIn(t, logs.next(t, "fh started"), "logs="+opts.Dir)
+	wantIn(t, sink.next(t, "fh started"), "logs="+opts.Dir)
 	for _, name := range []string{"fh.log", filepath.Join("logs", id+".log")} {
 		if _, err := os.Stat(filepath.Join(opts.Dir, name)); err != nil {
 			t.Errorf("%s in the config folder: %v", name, err)
@@ -148,7 +150,7 @@ func TestASessionOpenBeforeTheMoveKeepsItsEarlierStderr(t *testing.T) {
 	writeFile(t, filepath.Join(f.opts.Dir, "logs", id+".log"), "stderr before the move\n")
 	opts := f.opts
 	opts.LogDir = filepath.Join(t.TempDir(), "fullharness")
-	if err := app.MoveLogs(opts.Dir, opts.LogDir); err != nil {
+	if _, err := app.MoveLogs(opts.Dir, opts.LogDir); err != nil {
 		t.Fatal(err)
 	}
 	moved := startFhWith(t, opts)
@@ -165,16 +167,32 @@ func TestASessionOpenBeforeTheMoveKeepsItsEarlierStderr(t *testing.T) {
 	}
 }
 
-func TestMoveLogsMovesNothingWhenBothFoldersAreOne(t *testing.T) {
+func TestAMoveThatFailsLogsToTheConfigFolderAndIsFinishedAtTheNextStart(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	oldLogs(t, dir)
+	config, logs := t.TempDir(), t.TempDir()
+	oldLogs(t, config)
+	// A file where the Session logs' folder goes: no Session log can move.
+	blocker := filepath.Join(logs, "logs")
+	writeFile(t, blocker, "")
 
-	if err := app.MoveLogs(dir, dir); err != nil {
-		t.Fatal(err)
+	got, err := app.MoveLogs(config, logs)
+
+	if err == nil || got != config {
+		t.Fatalf("MoveLogs = %q, %v; want the config folder and an error", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(logs, "fh.log")); !os.IsNotExist(err) {
+		t.Fatalf("fh.log in the log folder after a failed move: %v, want none", err)
 	}
 
-	if got := readFile(t, filepath.Join(dir, "logs", "abc123.log")); got != "old stderr\n" {
-		t.Errorf("Session log = %q, want it untouched", got)
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	got, err = app.MoveLogs(config, logs)
+
+	if err != nil || got != logs {
+		t.Fatalf("MoveLogs again = %q, %v; want the log folder", got, err)
+	}
+	if got := readFile(t, filepath.Join(logs, "logs", "abc123.log")); got != "old stderr\n" {
+		t.Errorf("Session log after the second start = %q, want it moved", got)
 	}
 }
