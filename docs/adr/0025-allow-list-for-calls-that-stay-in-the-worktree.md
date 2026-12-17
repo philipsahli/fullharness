@@ -11,11 +11,13 @@ Sessions stood still on calls nobody answered. The retro for Spec #107 measured 
 - **The repo holds an Allow list.** `.claude/settings.json` is checked in. A call it covers is not a Permission request (GLOSSARY: Permission request, Allow list).
 - **One rule decides what is on it:** the call stays inside the Session's Worktree and changes nothing outside it. On the list:
   - edits to files in the Worktree;
-  - reads: `cat`, `head`, `tail`, `sed -n`, `jq`, `grep`, `ls`, `wc`, `git status`, `git diff`, `git log`, `git show`;
+  - reads: `cat`, `head`, `tail`, `sed -n`, `jq`, `grep`, `ls`, `wc`, `echo`, `git status`, `git diff`, `git log`, `git show`;
   - builds and tests: `make check`, `make lint*`, `make test*`, `make stress*`, `make e2e*`, `make web-deps`, `go test`, `go build`, `go vet`, `npm run`;
+  - checks that only report: `gofmt -d`, `gofmt -l`, `npx tsc --noEmit`, `npx prettier --check`;
   - `scripts/wait-ci.sh`, which only reads a PR's checks;
   - `git add` and `git commit`: nothing leaves the machine before a push.
 - **Never on the list:** a call that changes GitHub or another folder. `git push`, `gh pr create`, `gh pr merge`, a `gh issue` write, a history rewrite (`git reset --hard`, `git rebase`) and an install stay Permission requests.
+- **Each rule is also listed in its `rtk` form.** A user's `rtk` PreToolUse hook rewrites a call before Claude Code checks it: `make e2e` becomes `rtk make e2e`, `cat` and `head` become `rtk read`, `npm run lint` becomes `rtk lint`, `npx tsc` becomes `rtk tsc`. rtk allows the call itself only when every part of the original is on the list; otherwise Claude Code checks the rewritten call, which the plain rule (`make e2e*`) does not match. So the list holds `rtk make e2e*` beside `make e2e*`, and the same for each read, build and check rule. The `rtk` form is no wider than the plain one: `rtk npm run *`, not `rtk npm *`, which would allow an install. Added on 2026-12-17 (#754): Autopilot Sessions waited 6.4 h (#476) and 9.3 h (#481) on such calls.
 - **The list can't widen itself.** An edit under `.claude/` is always a Permission request (the `ask` rule in the same file).
 - **It holds for every Session, Autopilot's included.** A checked-in file can't leave Autopilot out. ADR-0009's "Autopilot Sessions never auto-approve" stays true as written: fh starts them without auto-approve and answers nothing for the user. The list changes which calls the Agent asks about, not who answers. A Permission request is still a Stop point.
 
@@ -30,7 +32,7 @@ This amends ADR-0009: a call on the Allow list is not a Permission request, so i
 
 ## Consequences
 
-- **The rule is a promise, not a fence.** `make check` and `npm run` run what the `Makefile` and `package.json` say, and edits in the Worktree are on the list. An Agent could edit the `Makefile` and reach outside the Worktree through `make check` with no Permission request. Only a sandbox would stop that. What still catches it: the PR's diff shows the edit, `git push` is a Permission request, and the user merges.
+- **The rule is a promise, not a fence.** `make check` and `npm run` run what the `Makefile` and `package.json` say, and edits in the Worktree are on the list. An Agent could edit the `Makefile` and reach outside the Worktree through `make check` with no Permission request. Only a sandbox would stop that. What still catches it: the PR's diff shows the edit, `git push` is a Permission request, and the user merges. A rule matches the start of a call, so it can't refuse a write flag added later: `go build -o <path>`, `gofmt -d -w`, `prettier --check --write`. `scripts/bashguard` refuses a redirect out of the Worktree, but not these flags.
 - **The repo is public.** Everyone who opens it in Claude Code gets this list, and a PR could try to widen it. A change to `.claude/settings.json` needs the maintainer's review (`CONTRIBUTING.md`).
 - **Claude Code reads the list only in a folder the user has trusted.** Until the user accepts the trust dialog once for the repo, Claude Code ignores the `allow` entries and says so at start.
 - **A call must be written plainly to match.** Each part of a chain (`a && b`, `a; b`, `a | b`) is matched by itself, so a chain passes only when every part is on the list. A variable in front (`FOO=1 go vet ./...`) or `git -C <dir> status` matches nothing and is a Permission request. `AGENTS.md` tells Agents to write calls plainly.
