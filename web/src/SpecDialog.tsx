@@ -493,3 +493,145 @@ function ReopenSpecDialog({
     </ActDialog>
   );
 }
+
+// CloseTicket is the part of a Ticket the Close Ticket dialog shows: an
+// open Ticket whose PR is merged, which is never Startable (#442).
+export type CloseTicket = { number: string; ref: string; title: string; merged: number[] };
+
+// CloseTicketButton is Close Ticket on a Ticket row of the Feature page.
+export function CloseTicketButton({
+  project,
+  feature,
+  ticket,
+  github,
+  onWritten,
+}: {
+  project: string;
+  feature: Pick<SpecFeature, "id" | "title" | "projectName">;
+  ticket: CloseTicket;
+  github: boolean; // GitHub closes with a comment; local markdown sets the Status line
+  onWritten: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="btn small"
+      onClick={() =>
+        showAct((close) => (
+          <CloseTicketDialog
+            project={project}
+            feature={feature}
+            ticket={ticket}
+            github={github}
+            onClose={close}
+            onWritten={onWritten}
+          />
+        ))
+      }
+    >
+      Close Ticket #{ticket.number}
+    </button>
+  );
+}
+
+function CloseTicketDialog({
+  project,
+  feature,
+  ticket,
+  github,
+  onClose,
+  onWritten,
+}: {
+  project: string;
+  feature: Pick<SpecFeature, "id" | "title" | "projectName">;
+  ticket: CloseTicket;
+  github: boolean;
+  onClose: () => void;
+  onWritten: () => void;
+}) {
+  const [phase, setPhase] = useState<Phase<object>>({ at: "ask" });
+  const name = `Ticket #${ticket.number}`;
+  // The server names the newest merged PR, as Also close does.
+  const pr = Math.max(...ticket.merged);
+  const comment = `Merged in PR #${pr}.`;
+  const cmd = github
+    ? `gh issue close ${ticket.number} --reason completed --comment "${comment}"`
+    : `Status: closed in ${ticket.ref}`;
+
+  const run = async () => {
+    setPhase({ at: "run" });
+    const r = await command("/api/tickets/close", {
+      project,
+      feature: feature.id,
+      ticket: ticket.number,
+    });
+    if (!r.ok) return setPhase({ at: "fail", error: r.error });
+    onWritten();
+    setPhase({ at: "ok" });
+  };
+
+  return (
+    <ActDialog
+      kind="Close Ticket"
+      title={`Close ${name}`}
+      sub={`${feature.title} · ${feature.projectName}`}
+      tone={stepTone[phase.at]}
+      busy={phase.at === "run"}
+      step={phase.at}
+      onClose={onClose}
+      onSubmit={() => (phase.at === "ok" ? onClose() : phase.at !== "run" && void run())}
+      actions={
+        phase.at === "ok" ? (
+          <DoneActions onClose={onClose} />
+        ) : (
+          <AskActions
+            at={phase.at}
+            label={`Close ${name}`}
+            busyLabel="Closing…"
+            onClose={onClose}
+          />
+        )
+      }
+    >
+      {phase.at === "ok" ? (
+        <Done
+          head={`Closed ${name}`}
+          steps={[
+            {
+              text: github
+                ? `Closed ${name} as completed`
+                : `Closed ${name}: its Status line says closed`,
+            },
+            ...(github ? [{ text: `Commented “${comment}”` }] : []),
+          ]}
+        />
+      ) : (
+        <>
+          <div className={phase.at === "run" ? "dim" : undefined}>
+            <p className="hint2">
+              {ticket.title} is merged in {ticket.merged.map((n) => `PR #${n}`).join(", ")}, but the
+              Ticket is still open. Autopilot doesn&apos;t start it again; closing it moves{" "}
+              {feature.title} on.
+            </p>
+            <pre className="actd-cmd" aria-label="What fh runs">
+              <span>{cmd}</span>
+            </pre>
+          </div>
+          {phase.at === "run" && (
+            <div className="actd-run" role="status">
+              <span className="actd-spin" aria-hidden="true" />
+              <code>{cmd}</code>
+            </div>
+          )}
+          {phase.at === "fail" && (
+            <Failed
+              what={github ? "gh issue close" : "Close Ticket"}
+              error={phase.error}
+              note="fh shows the message as it came. Nothing was closed."
+            />
+          )}
+        </>
+      )}
+    </ActDialog>
+  );
+}

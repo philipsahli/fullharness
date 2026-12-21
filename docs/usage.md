@@ -259,7 +259,7 @@ Click a Feature's card to open its page. A Roadmap card's **Open** and the Featu
 - the Spec, linked to the Issue tracker, and the Feature's Stage among the six;
 - the Feature's Autopilot status, when it has one;
 - the flow graph, also for a Feature that Autopilot never ran on: it then shows the Stages reached by hand;
-- the Tickets with their label, Stage and blockers, each with its Sessions and PRs. Click a Session to open it. **Startable** marks the Tickets an Agent can pick up: labelled `ready-for-agent`, no open blockers, and not started yet (no branch with commits, no open PR).
+- the Tickets with their label, Stage and blockers, each with its Sessions and PRs. Click a Session to open it. **Startable** marks the Tickets an Agent can pick up: labelled `ready-for-agent`, no open blockers, and not started yet (no branch with commits, no open PR). A Ticket with a merged PR is never Startable, even while it is open: see [Closing a Ticket whose PR is merged](#closing-a-ticket-whose-pr-is-merged).
 
 **← Software factory** goes back to the board of the Project picked there; opening a Feature of another Project doesn't change that pick. **Refresh** reads the Issue tracker again. Back returns to the screen you opened the Feature from. When you close a Session that belongs to a Feature, fh shows that Feature's page.
 
@@ -291,6 +291,15 @@ A Spec that was closed while a Ticket is still open counts as Shipped, and its F
 
 - On GitHub the page offers **Reopen Spec** next to that note. It runs `gh issue reopen`, and the Feature reads at the earliest Stage of its open Tickets again.
 - In local markdown, edit the `Status:` line of `spec.md` yourself.
+
+### Closing a Ticket whose PR is merged
+
+A Ticket can stay open after its PR is merged: for a short time until GitHub closes the issue, or for good when the PR doesn't close it and **Also close** was not ticked. Such a Ticket keeps its Stage, but it is not Startable, so neither you nor [Autopilot](#autopilot) starts its work again. Its row on the Feature page shows the merged PR and **Close Ticket #N**, which opens a dialog with what fh will run:
+
+- On GitHub, fh closes the issue as completed, with a comment that names the newest merged PR, such as "Merged in PR #5."
+- In local markdown, fh sets the Ticket's `Status:` line to `closed`.
+- fh reads the tracker again first, and closes nothing when the Ticket is closed already or has a PR that is not merged.
+- When `gh` fails, the dialog shows its message unchanged.
 
 For GitHub, fh reads issues, labels, sub-issues, blocking links and PRs through your own `gh` login (`brew install gh`, then `gh auth login`):
 
