@@ -16,7 +16,7 @@ import (
 )
 
 // specWriter closes and reopens Specs from the Feature page (#297,
-// ADR-0016).
+// ADR-0016), and closes a Ticket whose PR is merged from its row (#442).
 type specWriter struct {
 	reg        *project.Registry
 	boards     *boards

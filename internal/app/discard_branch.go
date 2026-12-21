@@ -83,7 +83,8 @@ func whyNoDiscard(p project.Project, branch string, prs []tracker.PR) *noDiscard
 // is the main tree or an Agent worktree or has uncommitted files, or it
 // is no Branch with no Session any more. A branch that moved since the
 // dialog is refused with the new list. fh then steps the Project's
-// Autopilot at once, since the Ticket is Startable again.
+// Autopilot at once, since the Ticket can be Startable again (not when a
+// PR of it is merged, #442).
 func registerDiscardRoute(srv *server.Server, m merger, remover worktreeRemover) {
 	srv.Handle("POST /api/branches/discard", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

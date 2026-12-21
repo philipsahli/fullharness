@@ -38,11 +38,12 @@ func TestCloseTicketIsRefusedWithoutCallingGhUnlessTheTicketIsOpenWithAMergedPR(
 	for name, tc := range map[string]struct {
 		ticket string
 		prs    []map[string]any
+		status int
 	}{
-		"the Ticket is closed":        {"12", shippedPRs()},
-		"no PR of it is merged":       {"11", []map[string]any{ghPR(3, "11-form", "CLOSED")}},
-		"its newest PR is still open": {"11", []map[string]any{ghPR(3, "11-form", "MERGED"), ghPR(4, "11-form-more", "OPEN")}},
-		"no such Ticket":              {"99", shippedPRs()},
+		"the Ticket is closed":        {"12", shippedPRs(), http.StatusConflict},
+		"no PR of it is merged":       {"11", []map[string]any{ghPR(3, "11-form", "CLOSED")}, http.StatusConflict},
+		"its newest PR is still open": {"11", []map[string]any{ghPR(3, "11-form", "MERGED"), ghPR(4, "11-form-more", "OPEN")}, http.StatusConflict},
+		"no such Ticket":              {"99", shippedPRs(), http.StatusNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -50,8 +51,8 @@ func TestCloseTicketIsRefusedWithoutCallingGhUnlessTheTicketIsOpenWithAMergedPR(
 
 			status, body := f.closeTicket(c, repo, "10", tc.ticket)
 
-			if status != http.StatusConflict && status != http.StatusNotFound || body["error"] == "" {
-				t.Errorf("close: status %d (%v), want 409 or 404 with the reason", status, body)
+			if status != tc.status || body["error"] == "" {
+				t.Errorf("close: status %d (%v), want %d with the reason", status, body, tc.status)
 			}
 			if got := g.issueCloses(); got != "" {
 				t.Errorf("gh ran %q, want no issue close", got)

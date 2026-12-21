@@ -320,6 +320,33 @@ func TestAMergeStepsAutopilotAtOnce(t *testing.T) {
 	}
 }
 
+// The merge of #11's PR #5, which has no closing keyword, steps Autopilot at
+// once while #11 is still open: it starts nothing, where it used to start
+// #11 again (#442).
+func TestAMergeThatLeavesItsTicketOpenStartsNoSession(t *testing.T) {
+	t.Parallel()
+	issues := []ghIssue{
+		{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"roadmap:now", "ready-for-agent"}, SubIssues: []int{11}},
+		{Number: 11, Title: "Form", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
+	}
+	g := newFakeGh(t, issues, []map[string]any{mergeablePR()}, true)
+	merged := mergeablePR()
+	merged["state"] = "MERGED"
+	g.afterMerge(issues, []map[string]any{merged})
+	// Autopilot's own look is an hour apart: a step now is the merge's.
+	f := startSlowAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "done")
+	c := f.authorisedClient()
+	repo := githubRepo(t)
+	f.addProject(c, repo)
+	f.setAutopilot(c, repo, true)
+
+	if status, body := f.merge(c, repo, 5, greenHead); status != http.StatusOK {
+		t.Fatalf("merge: status %d (%v)", status, body)
+	}
+
+	f.noAutopilotSessionFor(c, 500*time.Millisecond)
+}
+
 // #11's PR #5 is merged but has no closing keyword, so #11 stays open: Autopilot
 // never starts it again and takes #12 instead, although #11 comes first (#442).
 func TestAutopilotSkipsAnOpenTicketWhosePRIsMerged(t *testing.T) {

@@ -11,10 +11,10 @@ import (
 	"github.com/philipsahli/fullharness/internal/tracker"
 )
 
-// whyNotCloseable says why fh won't close Ticket t from its row; "" when
-// it would: t is open, a PR of it is merged and none is Open or Draft
+// whyTicketNotClosable says why fh won't close Ticket t from its row; ""
+// when it would: t is open, a PR of it is merged and none is Open or Draft
 // (#442). Such a Ticket is not Startable, so only the user moves it on.
-func whyNotCloseable(t tracker.Ticket) string {
+func whyTicketNotClosable(t tracker.Ticket) string {
 	switch {
 	case t.Closed:
 		return "Ticket #" + t.Number + " is closed already"
@@ -55,7 +55,7 @@ func registerTicketRoutes(srv *server.Server, s specWriter) {
 		}
 		t := f.Tickets[i]
 		logAbout(w, p.Path, slog.String("issue", t.Ref))
-		if why := whyNotCloseable(t); why != "" {
+		if why := whyTicketNotClosable(t); why != "" {
 			server.WriteError(w, http.StatusConflict, why)
 			return
 		}

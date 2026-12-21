@@ -52,7 +52,10 @@ test("an open Ticket with a merged PR is not Startable, and Close Ticket closes 
     await page.locator(".column").getByRole("button", { name: /Login/ }).click();
     const feature = page.getByRole("region", { name: "Feature Login" });
 
-    // #12 has nothing merged: Startable, no Close Ticket.
+    // #11 is merged: not Startable, Close Ticket. #12 has nothing merged:
+    // Startable, no Close Ticket.
+    await expect(feature.getByText("Startable", { exact: true })).toHaveCount(1);
+    await expect(feature.getByRole("button", { name: "Start Session" })).toHaveCount(1);
     await expect(feature.getByRole("button", { name: /Close Ticket/ })).toHaveText([
       "Close Ticket #11",
     ]);
