@@ -161,6 +161,24 @@ func TestACloseSpecLineNamesTheProjectAndTheSpec(t *testing.T) {
 	wantInLine(t, logs.next(t), "project="+repo, "issue=#10", "status=200")
 }
 
+func TestACloseTicketLineNamesTheProjectThePRAndTheTicket(t *testing.T) {
+	t.Parallel()
+	logs := newRouteLog("POST /api/tickets/close")
+	repo := githubRepo(t)
+	newFakeGh(t, shippedIssues("OPEN", "OPEN"), shippedPRs(), true)
+	opts := appOptions(t.TempDir())
+	opts.Stderr = logs
+	f := startFhWith(t, opts)
+	c := f.authorisedClient()
+	f.addProject(c, repo)
+
+	if status, body := f.closeTicket(c, repo, "10", "11"); status != http.StatusNoContent {
+		t.Fatalf("close: status %d (%v)", status, body)
+	}
+
+	wantInLine(t, logs.next(t), "project="+repo, "pr=3", "issue=#11", "status=204")
+}
+
 // Also close: the merge line names the Ticket it closed too.
 func TestAMergeThatClosesItsTicketNamesTheTicket(t *testing.T) {
 	t.Parallel()

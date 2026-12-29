@@ -60,12 +60,16 @@ func registerTicketRoutes(srv *server.Server, s specWriter) {
 			return
 		}
 		merged := mergedOf(t)
+		pr := merged[len(merged)-1]
+		logAbout(w, p.Path, slog.Int("pr", pr), slog.String("issue", t.Ref))
 		// The write runs to the end even if the tab goes away (#215).
-		if !writeDone(w, tracker.CloseTicket(context.WithoutCancel(r.Context()), p.Path, t.Ref, merged[len(merged)-1])) {
+		if !writeDone(w, tracker.CloseTicket(context.WithoutCancel(r.Context()), p.Path, t.Ref, pr)) {
 			return
 		}
 		s.boards.expire(p.Path)
 		s.changed()
 		w.WriteHeader(http.StatusNoContent)
+		// The close can unblock a Ticket, which Autopilot starts now.
+		stepAtOnce(s.reg, s.pilot, s.background, p.Path)
 	})
 }

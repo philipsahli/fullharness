@@ -3,6 +3,7 @@ package app_test
 import (
 	"net/http"
 	"testing"
+	"time"
 )
 
 // Close Ticket on the Feature page (#442, ADR 0008): fh closes an open
@@ -58,5 +59,43 @@ func TestCloseTicketIsRefusedWithoutCallingGhUnlessTheTicketIsOpenWithAMergedPR(
 				t.Errorf("gh ran %q, want no issue close", got)
 			}
 		})
+	}
+}
+
+// Closing #11 unblocks #12, and Autopilot starts it at once, as after a merge.
+func TestCloseTicketStepsAutopilotAtOnce(t *testing.T) {
+	t.Parallel()
+	issues := func(state string) []ghIssue {
+		return []ghIssue{
+			{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"roadmap:now", "ready-for-agent"}, SubIssues: []int{11, 12}},
+			{Number: 11, Title: "Form", State: state, Labels: []string{"ready-for-agent"}, Parent: 10},
+			{Number: 12, Title: "Errors", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10, BlockedBy: map[int]string{11: state}},
+		}
+	}
+	g := newFakeGh(t, issues("OPEN"), []map[string]any{ghPR(3, "11-form", "MERGED")}, true)
+	g.afterClose(issues("CLOSED"))
+	// Autopilot's own look is an hour apart: a step now is the close's.
+	f := startSlowAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "done")
+	c := f.authorisedClient()
+	repo := githubRepo(t)
+	f.addProject(c, repo)
+	reads := g.graphqlCalls()
+	f.setAutopilot(c, repo, true)
+	// Turning Autopilot on steps once; wait for its board read, so that
+	// step sees #12 still blocked.
+	for deadline := time.Now().Add(waitBudget); g.graphqlCalls() == reads; {
+		if time.Now().After(deadline) {
+			t.Fatal("turning Autopilot on never read the board")
+		}
+		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
+	}
+
+	if status, body := f.closeTicket(c, repo, "10", "11"); status != http.StatusNoContent {
+		t.Fatalf("close: status %d (%v)", status, body)
+	}
+
+	s := f.waitAutopilotSessions(c, 1)[0]
+	if link, _ := s["link"].(map[string]any); link["ticket"] != "12" {
+		t.Errorf("Autopilot started %v, want #12, which the close unblocked", s)
 	}
 }
