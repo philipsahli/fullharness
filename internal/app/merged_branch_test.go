@@ -27,7 +27,11 @@ var mergedBranchIssues = []ghIssue{
 type branchCase struct {
 	name   string
 	merged bool
-	work   func(t *testing.T, repo, dir string) []map[string]any
+	// mergedPR: a PR of the Ticket is Merged and nothing came after it, so
+	// the open Ticket is not Startable (#442). A branch merged without a PR
+	// leaves it Startable.
+	mergedPR bool
+	work     func(t *testing.T, repo, dir string) []map[string]any
 }
 
 // originMain is a second clone of repo's bare origin, for changing main
@@ -82,7 +86,7 @@ var branchCases = []branchCase{
 		pushAndFetch(t, repo, other)
 		return nil
 	}},
-	{name: "PR merged at the branch's head", merged: true, work: func(t *testing.T, repo, dir string) []map[string]any {
+	{name: "PR merged at the branch's head", merged: true, mergedPR: true, work: func(t *testing.T, repo, dir string) []map[string]any {
 		twoCommits(t, dir)
 		return mergedPRAt(git(t, dir, "rev-parse", "HEAD"))
 	}},
@@ -142,8 +146,8 @@ func TestTheBoardAndRemoveWorktreeReadAMergedBranchTheSame(t *testing.T) {
 			if tk["stage"] != wantStage {
 				t.Errorf("Ticket #11 at %v, want %s", tk["stage"], wantStage)
 			}
-			if tk["startable"] != bc.merged {
-				t.Errorf("Ticket #11 startable %v, want %v", tk["startable"], bc.merged)
+			if want := bc.merged && !bc.mergedPR; tk["startable"] != want {
+				t.Errorf("Ticket #11 startable %v, want %v", tk["startable"], want)
 			}
 			if w["removal"] != wantRemoval {
 				t.Errorf("removal %q, want %q", w["removal"], wantRemoval)
@@ -156,10 +160,14 @@ func TestTheBoardAndRemoveWorktreeReadAMergedBranchTheSame(t *testing.T) {
 // branch is merged is no longer at Implementing, so Autopilot starts it
 // like any Startable ticket. A branch that isn't merged still holds the
 // Ticket at Implementing; it is a Branch with no Session, which Autopilot
-// resumes in a Worktree on it (#563).
+// resumes in a Worktree on it (#563). Autopilot starts nothing on a Ticket
+// whose PR is merged: TestAutopilotSkipsAnOpenTicketWhosePRIsMerged (#442).
 func TestAutopilotStartsATicketWhoseLeftoverBranchIsMergedAndResumesOneThatIsAhead(t *testing.T) {
 	t.Parallel()
 	for _, bc := range branchCases {
+		if bc.mergedPR {
+			continue
+		}
 		t.Run(bc.name, func(t *testing.T) {
 			t.Parallel()
 			f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "ok"}}}, "asking")
