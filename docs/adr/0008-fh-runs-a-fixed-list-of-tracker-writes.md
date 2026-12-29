@@ -10,7 +10,7 @@ ADR-0005 allowed one direct write, the Roadmap group. Everything else still mean
 |---|---|
 | Merge a PR once every check on it has passed (`gh pr merge` with squash if the repo allows it, else merge, else rebase; no `--delete-branch`, #187) | Ticket row on the Feature page, the Session's Worktree panel, a Merge PR #N item in the Inbox (from ADR-0016) |
 | Update a PR's branch that is behind (`gh pr update-branch`, from ADR-0016) | Where Merge shows, in place of Merge |
-| Close a Ticket issue that a merged PR doesn't close (from ADR-0016) | Also close #N in the Merge dialog |
+| Close a Ticket issue that a merged PR doesn't close (from ADR-0016) | Also close #N in the Merge dialog; Close Ticket #N on the row of an open Ticket whose PR is merged (#442) |
 | Close a Spec once all its Tickets are closed | Feature page, Review Stage; a Close Spec #N item in the Inbox (from ADR-0016) |
 | Reopen a Spec that was closed while a Ticket is still open | Feature page warning |
 | Add or remove `ready-for-agent`, `needs-info`, `needs-triage` | Ticket row |

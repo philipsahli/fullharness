@@ -259,7 +259,7 @@ Click a Feature's card to open its page. A Roadmap card's **Open** and the Featu
 - the Spec, linked to the Issue tracker, and the Feature's Stage among the six;
 - the Feature's Autopilot status, when it has one;
 - the flow graph, also for a Feature that Autopilot never ran on: it then shows the Stages reached by hand;
-- the Tickets with their label, Stage and blockers, each with its Sessions and PRs. Click a Session to open it. **Startable** marks the Tickets an Agent can pick up: labelled `ready-for-agent`, no open blockers, and not started yet (no branch with commits, no open PR).
+- the Tickets with their label, Stage and blockers, each with its Sessions and PRs. Click a Session to open it. **Startable** marks the Tickets an Agent can pick up: labelled `ready-for-agent`, no open blockers, and not started yet (no branch with commits, no open PR). A Ticket with a merged PR is never Startable, even while it is open: see [Closing a Ticket whose PR is merged](#closing-a-ticket-whose-pr-is-merged).
 
 **← Software factory** goes back to the board of the Project picked there; opening a Feature of another Project doesn't change that pick. **Refresh** reads the Issue tracker again. Back returns to the screen you opened the Feature from. When you close a Session that belongs to a Feature, fh shows that Feature's page.
 
@@ -274,7 +274,7 @@ fh reads the Issue tracker named in the Project's `docs/agents/issue-tracker.md`
 - A folder without `spec.md` isn't a Feature. Each open issue file in its `issues/` is an Untriaged issue, under **Needs triage**. A closed one is left off the board.
 - Spec and Ticket numbers open their files in VS Code, whatever the Project's remote is. Blocker numbers stay plain text.
 
-A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A merged branch doesn't count, by the same rule as Remove Worktree: a branch whose PR is Merged at the branch's last commit, or whose work the base has, leaves its Ticket at Tickets, so it can be started again. fh fetches every 5 minutes, so the base is as fresh as that fetch. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
+A Feature's Stage is the earliest Stage of its open Tickets. A Ticket is Implementing once a branch `<N>-<slug>…` (e.g. `1-form` for `01-form.md`) has commits ahead of the Project's base (`origin/<default branch>`, or the local default branch without a remote), or once you started a Session from it, even if that Session has Exited. A merged branch doesn't count, by the same rule as Remove Worktree: a branch whose PR is Merged at the branch's last commit, or whose work the base has, leaves its Ticket at Tickets. Without a merged PR the Ticket can be started again; with one it is [not Startable](#closing-a-ticket-whose-pr-is-merged). fh fetches every 5 minutes, so the base is as fresh as that fetch. A Feature whose Tickets are all closed but whose Spec is open waits in Review until you close the Spec.
 
 ### Closing and reopening a Spec
 
@@ -291,6 +291,15 @@ A Spec that was closed while a Ticket is still open counts as Shipped, and its F
 
 - On GitHub the page offers **Reopen Spec** next to that note. It runs `gh issue reopen`, and the Feature reads at the earliest Stage of its open Tickets again.
 - In local markdown, edit the `Status:` line of `spec.md` yourself.
+
+### Closing a Ticket whose PR is merged
+
+A Ticket can stay open after its PR is merged: for a short time until GitHub closes the issue, or for good when the PR doesn't close it and **Also close** was not ticked. Such a Ticket keeps its Stage, but it is not Startable, so neither you nor [Autopilot](#autopilot) starts its work again. Its row on the Feature page shows the merged PR and **Close Ticket #N**, which opens a dialog with what fh will run:
+
+- On GitHub, fh closes the issue as completed, with a comment that names the newest merged PR, such as "Merged in PR #5."
+- In local markdown, fh sets the Ticket's `Status:` line to `closed`.
+- fh reads the tracker again first, and closes nothing when the Ticket is closed already or has a PR that is not merged.
+- When `gh` fails, the dialog shows its message unchanged.
 
 For GitHub, fh reads issues, labels, sub-issues, blocking links and PRs through your own `gh` login (`brew install gh`, then `gh auth login`):
 
@@ -515,7 +524,7 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
     - fh reads the branch, its PRs and its Worktree again before it acts, and checks the branch's head once more right before it removes the Worktree. If a commit landed on the branch after the dialog opened, fh refuses, keeps the Worktree and the branch, and says so; open the dialog again to see the new list.
     - An Exited Session in the Worktree is named in the dialog, and **Close Session and discard** closes it in the same step, as Remove Worktree does.
     - fh refuses when an open PR uses the branch, when the Worktree has uncommitted files or is locked (`git worktree lock`), and when the branch is checked out in the main tree or in an Agent worktree. The item says why, and the button is disabled.
-    - Then fh steps the Project's Autopilot at once. The Ticket is Startable again.
+    - Then fh steps the Project's Autopilot at once. The Ticket is Startable again, unless a PR of it is merged.
 
 A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.
 

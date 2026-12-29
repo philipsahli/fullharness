@@ -27,6 +27,7 @@ import { PRPart, useFixing } from "./PR";
 import { MergeButton } from "./Merge";
 import {
   CloseSpecButton,
+  CloseTicketButton,
   ReopenSpecButton,
   specName,
   useRetroComing,
@@ -443,6 +444,12 @@ function FeatureDetail({
           // The Board offers a Ticket's next step only while it's Startable.
           const next = t.startable ? t.next : undefined;
           const open = t.prs.find((p) => p.state === "open");
+          // Open, merged, nothing unmerged: done although open, so never
+          // Startable; the user closes it here (#442).
+          const merged =
+            t.closed || t.prs.some((p) => p.state === "open" || p.state === "draft")
+              ? []
+              : t.prs.filter((p) => p.state === "merged").map((p) => p.number);
           const cls = [t.closed && "closed", t.number === focusTicket && "sw-flash"].filter(
             Boolean,
           );
@@ -491,6 +498,15 @@ function FeatureDetail({
               {/* Merge for the Ticket's Open PR, the newest one (#290). */}
               {open && (
                 <MergeButton project={project} pr={open} onWritten={() => void onWritten()} />
+              )}
+              {merged.length > 0 && (
+                <CloseTicketButton
+                  project={project}
+                  feature={spec}
+                  ticket={{ number: t.number, ref: t.ref, title: t.title, merged }}
+                  github={github}
+                  onWritten={() => void onWritten()}
+                />
               )}
               {t.blockers.some((b) => b.open) && (
                 <span className="s">

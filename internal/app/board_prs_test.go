@@ -103,14 +103,18 @@ func TestEachCheckRollupGivesOneChecksResult(t *testing.T) {
 	}
 }
 
-func TestAMergedOrClosedPRLeavesStageAndStartableAlone(t *testing.T) {
+// An open Ticket with a merged PR stays at its Stage but is not Startable:
+// its work is in the base already, and starting it again costs a whole
+// Session (#442). A closed PR leaves the Ticket Startable.
+func TestAMergedPRLeavesItsOpenTicketAtItsStageButNotStartable(t *testing.T) {
 	t.Parallel()
-	spec := prBoard(t, ghPR(40, "2-old", "MERGED"), ghPR(41, "3-gone", "CLOSED"), ghPR(42, "4-live", "OPEN"))
+	spec := prBoard(t, ghPR(40, "2-old", "MERGED"), ghPR(41, "3-gone", "CLOSED"), ghPR(42, "4-live", "OPEN"),
+		ghPR(43, "5-first", "CLOSED"), ghPR(44, "5-second", "MERGED"))
 
 	for n, want := range map[string]struct {
 		stage     string
 		startable bool
-	}{"2": {"tickets", true}, "3": {"tickets", true}, "4": {"review", false}} {
+	}{"2": {"tickets", false}, "3": {"tickets", true}, "4": {"review", false}, "5": {"tickets", false}} {
 		tk := ticketByNumber(t, spec, n)
 		if tk["stage"] != want.stage || tk["startable"] != want.startable {
 			t.Errorf("#%s stage, startable = %v, %v, want %s, %v", n, tk["stage"], tk["startable"], want.stage, want.startable)

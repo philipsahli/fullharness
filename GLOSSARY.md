@@ -179,7 +179,7 @@ The board lists Untriaged issues under **Needs triage**. Closed issues and `wayf
 _Avoid_: backlog, inbox (the Inbox is Waiting Sessions), orphan, needs-triage issue (that is one label)
 
 **Startable ticket**:
-A Ticket of a Spec, labelled `ready-for-agent`, with no open blockers, that nobody has started (no branch with commits that are not merged, no Session started from it, no open PR); the only kind of Ticket a Session can be started from.
+A Ticket of a Spec, labelled `ready-for-agent`, with no open blockers, that nobody has started (no branch with commits that are not merged, no Session started from it, no open PR) and that has no merged PR; the only kind of Ticket a Session can be started from.
 _Avoid_: ready ticket ("ready" means the `ready-for-agent` label alone), unblocked, available
 
 **Autopilot**:

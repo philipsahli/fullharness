@@ -28,7 +28,7 @@ This adds two writes to ADR-0008's list: **update a PR's branch** (`gh pr update
 - **Update, then merge, in one click.** Rejected: the update starts new checks, and fh never merges on a running check.
 - **No Inbox item for Merge.** Rejected: a PR waiting for the user would show only on pages the user may not open.
 - **An Inbox item only for Autopilot's PRs.** Rejected: a PR opened by hand waits for the user just the same.
-- **Always close the Ticket after a merge.** Rejected: a PR can be one part of a Ticket. The ticked box lets the user say no.
+- **Always close the Ticket after a merge.** Rejected: a PR can be one part of a Ticket. The ticked box lets the user say no. Since #442 (decided 2026-12-08), a Ticket with a merged PR is not Startable even while open, so neither Start Session nor Autopilot starts the rest of such a Ticket: the user moves the rest into a new Ticket. Restarting merged work by mistake cost a whole Session.
 - **Only warn that the Ticket stays open.** Rejected: an open Ticket keeps the Tickets it blocks from being Startable.
 - **Only show that a PR conflicts.** Rejected: the Agent that wrote the change is the one best placed to fix it.
 - **Autopilot never writes by itself.** Rejected: a PR that is only behind needs no decision, and waiting for a click there stalls the Feature.
