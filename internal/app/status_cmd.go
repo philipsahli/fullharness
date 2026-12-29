@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/philipsahli/fullharness/internal/autopilot"
 	"github.com/philipsahli/fullharness/internal/autopilot/status"
 	"github.com/philipsahli/fullharness/internal/fileutil"
 	"github.com/philipsahli/fullharness/internal/project"
@@ -103,6 +105,10 @@ type StatusFeature struct {
 	Since      time.Time     `json:"since,omitzero"`
 	Text       string        `json:"text"`
 }
+
+// OfProject reports whether f is the Project's own status, with no
+// Feature: the Roadmap candidates Stop point (status.Status.OfProject).
+func (f StatusFeature) OfProject() bool { return f.Feature == "" }
 
 // StatusSession is one live Session: Starting, Working or Waiting.
 type StatusSession struct {
@@ -225,10 +231,16 @@ func PrintStatus(dir string, w io.Writer, asJSON bool) error {
 			on = "Autopilot on"
 		}
 		fmt.Fprintf(&b, "%s  %s  (%s)\n", p.Name, on, p.Path)
-		if p.Autopilot && len(p.Features) == 0 {
+		// The Project's own status (Roadmap candidates) is no Feature in Now.
+		if p.Autopilot && !slices.ContainsFunc(p.Features, func(f StatusFeature) bool { return !f.OfProject() }) {
 			b.WriteString("  No Feature in Now\n")
 		}
 		for _, f := range p.Features {
+			if f.OfProject() {
+				// The Project's own Stop point: Roadmap candidates (#702).
+				fmt.Fprintf(&b, "  %s\n", f.Text)
+				continue
+			}
 			fmt.Fprintf(&b, "  #%s", f.Feature)
 			if f.Title != "" {
 				fmt.Fprintf(&b, " %s", f.Title)
@@ -254,6 +266,8 @@ func statusText(s status.Status) string {
 		t += " · " + s.Why.Text()
 	case s.Kind == status.Running && s.OutsideNow:
 		t += " · Session running outside Now"
+	case len(s.Candidates) > 0:
+		t += " · #" + strings.Join(autopilot.CandidateIDs(s.Candidates), ", #")
 	}
 	return t
 }

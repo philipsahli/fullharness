@@ -247,6 +247,13 @@ const (
 	AnswerRequestChanges = "request-changes"
 	// Conflicts with main: the user clicked Ask the Agent to fix.
 	AnswerAskFix = "ask-fix"
+	// Roadmap candidates (#702): the user moved the one candidate the
+	// event names to Now (Accept), or turned the whole list down (Dismiss).
+	AnswerAccept  = "accept"
+	AnswerDismiss = "dismiss"
+	// AnswerLeftNow: the user moved the one Feature the event names out of
+	// Now with fh, so it is no Roadmap candidate for LeftNowWait.
+	AnswerLeftNow = "left-now"
 )
 
 // Stop point reasons besides a turn-end verdict (asking, stuck, unsure,
@@ -266,6 +273,11 @@ const (
 	// branch's head where it started, so Autopilot doesn't resume it again
 	// until the head moves (ADR-0017, #563).
 	ReasonNoSession = "no-session"
+	// ReasonRoadmapCandidates: nothing in Now is Startable, so Autopilot
+	// proposes Features to move to Now (#702). It is a Stop point of the
+	// Project, not of a Feature: its events have no Feature, and it takes
+	// no turn slot.
+	ReasonRoadmapCandidates = "roadmap-candidates"
 )
 
 // SkillRework is the step of a Rework round: not a skill the Agent has,
@@ -308,12 +320,21 @@ type Event struct {
 	// PR is the PR whose branch Autopilot updated (KindUpdateBranch), or
 	// whose conflict a Stop point or a failed rebase turn is about.
 	PR int `json:"pr,omitempty"`
+	// Candidates are the Features of a Roadmap candidates event, in its
+	// order: the list a Stop point recorded or the user dismissed, the one
+	// the user accepted, or the one the user moved out of Now.
+	Candidates []string `json:"candidates,omitempty"`
 }
 
 // AsideFromSteps reports whether e happened next to the Feature's steps
 // without moving them: a Stop point recorded before e still waits after
 // it, and a turn started before e still runs.
 func (e Event) AsideFromSteps() bool { return e.Kind == KindUpdateBranch }
+
+// OfProject reports whether e is about the whole Project, not one of its
+// Features: a Roadmap candidates event, or a Feature moved out of Now
+// (#702). It has no Feature, and no Feature's history counts it.
+func (e Event) OfProject() bool { return e.Feature == "" }
 
 // FeatureHistory is one Feature's Events, oldest first.
 type FeatureHistory struct {
@@ -420,7 +441,9 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 }
 
 // TurnEnding notes at once that a turn of Session id ended; fh calls it
-// before TurnEnded, which classifies the turn in its own goroutine. Until
+// while the Session still shows the turn as Working (session.Config's
+// TurnEnding), so a look never reads the Session idle without this mark.
+// TurnEnded follows and classifies the turn in its own goroutine. Until
 // TurnEnded records the verdict, the Ticket of id's latest Action is not
 // at rest (ticketAtRest): a turn the user started there has no Action of
 // its own, so that Action still carries the verdict of the turn before,
@@ -573,12 +596,69 @@ func (r *Runner) Step(p Project, refresh bool) (look Look) {
 	}
 	// Last: a Ticket's skills come before the rebase of its PR, so the
 	// review of a PR is never started on top of a rebase turn.
-	if sent, gone := r.fixConflicts(p, features); gone && !sent {
-		// A PR whose conflict is gone is back at its Stop point at Review
-		// in this look, not at the next one.
-		stepFeatures()
+	sent, gone := r.fixConflicts(p, features)
+	// A PR whose conflict is gone is back at its Stop point at Review in
+	// this look, not at the next one.
+	if sent || (gone && stepFeatures()) {
+		return look
 	}
+	// This look starts no turn: the idle path (#701). Building comes first,
+	// so it runs only here.
+	r.recordCandidates(p.Path, look.Decision)
 	return look
+}
+
+// recordCandidates records the Roadmap candidates Stop point d asks to
+// record (#702), unless the user dismissed that list since d's snapshot.
+// It is the Project's, so it has no Feature, and it takes no turn slot.
+func (r *Runner) recordCandidates(project string, d Decision) {
+	if !d.RecordCandidates {
+		return
+	}
+	ids := CandidateIDs(d.Candidates)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if same, _ := CandidatesState(r.rec.History, project, ids); same {
+		return
+	}
+	e := Event{Step: Step{Project: project}, Kind: KindStop, Time: time.Now().UTC(), Reason: ReasonRoadmapCandidates, Candidates: ids}
+	r.rec.History = append(r.rec.History, e)
+	r.did(e)
+	r.save()
+}
+
+// Candidates is the Roadmap candidates list project waits at on the board
+// features (with Stages derived), nil when it waits at none: the
+// Features Accept may move to Now. It reads only.
+func (r *Runner) Candidates(project string, features []tracker.Feature) []Candidate {
+	for _, st := range Decide(r.snapshot(project, features, true)).Statuses {
+		if st.OfProject() && st.Reason == ReasonRoadmapCandidates {
+			return st.Candidates
+		}
+	}
+	return nil
+}
+
+// LeftNow records that the user moved Feature feature of project out of
+// Now with fh, so it is no Roadmap candidate for LeftNowWait (#702).
+func (r *Runner) LeftNow(project, feature string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rec.History = append(r.rec.History, Event{Step: Step{Project: project}, Kind: KindUser, Time: time.Now().UTC(),
+		Answer: AnswerLeftNow, Candidates: []string{feature}})
+	r.save()
+}
+
+// AnsweredCandidates records what the user did at the Roadmap candidates
+// Stop point of project (#702): AnswerAccept with the one Feature the
+// caller moved to Now, or AnswerDismiss with the list the user turned
+// down, which the decision then keeps away until the board makes another.
+func (r *Runner) AnsweredCandidates(project, answer string, features []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rec.History = append(r.rec.History, Event{Step: Step{Project: project}, Kind: KindUser, Time: time.Now().UTC(),
+		Reason: ReasonRoadmapCandidates, Answer: answer, Candidates: features})
+	r.save()
 }
 
 // full reports whether d, made from s, has every turn slot in use: the
@@ -591,7 +671,7 @@ func (s Snapshot) full(d Decision) bool { return len(d.Turns) >= s.limit() }
 // runner looks only at Projects with Autopilot on, and the turn slots
 // don't depend on the switch.
 func (r *Runner) snapshot(project string, features []tracker.Feature, ok bool) Snapshot {
-	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: TurnLimit}
+	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: TurnLimit, Now: time.Now().UTC()}
 	// Both records under one lock, not through Runner.Actions and
 	// Runner.History, so no turn end lands between the two reads.
 	r.mu.Lock()
@@ -1075,26 +1155,41 @@ func (r *Runner) workedOnTickets(project string) bool {
 // that Session and has no verdict yet counts as running (TurnEnding).
 func (r *Runner) ticketAtRest(project, feature, ticket string) bool {
 	r.mu.Lock()
-	var last *Action
-	for i := len(r.rec.Actions) - 1; i >= 0; i-- {
-		if a := r.rec.Actions[i]; a.Project == project && a.Feature == feature && a.Ticket == ticket {
-			last = &a
-			break
-		}
-	}
-	classifying := last != nil && r.ending[last.Session] > 0
+	last, ok := r.lastActionOfTicket(project, feature, ticket)
 	r.mu.Unlock()
-	if last == nil || classifying || r.revising(project, feature, ticket) {
+	if !ok || r.revising(project, feature, ticket) {
 		return false
 	}
+	// The Session first, then the mark and the verdict: fh sets the mark
+	// before the Session leaves Working, so a Session read as idle here
+	// has its mark or its verdict in the record. Read the other way round,
+	// a turn that ends in between shows neither (#654).
 	d, err := r.d.Sessions.Get(last.Session)
+	r.mu.Lock()
+	now, _ := r.lastActionOfTicket(project, feature, ticket)
+	classifying := r.ending[now.Session] > 0
+	r.mu.Unlock()
+	if classifying || now.Session != last.Session {
+		return false // a turn ends, or a new one started since the read
+	}
 	switch {
 	case err != nil || d.State == session.Exited:
 		return true
 	case d.State == session.Starting || d.State == session.Working || d.Waiting == session.WaitingPermission:
 		return false
 	}
-	return last.Verdict != ""
+	return now.Verdict != "" // read after the Session: a verdict TurnEnded just recorded counts
+}
+
+// lastActionOfTicket is Autopilot's latest Action on the Ticket. The caller
+// holds r.mu.
+func (r *Runner) lastActionOfTicket(project, feature, ticket string) (Action, bool) {
+	for i := len(r.rec.Actions) - 1; i >= 0; i-- {
+		if a := r.rec.Actions[i]; a.Project == project && a.Feature == feature && a.Ticket == ticket {
+			return a, true
+		}
+	}
+	return Action{}, false
 }
 
 func (r *Runner) recordBranchUpdate(step Step, pr int) {

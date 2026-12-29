@@ -45,6 +45,10 @@ const SpecLabel = "spec"
 // RoadmapNow is the Roadmap group Autopilot works on (ADR-0009).
 const RoadmapNow = "now"
 
+// RoadmapNext is the Roadmap group whose Features Autopilot proposes
+// first as Roadmap candidates (#702).
+const RoadmapNext = "next"
+
 // Board is one Project's Software factory board.
 type Board struct {
 	Tracker  string    `json:"tracker"`        // a Kind

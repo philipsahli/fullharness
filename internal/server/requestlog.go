@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -15,7 +16,27 @@ const viewingRoute = "POST /api/sessions/{id}/viewing"
 type recorder struct {
 	http.ResponseWriter
 	status  int
-	message string // the error message of the answer, if it had one
+	message string      // the error message of the answer, if it had one
+	attrs   []slog.Attr // what the handler said the request was about (LogAttrs)
+}
+
+// LogAttrs adds attrs to the log line of the request w answers: the
+// Project, PR or issue an action was about (#476), so `grep project=…`
+// finds it. A key set again replaces the earlier value. Pass names and
+// numbers only, never text the user typed: the line must not hold it.
+func LogAttrs(w http.ResponseWriter, attrs ...slog.Attr) {
+	rec, ok := w.(*recorder)
+	if !ok {
+		return
+	}
+	for _, a := range attrs {
+		i := slices.IndexFunc(rec.attrs, func(b slog.Attr) bool { return b.Key == a.Key })
+		if i < 0 {
+			rec.attrs = append(rec.attrs, a)
+		} else {
+			rec.attrs[i] = a
+		}
+	}
 }
 
 func (rec *recorder) WriteHeader(status int) {
@@ -63,6 +84,7 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		if _, path, _ := strings.Cut(r.Pattern, " "); strings.HasPrefix(path, "/api/sessions/{id}") {
 			attrs = append(attrs, slog.String("session", r.PathValue("id")))
 		}
+		attrs = append(attrs, rec.attrs...)
 		attrs = append(attrs, slog.Int("status", status), slog.Int64("ms", time.Since(start).Milliseconds()))
 		if rec.message != "" {
 			attrs = append(attrs, slog.String("error", rec.message))

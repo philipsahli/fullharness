@@ -72,6 +72,11 @@ func startLogged(t *testing.T, level slog.Level) (started, logLines) {
 	s.Handle("POST /api/refused", func(w http.ResponseWriter, _ *http.Request) {
 		server.WriteErrorWith(w, http.StatusConflict, "checks are running", map[string]any{"reason": "checks"})
 	})
+	s.Handle("POST /api/prs/merge", func(w http.ResponseWriter, _ *http.Request) {
+		server.LogAttrs(w, slog.String("project", "/first/guess"))
+		server.LogAttrs(w, slog.String("project", "/repos/shop"), slog.Int("pr", 5))
+		server.WriteError(w, http.StatusBadGateway, "gh failed")
+	})
 	go func() { _ = s.Serve() }() // returns an error once Close runs
 	t.Cleanup(func() { _ = s.Close() })
 	port := ln.Addr().(*net.TCPAddr).Port
@@ -164,6 +169,21 @@ func TestARefusedActionStaysAtInfoAndKeepsItsMessageAndItsExtraFields(t *testing
 		t.Errorf("answer %d %s, want 409 with error and reason", status, body)
 	}
 	wantInLine(t, lines.next(t), "level=INFO", "msg=action", "status=409", `error="checks are running"`)
+}
+
+// A handler names what the action was about on its own line (#476); a key
+// it sets again keeps only the last value.
+func TestAHandlerAddsAttributesToItsActionLine(t *testing.T) {
+	t.Parallel()
+	s, lines := startLogged(t, slog.LevelInfo)
+
+	s.send(t, oneConn(t), "POST", "/api/prs/merge", `{}`)
+
+	line := lines.next(t)
+	wantInLine(t, line, "msg=action", `route="POST /api/prs/merge"`, "project=/repos/shop", "pr=5", "status=502", `error="gh failed"`)
+	if strings.Contains(line, "/first/guess") || strings.Count(line, "project=") != 1 {
+		t.Errorf("log line %q: want project= once, with the last value", line)
+	}
 }
 
 func TestAReadIsNotLoggedAtInfoUnlessItFailsWith5xx(t *testing.T) {

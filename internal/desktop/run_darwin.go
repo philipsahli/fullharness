@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/philipsahli/fullharness/internal/app"
+	"github.com/philipsahli/fullharness/internal/loginshell"
 )
 
 // trayIcon is a template image: macOS draws it in the menu bar's own colour,
@@ -34,7 +34,7 @@ const markWindow = "window.fhWindow = true;"
 // fh; on macOS a quit usually ends the process before Run returns, so
 // everything that must happen at a quit is in the shutdown hook.
 func Run(cfg Config) error {
-	useLoginShellPath()
+	useLoginShellEnv()
 
 	// Start calls OpenBrowser before it returns, also when it hands off to an
 	// fh that already runs, so url is set once Start is back.
@@ -125,16 +125,17 @@ func Run(cfg Config) error {
 	return wails.Run()
 }
 
-// useLoginShellPath gives fh the PATH the user has in a terminal. An app
-// started from Finder, the Dock or Spotlight gets launchd's PATH
-// (/usr/bin:/bin:/usr/sbin:/sbin), where fh finds no claude, gh, npx,
-// copilot or opencode, and so could start no Session. A terminal sets TERM;
-// then PATH is already the user's and nothing runs.
+// useLoginShellEnv gives fh the PATH and proxy variables the user has in a
+// terminal. An app started from Finder, the Dock or Spotlight gets
+// launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin), where fh finds no claude,
+// gh, npx, copilot or opencode, and so could start no Session; and no
+// https_proxy, so on a network that only allows a proxy gh times out and
+// the board stays empty (#719). A terminal sets TERM; then the environment
+// is already the user's and nothing runs.
 //
-// It asks the login shell, because PATH is built by the shell's start files
-// (.zprofile, .zshrc) and no API returns the result. If that fails, fh keeps
-// the short PATH and says so; the UI then shows the Agents as not installed.
-func useLoginShellPath() {
+// If the login shell can't be read, fh keeps launchd's environment and
+// says so; the UI then shows the Agents as not installed.
+func useLoginShellEnv() {
 	if os.Getenv("TERM") != "" {
 		return
 	}
@@ -144,16 +145,15 @@ func useLoginShellPath() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	// Start files may print; the PATH is on a line of its own at the end.
-	out, err := exec.CommandContext(ctx, shell, "-ilc", `printf '\n%s\n' "$PATH"`).Output()
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	path := strings.TrimSpace(lines[len(lines)-1])
-	if err != nil || !strings.HasPrefix(path, "/") {
-		fmt.Fprintf(os.Stderr, "fh: could not read PATH from %s (%v); Agent CLIs outside %s will not be found\n", shell, err, os.Getenv("PATH"))
+	vars, err := loginshell.Read(ctx, shell)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fh: could not read PATH and proxy variables from %s (%v); Agent CLIs outside %s will not be found, and gh gets no proxy\n", shell, err, os.Getenv("PATH"))
 		return
 	}
-	if err := os.Setenv("PATH", path); err != nil {
-		fmt.Fprintln(os.Stderr, "fh: set PATH:", err)
+	for k, v := range vars {
+		if err := os.Setenv(k, v); err != nil {
+			fmt.Fprintf(os.Stderr, "fh: set %s: %v\n", k, err)
+		}
 	}
 }
 

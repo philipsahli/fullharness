@@ -33,7 +33,14 @@ import (
 // snapshot first.
 func feedRecording(t *testing.T) (time.Time, []eventMsg) {
 	t.Helper()
-	sc := bufio.NewScanner(bytes.NewReader(recorded(t, "feed.jsonl")))
+	return recording(t, "feed.jsonl")
+}
+
+// recording is the clock and the /ws messages of testdata/name, a
+// recording that starts with a "recorded" line.
+func recording(t *testing.T, name string) (time.Time, []eventMsg) {
+	t.Helper()
+	sc := bufio.NewScanner(bytes.NewReader(recorded(t, name)))
 	sc.Buffer(nil, 1<<20)
 	var at time.Time
 	var out []eventMsg
@@ -49,7 +56,7 @@ func feedRecording(t *testing.T) (time.Time, []eventMsg) {
 		out = append(out, eventMsg(bytes.Clone(sc.Bytes())))
 	}
 	if err := sc.Err(); err != nil || at.IsZero() || len(out) == 0 {
-		t.Fatalf("testdata/feed.jsonl: %v, recorded at %v, %d messages", err, at, len(out))
+		t.Fatalf("testdata/%s: %v, recorded at %v, %d messages", name, err, at, len(out))
 	}
 	return at, out
 }

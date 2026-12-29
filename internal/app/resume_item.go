@@ -43,6 +43,7 @@ func registerResumeRoute(srv *server.Server, m merger) {
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…", "ticket": "…"}`)
 			return
 		}
+		logAbout(w, req.Project)
 		p, ok := m.reg.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")

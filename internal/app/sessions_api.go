@@ -104,6 +104,7 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 			server.WriteError(w, http.StatusBadRequest, "send {project, worktree or branch, agent, prompt}")
 			return
 		}
+		logAbout(w, req.Project)
 		if d.updating() {
 			server.WriteError(w, http.StatusConflict, errUpdating.Error())
 			return
@@ -113,6 +114,8 @@ func registerSessionRoutes(srv *server.Server, d sessionDeps) {
 			writeSessionError(w, err)
 			return
 		}
+		// The new Session's own lines carry session=: so does its start.
+		server.LogAttrs(w, slog.String("session", sum.ID))
 		d.purposes.sent(sum, req.Prompt)
 		server.WriteJSON(w, http.StatusCreated, sum)
 	})

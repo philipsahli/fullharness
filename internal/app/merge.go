@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -299,6 +300,7 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>, "head": "<head commit>", "method": "squash|merge|rebase"}`)
 			return
 		}
+		logAbout(w, req.Project, slog.Int("pr", req.Number))
 		p, ok := m.reg.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")
@@ -349,6 +351,7 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			if err := tracker.CloseTicket(ctx, p.Path, t.Ref, pr.Number); err != nil {
 				out["closeError"] = ghMessage(err)
 			} else {
+				logAbout(w, req.Project, slog.Int("pr", pr.Number), slog.String("issue", t.Ref))
 				out["closed"] = t.Number
 			}
 		}
@@ -379,6 +382,7 @@ func registerMergeRoutes(srv *server.Server, m merger) {
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>}`)
 			return
 		}
+		logAbout(w, req.Project, slog.Int("pr", req.Number))
 		p, ok := m.reg.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 
@@ -64,7 +65,12 @@ func (s specWriter) asked(w http.ResponseWriter, r *http.Request) (p project.Pro
 		server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "feature": "…"}`)
 		return p, f, false
 	}
-	return s.feature(w, req.Project, req.Feature, true)
+	logAbout(w, req.Project)
+	p, f, ok = s.feature(w, req.Project, req.Feature, true)
+	if ok {
+		logAbout(w, p.Path, slog.String("issue", f.Ref))
+	}
+	return p, f, ok
 }
 
 // closeComment is the comment fh closes f's Spec with; "" in local

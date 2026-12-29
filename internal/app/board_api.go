@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -113,7 +115,9 @@ func registerBoardRoutes(srv *server.Server, projects *project.Registry, b *boar
 // shows the change, and changed is called: a label or Roadmap group can
 // change a Feature's Autopilot status, which must not wait for Autopilot's
 // next look (#217, ADR-0013). A failed write answers with gh's own message.
-func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *boards, changed func()) {
+// leftNow records a Feature the user moved out of Now
+// (autopilot.Runner.LeftNow).
+func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *boards, changed func(), leftNow func(project, feature string)) {
 	srv.Handle("POST /api/tracker/mark-ready", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Project string `json:"project"`
@@ -123,6 +127,7 @@ func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *bo
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "ref": "…"}`)
 			return
 		}
+		logAbout(w, req.Project, slog.String("issue", req.Ref))
 		p, ok := projects.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")
@@ -157,6 +162,7 @@ func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *bo
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "ref": "…", "group": "now|next|later"}`)
 			return
 		}
+		logAbout(w, req.Project, slog.String("issue", req.Ref))
 		p, ok := projects.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")
@@ -171,31 +177,45 @@ func registerTrackerWrites(srv *server.Server, projects *project.Registry, b *bo
 			server.WriteError(w, http.StatusBadGateway, board.Note)
 			return
 		}
-		from, found := "", false
-		for _, f := range board.Features {
-			if f.Ref == req.Ref {
-				from, found = f.Roadmap, true
-				break
-			}
-		}
-		err := tracker.ErrBadRef // only a Spec on the board has a Roadmap group
-		if found {
-			// A move the user made finishes even if the tab goes away
-			// meanwhile (a reload, a closed tab); gh still has its timeout.
-			err = tracker.SetRoadmap(context.WithoutCancel(r.Context()), p.Path, req.Ref, from, req.Group)
-		}
-		switch {
-		case errors.Is(err, tracker.ErrBadRef) || errors.Is(err, tracker.ErrBadGroup) || errors.Is(err, tracker.ErrNoWrites):
-			server.WriteError(w, http.StatusBadRequest, err.Error())
-			return
-		case err != nil:
-			server.WriteError(w, http.StatusBadGateway, err.Error())
+		i := slices.IndexFunc(board.Features, func(f tracker.Feature) bool { return f.Ref == req.Ref })
+		if i < 0 {
+			// Only a Spec on the board has a Roadmap group.
+			server.WriteError(w, http.StatusBadRequest, tracker.ErrBadRef.Error())
 			return
 		}
-		b.expire(p.Path)
+		f := board.Features[i]
+		if !moveRoadmap(w, r, b, p.Path, f, req.Group) {
+			return
+		}
+		if f.Roadmap == tracker.RoadmapNow && req.Group != tracker.RoadmapNow {
+			// No Roadmap candidate for a while: proposing it back at once
+			// would undo the move (#702).
+			leftNow(p.Path, f.ID)
+		}
 		changed()
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// moveRoadmap moves Feature f, as the board of the Project at path just
+// read it, to Roadmap group group, and expires the board's cached read;
+// Accept at Roadmap candidates moves a Feature to Now the same way (#702).
+// The group it leaves is the one that read gave. On failure it writes the
+// error and reports false.
+func moveRoadmap(w http.ResponseWriter, r *http.Request, b *boards, path string, f tracker.Feature, group string) bool {
+	// A move the user made finishes even if the tab goes away meanwhile
+	// (a reload, a closed tab); gh still has its timeout.
+	err := tracker.SetRoadmap(context.WithoutCancel(r.Context()), path, f.Ref, f.Roadmap, group)
+	switch {
+	case errors.Is(err, tracker.ErrBadRef) || errors.Is(err, tracker.ErrBadGroup) || errors.Is(err, tracker.ErrNoWrites):
+		server.WriteError(w, http.StatusBadRequest, err.Error())
+		return false
+	case err != nil:
+		server.WriteError(w, http.StatusBadGateway, err.Error())
+		return false
+	}
+	b.expire(path)
+	return true
 }
 
 // withIdeas adds p's Ideas to its board, names each linked Spec's Idea, and
@@ -251,6 +271,19 @@ type boards struct {
 	// background runs a background read with a context that ends when fh
 	// stops, so a running gh call doesn't hold up the stop.
 	background func(func(context.Context))
+	// log gets a line when a repo's gh read fails, once per distinct
+	// error, so a board that shows nothing and an Autopilot that starts
+	// nothing have a reason in fh.log (#719). failed is the error last
+	// logged for each repo whose last read failed; guarded by mu.
+	log    *slog.Logger
+	failed map[string]string
+	// ctx ends when fh stops. A board read's gh call runs under it: the
+	// read holds the repo's cache entry during the call, and the Worktree
+	// refresh, which Close waits for, may be waiting for that entry (#282).
+	// read and kept use it, not a request's context: their result is cached
+	// for every caller, so a tab that went away must not turn it into an
+	// error for the others. prs still takes its caller's context.
+	ctx context.Context
 }
 
 // ghEntry is one repository's cached gh read. Its own lock is held during
@@ -313,7 +346,7 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 		var prs []tracker.PR
 		if gh {
 			// Without gh the board skips Review; the Tickets still show.
-			if gr := b.gh(context.Background(), repo, false, want); gr.err == nil {
+			if gr := b.gh(b.ctx, repo, false, want); gr.err == nil {
 				prs = gr.prs
 			}
 		}
@@ -322,7 +355,7 @@ func (b *boards) readFrom(repo string, want ghWant) (board tracker.Board, ok boo
 			board.Note = "No Specs in .scratch yet: run /to-spec in a Session to write one."
 		}
 	case tracker.KindGitHub:
-		gr := b.gh(context.Background(), repo, true, want)
+		gr := b.gh(b.ctx, repo, true, want)
 		if gr.err != nil {
 			board.Note = tracker.Note(gr.err)
 			break
@@ -368,7 +401,7 @@ func (b *boards) kept(repo string) (board tracker.Board, prs []tracker.PR, hasBo
 	if !readsGh(board.Tracker, repo) {
 		return board, nil, true, true
 	}
-	gr := b.gh(context.Background(), repo, false, ghKept)
+	gr := b.gh(b.ctx, repo, false, ghKept)
 	return board, gr.prs, true, gr.err == nil
 }
 
@@ -436,6 +469,7 @@ func (b *boards) gh(ctx context.Context, repo string, withIssues bool, want ghWa
 		if r.issues, r.err = tracker.FetchIssues(ctx, repo); r.err == nil {
 			e.ghResult = r
 		}
+		b.logRead(ctx, repo, r.err)
 		return r
 	}
 	// A failed read is not sent past ghCacheFor: gh may work again. An
@@ -477,5 +511,33 @@ func (b *boards) fetch(ctx context.Context, repo string, withIssues bool) ghResu
 	if r.err == nil {
 		r.prs, r.err = tracker.FetchPRs(ctx, repo)
 	}
+	b.logRead(ctx, repo, r.err)
 	return r
 }
+
+// logRead logs a failed gh read of repo, unless the last read failed the
+// same way: boards are read every minute and Autopilot looks more often.
+// A read that fh's stop cut short is not logged.
+func (b *boards) logRead(ctx context.Context, repo string, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err == nil {
+		delete(b.failed, repo)
+		return
+	}
+	// A dial error names addresses, which change from read to read: the
+	// server's, IPv4 or IPv6, and for a read error the local port too.
+	key := netAddress.ReplaceAllString(err.Error(), "<addr>")
+	if b.failed[repo] == key {
+		return
+	}
+	b.failed[repo] = key
+	b.log.Warn("board read failed", "repo", repo, "err", tracker.Note(err))
+}
+
+// netAddress is an IPv4 or bracketed IPv6 address with an optional port,
+// or two of them as Go writes a connection (local->remote).
+var netAddress = regexp.MustCompile(`(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\])(?::\d+)?(?:->(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\])(?::\d+)?)?`)

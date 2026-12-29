@@ -168,7 +168,7 @@ When the Agent wants to edit a file or run a command, it asks first:
 
 - The request shows as a card in its Session, with **Allow**, **Deny** and, when the Agent offers it, **Always allow**.
 - The **Inbox** lists every open request across Sessions, oldest first. Above them it lists what waits for you outside a Session:
-  - Autopilot's Stop points.
+  - Autopilot's Stop points, also **Roadmap candidates** when nothing in Now can start.
   - A **Merge PR #N** item for each Ticket PR that is ready to merge, or that needs **Update branch** first.
   - A **Conflicts with main** item for each Ticket PR that conflicts with `main`.
   - A **Close Spec #N** item for each open Spec whose Tickets are all closed.
@@ -447,6 +447,15 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
 - A Spec that isn't approved yet: the Inbox shows **Approve spec**. Approve it, or reject it with a note, and Autopilot revises it with `/to-spec`.
 - A PR that changes a screen: the Inbox shows the Agent's screenshots from `.fh/screenshots/` in the Worktree. Pick **Looks good**, or **Request changes** with a note, which goes to the Ticket's Session.
 - A review that still finds problems after 2 Rework rounds: the Inbox shows **Stuck after rework** with a link to the Session.
+- Nothing to build: no Feature in Now has a Startable Ticket, and no Autopilot turn runs or waits. The Inbox shows **Roadmap candidates** for the Project.
+  - It lists up to 3 Features to move into Now: those in Next first, then approved Specs outside Now with `ready-for-agent` Tickets. Each comes with its reason, such as "in Next, 2 ready Tickets" or "approved Spec with 3 ready Tickets".
+  - A Feature you moved out of Now with fh is left out for 7 days, so the list doesn't undo your move. A move made outside fh, such as a label edited on GitHub, doesn't count.
+  - fh picks them from the board. No Agent turn runs for it.
+  - **Accept** on one moves it to Now, as the Roadmap's move does, and steps the Project at once. Only a Feature of the list shown now can be accepted.
+  - **Dismiss** removes the item. The same list doesn't come back; a different one does, once the board changes.
+  - It doesn't hold the Project: a Ticket that becomes Startable starts, and the item goes.
+  - Only a new list comes back: once Autopilot has worked, the same list doesn't show again.
+  - fh.log has an `autopilot status` line for it, with `reason=roadmap-candidates` and the Features, and `fh status` prints it under the Project.
 - A PR to merge: the Inbox shows **Merge PR #N**. Autopilot never merges.
   - Every Open Ticket PR whose checks passed gets the item, also a PR you opened by hand.
   - A PR that changes a screen gets it after **Looks good**.
@@ -512,7 +521,7 @@ A Stop point stays one across restarts. Closing the waiting Session hands the Pr
 
 Autopilot starts Claude Code; pick another Agent next to the Autopilot box. fh keeps what it started in `state.json`, so a restart doesn't start a step twice.
 
-fh also keeps a history per Feature in `state.json`: each skill Autopilot started, how each of its turns ended, each Stop point it reached, and each skill that failed to start. An Update branch that Autopilot ran is in it too, as `"kind": "update-branch"` with the PR's number.
+fh also keeps a history per Feature in `state.json`: each skill Autopilot started, how each of its turns ended, each Stop point it reached, and each skill that failed to start. An Update branch that Autopilot ran is in it too, as `"kind": "update-branch"` with the PR's number. Each Roadmap candidates list, your Accept or Dismiss on it, and each move of a Feature out of Now you made with fh (`"answer": "left-now"`) belong to the Project, so they are listed under `"feature": ""`, with the Features in `"candidates"`.
 
 To read it, open `/api/autopilot?project=<path>` in the browser where fh runs (shortened here):
 
@@ -660,7 +669,7 @@ The fh that `fh watch` started runs on after you close the window or the termina
 kill <pid>
 ```
 
-That fh logs to `fh.log` as every fh does. What it prints before its log opens, such as an error in `config.toml`, goes to `watch-start.log` in the same folder. When it fails to start, `fh watch` names both files.
+That fh logs to `fh.log` as every fh does. What it prints before its log opens, such as an error in `config.toml`, goes to `watch-start.log` in the same [log folder](#logs). When it fails to start, `fh watch` names both files.
 
 When fh stops, the window says **DISCONNECTED** and keeps the last state fh sent, marked "last known state". It tries again each second (**RECONNECTING**) and attaches by itself once fh runs again.
 
@@ -818,9 +827,19 @@ A message the check calls out is not sent and not queued. It shows under the con
 
 ## Logs
 
-fh logs to the terminal and to `~/.config/fullharness/fh.log`, which it starts over at 10 MB.
+fh logs to the terminal and to `fh.log` in the log folder, which it starts over at 10 MB. The log folder is where your OS keeps logs:
 
-The first line of a run is `fh started`, with the `version`, the `commit` and the `build` (`cli`, or `app` for the macOS app), your `os` and `arch`, and the `port` and `dir` in use. Put it in a bug report.
+| OS | Log folder |
+|---|---|
+| macOS | `~/Library/Logs/fullharness`, which Console.app lists |
+| Windows | `%LOCALAPPDATA%\fullharness\Logs` |
+| Linux | `$XDG_STATE_HOME/fullharness`, else `~/.local/state/fullharness` |
+
+Without `--dir`, `config.toml` and the state files stay in `~/.config/fullharness`. With `--dir PATH`, the log folder is that folder, with the config and state.
+
+Earlier versions of fh kept their logs in `~/.config/fullharness`. At the first start without `--dir`, fh moves `fh.log`, `crash.log`, `crash.prev.log`, `watch-start.log` and the Session logs to the log folder. It does this once: when the log folder has an `fh.log`, nothing moves. If a file fails to move, fh says so in the terminal, logs to `~/.config/fullharness` for that run, and tries again at the next start.
+
+The first line of a run is `fh started`, with the `version`, the `commit` and the `build` (`cli`, or `app` for the macOS app), your `os` and `arch`, and the `port`, `dir` and `logs` folder in use. Put it in a bug report.
 
 The `level` of a line says how bad it is, so `grep level=ERROR fh.log` lists the failures:
 
@@ -834,8 +853,12 @@ Each thing you do in fh is one `action` line with its `route`, the `session` it 
 
 ```text
 level=INFO msg=action route="POST /api/sessions/{id}/prompt" session=qvj2zvkuvx status=202 ms=3
-level=ERROR msg=action route="POST /api/prs/merge" status=502 ms=840 error="GraphQL: Head branch was modified."
+level=ERROR msg=action route="POST /api/prs/merge" project=/src/shop pr=42 status=502 ms=840 error="GraphQL: Head branch was modified."
 ```
+
+An action on a Project also has its `project`, and starting a Session also has the new `session`. An action on a PR adds the `pr` number. Mark ready, a Roadmap move, Close Spec, Reopen Spec and a merge that closes its Ticket add the `issue`. So `grep project=<path> fh.log` lists what you did on that Project.
+
+`issue` is written as the board names it: `#11` on GitHub, the file path in local markdown. A note or prompt you typed, such as the reason for a Reject, is never in the line.
 
 What the Agent does in a Session is in the log by turn. Each line names the `session`, so `grep session=<id> fh.log` lists them in order:
 
@@ -872,9 +895,9 @@ With `--verbose`, fh also logs each read as a `request` line and every finished 
 
 `fh.log` never contains the launch token, the text of your messages or the Agent's replies, or the command or file of a tool call. Error messages can name your repos, branches and files, so read the file before you share it.
 
-If fh itself crashes, the stack is in `~/.config/fullharness/crash.log`. At the next start fh moves it to `crash.prev.log`, in place of an older one, and writes a `previous run crashed` line with that path to `fh.log`.
+If fh itself crashes, the stack is in `crash.log` in the log folder. At the next start fh moves it to `crash.prev.log`, in place of an older one, and writes a `previous run crashed` line with that path to `fh.log`.
 
-Each Session's Agent writes its own error output to `~/.config/fullharness/logs/<session-id>.log`, unfiltered. A Session whose Agent crashed shows the last 20 lines of it. After you close a Session its log stays: fh deletes it at a start more than 7 days after the last line was written to it.
+Each Session's Agent writes its own error output to `logs/<session-id>.log` in the log folder, unfiltered. A Session whose Agent crashed shows the last 20 lines of it. After you close a Session its log stays: fh deletes it at a start more than 7 days after the last line was written to it.
 
 Only you can read these files.
 

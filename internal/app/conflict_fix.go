@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -408,6 +409,7 @@ func registerFixRoute(srv *server.Server, m merger) {
 			server.WriteError(w, http.StatusBadRequest, `send {"project": "…", "number": <PR number>}`)
 			return
 		}
+		logAbout(w, req.Project, slog.Int("pr", req.Number))
 		p, ok := m.reg.Get(req.Project)
 		if !ok {
 			server.WriteError(w, http.StatusNotFound, "no such Project")

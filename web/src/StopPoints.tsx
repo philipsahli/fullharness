@@ -3,7 +3,7 @@ import { command, get } from "./api";
 import { BusyButton, useBusy } from "./Busy";
 import { Acts, useAnswered, type Answering } from "./Answered";
 import { AutopilotBadge } from "./Autopilot";
-import type { AutopilotStatus, SessionSummary } from "./events";
+import type { AutopilotStatus, RoadmapCandidate, SessionSummary } from "./events";
 import { ScreenshotReview, awaitingScreens } from "./ScreenshotReview";
 
 // Autopilot's Stop points in the Inbox (#199, ADR-0014), as the mockup
@@ -29,12 +29,19 @@ export function stuckAfterRework(statuses: AutopilotStatus[]): AutopilotStatus[]
   return statuses.filter((s) => s.kind === "waiting" && s.reason === "stuck-after-rework");
 }
 
+// roadmapCandidates is every Project's Roadmap candidates Stop point
+// (#702): a status of the Project, with no Feature.
+export function roadmapCandidates(statuses: AutopilotStatus[]): AutopilotStatus[] {
+  return statuses.filter((s) => s.kind === "waiting" && s.reason === "roadmap-candidates");
+}
+
 // awaitingUser is every Stop point item the Inbox shows.
 export function awaitingUser(statuses: AutopilotStatus[]): AutopilotStatus[] {
   return [
     ...awaitingApproval(statuses),
     ...awaitingScreens(statuses),
     ...stuckAfterRework(statuses),
+    ...roadmapCandidates(statuses),
   ];
 }
 
@@ -97,6 +104,16 @@ export function StopPoints({
               title={f?.title ?? s.feature}
               project={projectName(s.project)}
               live={live(s)}
+              answering={answering(key)}
+            />
+          );
+        if (s.reason === "roadmap-candidates")
+          return (
+            <RoadmapCandidates
+              key={key}
+              status={s}
+              project={projectName(s.project)}
+              url={(id) => feature({ project: s.project, feature: id })?.url}
               answering={answering(key)}
             />
           );
@@ -272,6 +289,128 @@ function ApproveSpec(props: {
         >
           Reject
         </button>
+      </Acts>
+    </div>
+  );
+}
+
+// RoadmapCandidates is a Project's "Roadmap candidates" item (#702): with
+// nothing Startable in Now, Autopilot proposes up to 3 Features to move to
+// Now, each with its reason. Accept on one moves it to Now and steps the
+// Project; Dismiss turns the list down until the board changes it.
+function RoadmapCandidates(props: {
+  status: AutopilotStatus;
+  project: string;
+  url: (feature: string) => string | undefined; // a GitHub Spec's link
+  answering: Answering; // keeps the item in place once answered (#426)
+}) {
+  const [busy, run] = useBusy();
+  const [error, setError] = useState("");
+  const list = props.status.candidates ?? [];
+  const project = props.status.project;
+  const answered = !!props.answering.label;
+  const accept = async (c: RoadmapCandidate) => {
+    const title = c.title || c.feature;
+    const r = await run(`accept ${c.feature}`, () =>
+      props.answering.send(
+        `Accepted ${title}`,
+        {
+          mark: "✓",
+          text: `Accepted ${title}`,
+          what: `moved to Now · Autopilot stepped ${props.project} now`,
+          project,
+          feature: c.feature,
+        },
+        () => command("/api/autopilot/accept-candidate", { project, feature: c.feature }),
+      ),
+    );
+    if (r) setError(r.ok ? "" : r.error);
+  };
+  const dismiss = async () => {
+    const r = await run("dismiss", () =>
+      props.answering.send(
+        "Dismissed",
+        {
+          mark: "✕",
+          text: `Dismissed the Roadmap candidates of ${props.project}`,
+          what: "back when the board changes the list",
+          project,
+        },
+        () =>
+          command("/api/autopilot/dismiss-candidates", {
+            project,
+            candidates: list.map((c) => c.feature),
+          }),
+      ),
+    );
+    if (r) setError(r.ok ? "" : r.error);
+  };
+  return (
+    <div
+      className="ibox stop"
+      data-ap="waiting"
+      role="group"
+      aria-label={`Roadmap candidates: ${props.project}`}
+    >
+      <div>
+        <div className="meta">
+          <AutopilotBadge status={props.status} />
+          <span>{props.project}</span>
+        </div>
+        <div className="kind">
+          <strong>Roadmap candidates</strong>
+        </div>
+        <div className="why">
+          No Feature in Now has a Ticket Autopilot can start. Accept one to move it to Now, and
+          Autopilot starts on it at once.
+        </div>
+        <ul className="cands">
+          {list.map((c) => {
+            const url = props.url(c.feature);
+            const title = c.title || c.feature;
+            return (
+              <li key={c.feature}>
+                <span className="cand">
+                  {url ? (
+                    <a className="mono" href={url} target="_blank" rel="noreferrer">
+                      {c.ref}
+                    </a>
+                  ) : (
+                    c.ref && <span className="mono">{c.ref}</span>
+                  )}
+                  <b>{title}</b>
+                  <span className="cwhy">{c.why}</span>
+                </span>
+                <BusyButton
+                  className="btn"
+                  busy={busy === `accept ${c.feature}`}
+                  during="Moving…"
+                  disabled={busy !== "" || answered}
+                  aria-label={`Accept ${title}`}
+                  onClick={() => void accept(c)}
+                >
+                  Accept
+                </BusyButton>
+              </li>
+            );
+          })}
+        </ul>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <Acts label={props.answering.label}>
+        <BusyButton
+          className="btn"
+          busy={busy === "dismiss"}
+          during="Dismissing…"
+          disabled={busy !== ""}
+          onClick={() => void dismiss()}
+        >
+          Dismiss
+        </BusyButton>
       </Acts>
     </div>
   );

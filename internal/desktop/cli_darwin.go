@@ -38,7 +38,7 @@ func linkSelf() (clilink.Result, error) {
 	if err != nil {
 		return clilink.Result{}, err
 	}
-	// PATH is the login shell's by now (useLoginShellPath), so the answer to
+	// PATH is the login shell's by now (useLoginShellEnv), so the answer to
 	// "is the folder on PATH" is the one the user's terminal would give.
 	return clilink.Install(exe, filepath.Join(home, ".local", "bin"), os.Getenv("PATH"))
 }

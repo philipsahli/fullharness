@@ -173,8 +173,10 @@ Flags override the config file:
 | `--port N` | Listen on port `N` instead. |
 | `--no-open` | Print the URL instead of opening the browser. The app starts with its window hidden. |
 | `--browser` | Open the UI in a browser tab, also when this `fh` is the app. |
-| `--dir PATH` | Use another config and state folder. |
+| `--dir PATH` | Use another config and state folder. fh writes its logs there too. |
 | `--verbose` | Log at debug level. |
+
+fh writes `fh.log` and the Session logs to your OS's log folder: `~/Library/Logs/fullharness` on macOS, `%LOCALAPPDATA%\fullharness\Logs` on Windows, `$XDG_STATE_HOME/fullharness` (else `~/.local/state/fullharness`) on Linux. See [Logs](docs/usage.md#logs).
 
 Each launch creates a new token, so a tab left open across a restart stops working and tells you to run `fh` again.
 

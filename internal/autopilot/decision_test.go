@@ -71,7 +71,7 @@ func sess(id, state string) session.Summary {
 // snap is a Project with Autopilot on, turn limit 1, and these turns; a
 // nil board is one that can't be read.
 func snap(board []tracker.Feature, sessions []session.Summary, turns ...func() (autopilot.Action, []autopilot.Event)) autopilot.Snapshot {
-	s := autopilot.Snapshot{Project: proj, On: true, TurnLimit: 1, Board: board, NoBoard: board == nil, Sessions: sessions}
+	s := autopilot.Snapshot{Project: proj, On: true, TurnLimit: 1, Board: board, NoBoard: board == nil, Sessions: sessions, Now: t0}
 	for _, t := range turns {
 		a, h := t()
 		s.Actions = append(s.Actions, a)
@@ -125,6 +125,10 @@ func TestTheDecision(t *testing.T) {
 		// slots in use.
 		want  []autopilot.Status
 		turns []autopilot.Turn
+		// record: the decision's Roadmap candidates are a list the runner
+		// records now (#702); candidates, when set, is that list.
+		record     bool
+		candidates []autopilot.Candidate
 	}{
 		{
 			name: "the holder waits with its Session and reason: asking",
@@ -203,12 +207,31 @@ func TestTheDecision(t *testing.T) {
 		},
 		{
 			name: "an ended turn of a Feature that left Now doesn't hold",
-			in: snap([]tracker.Feature{feature("login", leftNow), feature("search")}, []session.Summary{sess("s1", session.Waiting)},
-				ended(implement11, "s1", classify.Asking)),
+			// The user moved login to Next with fh just now: for 7 days it
+			// is no Roadmap candidate (#702).
+			in: withCandidateEvents(snap([]tracker.Feature{feature("login", leftNow), feature("search")}, []session.Summary{sess("s1", session.Waiting)},
+				ended(implement11, "s1", classify.Asking)), movedOutOfNow("login", t0)),
 			want: []autopilot.Status{
 				status("login", autopilot.StatusOff, func(s *autopilot.Status) { s.Reason = autopilot.ReasonNotInNow }),
 				idle("search", nothingToStart),
 			},
+		},
+		{
+			name: "a Feature moved out of Now with fh less than 7 days ago is no Roadmap candidate",
+			in: withCandidateEvents(snap(candidatesBoard(), nil),
+				movedOutOfNow("next1", t0.Add(-autopilot.LeftNowWait+time.Minute)), movedOutOfNow("next0", t0.Add(-autopilot.LeftNowWait-time.Minute))),
+			want: append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...),
+			candidates: []autopilot.Candidate{inNextCandidate("next0"),
+				{Feature: "approved2", Ref: "#approved2", Title: "Approved 2", Why: "approved Spec with 2 ready Tickets"},
+				{Feature: "approved1", Ref: "#approved1", Title: "Approved 1", Why: "approved Spec with 1 ready Ticket"}},
+			record: true,
+		},
+		{
+			name:       "a Feature moved out of Now with fh 7 days ago is a Roadmap candidate again",
+			in:         withCandidateEvents(snap(candidatesBoard(), nil), movedOutOfNow("next1", t0.Add(-autopilot.LeftNowWait))),
+			want:       append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...),
+			candidates: threeCandidates().Candidates,
+			record:     true,
 		},
 		{
 			name: "a Ticket missing from the board holds",
@@ -282,6 +305,111 @@ func TestTheDecision(t *testing.T) {
 			turns: nil,
 		},
 		{
+			// Not shown until recorded: the runner records it only in a look
+			// that starts no turn, so the status can't show it in the moment
+			// between two turns.
+			name:       "Roadmap candidates when nothing in Now is Startable: Features in Next, then approved Specs, at most 3",
+			in:         snap(candidatesBoard(), nil),
+			want:       append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...),
+			candidates: threeCandidates().Candidates,
+			record:     true,
+		},
+		{
+			// An implement turn ended done, and its Ticket waits for the
+			// review the runner starts next: the list recorded before that
+			// turn doesn't show in between, and isn't recorded again (#701:
+			// only a new list is).
+			name:   "an unchanged list after a work period is neither recorded again nor shown",
+			in:     afterWork(withCandidateEvents(snap(withNow(feature("login")), []session.Summary{sess("s1", session.Idle)}), recorded("next1", "next0", "approved2"))),
+			want:   append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...),
+			record: false,
+		},
+		{
+			name:       "a list that changed after a work period is recorded",
+			in:         afterWork(withCandidateEvents(snap(withNow(feature("login")), []session.Summary{sess("s1", session.Idle)}), recorded("next1", "next0"))),
+			want:       append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...),
+			candidates: threeCandidates().Candidates,
+			record:     true,
+		},
+		{
+			name: "a list that changed after a work period shows once recorded",
+			in: func() autopilot.Snapshot {
+				s := afterWork(withCandidateEvents(snap(withNow(feature("login")), []session.Summary{sess("s1", session.Idle)}), recorded("next1", "next0")))
+				e := recorded("next1", "next0", "approved2")
+				e.Time = t0.Add(2 * time.Minute)
+				s.History = append(s.History, e)
+				return s
+			}(),
+			want: append(append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...), threeCandidates()),
+		},
+		{
+			// The board can't say when a Feature left Now: a move made
+			// outside fh leaves no left-now event.
+			name: "a Feature moved out of Now outside fh is a Roadmap candidate at once",
+			in: snap([]tracker.Feature{feature("login", leftNow), feature("search")}, []session.Summary{sess("s1", session.Waiting)},
+				ended(implement11, "s1", classify.Asking)),
+			want: []autopilot.Status{
+				status("login", autopilot.StatusOff, func(s *autopilot.Status) { s.Reason = autopilot.ReasonNotInNow }),
+				idle("search", nothingToStart),
+			},
+			candidates: []autopilot.Candidate{inNextCandidate("login")},
+			record:     true,
+		},
+		{
+			name: "no Roadmap candidates when a Ticket in Now is Startable",
+			in:   snap(withNow(feature("login", startable13BlockedTicket12)), nil),
+			want: append([]autopilot.Status{idle("login", autopilot.Why{Reason: autopilot.ReasonBlocked, Ticket: "12", Blocker: "11"})},
+				offCandidates()...),
+		},
+		{
+			name: "no Roadmap candidates while a turn takes the turn slot",
+			in:   snap(withNow(feature("login")), []session.Summary{sess("s1", session.Working)}, ended(implement11, "s1", "")),
+			want: append([]autopilot.Status{status("login", autopilot.StatusRunning, waitsIn(implement11, "s1", ""))},
+				offCandidates()...),
+			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Running: true}},
+		},
+		{
+			name: "no Roadmap candidates with Autopilot off",
+			in: func() autopilot.Snapshot {
+				s := snap(withNow(feature("login")), nil)
+				s.On = false
+				return s
+			}(),
+			want: append([]autopilot.Status{status("login", autopilot.StatusOff, func(s *autopilot.Status) { s.Reason = autopilot.ReasonAutopilotOff })},
+				offCandidates()...),
+		},
+		{
+			name: "the same list is not recorded twice",
+			in:   withCandidateEvents(snap(withNow(feature("login")), nil), recorded("next1", "next0", "approved2")),
+			want: append(append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...), threeCandidates()),
+		},
+		{
+			name:   "a list that changed is recorded again",
+			in:     withCandidateEvents(snap(withNow(feature("login")), nil), recorded("next1", "next0")),
+			want:   append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...),
+			record: true,
+		},
+		{
+			name: "a dismissed list stays away",
+			in: withCandidateEvents(snap(withNow(feature("login")), nil),
+				recorded("next1", "next0", "approved2"), dismissed("next1", "next0", "approved2")),
+			want: append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...),
+		},
+		{
+			name: "a dismissed list comes back once the board changes it",
+			in: withCandidateEvents(snap(withNow(feature("login")), nil),
+				recorded("next1", "next0"), dismissed("next1", "next0")),
+			want:   append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...),
+			record: true,
+		},
+		{
+			// The board read before the move still lists next1 outside Now.
+			name: "an Accept is no Dismiss: the list stays until the board changes it",
+			in: withCandidateEvents(snap(withNow(feature("login")), nil),
+				recorded("next1", "next0", "approved2"), accepted("next1")),
+			want: append(append([]autopilot.Status{idle("login", nothingToStart)}, offCandidates()...), threeCandidates()),
+		},
+		{
 			name: "the holder waits with its turn's Session though its latest event is about another Ticket (#675)",
 			in: func() autopilot.Snapshot {
 				f := feature("login")
@@ -305,6 +433,108 @@ func TestTheDecision(t *testing.T) {
 			if !reflect.DeepEqual(got.Turns, c.turns) {
 				t.Errorf("turns %+v, want %+v", got.Turns, c.turns)
 			}
+			if got.RecordCandidates != c.record {
+				t.Errorf("record Roadmap candidates = %v, want %v", got.RecordCandidates, c.record)
+			}
+			if c.candidates != nil && !reflect.DeepEqual(got.Candidates, c.candidates) {
+				t.Errorf("Roadmap candidates %+v, want %+v", got.Candidates, c.candidates)
+			}
 		})
 	}
+}
+
+// The Roadmap candidates (#702): when nothing in Now is Startable and no
+// turn takes the turn slot, the decision lists up to 3 Features to move to
+// Now, from the board, and says whether the runner records that list.
+
+// offBoard is the Features outside Now the candidates rows read, in board
+// order: two in Next (next1 with a ready Ticket, next0 with none), two
+// approved Specs with ready Tickets (approved2 in Later, approved1 with no
+// group), an unapproved one, and a closed one in Next.
+func offBoard() []tracker.Feature {
+	ready := func(n string) tracker.Ticket {
+		return tracker.Ticket{Number: n, Stage: tracker.StageTickets, Label: tracker.ReadyLabel}
+	}
+	return []tracker.Feature{
+		{ID: "next1", Ref: "#next1", Title: "Next 1", Stage: tracker.StageTickets, Roadmap: "next", Tickets: []tracker.Ticket{ready("21")}},
+		{ID: "approved2", Ref: "#approved2", Title: "Approved 2", Stage: tracker.StageTickets, Roadmap: "later", Approved: true,
+			Tickets: []tracker.Ticket{ready("31"), ready("32"), {Number: "33", Closed: true, Label: tracker.ReadyLabel}}},
+		{ID: "approved1", Ref: "#approved1", Title: "Approved 1", Stage: tracker.StageTickets, Approved: true, Tickets: []tracker.Ticket{ready("41")}},
+		{ID: "unapproved", Stage: tracker.StageTickets, Roadmap: "later", Tickets: []tracker.Ticket{ready("51")}},
+		{ID: "closed", Closed: true, Stage: tracker.StageShipped, Roadmap: "next"},
+		{ID: "next0", Stage: tracker.StageSpec, Roadmap: "next"},
+	}
+}
+
+// withNow is the board with now, in Now, before offBoard.
+func withNow(now tracker.Feature) []tracker.Feature {
+	return append([]tracker.Feature{now}, offBoard()...)
+}
+
+func candidatesBoard() []tracker.Feature { return withNow(feature("login")) }
+
+func notInNow(s *autopilot.Status) { s.Reason = autopilot.ReasonNotInNow }
+
+// offCandidates are the Autopilot statuses of offBoard's Features.
+func offCandidates() []autopilot.Status {
+	var out []autopilot.Status
+	for _, f := range offBoard() {
+		out = append(out, status(f.ID, autopilot.StatusOff, notInNow))
+	}
+	return out
+}
+
+// roadmapCandidates is the Project's Roadmap candidates Stop point.
+func roadmapCandidates(list ...autopilot.Candidate) autopilot.Status {
+	return autopilot.Status{Project: proj, Kind: autopilot.StatusWaiting, Reason: autopilot.ReasonRoadmapCandidates, Candidates: list}
+}
+
+func inNextCandidate(id string) autopilot.Candidate {
+	return autopilot.Candidate{Feature: id, Why: "in Next"}
+}
+
+// threeCandidates is the Stop point offBoard gives.
+func threeCandidates() autopilot.Status {
+	return roadmapCandidates(
+		autopilot.Candidate{Feature: "next1", Ref: "#next1", Title: "Next 1", Why: "in Next, 1 ready Ticket"},
+		inNextCandidate("next0"),
+		autopilot.Candidate{Feature: "approved2", Ref: "#approved2", Title: "Approved 2", Why: "approved Spec with 2 ready Tickets"},
+	)
+}
+
+func withCandidateEvents(s autopilot.Snapshot, events ...autopilot.Event) autopilot.Snapshot {
+	s.History = append(s.History, events...)
+	return s
+}
+
+// candidatesEvent is a Project's event about its Roadmap candidates.
+func candidatesEvent(kind autopilot.EventKind, answer string, ids ...string) autopilot.Event {
+	return autopilot.Event{Step: autopilot.Step{Project: proj}, Kind: kind, Time: t0,
+		Reason: autopilot.ReasonRoadmapCandidates, Answer: answer, Candidates: ids}
+}
+
+func recorded(ids ...string) autopilot.Event { return candidatesEvent(autopilot.KindStop, "", ids...) }
+func dismissed(ids ...string) autopilot.Event {
+	return candidatesEvent(autopilot.KindUser, autopilot.AnswerDismiss, ids...)
+}
+func accepted(id string) autopilot.Event {
+	return candidatesEvent(autopilot.KindUser, autopilot.AnswerAccept, id)
+}
+
+// afterWork adds to s an implement turn of login's Ticket 11 that ended
+// done a minute after t0, after the candidates events of t0: a work period.
+func afterWork(s autopilot.Snapshot) autopilot.Snapshot {
+	a, h := turn(step("login", "11", "implement"), "s1", classify.Done)
+	a.Time = t0.Add(time.Minute)
+	for i := range h {
+		h[i].Time = t0.Add(time.Minute)
+	}
+	s.Actions, s.History = append(s.Actions, a), append(s.History, h...)
+	return s
+}
+
+// movedOutOfNow is the user's move of Feature id out of Now with fh, at at.
+func movedOutOfNow(id string, at time.Time) autopilot.Event {
+	return autopilot.Event{Step: autopilot.Step{Project: proj}, Kind: autopilot.KindUser, Time: at,
+		Answer: autopilot.AnswerLeftNow, Candidates: []string{id}}
 }
