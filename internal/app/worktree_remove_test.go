@@ -150,13 +150,12 @@ func TestAWorktreeWithALinkedSessionSaysRemoveClosesIt(t *testing.T) {
 	f.addProject(c, repo)
 	wt := mergedWorktree(t, f, c, repo)
 	tab := f.connectTab(c)
-	id := f.startSession(c, map[string]any{"project": repo, "worktree": wt, "agent": "claude"})
-	waitState(t, tab, id, "idle")
+	f.startSession(c, map[string]any{"project": repo, "worktree": wt, "agent": "claude"})
 
-	// The Session's state goes to the tab before the Projects are relabelled
-	// (session.publish), so a snapshot read right after "idle" can still say
-	// "starting" (#700). The refresh tick is an hour away, so the projects
-	// event comes from the state change (#566).
+	// Not a wait for the Session's "idle" event: that one and the projects
+	// event come in either order, so a snapshot read after "idle" can still
+	// say "starting" (#700). Only an idle linked Session gives this reason,
+	// and the refresh tick is an hour away (#566).
 	waitProjects(t, tab, "the Session reason and Remove offered", func(ps []map[string]any) bool {
 		w := worktreeAt(t, ps[0], wt)
 		return w["removal"] == "a Session is linked to it; Remove closes the Session" && w["recheck"] == true
