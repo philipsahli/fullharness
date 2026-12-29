@@ -89,18 +89,29 @@ func TestAPRThatChangesAScreenStopsAtScreenshotReview(t *testing.T) {
 // same way (#739).
 func TestAFailedPRChangesReadIsOneLineInTheLog(t *testing.T) {
 	t.Parallel()
-	f, c, repo, _, _ := reviewedWith(t, []string{"web/src/Board.tsx"}, "", nil, func(g ghFake) {
+	f, c, repo, g, _ := reviewedWith(t, []string{"web/src/Board.tsx"}, "", nil, func(g ghFake) {
 		g.failPRView("GraphQL: Could not resolve to a PullRequest with the number of 5. (repository.pullRequest)")
 	})
 	f.waitVerdict(c, repo, "10", "code-review", 1)
 
+	before := g.prViews()
 	f.look(repo)
 	f.look(repo)
 
-	log := readFile(t, filepath.Join(f.opts.Dir, "fh.log"))
-	if n := strings.Count(log, "PR changes read failed"); n != 1 || !strings.Contains(log, "repo="+repo) || !strings.Contains(log, "pr=5") || !strings.Contains(log, "Could not resolve to a PullRequest") {
-		t.Errorf("fh.log has %d \"PR changes read failed\" lines, want 1 naming the repo, PR 5 and gh's error:\n%s", n, log)
+	// Autopilot may look by itself too, so there can be more than two.
+	if n := g.prViews() - before; n < 2 {
+		t.Fatalf("two looks asked gh for the PR %d times, want at least 2", n)
 	}
+	var lines []string
+	for line := range strings.Lines(readFile(t, filepath.Join(f.opts.Dir, "fh.log"))) {
+		if strings.Contains(line, "PR changes read failed") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) != 1 {
+		t.Fatalf("fh.log has %d \"PR changes read failed\" lines, want 1:\n%s", len(lines), strings.Join(lines, ""))
+	}
+	wantIn(t, lines[0], "repo="+repo, "pr=5", "Could not resolve to a PullRequest")
 }
 
 func TestAPRThatChangesNoScreenGoesOnToMerge(t *testing.T) {

@@ -40,7 +40,7 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			if !found {
 				return false, false
 			}
-			return screenReview(context.Background(), prc, p, t)
+			return screenReview(b.ctx, prc, p, t)
 		},
 		Projects: func() []autopilot.Project { return autopilotProjects(d.projects) },
 		Board: func(path string, refresh bool) ([]tracker.Feature, bool) {
