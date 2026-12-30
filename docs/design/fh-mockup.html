@@ -35,7 +35,7 @@
        fetchLine ....................... Projects.tsx LastFetch (a Project's last fetch, and git's message when it failed, #559)
        showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
        renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
-       busyThen ........................ Busy.tsx (a button while its command runs: Start Session, Close Session)
+       busyThen ........................ Busy.tsx (a button while its command runs: Start Session)
      Not built in web/src yet: openReview (#331),
      openCloseParent (#346), the Review of the Merge PR #N item (#331),
      in the Merge PR #N item of a behind PR the sentence "Autopilot updates only its own PRs" (#294),
@@ -1028,6 +1028,7 @@ tr:has(+ .apanel-row) > td { border-bottom-color: transparent; }
 .rail .apanel { padding: 10px; gap: 10px; margin: 6px 0; font-size: 12.5px; font-weight: 400; }
 .rail .apanel h3 { font-size: 15px; }
 .detail .apanel { margin-top: 8px; }
+.composer + .apanel { margin: 0 18px 14px; }
 .detail:has(.later-note) > section:has(.apanel) { opacity: 1; }
 @container apanel (max-width: 420px) { .actd-kv { grid-template-columns: minmax(0,1fr); gap: 3px; } .actd-kv dd { margin-bottom: 6px; } }
 .ibox .actd-run, .ibox .actd-err, .ibox.stop .actd-note { margin-top: 10px; animation: none; }
@@ -1041,7 +1042,6 @@ tr:has(+ .apanel-row) > td { border-bottom-color: transparent; }
 /* The Review dialog (#326) and the parts it shares with the panels above. */
 .scrim:has(.modal.act) { overflow: auto; padding-top: 7vh; }
 .modal.act { position: relative; width: min(600px, 100%); animation: lb-in .25s cubic-bezier(.2,.8,.3,1.1); }
-.modal.act[data-ap] { box-shadow: var(--shadow), 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent), 0 24px 60px -30px var(--g); transition: box-shadow .4s; }
 .modal.act .actd-glow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(110% 60% at 0% 0%, var(--t, var(--accent-soft)) 0%, transparent 62%); }
 .modal.act form { position: relative; grid-template-columns: minmax(0,1fr); }
 .modal.act form > div { grid-template-columns: minmax(0,1fr); min-width: 0; } /* the long gh command scrolls inside its box instead of widening the dialog */
@@ -1560,6 +1560,7 @@ const BD_COLORS = { shipped: "var(--good)", review: "var(--accent)", implementin
 const ui = { view: "factory", current: "s1", factoryProject: "fh", feature: "f-acp", rmProject: "", demo: "", open: {}, triageOpen: {} };
 const $ = (s, r = document) => r.querySelector(s);
 const proj = id => projects.find(p => p.id === id);
+const shownProjects = () => projects.filter(p => !forgotten.has(p.id)); // without those the user removed from fh
 const sess = id => sessions.find(s => s.id === id);
 const allFeats = () => Object.entries(factory).flatMap(([pid, fs]) => fs.map(f => ({ pid, f })));
 const feat = id => allFeats().find(x => x.f.id === id);
@@ -1659,7 +1660,7 @@ function renderRail() {
     const { f } = feat(fid), num = /^Spec #\d+$/.test(f.ref) ? f.ref.slice(5) + " " : "";
     return `<div class="rgroup"><button class="rfeat" data-feat="${fid}" aria-current="${ui.view === "feature" && ui.feature === fid}"><span>${num}${esc(f.name)}</span><small>${count(list)}</small></button>
       <ul class="slist">${sTree(list)}</ul></div>`; }).join("");
-  $("#ptree").innerHTML = projects.filter(p => !forgotten.has(p.id)).map(p => `
+  $("#ptree").innerHTML = shownProjects().map(p => `
     <li class="proj"><div>${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.name}</a>` : p.name}${apSwitch(p)}<small>${p.tracker ?? "no tracker"}</small>${actBtn(`rp${p.id}`, `<button class="btn small" data-forget="${p.id}" aria-label="Remove ${p.name}" title="Remove from fh; the folder on disk stays">Remove</button>`)}</div>${fetchLine(p)}${uiPathsLine(p)}
       <ul class="wts">${p.worktrees.filter(w => !w.in).map(w => {
         // The most urgent state of the Worktree's Sessions; faint with none (#167).
@@ -1709,13 +1710,13 @@ function renderItems(s) {
 }
 function composer(s) {
   const a = AGENTS[s.agent].name;
-  if (s.state === "exited" && s.canReopen) return `<div class="composer"><span class="crumb" style="flex:1">Exited: ${s.exit}. ${a} supports session/load, so the history comes back.</span><button class="btn" data-closesess="${s.id}">Close Session</button><button class="btn primary" data-reopen="${s.id}">Reopen Session</button></div>`;
+  if (s.state === "exited" && s.canReopen) return `<div class="composer"><span class="crumb" style="flex:1">Exited: ${s.exit}. ${a} supports session/load, so the history comes back.</span>${actBtn(`cl${s.id}`, `<button class="btn" data-closesess="${s.id}">Close Session</button>`, false)}<button class="btn primary" data-reopen="${s.id}"${actLive(actOn(`cl${s.id}`)) ? " disabled" : ""}>Reopen Session</button></div>`;
   // Starting again needs the branch; once the PR is merged there is nothing left to work on.
   const gone = s.folderGone, merged = s.git.pr && s.git.pr.state === "merged";
   if (s.state === "exited") return `<div class="composer" style="display:grid;gap:8px;align-items:stretch">
       <div class="notice"><strong>Exited: ${s.exit}. ${gone ? "Can't reopen: the Worktree's folder is gone." : "This Session can't be reopened."}</strong>${s.stderr ? `<pre>${esc(s.stderr.join("\n"))}</pre>` : ""}
       ${gone ? "" : `<span class="crumb">Close it to free the Worktree <span class="mono">${s.wt}</span>; the commits stay on the branch. Then start a new Session on the same Ticket.</span>`}</div>
-      <div class="acts" style="justify-content:flex-end">${s.ticket && !(gone && merged) ? `<button class="btn" data-toast="Session started on #${s.ticket} in ${s.wt}">Close and start again</button>` : ""}<button class="btn primary" data-closesess="${s.id}">Close Session</button></div></div>`;
+      <div class="acts" style="justify-content:flex-end">${s.ticket && !(gone && merged) ? `<button class="btn" data-toast="Session started on #${s.ticket} in ${s.wt}">Close and start again</button>` : ""}${actBtn(`cl${s.id}`, `<button class="btn primary" data-closesess="${s.id}">Close Session</button>`, false)}</div></div>`;
   if (s.state === "starting") return `<div class="composer"><input type="text" disabled placeholder="Starting ${a}…" aria-label="Message"><button class="btn primary" disabled>Send</button></div>`;
   const hint = s.turnDone ? `<span class="crumb">${a} finished its turn and is waiting for your reply.</span>` : "";
   return `<form class="composer" data-send="${s.id}" style="flex-wrap:wrap">${hint ? `<div style="flex:1 1 100%">${hint}</div>` : ""}<input id="composer-input" type="text" placeholder="Message ${a}… (/ for skills)" aria-label="Message">
@@ -1849,7 +1850,7 @@ function openTriage(pid, ref) {
 }
 function renderFactory() {
   const p = proj(ui.factoryProject);
-  const chips = projects.map(x => `<button class="pchip" data-fproj="${x.id}" aria-pressed="${x.id === p.id}">${x.name}<small>${x.tracker ?? "set up tracker"}</small></button>`).join("");
+  const chips = shownProjects().map(x => `<button class="pchip" data-fproj="${x.id}" aria-pressed="${x.id === p.id}">${x.name}<small>${x.tracker ?? "set up tracker"}</small></button>`).join("");
   const head = `<div class="fhead">${chips}<button class="btn" data-fileidea="1" style="margin-left:auto">File an Idea</button><button class="btn primary" data-grill="1" style="margin-left:0">Grill new idea</button></div>`;
   if (ui.demo === "loading") return $("#main").innerHTML = head + `<div class="board-wrap"><div class="board">${STAGES.map(([st]) => `<div class="col"><h4><span>${st}</span></h4><div class="col-body"><div class="skel"></div></div></div>`).join("")}</div></div><p class="empty-note" role="status">Reading the Issue tracker…</p>`;
   if (ui.demo === "error") return $("#main").innerHTML = head + `<div class="errbox" role="alert"><strong>Couldn't read ${p.name}'s Issue tracker</strong>
@@ -1920,7 +1921,7 @@ function ticketRow(fid, t) {
   else if (pr && pr.state === "open" && pr.ci === "fail") act = `<button class="btn small" data-toast="Session started on ${pr.checks.split(" ")[0]} failure of PR #${pr.n}">Fix checks</button>`;
   else if (t.label === "needs-info" || t.label === "needs-triage") act = `<button class="btn small" data-ready="${fid}:${t.n}">Mark ready-for-agent</button>${t.readyErr ? `<div class="error" role="alert">${esc(t.readyErr)}</div>` : ""}`;
   if (rk) act = `${rvBtn(rk)} ${act}`;
-  return `<tr data-tn="${t.n}"${pr && pr.fresh ? ' class="fresh-row"' : ""}><td class="mono">${t.file ? fileLink(feat(fid).pid, t.file, `#${t.n}`) : issueLink(feat(fid).pid, t.n)}</td><td>${esc(t.t)}${t.blockedBy || t.note ? `<br><span class="chain">${[t.blockedBy && `blocked by ${t.blockedBy.map(n => issueLink(feat(fid).pid, n)).join(", ")}`, t.note && inline(t.note)].filter(Boolean).join(" · ")}</span>` : ""}</td><td><span class="stage ${t.stage.toLowerCase()}">${t.stage}</span>${t.startable ? ` <span class="stage startable">Startable</span>` : ""}${t.label ? ` <span class="lbl">${t.label}</span>` : ""}</td><td>${sessCell}</td><td>${prCell}</td><td class="chain">${rk ? `${rvChip(rk)}${pr.review ? `<span class="rv-gh">GitHub: ${esc(pr.review)}</span>` : ""}` : pr && pr.review || "—"}</td><td style="white-space:nowrap">${act}</td></tr>`;
+  return `<tr data-tn="${t.n}"${pr && pr.fresh ? ' class="fresh-row"' : ""}><td class="mono">${t.file ? fileLink(feat(fid).pid, t.file, `#${t.n}`) : issueLink(feat(fid).pid, t.n)}</td><td>${esc(t.t)}${t.blockedBy || t.note ? `<br><span class="chain">${[t.blockedBy && `blocked by ${t.blockedBy.map(n => issueLink(feat(fid).pid, n)).join(", ")}`, t.note && inline(t.note)].filter(Boolean).join(" · ")}</span>` : ""}</td><td><span class="stage ${t.stage.toLowerCase()}">${t.stage}</span>${t.startable ? ` <span class="stage startable">Startable</span>` : ""}${t.label ? ` <span class="lbl">${t.label}</span>` : ""}</td><td>${sessCell}</td><td>${prCell}</td><td class="chain">${rk ? `${rvChip(rk)}${pr.review ? `<span class="rv-gh">GitHub: ${esc(pr.review)}</span>` : ""}` : pr && pr.review || "—"}</td><td style="white-space:${act.includes("apfail") ? "normal" : "nowrap"}">${act}</td></tr>`;
 }
 function renderFeature() {
   const { pid, f } = feat(ui.feature), p = proj(pid), r = RD[f.id], v = verdict(f.id);
@@ -1959,7 +1960,7 @@ function renderFeature() {
 // Every Feature with a Spec, in every Project with a tracker. One with no group reads as Later; Ideas and Shipped Features are not on the Roadmap (v1, #197).
 function rmGroups() {
   const out = { now: [...roadmap.now], next: [...roadmap.next], later: [...roadmap.later] };
-  projects.filter(p => p.tracker && factory[p.id]).forEach(p => factory[p.id].forEach(f => {
+  shownProjects().filter(p => p.tracker && factory[p.id]).forEach(p => factory[p.id].forEach(f => {
     if (f.trackerIdea || f.stage === "Idea" || f.stage === "Shipped" || GROUPS.some(g => roadmap[g].some(([, y]) => y === f.id))) return;
     out.later.push([p.id, f.id, "nogroup"]);
   }));
@@ -1969,7 +1970,7 @@ const rmErr = {}; // a move whose write failed: fid -> gh's error, shown on the 
 function renderRoadmap() {
   const groups = [["now","Now","Autopilot works here"],["next","Next",""],["later","Later",""]], filt = ui.rmProject, all = rmGroups();
   const chips = `<button class="pchip" data-rmproj="" aria-pressed="${!filt}">All Projects</button>` +
-    projects.filter(p => p.tracker).map(p => `<button class="pchip" data-rmproj="${p.id}" aria-pressed="${filt === p.id}">${p.name}<small>${p.tracker}</small></button>`).join("");
+    shownProjects().filter(p => p.tracker).map(p => `<button class="pchip" data-rmproj="${p.id}" aria-pressed="${filt === p.id}">${p.name}<small>${p.tracker}</small></button>`).join("");
   $("#main").innerHTML = `<div class="mhead"><h2>Roadmap</h2><span class="crumb">Every Feature with a Spec, across all Projects. ← and → move a Feature to another Roadmap group and save it on the Spec at once: a roadmap:* label on GitHub, the Roadmap: line in spec.md on local markdown. Autopilot works only on Features in Now.</span></div>
     ${ui.demo === "rm-stale" ? `<p class="notice bad stale-note">Couldn't read the Roadmap. Last read 3 min ago. fh tries again in a minute.</p>` : ""}
     ${ui.demo === "rm-loading" ? "" : `<div class="fhead">${chips}</div>`}
@@ -2029,7 +2030,7 @@ const CLASSIFIER = { provider: "claude -p claude-haiku-5-5", calls: 12, override
 function renderLoop() {
   const c = CLASSIFIER;
   const stats = c.calls ? `<span><b>${c.calls}</b> calls</span><span title="Turn ends where you decided differently from the classifier's verdict"><b>${c.overrides}</b> overridden</span><span><b>${(c.meanLatencyMs / 1000).toFixed(1)} s</b> mean latency</span><span><b>$${c.costUsd.toFixed(4)}</b> cost</span>` : `<span>no calls yet</span>`;
-  const body = projects.filter(p => p.tracker && factory[p.id]).map(p => {
+  const body = shownProjects().filter(p => p.tracker && factory[p.id]).map(p => {
     const fs = factory[p.id].map(f => [f, apStatus(p.id, f)]).filter(([f, ap]) => inNow(f.id) || ap.st === "running");
     return `<section class="loop-project" aria-label="Project ${p.name}"><h3><span>${p.name}</span>${apSwitch(p)}</h3>
       ${fs.map(([f, ap]) => `<section class="loop-feature" aria-label="Feature ${esc(f.name)}">
@@ -2055,7 +2056,11 @@ function renderInbox() {
 }
 
 /* ---------- shell ---------- */
+let drawnPage = "";
 function render() {
+  // The page is drawn anew: a table scrolled sideways stays where it was, and so does the focus on a row or item (landOn).
+  const same = drawnPage === pageKey(), left = same ? $(".tbl-wrap")?.scrollLeft : 0, land = same && document.activeElement?.dataset.land;
+  drawnPage = pageKey();
   const banner = { lost: ["Connection to fh lost. Reconnecting…", ""], restarted: ["fh restarted. This tab shows old data.", `<button class="btn small" data-demo-clear="1">Reload</button>`] }[ui.demo];
   $("#banner").innerHTML = banner ? `<div class="banner" role="status">${banner[0]}${banner[1]}</div>` : ui.demo.startsWith("app-update") ? updateBanner() : "";
   if (ui.view === "inbox" && !inboxWas) { inboxVisit++; kept = []; }
@@ -2065,7 +2070,9 @@ function render() {
   $("#shell").dataset.view = ui.view;
   const tab = ui.view === "feature" ? "factory" : ui.view === "missing" ? ui.missing.tab : ui.view;
   document.querySelectorAll(".tab").forEach(t => { t.setAttribute("aria-selected", t.dataset.view === tab); t.tabIndex = t.dataset.view === tab ? 0 : -1; });
+  if (left) $(".tbl-wrap").scrollLeft = left;
   renderRail();
+  if (land) landOn(land);
 }
 
 /* ---------- Autopilot status (#202, ADR 0013) ----------
@@ -2672,10 +2679,9 @@ function drawCloseParent() {
   const s = sess(kclose.sid), kids = sorted(kidsOf(s.id)), reqs = reqsOf(s.id), also = kclose.also;
   const fate = k => also ? "closed first" : k.state === "exited" ? "kept, Exited" : "keeps running";
   const node = (x, cls, extra = "") => `<div class="kc-node ${cls}"><span class="dot ${x.state}"></span><span>${esc(x.title)}</span>${extra}</div>`;
-  closePanel();
   openPanel(`[data-closesess="${s.id}"]`, { kind: "Close Session", title: `Close “${esc(s.title)}”?`, danger: true, label: also && kids.length ? `Close ${kids.length + 1} Sessions` : "Close Session",
     sub: `${s.state === "exited" ? "" : `${pa(s)} is stopped first. `}The Worktree <span class="mono">${esc(s.wt)}</span> and its commits stay.`,
-    go: () => act({ key: `cl${s.id}`, item: `cl${s.id}`, fid: s.fid, pid: s.project, name: `Close Session “${s.title}”`, busy: "Closing…", cmd: "", err: "", note: "", apply: () => closeParent() }),
+    go: () => { const { also } = kclose; act({ key: `cl${s.id}`, item: `cl${s.id}`, fid: s.fid, pid: s.project, name: `Close Session “${s.title}”`, busy: "Closing…", cmd: "", err: "", note: "", apply: () => closeParent(s.id, also) }); },
     body: () => `${kids.length ? `<div class="kc-sec"><h4>Open Child Sessions · ${kids.length}</h4><ul class="kc-list">${kids.map(k => `<li class="${also ? "closing" : ""}"><span class="dot ${k.state}"></span><span class="t">${esc(k.title)}</span>${agentTag(k.agent)}<span class="mono">${esc(k.wt)}</span><span class="kc-fate">${fate(k)}</span></li>`).join("")}</ul></div>
       <div class="actd-note caution"><span><b>The Children don't close with it unless you say so.</b> Unticked, they keep running in ${s.fid ? esc(feat(s.fid).f.name) : "Loose Sessions"}. In the rail they move to the top level, and their Parent Session section says “Parent closed”.</span>
         <label class="toggle"><input type="checkbox" id="kc-also"${also ? " checked" : ""}><span>Also close them<small>fh closes each Child, then this Session. Their Worktrees and commits stay.</small></span></label></div>
@@ -2690,15 +2696,17 @@ function drawCloseParent() {
     $("#apanel [type=submit]").textContent = a ? `Close ${kids.length + 1} Sessions` : "Close Session";
   });
 }
-function closeParent(o = {}) {
-  const s = sess(kclose.sid), kids = kidsOf(s.id), also = kclose.also;
+function closeParent(sid, also, o = {}) {
+  const s = sess(sid), kids = kidsOf(s.id);
   reqsOf(s.id).forEach(r => {
     creqDone.unshift({ visit: inboxVisit, id: r.id, ok: false, fid: s.fid, text: `Denied ${r.req}`, what: `“Parent closed”: “${esc(s.title)}” was closed while its request waited` }); });
   spawns = spawns.filter(r => r.parent !== s.id);
   if (also) sessions = sessions.filter(x => x.parent !== s.id);
   else kids.forEach(k => { k.parentGone = s.title; k.landed = true; });
-  sessions = sessions.filter(x => x.id !== s.id); kclose = null;
-  toast(also ? `Closed ${s.title} and ${kids.length} Child Session${kids.length === 1 ? "" : "s"}` : `Closed ${s.title}${kids.length ? ` · ${kids.length} Child Session${kids.length === 1 ? "" : "s"} kept` : ""}`);
+  sessions = sessions.filter(x => x.id !== s.id);
+  const kept = kids.length ? `${kids.length} Child Session${kids.length === 1 ? "" : "s"} ${also ? "closed" : "kept"}` : "";
+  jnAdd(s.fid, "✓", `Closed ${esc(s.title)}`, kept || `${esc(s.wt)} stays`);
+  toast(also ? `Closed ${s.title} and ${kids.length} Child Session${kids.length === 1 ? "" : "s"}` : `Closed ${s.title}${kids.length ? ` · ${kids.length} Child Session${kids.length === 1 ? "" : "s"} kept` : ""}`, s.fid && toFeature(s.fid));
   if (o.stay) return; // Show state opens the kept Child next
   leaveSession(s); render(); setTimeout(() => sessions.forEach(x => delete x.landed), 1600);
 }
@@ -2809,8 +2817,8 @@ $("#demo").addEventListener("change", e => {
   if (v === "kid-rail") { awtOpen.s10 = true; return go("s10"); }
   if (v === "kid-parent") return go("s3");
   if (v === "kid-child") return go("s6");
-  if (v === "kid-closed") { kclose = { sid: "s3", also: false }; closeParent({ stay: true }); sessions.forEach(x => delete x.landed); return go("s6"); }
-  if (v === "kid-close" || v === "kid-closeall") { go("s3"); openCloseParent(sess("s3")); if (v === "kid-closeall") { kclose.also = true; drawCloseParent(); } return; }
+  if (v === "kid-closed") { closeParent("s3", false, { stay: true }); sessions.forEach(x => delete x.landed); return go("s6"); }
+  if (v === "kid-close" || v === "kid-closeall") { go("s3"); openCloseParent(sess("s3")); if (v === "kid-closeall") { closePanel(); kclose.also = true; drawCloseParent(); } return; }
   if (v === "kid-ap" || v === "kid-apfeat") { kidApSetup(); if (v === "kid-apfeat") return openFeature("f-acp"); }
   ui.view = "inbox";
   if (v === "kid-all") creqAll.r1 = true;
@@ -2943,7 +2951,7 @@ function updateBranch(fid, n) {
   const pr = ticketOf(`${fid}:${n}`).t.pr, rec = { key: `up${pr.n}`, item: `mg${pr.n}`, fid, pid: feat(fid).pid, name: `Update branch of PR #${pr.n}`, busy: "Updating…", st: "running" };
   bg.push(rec); pr.updating = true; render();
   const tick = () => { if (!document.activeElement?.matches("textarea")) render(); };
-  setTimeout(() => {
+  rec.timer = setTimeout(() => {
     bg = bg.filter(x => x !== rec);
     Object.assign(pr, { updating: false, merge: null, behind: 0, ci: "run", runDone: 0, justUpdated: true, head: "e81d4b3", checks: "0 of 4 passed" });
     toast(`Merge commit added to ${pr.branch} · checks started on PR #${pr.n}`, toFeature(fid)); tick();
@@ -2996,7 +3004,7 @@ const forgotten = new Set(); // Projects removed from fh
 const actOn = item => bg.find(a => a.item === item);
 const actLive = a => !!a && (a.st === "running" || a.st === "waiting");
 const pageKey = () => `${ui.view}/${ui.view === "feature" ? ui.feature : ui.view === "sessions" ? ui.current : ""}`;
-const PANEL_BOX = "tr[data-tn], .ibox, .callout, .mhead, section, li.proj";
+const PANEL_BOX = "tr[data-tn], .ibox, .callout, .mhead, .composer, section, li.proj";
 
 function openPanel(open, c) {
   if (panel && panel.open === open) return closePanel(true);
@@ -3008,7 +3016,7 @@ function openPanel(open, c) {
     ${c.cmds ? `<pre class="actd-cmd" aria-label="What fh runs">${cmdSpans(c)}</pre>` : ""}
     <div class="acts"><button type="button" class="btn" data-panelclose="1">Cancel</button><button type="submit" class="btn primary${c.danger ? " danger" : ""}">${c.label}</button></div>`;
   panel = { c, el, open, page: pageKey() };
-  el.addEventListener("submit", e => { e.preventDefault(); if (!panel || panel.el !== el) return; const o = Object.fromEntries([...el.querySelectorAll("[data-opt]")].map(x => [x.dataset.opt, x.checked])); closePanel(); c.go(o, el); });
+  el.addEventListener("submit", e => { e.preventDefault(); if (!panel || panel.el !== el) return; const o = Object.fromEntries([...el.querySelectorAll("[data-opt]")].map(x => [x.dataset.opt, x.checked])), sel = landSel($(open).closest(PANEL_BOX)); closePanel(); c.go(o, el); landOn(sel); });
   el.addEventListener("change", e => { if (e.target.dataset.opt) { c[e.target.dataset.opt] = e.target.checked; if (c.cmds) el.querySelector(".actd-cmd").innerHTML = cmdSpans(c); } });
   el.addEventListener("focusin", e => { if (panel) panel.focus = e.target; });
   el.addEventListener("focusout", e => { if (panel && e.relatedTarget && !el.contains(e.relatedTarget)) panel.focus = null; });
@@ -3042,6 +3050,14 @@ function closePanel(back) {
   if (back) btn.focus();
 }
 
+/* Where the focus goes when the button that had it is gone (after a confirm, Dismiss, or the end of the action): the row or item it
+   belonged to, else the page. */
+const landSel = box => box.matches("tr") ? `tr[data-tn="${box.dataset.tn}"]` : box.matches(".ibox") ? `.ibox[data-stop="${box.dataset.stop}"]` : box.matches("li.proj") ? "#ptree" : "#main";
+function landOn(sel) {
+  const el = $(sel) || $("#main");
+  el.tabIndex = -1; el.dataset.land = sel; el.focus({ preventScroll: true });
+}
+
 /* a: key (one at a time), item (the Inbox item it belongs to), name, pid, busy ("Merging…"), cmd, queue (a merge: its Project),
    err and note (a failure), again (Try again when the state changed: opens the panel), apply (what happened). */
 function act(a) {
@@ -3053,8 +3069,8 @@ function act(a) {
 function actRun(a) {
   a.st = "running";
   if (!a.hold) a.timer = setTimeout(() => {
-    if (a.failOnce) { a.failOnce = false; a.st = "failed"; a.when = "just now"; }
-    else { if (a.kept) keepAnswered($(`.ibox[data-stop="${a.item}"]`), a.kept); bg = bg.filter(x => x !== a); a.apply(); }
+    if (a.kept) keepAnswered($(`.ibox[data-stop="${a.item}"]`), a.kept);
+    bg = bg.filter(x => x !== a); a.apply();
     const next = a.queue && bg.find(x => x.queue === a.queue && x.st === "waiting"); if (next) actRun(next);
     if (!document.activeElement?.matches("textarea, #composer-input")) render(); else renderRail();
   }, 2600);
@@ -3091,13 +3107,13 @@ function actItem(x) {
 }
 function tryAgain(key) {
   const a = bg.find(x => x.key === key); if (!a) return;
-  if (a.again) { bg = bg.filter(x => x !== a); render(); return a.again(); } // something changed since the confirm: ask again
-  act({ ...a, failOnce: false });
+  if (a.again) return a.again(); // something changed since the confirm: ask again; the failure stays until that is confirmed
+  act(a);
 }
 function dismissAct(key) {
   const a = bg.find(x => x.key === key); if (!a) return;
   if ($(`.ibox[data-stop="${a.item}"]`)?.dataset.kind === "action") keepAnswered($(`.ibox[data-stop="${a.item}"]`), "Dismissed");
-  bg = bg.filter(x => x !== a); render();
+  const next = $(`.ibox[data-stop="${a.item}"]`); bg = bg.filter(x => x !== a); render(); landOn(next ? landSel(next) : "#main");
 }
 const toFeature = fid => ({ label: "Open Feature", go: () => openFeature(fid) });
 const jnAdd = (fid, mark, text, what) => justNow.unshift({ visit: inboxVisit, id: "j" + Date.now() + Math.random(), fid, mark, text, what });
@@ -3124,9 +3140,9 @@ function openMerge(fid, n, o = {}) {
   const allowed = REPO_METHODS[pid] || ["squash"], method = ["squash", "merge", "rebase"].find(m => allowed.includes(m));
   const blocks = f.tickets.filter(x => (x.blockedBy || []).includes(n) && x.stage !== "Shipped");
   const s = t.sid && sess(t.sid), wt = s && !["working", "starting"].includes(s.state) && s;
-  openPanel(`[data-merge="${fid}:${n}"]`, {
+  openPanel(o.open || `[data-merge="${fid}:${n}"]`, {
     kind: "Merge", title: `Merge PR #${pr.n}`, label: `Merge PR #${pr.n}`, changed: o.changed,
-    sub: `${esc(t.t)} · <span class="mono">${esc(pr.branch)} → main</span>`, also: !pr.closes, clean: false,
+    sub: `${esc(t.t)} · <span class="mono">${esc(pr.branch)} → main</span>`, also: o.also ?? !pr.closes, clean: !!o.clean, // Try again keeps the choices of the first confirm
     cmds() { return [[`gh pr merge ${pr.n} --${method} --match-head-commit ${pr.head}`, true], ...(pr.closes ? [] : [[`gh issue close ${t.n} --reason completed --comment "Merged in PR #${pr.n}."`, this.also]]), ...(wt ? [[`git worktree remove ${wt.wt}`, this.clean]] : [])]; },
     body() {
       return `<dl class="actd-kv">
@@ -3137,19 +3153,20 @@ function openMerge(fid, n, o = {}) {
       ${rvMergeWarn(pid, pr)}
       ${pr.closes ? `<div class="actd-note yes"><span><b>✓ Merging closes #${t.n}.</b> PR #${pr.n}'s description says <span class="mono">Closes #${t.n}</span>.</span></div>`
         : `<div class="actd-note caution"><span><b>PR #${pr.n} doesn't close #${t.n}.</b> Its description has no <span class="mono">Closes #${t.n}</span>, so #${t.n} would stay open${blocks.length ? ` and ${blocks.map(b => `#${b.n}`).join(", ")}, which it blocks, can't become Startable` : ""}.</span>
-          <label class="toggle"><input type="checkbox" data-opt="also" checked><span>Also close #${t.n}<small>After the merge, fh closes #${t.n} as completed with the comment “Merged in PR #${pr.n}.” Untick it when the PR is only one part of #${t.n}.</small></span></label></div>`}
-      ${wt ? `<label class="toggle apanel-opt"><input type="checkbox" data-opt="clean"><span>Then close the Session and remove the Worktree<small>Closes “${esc(wt.title)}” (${STATE_LABEL[wt.state]}) and removes <span class="mono">${esc(wt.wt)}</span>. The branch stays. Unticked, both stay.</small></span></label>` : ""}`;
+          <label class="toggle"><input type="checkbox" data-opt="also"${this.also ? " checked" : ""}><span>Also close #${t.n}<small>After the merge, fh closes #${t.n} as completed with the comment “Merged in PR #${pr.n}.” Untick it when the PR is only one part of #${t.n}.</small></span></label></div>`}
+      ${wt ? `<label class="toggle apanel-opt"><input type="checkbox" data-opt="clean"${this.clean ? " checked" : ""}><span>Then close the Session and remove the Worktree<small>Closes “${esc(wt.title)}” (${STATE_LABEL[wt.state]}) and removes <span class="mono">${esc(wt.wt)}</span>. The branch stays. Unticked, both stay.</small></span></label>` : ""}`;
     },
-    go(opt) { act(mergeAction(fid, n, method, { ...opt, ...o, changed: undefined })); },
+    go(opt) { act(mergeAction(fid, n, method, opt)); },
   });
 }
 function mergeAction(fid, n, method, o = {}) {
   const { pid, f } = feat(fid), p = proj(pid), t = f.tickets.find(x => x.n === n), pr = t.pr, item = `mg${pr.n}`;
+  let was = pr.head;
   return {
     key: item, item, fid, pid, queue: pid, name: `Merge PR #${pr.n}`, busy: "Merging…", kept: "Merged", cmd: `gh pr merge ${pr.n} --${method} --match-head-commit ${pr.head}`,
-    failOnce: !!o.fail, hold: o.hold, err: "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)",
+    hold: o.hold, err: "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)",
     note: `fh shows gh's message as it came. Nothing was merged or closed. Try again reads PR #${pr.n} first.`,
-    again: o.fail || o.moved ? () => { const was = pr.head; pr.head = "7d20e4f"; render(); openMerge(fid, n, { changed: `${pr.branch} has a new commit: <span class="mono">${was}</span> is now <span class="mono">${pr.head}</span>. Its checks passed.` }); } : null,
+    again: o.moved ? () => { if (pr.head !== "7d20e4f") { was = pr.head; pr.head = "7d20e4f"; render(); } openMerge(fid, n, { open: `[data-again="${item}"]`, also: o.also, clean: o.clean, changed: `${pr.branch} has a new commit: <span class="mono">${was}</span> is now <span class="mono">${pr.head}</span>. Its checks passed.` }); } : null,
     apply() {
       const closed = pr.closes || (o.also && !o.closeFails), blocks = f.tickets.filter(x => (x.blockedBy || []).includes(n) && x.stage !== "Shipped"), s = t.sid && sess(t.sid);
       pr.state = "merged"; pr.fresh = true; setTimeout(() => { pr.fresh = false; }, 1500);
@@ -3229,16 +3246,16 @@ function openCloseSession(s) {
   openPanel(`[data-closesess="${s.id}"]`, { kind: "Close Session", title: `Close “${esc(s.title)}”?`, label: "Close Session", danger: true,
     body: () => `<p class="hint2">${s.state === "exited" ? "" : `${AGENTS[s.agent].name} is stopped first. `}${s.folderGone ? `The Worktree's folder <span class="mono">${s.wt}</span> is already gone` : `The Worktree <span class="mono">${s.wt}</span> and its commits stay`}; ${AGENTS[s.agent].name} keeps its own history.</p>`,
     go: () => act({ key: `cl${s.id}`, item: `cl${s.id}`, fid: s.fid, pid: s.project, name: `Close Session “${s.title}”`, busy: "Closing…", cmd: "", err: "", note: "",
-      apply() { sessions = sessions.filter(x => x.id !== s.id); leaveSession(s); toast(`Closed ${s.title}`, s.fid && toFeature(s.fid)); } }) });
+      apply() { sessions = sessions.filter(x => x.id !== s.id); leaveSession(s); jnAdd(s.fid, "✓", `Closed ${esc(s.title)}`, `${esc(s.wt)} stays`); toast(`Closed ${s.title}`, s.fid && toFeature(s.fid)); } }) });
 }
 /* Remove Worktree (#566): one step closes the Session it names and removes the Worktree, with the checks of the server. */
 function removeAction(s, o = {}) {
-  return { key: `rm${s.id}`, item: `rm${s.id}`, fid: s.fid, pid: s.project, name: `Remove Worktree ${s.wt}`, busy: "Removing…", cmd: `git worktree remove ${s.wt}`, hold: o.hold, failOnce: !!o.fail,
+  return { key: `rm${s.id}`, item: `rm${s.id}`, fid: s.fid, pid: s.project, name: `Remove Worktree ${s.wt}`, busy: "Removing…", cmd: `git worktree remove ${s.wt}`, hold: o.hold,
     err: `fatal: '${s.wt}' contains modified or untracked files, use --force to delete it`, note: "fh shows git's message as it came. The Worktree and its Session are still there. fh never uses --force.",
     apply() {
       const p = proj(s.project), t = s.fid && s.ticket && (feat(s.fid).f.tickets || []).find(x => x.n === s.ticket);
       sessions = sessions.filter(x => x.id !== s.id); p.worktrees = p.worktrees.filter(w => w.path !== s.wt); if (t) t.sid = null;
-      leaveSession(s); toast(`Closed ${s.title} and removed ${s.wt}`, s.fid && toFeature(s.fid));
+      leaveSession(s); jnAdd(s.fid, "✓", `Removed Worktree ${esc(s.wt)}`, `closed ${esc(s.title)} · the branch stays`); toast(`Closed ${s.title} and removed ${s.wt}`, s.fid && toFeature(s.fid));
     } };
 }
 function openRemoveWorktree(s) {
@@ -3251,7 +3268,7 @@ function openRemoveProject(pid) {
   const p = proj(pid);
   openPanel(`[data-forget="${pid}"]`, { kind: "Remove Project", title: `Remove ${esc(p.name)}?`, label: "Remove Project", danger: true,
     body: () => `<p class="hint2">fh forgets ${esc(p.name)}. The folder on disk stays, with its Worktrees and branches. You can add it again.</p>`,
-    go: () => act({ key: `rp${pid}`, item: `rp${pid}`, pid, name: `Remove Project ${p.name}`, busy: "Removing…", cmd: "", err: "", note: "", apply() { forgotten.add(pid); toast(`Removed ${p.name} from fh · its folder stays`); } }) });
+    go: () => act({ key: `rp${pid}`, item: `rp${pid}`, pid, name: `Remove Project ${p.name}`, busy: "Removing…", cmd: "", err: "", note: "", apply() { forgotten.add(pid); if (ui.factoryProject === pid) ui.factoryProject = shownProjects()[0].id; jnAdd(null, "✓", `Removed Project ${esc(p.name)}`, "its folder stays"); toast(`Removed ${p.name} from fh · its folder stays`); } }) });
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-update], [data-askfix], [data-closeticket], [data-forget]"); if (!b) return;
@@ -3614,7 +3631,7 @@ $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Background actions 
   ["ba-fail", "Inbox: Merge PR #27 failed; Try again finds a new commit"], ["ba-failrow", "Feature page: Merge failed, with the way to the Inbox"],
   ["ba-half", "Inbox: PR #27 merged, closing #16 failed"], ["ba-rmfail", "Inbox: Remove Worktree failed, an item of its own"], ["ba-int", "Inbox: fh stopped before a merge and a removal finished"],
   ["ba-toast", "The toast after a merge, with its link"], ["ba-ticket", "Feature page: the Close Ticket panel"], ["ba-session", "Session: the Close Session panel"],
-  ["ba-rmwt", "Session: the Remove Worktree panel"], ["ba-project", "Projects: the Remove Project panel"], ["ba-quit", "Quit warning: an action runs too"],
+  ["ba-rmwt", "Session: the Remove Worktree panel"], ["ba-project", "Projects: the Remove Project panel"], ["ba-quit", "Quit warning: an action runs too"], ["ba-update", "Update question: an action runs too"],
 ].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`);
 $("#demo").addEventListener("change", e => {
   const v = e.target.value; if (!v.startsWith("ba-")) return;
@@ -3627,7 +3644,7 @@ $("#demo").addEventListener("change", e => {
   if (v === "ba-half") { justNow = []; merge({ closeFails: true }).apply(); }
   if (v === "ba-rmfail") put(removeAction(sess("s13")), "failed");
   if (v === "ba-int") { put({ ...merge({}), found: "PR #27 is still open." }, "interrupted"); put({ ...removeAction(sess("s10")), found: "The Worktree is still there." }, "interrupted"); }
-  if (v === "ba-quit") put(merge({ hold: true }), "running");
+  if (v === "ba-quit" || v === "ba-update") put(merge({ hold: true }), "running");
   render();
   if (v === "ba-row") openMerge("f-wt", 16);
   if (v === "ba-toast") { merge({}).apply(); render(); }
@@ -3636,6 +3653,7 @@ $("#demo").addEventListener("change", e => {
   if (v === "ba-rmwt") openRemoveWorktree(sess("s13"));
   if (v === "ba-project") openRemoveProject("bt");
   if (v === "ba-quit") quitWarning();
+  if (v === "ba-update") updateDialog();
 });
 
 /* ---------- actions ---------- */
@@ -3646,12 +3664,13 @@ function toast(t, link) {
   if (!link) box.querySelector(".toast:not(.linked)")?.remove();
   const el = document.createElement("div"); el.className = `toast${link ? " linked" : ""}`;
   el.innerHTML = `<span>${esc(t)}</span>${link ? `<button type="button">${link.label}</button>` : ""}`; box.append(el);
-  let timer; const go = () => { clearTimeout(timer); timer = setTimeout(() => el.remove(), link ? 6000 : 2800); }, stay = () => clearTimeout(timer);
-  el.addEventListener("pointerenter", stay); el.addEventListener("pointerleave", go); el.addEventListener("focusin", stay); el.addEventListener("focusout", go);
+  let timer; const stay = () => clearTimeout(timer), go = () => { stay(); timer = setTimeout(() => el.remove(), link ? 6000 : 2800); };
+  const left = () => setTimeout(() => { if (!el.matches(":hover, :focus-within")) go(); }); // the pointer may go while the focus stays, and the other way round
+  el.addEventListener("pointerenter", stay); el.addEventListener("pointerleave", left); el.addEventListener("focusin", stay); el.addEventListener("focusout", left);
   if (link) el.querySelector("button").addEventListener("click", () => { el.remove(); link.go(); });
   go();
 }
-/* In-app confirmation; replaces window.confirm so focus, wording and the action's consequences are under fh's control. */
+/* A confirm over the page, for what is no Background action: the Quit warning, the update question, starting a Feature that is not ready, File an Idea. It replaces window.confirm so focus, wording and the action's consequences are under fh's control. */
 function confirmModal(title, bodyHtml, actionLabel, onOk, danger, enterCancels, other) {
   $("#overlay").innerHTML = `<div class="scrim" data-close="1"><div class="modal confirm" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <form id="cf-form"><h3>${title}</h3>${bodyHtml}
@@ -3866,7 +3885,7 @@ function openPalette() {
     if (num.repo && !repoProj) return { num, off: true, rows: [{ kind: "num", type: num.type || "Issue", n: num.n, title: num.repo, sub: "not one of your Projects", where: "GitHub ↗", to: { gh: `${num.repo}#${num.n}` } }] };
     const looked = !!swLooked[num.n];
     const all = swNumbered().filter(x => x.n === num.n && (!num.type || x.type === num.type) && (!repoProj || x.pid === repoProj.id));
-    const order = [cur(), ...projects.map(p => p.id).filter(id => id !== cur()).sort((a, b) => proj(a).name.localeCompare(proj(b).name))];
+    const order = [cur(), ...shownProjects().map(p => p.id).filter(id => id !== cur()).sort((a, b) => proj(a).name.localeCompare(proj(b).name))];
     const hits = all.filter(x => looked || !x.closed).sort((a, b) => order.indexOf(a.pid) - order.indexOf(b.pid) || a.closed - b.closed);
     const ss = repoProj ? [] : sorted(sessions).filter(s => new RegExp(`#${num.n}\\b`).test(s.title)).map(sessRow);
     return { num, looked, closed: all.filter(x => x.closed).length, rows: [...ss, ...hits] };
@@ -3930,7 +3949,7 @@ function openNew(pid = ui.view === "sessions" ? sess(ui.current).project : ui.fa
   }).join("");
   $("#overlay").innerHTML = `<div class="scrim" data-close="1"><div class="modal" role="dialog" aria-modal="true" aria-label="New Session">
     <form id="new-form"><h3>New Session</h3><p class="crumb" style="margin:-8px 0 0">Starts a Loose Session. To work on a Ticket, start it from the Feature page instead.</p>
-      <label class="field"><span>Project</span><select id="nw-proj">${projects.map(x => `<option value="${x.id}" ${x.id === p.id ? "selected" : ""}>${x.name}</option>`).join("")}</select></label>
+      <label class="field"><span>Project</span><select id="nw-proj">${shownProjects().map(x => `<option value="${x.id}" ${x.id === p.id ? "selected" : ""}>${x.name}</option>`).join("")}</select></label>
       <div class="field"><span>Worktree</span><div class="radios stack">
         <label><input type="radio" name="wt" value="__new" checked>New Worktree on branch <input type="text" id="nw-branch" value="quick-${sessions.length + 1}" aria-label="Branch name"></label>${wts}
       </div><small class="crumb">One Session per Worktree.</small></div>
@@ -4060,7 +4079,7 @@ document.addEventListener("click", e => {
     proj(pid).worktrees.push({ path: `idea/${slug}`, branch: `idea/${slug}` });
     sessions.push({ id, title: `Grill: ${f.name}`, project: pid, wt: `idea/${slug}`, agent: "claude", state: "starting", fid: f.id, acp: "—", started: "just now", git: { ahead: 0, behind: 0, files: [], pr: null }, msgs: [{ r: "user", t: `/grill-with-docs ${f.ref}: ${f.name}` }] });
     toast(`Grilling ${f.ref} · fh links the Session on the issue`); return go(id); }
-  if (d.fileidea) return confirmModal("File an Idea", `<label class="field"><span>Project</span><select>${projects.filter(p => p.tracker).map(p => `<option>${p.name}</option>`).join("")}</select></label><label class="field"><span>Title</span><input type="text" value="Idea: " aria-label="Title"></label><p class="hint" style="margin:0">Creates an issue labelled idea. Grill it later from the board or the Roadmap.</p>`, "File Idea", () => toast("Issue #67 created · label idea"));
+  if (d.fileidea) return confirmModal("File an Idea", `<label class="field"><span>Project</span><select>${shownProjects().filter(p => p.tracker).map(p => `<option>${p.name}</option>`).join("")}</select></label><label class="field"><span>Title</span><input type="text" value="Idea: " aria-label="Title"></label><p class="hint" style="margin:0">Creates an issue labelled idea. Grill it later from the board or the Roadmap.</p>`, "File Idea", () => toast("Issue #67 created · label idea"));
   if (d.grill) return toast("New Worktree idea/… created; Session started with /grill-with-docs");
   if (d.rmproj !== undefined) { ui.rmProject = d.rmproj; return render(); }
   if (d.mv) { const [p, f, dir] = d.mv.split(":"); const all = rmGroups(), from = GROUPS.find(g => all[g].some(([x, y]) => x === p && y === f)); return moveFeature(`${p}:${f}`, GROUPS[GROUPS.indexOf(from) + (+dir)]); }
