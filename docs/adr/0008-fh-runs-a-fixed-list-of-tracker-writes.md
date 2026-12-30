@@ -24,7 +24,7 @@ ADR-0005 allowed one direct write, the Roadmap group. Everything else still mean
 | Comment on a PR with a Review's findings (`gh pr comment`, from ADR-0018) | Post to PR on a Review's findings card |
 | Comment on a Spec issue with a Review's findings (from ADR-0018) | Post to Spec on a Feature's findings card |
 
-Every write is started by the user, and the ones that change code or close work (merge, close or reopen a Spec) ask for confirmation first, in a panel in the page (ADR-0032). Stage is still derived from the tracker, never stored: a write changes the tracker, and the board shows the new Stage on its next read.
+Every write is started by the user, and the ones that change code or close work (merge, close or reopen a Spec, close a Ticket) ask for confirmation first, in a panel in the page (ADR-0032). Stage is still derived from the tracker, never stored: a write changes the tracker, and the board shows the new Stage on its next read.
 
 Merge needs every check, not only the ones GitHub requires: today only the ubuntu job is required (#37), and AGENTS.md counts a PR as done only when the macOS job has passed too. fh never merges on a pending or failing check.
 

@@ -1,5 +1,5 @@
 ---
-status: accepted, amends ADR-0008 and ADR-0016
+status: accepted, amends ADR-0008, ADR-0011, ADR-0016 and ADR-0017
 ---
 
 # A confirmed write runs as a Background action, and fh asks for the confirm in the page
@@ -19,7 +19,7 @@ Merge, Close Spec, Reopen Spec and Close Ticket ask in a modal dialog that can't
 - **Merges in one Project run one after another.** A merge moves `main`, so the next one reads its PR again and makes every check of ADR-0016 when its turn comes, `--match-head-commit` included.
 - **A timeout is not yet a failure.** A `gh` call ends after 30 seconds, and the write may have gone through. fh reads the target again before it reports a failure.
 
-**A success is a toast, a failure is in the Inbox.** The toast shows in every fh window for 6 seconds, longer under the pointer or the focus, with a link back to the item. A failure shows on the Inbox item that exists for the same thing, such as Merge PR #N, and gets an item of its own only when there is none. It shows the message of `gh` or `git` unchanged, with Try again and Dismiss. Try again reads the current state first; if something changed since the confirm, the panel opens again. A desktop Notification comes only for a failure with no fh window in view.
+**A success is a toast, a failure is in the Inbox.** The toast shows in every fh window for 6 seconds, longer under the pointer or the focus, with a link back to the item. The row shows the result too, and the Inbox keeps a line under Just now. A failure shows on the Inbox item that exists for the same thing, such as Merge PR #N, and gets an item of its own only when there is none. It shows the message of `gh` or `git` unchanged, with Try again and Dismiss. Try again reads the current state first; if something changed since the confirm, the panel opens again. Dismiss clears the failure and leaves an item that was there before; a failure also goes away when its goal is reached elsewhere, such as a PR merged on GitHub. A desktop Notification comes only for a failure with no fh window in view.
 
 **The cleanup after a merge is chosen before it.** The Merge panel has a second box, unticked: close the Session and remove the Worktree afterwards. It replaces the offer in the success message of ADR-0016. Also close #N and the cleanup are records of their own: when one fails the merge still counts as done, the other still runs, and Try again runs only the failed one.
 
@@ -28,6 +28,8 @@ Merge, Close Spec, Reopen Spec and Close Ticket ask in a modal dialog that can't
 - the Quit warning and the update question: they stop everything, not one row. Both list running Background actions, and Update when nothing runs waits for them;
 - the Switcher, which opens from any page and belongs to none;
 - the screenshot viewer, which needs the room.
+
+The form for a Project's UI paths becomes a panel at the Project. It saves a setting, so it is no Background action. Dialogs that confirm no write of the list above, such as New Session, are not decided here.
 
 Autopilot's own Update branch (ADR-0016) is no Background action: nobody clicked it, and the Autopilot history records it.
 
@@ -43,6 +45,8 @@ Autopilot's own Update branch (ADR-0016) is no Background action: nobody clicked
 
 ## Consequences
 
-- The write routes answer once the action has started, not once it is done. A client learns the result from the event channel, or from the records at page load.
+- The write routes answer once the action is recorded, waiting or running, not once it is done. A client learns the result from the event channel, or from the records at page load.
+- `fh watch` reads the result of a merge, and of the Also close after it, from the answer to its POST today. It has to follow the record instead, or it would call a merge done that later fails. It keeps its own y/N question in the terminal.
+- The log line of the POST (ADR-0022) no longer says how the write ended. The end of a Background action needs a line of its own, with the error, so that fh.log still says why a merge failed.
 - The other one-click writes (Ask the Agent to fix, Looks good, Request changes, Approve spec, Reject, Mark ready, Roadmap moves) run as before. They can move to Background actions later without a new ADR.
 - A running Background action can't be cancelled.
