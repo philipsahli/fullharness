@@ -18,11 +18,19 @@ import (
 // Project's UI paths. It returns the Ticket's Autopilot Session.
 func reviewed(t *testing.T, files []string, body string, uiPaths []string) (*fh, *http.Client, string, ghFake, map[string]any) {
 	t.Helper()
+	return reviewedWith(t, files, body, uiPaths, func(ghFake) {})
+}
+
+// reviewedWith is reviewed with gh changed by before ahead of the first
+// turn.
+func reviewedWith(t *testing.T, files []string, body string, uiPaths []string, before func(ghFake)) (*fh, *http.Client, string, ghFake, map[string]any) {
+	t.Helper()
 	g := newFakeGh(t, []ghIssue{
 		{Number: 10, Title: "Login", State: "OPEN", Labels: []string{"roadmap:now", "ready-for-agent"}, SubIssues: []int{11}},
 		{Number: 11, Title: "Form", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 10},
 	}, nil, true)
 	g.setPRView(5, files, body)
+	before(g)
 	// The implement turn holds until the PR is set, as when the skill opens it.
 	gate, openGate := turnGate(t)
 	f := startAutopilotFh(t, script{"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Opened PR #5."}}}, "done")
@@ -75,6 +83,35 @@ func TestAPRThatChangesAScreenStopsAtScreenshotReview(t *testing.T) {
 	if u := g.unexpected(); u != "" {
 		t.Errorf("unexpected gh commands:\n%s", u)
 	}
+}
+
+// fh.log says why Screenshot review can't decide, once while gh fails the
+// same way (#739).
+func TestAFailedPRChangesReadIsOneLineInTheLog(t *testing.T) {
+	t.Parallel()
+	f, c, repo, g, _ := reviewedWith(t, []string{"web/src/Board.tsx"}, "", nil, func(g ghFake) {
+		g.failPRView("GraphQL: Could not resolve to a PullRequest with the number of 5. (repository.pullRequest)")
+	})
+	f.waitVerdict(c, repo, "10", "code-review", 1)
+
+	before := g.prViews()
+	f.look(repo)
+	f.look(repo)
+
+	// Autopilot may look by itself too, so there can be more than two.
+	if n := g.prViews() - before; n < 2 {
+		t.Fatalf("two looks asked gh for the PR %d times, want at least 2", n)
+	}
+	var lines []string
+	for line := range strings.Lines(readFile(t, filepath.Join(f.opts.Dir, "fh.log"))) {
+		if strings.Contains(line, "PR changes read failed") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) != 1 {
+		t.Fatalf("fh.log has %d \"PR changes read failed\" lines, want 1:\n%s", len(lines), strings.Join(lines, ""))
+	}
+	wantIn(t, lines[0], "repo="+repo, "pr=5", "Could not resolve to a PullRequest")
 }
 
 func TestAPRThatChangesNoScreenGoesOnToMerge(t *testing.T) {

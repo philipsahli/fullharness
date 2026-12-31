@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,6 +28,10 @@ import (
 type prChanges struct {
 	mu sync.Mutex
 	m  map[prKey]prChange
+	// failed logs a PR whose changes gh can't read, once while it fails
+	// the same way, so a Screenshot review that doesn't decide has a
+	// reason in fh.log (#739).
+	failed readFailures[prKey]
 }
 
 type prKey struct {
@@ -39,7 +44,9 @@ type prChange struct {
 	at time.Time
 }
 
-func newPRChanges() *prChanges { return &prChanges{m: map[prKey]prChange{}} }
+func newPRChanges(log *slog.Logger) *prChanges {
+	return &prChanges{m: map[prKey]prChange{}, failed: readFailures[prKey]{log: log}}
+}
 
 // read returns PR n's changes; ok is false when gh can't read them.
 func (c *prChanges) read(ctx context.Context, repo string, n int) (tracker.PR, bool) {
@@ -51,6 +58,7 @@ func (c *prChanges) read(ctx context.Context, repo string, n int) (tracker.PR, b
 		return e.pr, true
 	}
 	pr, err := tracker.FetchPRChanges(ctx, repo, n)
+	c.failed.logRead(ctx, k, err, "PR changes read failed", "repo", repo, "pr", n)
 	if err != nil {
 		return tracker.PR{}, false
 	}

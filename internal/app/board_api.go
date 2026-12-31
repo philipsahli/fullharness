@@ -271,12 +271,10 @@ type boards struct {
 	// background runs a background read with a context that ends when fh
 	// stops, so a running gh call doesn't hold up the stop.
 	background func(func(context.Context))
-	// log gets a line when a repo's gh read fails, once per distinct
-	// error, so a board that shows nothing and an Autopilot that starts
-	// nothing have a reason in fh.log (#719). failed is the error last
-	// logged for each repo whose last read failed; guarded by mu.
-	log    *slog.Logger
-	failed map[string]string
+	// failed logs a repo's failed gh read, once per distinct error, so a
+	// board that shows nothing and an Autopilot that starts nothing have
+	// a reason in fh.log (#719).
+	failed readFailures[string]
 	// ctx ends when fh stops. A board read's gh call runs under it: the
 	// read holds the repo's cache entry during the call, and the Worktree
 	// refresh, which Close waits for, may be waiting for that entry (#282).
@@ -519,23 +517,42 @@ func (b *boards) fetch(ctx context.Context, repo string, withIssues bool) ghResu
 // same way: boards are read every minute and Autopilot looks more often.
 // A read that fh's stop cut short is not logged.
 func (b *boards) logRead(ctx context.Context, repo string, err error) {
+	b.failed.logRead(ctx, repo, err, "board read failed", "repo", repo)
+}
+
+// readFailures logs failed gh reads to log, keyed by what was read (a
+// repo, a PR), once while the read of a key keeps failing the same way.
+// last is the error last logged for each key whose last read failed.
+type readFailures[K comparable] struct {
+	log  *slog.Logger
+	mu   sync.Mutex
+	last map[K]string
+}
+
+// logRead records how the read of k ended. A failure that differs from
+// the last one gets a Warn line with msg, args and gh's error; a success
+// forgets k. A read that fh's stop cut short (ctx ended) changes nothing.
+func (f *readFailures[K]) logRead(ctx context.Context, k K, err error, msg string, args ...any) {
 	if ctx.Err() != nil {
 		return
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if err == nil {
-		delete(b.failed, repo)
+		delete(f.last, k)
 		return
 	}
 	// A dial error names addresses, which change from read to read: the
 	// server's, IPv4 or IPv6, and for a read error the local port too.
 	key := netAddress.ReplaceAllString(err.Error(), "<addr>")
-	if b.failed[repo] == key {
+	if f.last[k] == key {
 		return
 	}
-	b.failed[repo] = key
-	b.log.Warn("board read failed", "repo", repo, "err", tracker.Note(err))
+	if f.last == nil {
+		f.last = map[K]string{}
+	}
+	f.last[k] = key
+	f.log.Warn(msg, append(args, "err", tracker.Note(err))...)
 }
 
 // netAddress is an IPv4 or bracketed IPv6 address with an optional port,
