@@ -1931,7 +1931,7 @@ func (s *session) Permission(ctx context.Context, r sdk.RequestPermissionRequest
 	s.emit("item", seq, p.index, "item", Item{Type: "permission", Permission: &req})
 	s.publish()
 	s.m.publishInbox()
-	s.m.cfg.Log.Info("permission asked", "session", s.sum.ID, "kind", req.Kind)
+	s.m.cfg.Log.Info("permission asked", append([]any{"session", s.sum.ID, "kind", req.Kind}, callAttrs(&req)...)...)
 
 	select {
 	case opt := <-p.answer:
@@ -2054,10 +2054,30 @@ func (s *session) afterSettle() {
 	for i, idx := range settled {
 		s.emit("item", seqs[i], idx, "item", items[i])
 		req := items[i].Permission
-		s.m.cfg.Log.Info("permission answered", "session", s.sum.ID, "kind", req.Kind, "outcome", outcomeOf(req.Status))
+		attrs := append([]any{"session", s.sum.ID, "kind", req.Kind}, callAttrs(req)...)
+		s.m.cfg.Log.Info("permission answered", append(attrs, "outcome", outcomeOf(req.Status))...)
 	}
 	s.publish()
 	s.m.publishInbox()
+}
+
+// loggedCommand is how many characters of a command the log keeps: enough to
+// tell which call it was, without the whole of a long script.
+const loggedCommand = 200
+
+// callAttrs name the call a permission request is about, so the log says
+// which allow-list rule was missing (#755): the command, or the first file
+// when there is none. An edit never logs its command, which can be a patch
+// with the file's content (ADR 0022).
+func callAttrs(req *Request) []any {
+	switch {
+	case req.Command != "" && req.Kind != string(sdk.ToolKindEdit):
+		cmd := []rune(req.Command)
+		return []any{"command", string(cmd[:min(len(cmd), loggedCommand)])}
+	case len(req.Paths) > 0:
+		return []any{"path", req.Paths[0]}
+	}
+	return nil
 }
 
 // outcomeOf is the log's name for how a permission request was settled:

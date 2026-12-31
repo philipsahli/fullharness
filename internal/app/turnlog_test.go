@@ -96,13 +96,49 @@ func TestAPermissionRequestAndItsAnswerAreInTheLog(t *testing.T) {
 	t.Parallel()
 	f, logs := startLoggedAgent(t, askScript(nil), false)
 	c, _, id, req := askAndWait(t, f)
-	wantIn(t, logs.next(t, "permission asked"), "level=INFO", "session="+id, "kind=execute")
+	wantIn(t, logs.next(t, "permission asked"), "level=INFO", "session="+id, "kind=execute", `command="rm -rf build"`)
 
 	if status, body := f.answer(c, req["id"].(string), "allow"); status != http.StatusNoContent {
 		t.Fatalf("answer: status %d (%v), want 204", status, body)
 	}
 
-	wantIn(t, logs.next(t, "permission answered"), "level=INFO", "session="+id, "kind=execute", "outcome=allow_once")
+	wantIn(t, logs.next(t, "permission answered"), "level=INFO", "session="+id, "kind=execute", `command="rm -rf build"`, "outcome=allow_once")
+}
+
+// An Agent can send a patch as the command of an edit, so the request has
+// the content in every field that could reach the log.
+func TestAWriteRequestIsInTheLogWithItsPathAndNotItsContent(t *testing.T) {
+	t.Parallel()
+	f, logs := startLoggedAgent(t, script{"default": []any{map[string]any{"permission": map[string]any{
+		"id": "t1", "title": "Write notes.md", "kind": "edit", "path": "docs/notes.md",
+		"command": "MARKER-PATCH", "text": "MARKER-TEXT", "diffOld": "MARKER-OLD\n", "diffNew": "MARKER-NEW\n",
+	}}}}, true)
+	c, _, id, req := askAndWait(t, f)
+	wantIn(t, logs.next(t, "permission asked"), "session="+id, "kind=edit", "path=docs/notes.md")
+
+	if status, body := f.answer(c, req["id"].(string), "allow"); status != http.StatusNoContent {
+		t.Fatalf("answer: status %d (%v), want 204", status, body)
+	}
+
+	wantIn(t, logs.next(t, "permission answered"), "session="+id, "kind=edit", "path=docs/notes.md", "outcome=allow_once")
+	if all := logs.all(); strings.Contains(all, "MARKER-") {
+		t.Errorf("log holds the content of a Write:\n%s", all)
+	}
+}
+
+// The é is two bytes: the cut counts characters and never splits one.
+func TestALongCommandIsCutTo200CharactersInTheLog(t *testing.T) {
+	t.Parallel()
+	kept := "echo " + strings.Repeat("é", 195)
+	f, logs := startLoggedAgent(t, askScript(map[string]any{"command": kept + "TAIL"}), false)
+	c, _, _, req := askAndWait(t, f)
+	wantIn(t, logs.next(t, "permission asked"), `command="`+kept+`"`)
+
+	if status, body := f.answer(c, req["id"].(string), "allow"); status != http.StatusNoContent {
+		t.Fatalf("answer: status %d (%v), want 204", status, body)
+	}
+
+	wantIn(t, logs.next(t, "permission answered"), `command="`+kept+`"`)
 }
 
 func TestAPermissionRequestOfACancelledTurnIsAnsweredInTheLogAsCancelled(t *testing.T) {
