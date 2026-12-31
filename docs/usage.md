@@ -550,13 +550,15 @@ For a Startable Ticket #11, the Agent gets this prompt:
 
 If you change a screen, save a PNG screenshot of each changed screen under .fh/screenshots/ in this Worktree before you open the PR; fh shows them to the user at Screenshot review. If the PR changes no screen, say "No visible UI change" in its description.
 
-Run this repo's full checks (`make check`, if it has that) before you open the PR. Open the PR without asking once they pass, then wait for its CI (`scripts/wait-ci.sh <PR number>`, if the repo has it). Don't merge the PR. Run the checks in the foreground, and end your turn only when every command you started has finished. Put open questions and the decisions you made in the PR description. End with a short report of what you did, not with a question. Ask only when you can't finish without the answer.
+Run this repo's full checks (`make check`, if it has that) before you open the PR. Open the PR without asking once they pass, then wait for its CI (`scripts/wait-ci.sh <PR number>`, if the repo has it). Put open questions and the decisions you made in the PR description, not in your last message. Don't merge the PR and don't ask for the merge: fh offers it to the user. Run the checks in the foreground, and end your turn only when every command you started has finished. End with a short report of what you did, not with a question. Ask only when you can't finish without the answer.
 
 Skip the skill's code-review step: fh runs the review next.
 ```
 
 - A resume adds the line about the commits already on the branch.
 - **Resume** in the Inbox leaves out the last line, because Autopilot doesn't review your Session. So does a new Session started by **Request changes**, because no review follows it.
+- In a Project without a GitHub remote, the lines about the PR and the last line are left out. The Agent runs the skill's own review there.
+- **Request changes** in the Ticket's live Session sends the skill, the part from "Run the checks in the foreground" to "without the answer.", and your note.
 - A Rework round gets "Fix the problems the review above found in #11, then push the fixes to the PR." and the part from "Run the checks in the foreground" to "without the answer."
 
 ### Reading Autopilot's status from a terminal

@@ -70,10 +70,7 @@ func TestAReviewThatKeepsFindingProblemsIsStuckAfterTwoReworkRounds(t *testing.T
 }
 
 // reworkPrompt is the follow-up turn of a Rework round on Ticket #11.
-const reworkPrompt = "Fix the problems the review above found in #11, then push the fixes to the PR.\n\n" +
-	"Run the checks in the foreground, and end your turn only when every command you started has finished. " +
-	"Put open questions and the decisions you made in the PR description. " +
-	"End with a short report of what you did, not with a question. Ask only when you can't finish without the answer."
+const reworkPrompt = "Fix the problems the review above found in #11, then push the fixes to the PR.\n\n" + turnEndNote
 
 func TestChangesAfterAnythingButAReviewIsAStopPoint(t *testing.T) {
 	t.Parallel()

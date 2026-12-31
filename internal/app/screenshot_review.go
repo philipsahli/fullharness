@@ -72,7 +72,7 @@ func (c *prChanges) read(ctx context.Context, repo string, n int) (tracker.PR, b
 // (ADR-0014).
 const screenshotDir = ".fh/screenshots"
 
-// screenshotNote ends an implement prompt Autopilot sends: other Projects
+// screenshotNote is part of an implement prompt fh sends: other Projects
 // don't have fullharness's AGENTS.md, so the prompt says where the
 // screenshots for Screenshot review go.
 const screenshotNote = "\n\nIf you change a screen, save a PNG screenshot of each changed screen under " +

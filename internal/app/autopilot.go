@@ -58,7 +58,7 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 				return d.startResume(p, s.Agent, s.Skill, s.Ref, s.Branch, s.Link, true)
 			}
 			// A note is a fix the user asked for at Screenshot review: no
-			// review follows it (#587).
+			// review follows it until #587 is built.
 			prompt, err := d.startPrompt(s.Project, s.Agent, s.Skill, s.Ref, s.Note == "")
 			if err != nil {
 				return "", err
@@ -85,6 +85,9 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			prompt, err := d.skillPrompt(det.Agent, skill, ref)
 			if err != nil {
 				return err
+			}
+			if skill == autopilot.SkillFix {
+				prompt += "\n\n" + autopilot.TurnEndNote
 			}
 			return d.sessions.Prompt(id, withReviewNote(prompt, skill, note))
 		},
@@ -118,16 +121,35 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 const resumeNote = "\n\nThis Ticket's branch already has commits, and no Session works on it: " +
 	"continue from the commits already on this branch."
 
-// buildNote ends an implement prompt fh sends (#752): the skill stops at a
-// commit, so without it the Agent asks whether to open the PR. Other
-// Projects may lack the two commands it names.
-const buildNote = "\n\nRun this repo's full checks (`make check`, if it has that) before you open the PR. " +
-	"Open the PR without asking once they pass, then wait for its CI (`scripts/wait-ci.sh <PR number>`, if the repo has it). " +
-	"Don't merge the PR. " + autopilot.TurnEndNote
+// checksNote and prNote end an implement prompt fh sends (#752): the skill
+// stops at a commit, so without them the Agent asks whether to open the PR,
+// or for the merge. Other Projects may lack the two commands they name.
+const (
+	checksNote = "\n\nRun this repo's full checks (`make check`, if it has that)"
+	prNote     = " before you open the PR. " +
+		"Open the PR without asking once they pass, then wait for its CI (`scripts/wait-ci.sh <PR number>`, if the repo has it). " +
+		"Put open questions and the decisions you made in the PR description, not in your last message. " +
+		"Don't merge the PR and don't ask for the merge: fh offers it to the user."
+)
 
 // ownReviewNote is for a turn whose next step is Autopilot's review: the
 // implement skill's own review would check the same diff twice.
 const ownReviewNote = "\n\nSkip the skill's code-review step: fh runs the review next."
+
+// buildNote is what an implement prompt in project says about reaching a PR
+// and ending the turn. reviewed says that Autopilot reviews the PR next.
+// Without a GitHub remote there is no PR, so no review of fh's either: the
+// skill's own review stays.
+func buildNote(project string, reviewed bool) string {
+	if !tracker.HasGitHubRemote(project) {
+		return checksNote + ". " + autopilot.TurnEndNote
+	}
+	note := checksNote + prNote + " " + autopilot.TurnEndNote
+	if reviewed {
+		note += ownReviewNote
+	}
+	return note
+}
 
 // startPrompt is the prompt of an fh start of skill on ref with Agent
 // agentID in project: the skill's command, and for implement the screenshot
@@ -143,10 +165,7 @@ func (d sessionDeps) startPrompt(project, agentID, skill, ref string, reviewed b
 		d.log.Warn("add .fh/ to .git/info/exclude failed", "project", project, "err", err)
 	}
 	if strings.HasPrefix(skill, "implement") {
-		prompt += screenshotNote + buildNote
-		if reviewed {
-			prompt += ownReviewNote
-		}
+		prompt += screenshotNote + buildNote(project, reviewed)
 	}
 	return prompt, nil
 }

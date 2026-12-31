@@ -76,6 +76,9 @@ func TestRequestChangesCommentsOnThePRAndSendsTheNoteToItsSession(t *testing.T) 
 	if firstLine(fix) != "/implement #11" || !strings.Contains(fix, ".fh/screenshots/") {
 		t.Fatalf("follow-up turn %q, want /implement #11 with the note and where screenshots go", fix)
 	}
+	if !strings.Contains(fix, turnEndNote) {
+		t.Errorf("follow-up turn %q, want it to say how to end the turn", fix)
+	}
 	if n := len(f.autopilotSessions(c)); n != 1 {
 		t.Errorf("%d Autopilot Sessions, want the Ticket's one Session", n)
 	}

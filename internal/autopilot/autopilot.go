@@ -293,7 +293,6 @@ const MaxReworkRounds = 2
 // the last message to pick the next step: a question there, or a turn that
 // ends while its checks still run, stops the Project or frees it too early.
 const TurnEndNote = "Run the checks in the foreground, and end your turn only when every command you started has finished. " +
-	"Put open questions and the decisions you made in the PR description. " +
 	"End with a short report of what you did, not with a question. Ask only when you can't finish without the answer."
 
 // ReworkPrompt is a Rework round's follow-up turn on the Ticket ref: the

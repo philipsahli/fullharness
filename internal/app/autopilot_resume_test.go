@@ -44,6 +44,10 @@ func leftoverBranch(t *testing.T, repo, branch, start string) string {
 // skipReview tells the Agent not to run the review Autopilot runs next.
 const skipReview = "Skip the skill's code-review step: fh runs the review next."
 
+// turnEndNote is how every turn that builds something is told to end.
+const turnEndNote = "Run the checks in the foreground, and end your turn only when every command you started has finished. " +
+	"End with a short report of what you did, not with a question. Ask only when you can't finish without the answer."
+
 // checkBuildNote checks that an implement prompt says how to get to a PR
 // and how to end the turn (#752), and that it skips the skill's own review
 // only when Autopilot reviews the result.
@@ -52,10 +56,9 @@ func checkBuildNote(t *testing.T, prompt string, reviewed bool) {
 	for _, line := range []string{
 		"Run this repo's full checks (`make check`, if it has that) before you open the PR.",
 		"Open the PR without asking once they pass, then wait for its CI (`scripts/wait-ci.sh <PR number>`, if the repo has it).",
-		"Don't merge the PR.",
-		"Run the checks in the foreground, and end your turn only when every command you started has finished.",
-		"Put open questions and the decisions you made in the PR description.",
-		"End with a short report of what you did, not with a question.",
+		"Put open questions and the decisions you made in the PR description, not in your last message.",
+		"Don't merge the PR and don't ask for the merge: fh offers it to the user.",
+		turnEndNote,
 	} {
 		if !strings.Contains(prompt, line) {
 			t.Errorf("prompt %q, want it to say %q", prompt, line)
@@ -63,6 +66,21 @@ func checkBuildNote(t *testing.T, prompt string, reviewed bool) {
 	}
 	if got := strings.Contains(prompt, skipReview); got != reviewed {
 		t.Errorf("prompt %q: skips the skill's review = %v, want %v", prompt, got, reviewed)
+	}
+}
+
+// checkNoPRNote checks the implement prompt of a Project with no GitHub
+// remote: no PR can open there and fh reviews nothing, so the prompt asks
+// for no PR and keeps the skill's own review.
+func checkNoPRNote(t *testing.T, prompt string) {
+	t.Helper()
+	if !strings.Contains(prompt, "Run this repo's full checks (`make check`, if it has that). "+turnEndNote) {
+		t.Errorf("prompt %q, want the checks and how to end the turn", prompt)
+	}
+	for _, line := range []string{"Open the PR without asking", skipReview} {
+		if strings.Contains(prompt, line) {
+			t.Errorf("prompt %q, want no %q without a GitHub remote", prompt, line)
+		}
 	}
 }
 
@@ -127,7 +145,11 @@ func checkResumes(t *testing.T, s map[string]any, prompt, ticket, worktree strin
 	if !strings.Contains(prompt, continueNote) {
 		t.Errorf("prompt %q, want it to say %q", prompt, continueNote)
 	}
-	checkBuildNote(t, prompt, true)
+	if strings.Contains(firstLine(prompt), "#") {
+		checkBuildNote(t, prompt, true)
+	} else {
+		checkNoPRNote(t, prompt) // the local-tracker tests have no remote
+	}
 }
 
 func TestAutopilotResumesABranchWithNoSessionInItsWorktreeBeforeAStartableTicket(t *testing.T) {
