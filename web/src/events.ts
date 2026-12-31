@@ -220,9 +220,9 @@ export type AutopilotReason =
   | "not-in-now"
   // The idle reasons, in the order fh picks the first (GLOSSARY.md,
   // Autopilot status; #560): updating, merge-waits, blocked, no-session,
-  // agent-worktree, project-busy, then nothing-to-start or
+  // agent-worktree, project-busy, machine-busy, then nothing-to-start or
   // all-tickets-closed. A Feature with a Startable Ticket has project-busy
-  // right after merge-waits (#675).
+  // and machine-busy right after merge-waits (#675).
   | "updating" // fh is updating, so Autopilot starts no turn
   | "merge-waits" // PR #N waits for your merge
   | "blocked" // Ticket #N blocked by #M
@@ -231,6 +231,7 @@ export type AutopilotReason =
   | "no-session"
   | "agent-worktree" // #N's branch is in an Agent worktree, which Autopilot never resumes
   | "project-busy" // Project busy with #N, #M: these Features' turns take every turn slot (#562, #353)
+  | "machine-busy" // Machine busy: the turns of all Projects reach max_turns in config.toml (#354)
   | "nothing-to-start"
   | "all-tickets-closed" // nothing to start, and the Spec waits for its close
   // waiting: the turn's Session waits on a permission request (#561)

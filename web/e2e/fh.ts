@@ -58,6 +58,8 @@ export class Fh {
   // scope_check = true and a [classifier] table, which the check needs, with
   // a fake classifier that answers the Scope check
   // per message (see fakeClassifier); turn ends then get verdict, or done.
+  // maxTurns sets max_turns under [autopilot], the cap on Autopilot turns
+  // across all Projects (#354); without it fh uses its default.
   static async start({
     dev = false,
     beta = false,
@@ -71,6 +73,7 @@ export class Fh {
     releasesURL = undefined as string | undefined,
     brew = false,
     scopeCheck = false,
+    maxTurns = undefined as number | undefined,
   } = {}): Promise<Fh> {
     const fh = new Fh(await freePort(), mkdtempSync(path.join(tmpdir(), "fh-e2e-")), dev, env);
     if (beta) fh.binary = betaBinary;
@@ -120,6 +123,7 @@ export class Fh {
       chmodSync(classifier, 0o755);
       config += `\n[classifier]\nname = "fake"\ncommand = [${JSON.stringify(classifier)}]\n`;
     }
+    if (maxTurns !== undefined) config += `\n[autopilot]\nmax_turns = ${maxTurns}\n`;
     if (config) writeFileSync(path.join(fh.dir, "config.toml"), config);
     await fh.launch();
     return fh;

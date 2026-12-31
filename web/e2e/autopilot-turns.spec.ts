@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -6,26 +6,11 @@ import { Fh } from "./fh";
 import { fakeGhPath } from "./gh";
 import { open } from "./reads";
 import { tempRepo, withOrigin } from "./repo";
-import { threeInNow } from "./screens";
+import { shot, threeInNow } from "./screens";
 
 // Autopilot turns at once (#352, ADR 0020): the control beside a Project's
 // Autopilot switch, in the Projects rail and on the Feature page, and two
 // Features of one Project that run at once.
-
-// A test that sets FH_SCREENSHOTS to a folder also saves the changed
-// screens there, light and dark, for the PR's Screenshot review (AGENTS.md,
-// UI changes).
-async function shot(page: Page, name: string) {
-  const dir = process.env.FH_SCREENSHOTS;
-  if (!dir) return;
-  mkdirSync(dir, { recursive: true });
-  for (const colorScheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme });
-    const file = `${name}${colorScheme === "dark" ? "-dark" : ""}.png`;
-    await page.screenshot({ path: path.join(dir, file), animations: "disabled" });
-  }
-  await page.emulateMedia({ colorScheme: null });
-}
 
 test("the turns at once show only while Autopilot is on, and a change survives a reload", async ({
   page,

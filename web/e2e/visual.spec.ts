@@ -21,14 +21,16 @@ import { Reads, boardReads, open, roadmapReads, threePolls } from "./reads";
 import {
   autopilotOn,
   groupedRailScript,
+  machineBusy,
   reachScreenshotReview,
   startGroupedRail,
+  startMachineBusy,
   startScreenshotReview,
   startWithAgentWorktrees,
   threeInNow,
 } from "./screens";
 
-// Local pixel tests (ADR 0012): forty-one screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): forty-two screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -881,6 +883,27 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(card.locator(".ap-why")).toHaveText("Project busy with #10");
         await expect(card).toHaveScreenshot(`roadmap-card-project-busy-${scheme}.png`, {
           mask: dynamic(page),
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // Machine busy (#354): Login's turn in shop reaches max_turns = 1, so
+    // Audit in notes waits. The turn holds on a gate file nobody opens.
+    test("Machine busy tooltip", async ({ page }) => {
+      const fh = await startMachineBusy("never");
+      try {
+        await machineBusy(page, fh, fixed().parent);
+        const now = page.getByRole("region", { name: "Now", exact: true });
+        const card = now.getByRole("listitem").filter({ hasText: "Audit" });
+        await expect(card.locator(".ap-why")).toHaveText("Machine busy");
+        await card.getByRole("img", { name: /^Autopilot status/ }).hover();
+        await expect(card.getByRole("tooltip")).toHaveText("Machine busy");
+        await expect(card.getByRole("tooltip")).toBeVisible();
+        await expect(now).toHaveScreenshot(`machine-busy-tooltip-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
         });
       } finally {
         await fh.dispose();
