@@ -230,7 +230,7 @@ export type AutopilotReason =
   // that made no progress
   | "no-session"
   | "agent-worktree" // #N's branch is in an Agent worktree, which Autopilot never resumes
-  | "project-busy" // Project busy with #N: another Feature's Autopilot step holds it (#562)
+  | "project-busy" // Project busy with #N, #M: these Features' turns take every turn slot (#562, #353)
   | "nothing-to-start"
   | "all-tickets-closed" // nothing to start, and the Spec waits for its close
   // waiting: the turn's Session waits on a permission request (#561)
@@ -289,8 +289,8 @@ export type IdleWhy = {
   ticket?: string; // the Ticket whose PR waits, that is blocked, or whose branch has no Session
   blocker?: string; // blocked: the open Ticket it waits for
   pr?: number; // merge-waits: the PR
-  // project-busy: the Features whose Autopilot turns run; one today,
-  // several once a Project runs more than one at once (#352).
+  // project-busy: the Features whose Autopilot turns run, lowest number
+  // first (#353).
   features?: string[];
   text: string; // the reason with its numbers, as fh words it
 };

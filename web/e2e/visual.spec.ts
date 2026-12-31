@@ -912,9 +912,8 @@ for (const scheme of ["light", "dark"] as const) {
         await page.getByRole("tab", { name: "Roadmap" }).click();
         const now = page.getByRole("region", { name: "Now", exact: true });
         await expect(now.locator(".ap-live")).toHaveText([tool.title, tool.title]);
-        await expect(now.getByRole("listitem").filter({ hasText: "Audit" })).toContainText(
-          "Project busy with",
-        );
+        // Audit names both, lowest issue number first (#353).
+        await expect(now.locator(".ap-why")).toHaveText("Project busy with #10, #20");
         await expect(now).toHaveScreenshot(`roadmap-two-running-${scheme}.png`, {
           mask: dynamic(page),
         });

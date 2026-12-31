@@ -114,7 +114,11 @@ test("two Roadmap cards in Now run at once, and the Feature page sets the same t
     await expect(card("Login").locator(".ap-live")).toHaveText("Edit web/src/Board.tsx");
     await expect(card("Search").locator(".ap-live")).toHaveText("Edit web/src/Board.tsx");
     await expect(badge("Audit")).toHaveAccessibleName("Autopilot status: Idle");
+    await expect(card("Audit").locator(".ap-why")).toHaveText("Project busy with #10, #20");
     await shot(page, "app-roadmap-two-running");
+    await badge("Audit").hover();
+    await expect(card("Audit").getByRole("tooltip")).toBeVisible();
+    await shot(page, "app-roadmap-busy-tooltip");
 
     // The Feature page's control is the rail's: raising it starts Audit.
     await card("Audit").getByRole("button", { name: "Open" }).click();

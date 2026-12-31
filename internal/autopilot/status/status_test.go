@@ -514,11 +514,16 @@ var (
 
 // searchHolds gives Feature search a turn that still runs: it takes the
 // Project's one turn slot.
-func searchHolds(in *status.Input) {
-	s := skill("search", "21", "implement", "s9", t0)
-	in.Actions = append(in.Actions, autopilot.Action{Step: s.Step, Time: t0, Session: "s9"})
-	in.History = append(in.History, s)
-	in.Sessions = append(in.Sessions, sess("s9", session.Working))
+func searchHolds(in *status.Input) { runs("search")(in) }
+
+// runs gives Feature id a turn that still runs, started after those in has.
+func runs(id string) func(*status.Input) {
+	return func(in *status.Input) {
+		s := skill(id, "21", "implement", "run-"+id, t0)
+		in.Actions = append(in.Actions, autopilot.Action{Step: s.Step, Time: t0, Session: s.Session})
+		in.History = append(in.History, s)
+		in.Sessions = append(in.Sessions, sess(s.Session, session.Working))
+	}
 }
 
 // prOpenedByHand puts Ticket 11 at Review with an Open PR #5 whose checks
@@ -679,6 +684,46 @@ func TestAFeatureThatWaitsAtAQuestionMakesNoOtherFeatureBusy(t *testing.T) {
 	if got := statusOf(t, "audit", in); got.Kind != status.Waiting || got.Reason != status.Asking || got.Session != "s1" {
 		t.Errorf("audit %+v, want still waiting at its question while search runs", got)
 	}
+}
+
+// With several turns at once, Project busy names every Feature whose turn
+// runs, lowest issue number first, whichever turn started first (#353). A
+// Feature of the local tracker has a name for an id: names go by name.
+func TestProjectBusyListsEveryRunningFeatureInAscendingOrder(t *testing.T) {
+	busyWith := func(ids ...string) status.Why {
+		return status.Why{Reason: status.ProjectBusy, Features: ids}
+	}
+	for _, c := range []struct {
+		name    string
+		limit   int
+		started []string // the Features whose turns run, first started first
+		want    status.Why
+	}{
+		{"numbers", 2, []string{"10", "20"}, busyWith("10", "20")},
+		{"numbers by value", 3, []string{"10", "100", "9"}, busyWith("9", "10", "100")},
+		{"names", 2, []string{"audit", "search"}, busyWith("audit", "search")},
+		{"a turn slot is free", 3, []string{"10", "20"}, nothingToStart},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := status.Input{On: true, TurnLimit: c.limit, Features: []tracker.Feature{feature("login")}}
+			for _, id := range c.started {
+				in.Features = append(in.Features, feature(id))
+				runs(id)(&in)
+			}
+			check(t, statusOf(t, "login", in), idle(c.want))
+		})
+	}
+}
+
+// Two running Features leave the order of the reasons as it is with one.
+func TestTheOrderOfTheReasonsHoldsWithTwoRunningFeatures(t *testing.T) {
+	in := status.Input{On: true, TurnLimit: 2,
+		Features:  []tracker.Feature{feature("login", prOpenedByHand, ticket12BlockedBy11), feature("10"), feature("20")},
+		NoSession: []autopilot.NoSession{branchWithNoSession("login", "11", false)}}
+	runs("10")(&in)
+	runs("20")(&in)
+	check(t, statusOf(t, "login", in), idle(mergeWaits, blockedBy11, noSession11,
+		status.Why{Reason: status.ProjectBusy, Features: []string{"10", "20"}}))
 }
 
 // Only an idle Feature says the Project is busy: a Stop point stays as it

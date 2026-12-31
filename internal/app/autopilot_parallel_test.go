@@ -63,6 +63,7 @@ func (f *fh) wantTickets(c *http.Client, repo string, want ...string) autopilot.
 func TestTwoFeaturesRunAtOnceAndTheThirdStartsWhenOneEnds(t *testing.T) {
 	t.Parallel()
 	f, c, repo := gatedTurns(t, threeSpecsInNow, "done", untilGate...)
+	tab := f.connectTab(c)
 	// The setting is untouched: it reads 2.
 	f.setAutopilot(c, repo, true)
 
@@ -80,6 +81,14 @@ func TestTwoFeaturesRunAtOnceAndTheThirdStartsWhenOneEnds(t *testing.T) {
 	}
 	if st := lookStatus(t, l, "30"); st.Kind != autopilot.StatusIdle || st.Reason != autopilot.ReasonProjectBusy {
 		t.Errorf("Audit %+v, want idle, Project busy", st)
+	}
+	// The event and a new tab's snapshot name both, ascending (#353).
+	both := []any{"10", "20"}
+	if got := busyWith(waitIdleReason(t, tab, "30", "project-busy")); !slices.Equal(got, both) {
+		t.Errorf("the event says Audit is busy with %v, want %v", got, both)
+	}
+	if got := busyWith(snapshotStatus(t, f, c, "30")); !slices.Equal(got, both) {
+		t.Errorf("the snapshot says Audit is busy with %v, want %v", got, both)
 	}
 
 	// Search has nothing left once its turn ends, so its turn goes to Audit.

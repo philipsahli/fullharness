@@ -442,7 +442,7 @@ An idle Feature in Now says why. Hover its Autopilot badge, or read the line und
 2. **PR #N waits for your merge**: an Open Ticket PR whose checks passed, also one you opened by hand. Click it to open the **Merge PR #N** item in the Inbox.
 3. **Ticket #N blocked by #M**: a Ticket nobody has started waits for an open blocker.
 4. **#N has a branch but no Session**: the Ticket's branch has work nobody is on. Autopilot resumes it once one of the Project's turns is free, or waits for a new commit after a resume that made none. **#N's branch is in an Agent worktree** comes right after it: Autopilot leaves that branch alone.
-5. **Project busy with #N, #M**: the Autopilot turns of Specs #N and #M are all the Project runs at once. This Feature goes on once one of them ends, however it ends. The badge stays idle.
+5. **Project busy with #N, #M**: the Autopilot turns of Specs #N and #M are all the Project runs at once, lowest number first. This Feature goes on once one of them ends, however it ends. The badge stays idle.
    - A Feature that waits for you at a question or another Stop point doesn't make the Project busy: it holds only itself.
 6. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
 

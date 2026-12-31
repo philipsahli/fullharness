@@ -1,8 +1,10 @@
 package autopilot
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -85,7 +87,7 @@ type Why struct {
 	Blocker string `json:"blocker,omitempty"`
 	PR      int    `json:"pr,omitempty"` // the PR that waits for the merge
 	// Features are the Features whose turns take the Project's turn slots
-	// (project-busy).
+	// (project-busy), in ascending order (compareFeatures).
 	Features []string `json:"features,omitempty"`
 }
 
@@ -602,6 +604,7 @@ func (s Snapshot) idleReasons(f *tracker.Feature, slots []Turn) []Why {
 			}
 		}
 		if len(others) > 0 {
+			slices.SortFunc(others, compareFeatures)
 			busy = []Why{{Reason: ReasonProjectBusy, Features: others}}
 		}
 	}
@@ -647,6 +650,22 @@ func (s Snapshot) idleReasons(f *tracker.Feature, slots []Turn) []Why {
 		return []Why{{Reason: ReasonAllTicketsClosed}}
 	}
 	return []Why{{Reason: ReasonNothingToStart}}
+}
+
+// compareFeatures orders Feature ids: issue numbers by value, so 9 comes
+// before 10, then the local tracker's folder names by name.
+func compareFeatures(a, b string) int {
+	x, errA := strconv.Atoi(a)
+	y, errB := strconv.Atoi(b)
+	switch {
+	case errA == nil && errB == nil:
+		return cmp.Compare(x, y)
+	case errA == nil:
+		return -1
+	case errB == nil:
+		return 1
+	}
+	return cmp.Compare(a, b)
 }
 
 // stopHolds reports whether the recorded Stop point e still waits: the

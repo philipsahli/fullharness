@@ -69,7 +69,6 @@ func (w Why) Text() string {
 	case ReasonAgentWorktree:
 		return fmt.Sprintf("#%s's branch is in an Agent worktree", w.Ticket)
 	case ReasonProjectBusy:
-		// One Feature today; "#N, #M" once several run at once (#353).
 		fs := make([]string, len(w.Features))
 		for i, f := range w.Features {
 			fs[i] = "#" + f

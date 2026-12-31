@@ -6,7 +6,7 @@ import { Fh } from "./fh";
 import { fakeGhPath, type GhIssue, type GhPR } from "./gh";
 import { open } from "./reads";
 import { gitEnv, tempRepo, withOrigin } from "./repo";
-import { autopilotOn } from "./screens";
+import { autopilotOn, threeInNow } from "./screens";
 
 // Idle says why (#560, ADR 0017): an idle Feature in Now says why in its
 // badge's tooltip and on its Roadmap card, and its Feature page lists every
@@ -227,6 +227,61 @@ test("while one Feature's Autopilot turn runs, the other Feature in Now says Pro
     await expect(searchBadge).toHaveAccessibleName("Autopilot status: Running /implement on #21");
     await expect(search.getByText("Project busy with #10")).toHaveCount(0);
     openGate(repo, 21);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// Two turns at once (#353): Login and Search run, and Audit names both,
+// lowest issue number first, until one of the two turns ends.
+test("while two Features run, a third says Project busy with #N, #M and starts when one turn ends", async ({
+  page,
+}) => {
+  const PATH = fakeGhPath(threeInNow);
+  const fh = await Fh.start({
+    env: { PATH },
+    agentScript: { default: [{ waitFile: gate }, { say: "Done." }] },
+    verdict: "done",
+  });
+  const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
+  const both = "Project busy with #10, #20";
+  try {
+    await open(page, fh, repo);
+    await autopilotOn(page, repo, 2);
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+    const badge = (title: string) =>
+      cardIn(page, title).getByRole("img", { name: /^Autopilot status/ });
+    const audit = cardIn(page, "Audit");
+    await expect(badge("Login")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #11",
+    );
+    await expect(badge("Search")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #21",
+    );
+    await expect(badge("Audit")).toHaveAccessibleName("Autopilot status: Idle");
+    await expect(badge("Audit")).toHaveAccessibleDescription(both);
+    await expect(audit.locator(".ap-why")).toHaveText(both);
+
+    await audit.getByRole("button", { name: "Open" }).click();
+    await expect(
+      page
+        .getByRole("region", { name: "Feature Audit" })
+        .getByRole("list", { name: "Why Autopilot is idle" })
+        .getByRole("listitem"),
+    ).toHaveText([both]);
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+
+    // Search's turn ends, Login's runs on.
+    openGate(repo, 21);
+    await expect(badge("Audit")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #31",
+    );
+    await expect(audit.locator(".ap-why")).toHaveCount(0);
+    await expect(badge("Login")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #11",
+    );
+    openGate(repo, 11);
+    openGate(repo, 31);
   } finally {
     await fh.dispose();
   }
