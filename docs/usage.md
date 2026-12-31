@@ -425,6 +425,8 @@ Tick **Autopilot** under a Project in the left rail, and fh moves that Project's
 - A review that finds problems gets a Rework round: fh asks the Ticket's Session to fix them, then reviews again. It does this at most 2 times.
 - A Feature Autopilot worked on gets `/retro` once its Spec is closed.
 - On GitHub, `/to-tickets`, `/retro` and the revision of a rejected Spec run in the Feature's own Worktree, on the branch `fh/feature-<N>` from `origin/main`. fh creates it at the Feature's first such turn and reuses it after that. On local markdown they run in the main tree, where the `.scratch` files are.
+  - While the Feature's own Autopilot Session is open there, the next of these skills goes to it as its next message, once its turn has ended. fh starts a new Session once that one has exited or is closed.
+  - A Session you started there never gets the skill. Autopilot shows **Failed to start** until you close it.
 - An Untriaged issue gets nothing, even one labelled `roadmap:now`: use its **Triage** button.
 
 An idle Feature in Now says why. Hover its Autopilot badge, or read the line under the badge on its Roadmap card, for the first reason that applies:

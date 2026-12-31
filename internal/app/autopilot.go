@@ -91,6 +91,10 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			}
 			return d.sessions.Prompt(id, withReviewNote(prompt, skill, note))
 		},
+		FeatureWorktree: func(path, feature string) string {
+			wt, _ := d.worktreeFor(path, featureBranch(path, feature))
+			return wt
+		},
 		Branch: func(path, branch string) (autopilot.BranchState, bool) {
 			head, err := worktree.BranchHead(path, branch)
 			if err != nil {

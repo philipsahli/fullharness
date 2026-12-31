@@ -87,6 +87,11 @@ type Deps struct {
 	// Queued message when the Agent is still busy (#93). note is as in
 	// Start.Note.
 	FollowUp func(id, skill, ref, note string) error
+	// FeatureWorktree is the folder a turn of feature with no Ticket
+	// branch runs in: the Feature's own Worktree, or the main tree on the
+	// local tracker. It is "" when that Worktree doesn't exist yet. Nil
+	// means every such turn starts a new Session.
+	FeatureWorktree func(project, feature string) string
 	// ScreenReview reports whether Ticket t's PR, which Autopilot reviewed
 	// done, stops at Screenshot review (ADR-0014); ok is false when it
 	// can't tell yet. Nil means no PR ever does.
@@ -723,7 +728,7 @@ func (r *Runner) stepFeature(p Project, f tracker.Feature, sessions []session.Su
 		// Retro only on a Feature Autopilot worked on: turning Autopilot on
 		// mustn't start a retro of every Feature shipped before.
 		if s := tracker.FeatureStep(tracker.StageShipped); s != nil && r.worked(p.Path, f.ID) {
-			return r.start(p, Step{Project: p.Path, Feature: f.ID, Skill: s.Skill}, f.Ref, "")
+			return r.featureTurn(p, Step{Project: p.Path, Feature: f.ID, Skill: s.Skill}, f.Ref, sessions)
 		}
 		return false
 	}
@@ -731,7 +736,7 @@ func (r *Runner) stepFeature(p Project, f tracker.Feature, sessions []session.Su
 		// An unapproved Spec is the Spec approval Stop point.
 		s := tracker.FeatureStep(tracker.StageSpec)
 		if s != nil && f.Approved {
-			return r.start(p, Step{Project: p.Path, Feature: f.ID, Skill: s.Skill}, f.Ref, "")
+			return r.featureTurn(p, Step{Project: p.Path, Feature: f.ID, Skill: s.Skill}, f.Ref, sessions)
 		}
 		if s != nil {
 			r.recordUnlessRepeated(Event{Step: Step{Project: p.Path, Feature: f.ID, Skill: s.Skill}, Kind: KindStop, Reason: ReasonSpecApproval})
@@ -872,6 +877,66 @@ func (r *Runner) start(p Project, step Step, ref, branch string) bool {
 	return true
 }
 
+// followUp sends step to Session id as its next turn, and reports whether
+// it did.
+func (r *Runner) followUp(step Step, id, ref string) bool {
+	if err := r.d.FollowUp(id, step.Skill, ref, ""); err != nil {
+		// The next look tries again.
+		r.d.Log.Error("autopilot follow-up failed", "project", step.Project, "session", id, "skill", step.Skill, "err", err)
+		r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Session: id, Error: err.Error()})
+		return false
+	}
+	r.record(step, id)
+	return true
+}
+
+// featureTurn takes step, a step of the whole Feature, unless Autopilot
+// took it already, and reports whether it did. A Worktree has one live
+// Session at most, so while the Feature's own Autopilot Session is live in
+// the Feature's Worktree, step is its next turn, once it is at rest (#362).
+// Else step starts a new Session. That start fails while a Session
+// Autopilot ran no step of this Feature in is live there: that one is the
+// user's, or another Feature's in the main tree, and never gets the skill.
+// sessions is what the look read.
+func (r *Runner) featureTurn(p Project, step Step, ref string, sessions []session.Summary) bool {
+	if r.took(step) {
+		return false
+	}
+	wt := ""
+	if r.d.FeatureWorktree != nil {
+		wt = r.d.FeatureWorktree(p.Path, step.Feature)
+	}
+	i := slices.IndexFunc(sessions, func(s session.Summary) bool {
+		return wt != "" && s.Worktree == wt && s.State != session.Exited
+	})
+	if i < 0 {
+		return r.start(p, step, ref, "")
+	}
+	s := sessions[i]
+	r.mu.Lock()
+	// Read after the Session, as in ticketAtRest: a turn that ended by the
+	// time the look read the Session has its mark or its verdict here.
+	a := r.lastActionOf(s.ID)
+	own := a >= 0 && r.rec.Actions[a].Feature == step.Feature
+	rested := own && r.ending[s.ID] == 0 && r.rec.Actions[a].Verdict == classify.Done
+	r.mu.Unlock()
+	switch {
+	case !own:
+		return r.start(p, step, ref, "")
+	case !rested || !idle(s):
+		// The user's own turn runs there, or ended at a Stop point: a look
+		// after a turn that ends done takes the step.
+		return false
+	}
+	return r.followUp(step, s.ID, ref)
+}
+
+// idle reports whether no turn runs in s and it takes one now: it is Idle,
+// or Waiting only because nobody has looked at its last turn's end.
+func idle(s session.Summary) bool {
+	return s.State == session.Idle || (s.State == session.Waiting && s.Waiting == session.WaitingTurn)
+}
+
 // review takes a Ticket's next step at Review: its first review, a Rework
 // round after a review that found problems, or the review after that
 // round. A review that ended done leaves the PR to the user's Screenshot
@@ -920,13 +985,7 @@ func (r *Runner) review(p Project, step Step, t tracker.Ticket, sessions []sessi
 		return false // closed: the user took the Ticket over
 	}
 	if s := sessions[i]; s.State != session.Exited {
-		if err := r.d.FollowUp(s.ID, step.Skill, t.Ref, ""); err != nil {
-			r.d.Log.Error("autopilot follow-up failed", "project", p.Path, "session", s.ID, "skill", step.Skill, "err", err)
-			r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Session: s.ID, Error: err.Error()})
-			return false
-		}
-		r.record(step, s.ID)
-		return true
+		return r.followUp(step, s.ID, t.Ref)
 	}
 	if step.Skill == SkillRework {
 		// The review's findings are in the exited Session; a new one
