@@ -235,3 +235,44 @@ test("while one Feature's Autopilot turn runs, the other Feature in Now says Pro
     await fh.dispose();
   }
 });
+
+// A Stop point holds only its Feature (#351): Login's turn ends at a
+// question, and Search starts at once, not at Autopilot's next look a
+// minute later. Both cards show their own Autopilot status.
+test("while one Feature waits at a question, the other Feature in Now runs", async ({ page }) => {
+  const PATH = fakeGhPath(twoInNow);
+  const fh = await Fh.start({
+    env: { PATH },
+    agentScript: { default: [{ waitFile: gate }, { say: "Which login method?" }] },
+    verdict: "asking",
+  });
+  const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
+  try {
+    await open(page, fh, repo);
+    await page
+      .getByRole("region", { name: "Projects" })
+      .getByRole("checkbox", { name: "Autopilot" })
+      .click();
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+    const badge = (title: string) =>
+      cardIn(page, title).getByRole("img", { name: /^Autopilot status/ });
+    await expect(badge("Login")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #11",
+    );
+    await expect(badge("Search")).toHaveAccessibleName("Autopilot status: Idle");
+
+    openGate(repo, 11);
+    await expect(badge("Search")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #21",
+    );
+    await expect(badge("Login")).toHaveAccessibleName("Autopilot status: Waiting at Agent asking");
+    await shot(page, "roadmap-one-waits-one-runs");
+
+    // Search asks too: both wait, each on its own card.
+    openGate(repo, 21);
+    await expect(badge("Search")).toHaveAccessibleName("Autopilot status: Waiting at Agent asking");
+    await expect(badge("Login")).toHaveAccessibleName("Autopilot status: Waiting at Agent asking");
+  } finally {
+    await fh.dispose();
+  }
+});

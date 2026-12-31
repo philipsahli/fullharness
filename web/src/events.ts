@@ -276,8 +276,8 @@ export type IdleWhy = {
   ticket?: string; // the Ticket whose PR waits, that is blocked, or whose branch has no Session
   blocker?: string; // blocked: the open Ticket it waits for
   pr?: number; // merge-waits: the PR
-  // project-busy: the Features whose Autopilot step holds the Project; one
-  // today, several once more than one runs (#349).
+  // project-busy: the Features whose Autopilot turns run; one today,
+  // several once a Project runs more than one at once (#352).
   features?: string[];
   text: string; // the reason with its numbers, as fh words it
 };

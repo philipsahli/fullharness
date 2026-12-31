@@ -508,12 +508,12 @@ var (
 	mergeWaits  = status.Why{Reason: status.MergeWaits, Ticket: "11", PR: 5}
 	blockedBy11 = status.Why{Reason: status.Blocked, Ticket: "12", Blocker: "11"}
 	allClosed   = status.Why{Reason: status.AllTicketsClosed}
-	// busyWithSearch: Feature search's Autopilot step holds the Project.
+	// busyWithSearch: Feature search's Autopilot turn takes the turn slot.
 	busyWithSearch = status.Why{Reason: status.ProjectBusy, Features: []string{"search"}}
 )
 
-// searchHolds gives Feature search a turn that still runs, the Project's
-// latest Action: it holds the Project.
+// searchHolds gives Feature search a turn that still runs: it takes the
+// Project's one turn slot.
 func searchHolds(in *status.Input) {
 	s := skill("search", "21", "implement", "s9", t0)
 	in.Actions = append(in.Actions, autopilot.Action{Step: s.Step, Time: t0, Session: "s9"})
@@ -652,8 +652,8 @@ func TestStampSetsANewTimeWhenTheIdleReasonsChange(t *testing.T) {
 	}
 }
 
-// Project busy with #N (#562): another Feature's Autopilot step holds the
-// Project, so this one waits. Who holds it comes from the Actions, read by
+// Project busy with #N (#562): another Feature's Autopilot turn takes the
+// turn slot, so this one waits. Which one does comes from the Actions, read by
 // the Autopilot decision (autopilot.Decide); the rows of its table test
 // cover the holder itself.
 
@@ -661,6 +661,24 @@ func TestIdleSaysTheProjectIsBusyWithTheFeatureThatHoldsIt(t *testing.T) {
 	in := status.Input{On: true, Features: []tracker.Feature{feature("login"), feature("search")}}
 	searchHolds(&in)
 	check(t, statusOf(t, "login", in), idle(busyWithSearch))
+}
+
+// A turn that waits at a question takes no turn slot (#351): while nothing
+// runs, no other Feature is busy with it, and a running turn is the only
+// one the reason names.
+func TestAFeatureThatWaitsAtAQuestionMakesNoOtherFeatureBusy(t *testing.T) {
+	asks := skill("audit", "31", "implement", "s1", t0)
+	in := status.Input{On: true, Features: []tracker.Feature{feature("audit"), feature("login"), feature("search")},
+		Actions:  []autopilot.Action{{Step: asks.Step, Time: t0, Session: "s1", Verdict: classify.Asking}},
+		History:  []autopilot.Event{asks, classified(asks, classify.Asking, t1), stop(asks, string(classify.Asking), t1)},
+		Sessions: []session.Summary{sess("s1", session.Waiting)}}
+	check(t, statusOf(t, "login", in), idle(nothingToStart))
+
+	searchHolds(&in)
+	check(t, statusOf(t, "login", in), idle(busyWithSearch))
+	if got := statusOf(t, "audit", in); got.Kind != status.Waiting || got.Reason != status.Asking || got.Session != "s1" {
+		t.Errorf("audit %+v, want still waiting at its question while search runs", got)
+	}
 }
 
 // Only an idle Feature says the Project is busy: a Stop point stays as it
@@ -723,11 +741,10 @@ func TestAnEndedTurnOfATicketMissingFromTheBoardStillWaits(t *testing.T) {
 	}))
 }
 
-// The Feature whose ended turn holds the Project waits there, as the
-// runner sees it (the Project's latest Action, the turn slot the
-// decision gives Runner.Step): with that turn's Session and why, even
+// A Feature whose ended turn holds it waits there, as the runner sees it
+// (the Feature's latest Action): with that turn's Session and why, even
 // when its latest history event is about another Ticket (#675).
-func TestTheFeatureWhoseEndedTurnHoldsTheProjectWaitsWithItsSession(t *testing.T) {
+func TestAFeatureHeldByItsEndedTurnWaitsWithItsSession(t *testing.T) {
 	review := skill("login", "11", "code-review", "s1", t0)
 	// A later Stop point of Ticket 12, which no longer holds: Ticket 12
 	// left Review. It is the Feature's latest history event.

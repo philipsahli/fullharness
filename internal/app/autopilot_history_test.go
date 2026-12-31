@@ -248,7 +248,7 @@ func TestAReviewThatEndedStuckIsNoMergeWaitOnceItsSessionIsClosed(t *testing.T) 
 	openGate()
 	f.waitEvents(c, repo, "10", 5) // …, skill code-review, classified stuck, stop stuck
 
-	// The user takes the stuck review over: the Project is free again, but
+	// The user takes the stuck review over: the Feature is free again, but
 	// the PR doesn't wait for a merge, as no review ended done.
 	if status, body := f.post(c, "/api/sessions/"+id+"/close", map[string]any{"confirm": true}); status >= 300 {
 		t.Fatalf("close: status %d (%v)", status, body)

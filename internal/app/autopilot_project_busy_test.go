@@ -11,8 +11,8 @@ import (
 )
 
 // Project busy with #N (#562): a Feature in Now that waits only because
-// another Feature's Autopilot step holds the Project says so. The status
-// reads who holds the Project from the same check the runner makes before
+// another Feature's Autopilot turn runs says so. The status reads whose
+// turn takes the turn slot from the same decision the runner makes before
 // it starts a turn, so the two never disagree: while the status says
 // "busy with login", the runner starts nothing for search, and once the
 // runner lets search start, search is no longer busy.
@@ -103,24 +103,18 @@ func TestTheStatusAndTheRunnerAgreeWhoHoldsTheProject(t *testing.T) {
 			}
 			openWorktreeGate(t, login)
 
-			if verdict == "asking" {
-				// Login waits for the user at a Stop point, which still holds
-				// the Project: Search stays busy with Login, and nothing starts.
-				waitStatus(t, tab, "login", "waiting")
-				if st := snapshotStatus(t, f, c, "search"); !slices.Equal(busyWith(st), []any{"login"}) {
-					t.Errorf("search %v, want idle, busy with login", st)
-				}
-				time.Sleep(300 * time.Millisecond) //nolint:forbidigo // #533
-				if n := len(f.autopilotSessions(c)); n != 1 {
-					t.Fatalf("%d Autopilot Sessions while Login waits at its Stop point, want 1", n)
-				}
-				return
-			}
-			// Done hands the Project on: Search's turn runs, and Search is
-			// busy no more. Login, with nothing left to start, is now busy
-			// with Search.
+			// The end of the turn frees the turn slot, whatever its verdict:
+			// Search's turn runs, and Search is busy no more.
 			waitStatus(t, tab, "search", "running")
-			if got := busyWith(snapshotStatus(t, f, c, "login")); !slices.Equal(got, []any{"search"}) {
+			st := snapshotStatus(t, f, c, "login")
+			if verdict == "asking" {
+				// Login waits for the user at a Stop point, which holds only
+				// Login (#351).
+				if st["kind"] != "waiting" || st["reason"] != "asking" {
+					t.Errorf("login %v, want waiting at its question", st)
+				}
+			} else if got := busyWith(st); !slices.Equal(got, []any{"search"}) {
+				// Login, with nothing left to start, is now busy with Search.
 				t.Errorf("login busy with %v, want [search]", got)
 			}
 			for _, s := range f.autopilotSessions(c) {

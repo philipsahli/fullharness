@@ -92,7 +92,7 @@ func TestChangesAfterAnythingButAReviewIsAStopPoint(t *testing.T) {
 		t.Errorf("events\n%v\nwant\n%v", got, want)
 	}
 
-	// The Project stays held until the user closes the Session: only then
+	// The Feature stays held until the user closes the Session: only then
 	// does Ticket 02 start.
 	closed := time.Now().UTC()
 	if status, body := f.post(c, "/api/sessions/"+id+"/close", map[string]any{"confirm": true}); status != http.StatusNoContent {

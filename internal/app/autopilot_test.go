@@ -214,7 +214,7 @@ func TestAutopilotRunsOneSessionPerProjectAndGoesOnOnceItIsDone(t *testing.T) {
 
 			if verdict == "asking" {
 				// The Agent asks the user something: a Stop point. The
-				// Project waits for the user, so the second Ticket waits too.
+				// Feature waits for the user, so its second Ticket waits too.
 				time.Sleep(500 * time.Millisecond) //nolint:forbidigo // #533
 				if n := len(f.autopilotSessions(c)); n != 1 {
 					t.Fatalf("%d Autopilot Sessions, want only the first", n)
@@ -381,7 +381,7 @@ func twoTicketRepo(t *testing.T) string {
 	return repo
 }
 
-func TestAStopPointStillHoldsTheProjectAfterARestart(t *testing.T) {
+func TestAStopPointStillHoldsItsFeatureAfterARestart(t *testing.T) {
 	t.Parallel()
 	f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "Which login method?"}}}, "asking")
 	c := f.authorisedClient()
@@ -417,7 +417,7 @@ func TestAnAgentThatExitsMidTurnIsAStopPoint(t *testing.T) {
 		t.Fatalf("%d Autopilot Sessions, want none after the crash until the user looks", n)
 	}
 
-	// Closing the Session hands the Project back: the next Ticket starts.
+	// Closing the Session hands the Feature back: its next Ticket starts.
 	if status, body := f.post(c, "/api/sessions/"+first["id"].(string)+"/close", map[string]any{"confirm": true}); status != http.StatusNoContent {
 		t.Fatalf("close: status %d (%v)", status, body)
 	}

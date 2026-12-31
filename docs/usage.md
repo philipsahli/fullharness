@@ -432,18 +432,18 @@ An idle Feature in Now says why. Hover its Autopilot badge, or read the line und
 1. **fh is updating**: Autopilot starts nothing until fh restarts.
 2. **PR #N waits for your merge**: an Open Ticket PR whose checks passed, also one you opened by hand. Click it to open the **Merge PR #N** item in the Inbox.
 3. **Ticket #N blocked by #M**: a Ticket nobody has started waits for an open blocker.
-4. **#N has a branch but no Session**: the Ticket's branch has work nobody is on. Autopilot resumes it once the Project is free, or waits for a new commit after a resume that made none. **#N's branch is in an Agent worktree** comes right after it: Autopilot leaves that branch alone.
-5. **Project busy with #N**: Spec #N's Autopilot turn runs, or waits for you at a Stop point, and holds the Project. This Feature goes on once that Project is free. The badge stays idle.
-   - A turn of a Ticket that is closed by now, for example because you merged its PR, no longer holds the Project once the turn ended or its Session exited. Its Session stays open.
+4. **#N has a branch but no Session**: the Ticket's branch has work nobody is on. Autopilot resumes it once no other Autopilot turn of the Project runs, or waits for a new commit after a resume that made none. **#N's branch is in an Agent worktree** comes right after it: Autopilot leaves that branch alone.
+5. **Project busy with #N**: Spec #N's Autopilot turn runs. This Feature goes on once that turn ends, however it ends. The badge stays idle.
+   - A Feature that waits for you at a question or another Stop point doesn't make the Project busy: it holds only itself.
 6. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
 
-A Feature with a Startable Ticket would start it but for the hold, so **Project busy with #N** moves up to right after **PR #N waits for your merge**, before any blocked Ticket or branch with no Session.
+A Feature with a Startable Ticket would start it but for that turn, so **Project busy with #N** moves up to right after **PR #N waits for your merge**, before any blocked Ticket or branch with no Session.
 
 The Feature page lists every reason that applies, in that order.
 
-The Feature whose Autopilot turn holds the Project is not idle once that turn has ended: its badge reads waiting, with that turn's Session and why it waits. That is the Agent's verdict, such as asking, or exited when the Session exited before its turn ended. It says this even when the Feature's latest Autopilot step was on another Ticket. A wait in the Session of a Ticket that is closed on the board is over: the badge no longer says waiting for it.
+A Feature whose Autopilot turn ended at a Stop point is not idle: its badge reads waiting, with that turn's Session and why it waits, also while another Feature's turn runs. That is the Agent's verdict, such as asking, or exited when the Session exited before its turn ended. It says this even when the Feature's latest Autopilot step was on another Ticket. A wait in the Session of a Ticket that is closed on the board is over: the badge no longer says waiting for it, and the Feature goes on. That Session stays open.
 
-fh runs one Autopilot Session per Project at a time. It looks for new work every minute, and again when a turn of its own Session ends. It waits for you at these Stop points:
+fh runs one Autopilot turn per Project at a time. It looks for new work every minute, and again as soon as a turn of its own Session ends. A turn that ended at a Stop point holds only its Feature: that Feature gets no new turn until you answer, and Autopilot goes on with the next Feature in Now. It waits for you at these Stop points:
 
 - The Agent asks you something: answer in the Session.
 - The [turn-end classifier](#turn-end-classifier) can't tell how the turn ended: answer in the Session.
@@ -452,7 +452,7 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - While the request is open, the Feature's Autopilot status reads **Waiting · allow** and the tool, such as "Waiting · allow Edit web/src/Board.tsx", in place of Running.
   - On the Roadmap card, the Feature page and the Loop view, the badge links to the request in the Inbox.
   - Once you answer, it reads Running again.
-  - The turn still runs, so the Project stays held: Autopilot starts nothing else there meanwhile.
+  - The turn still runs, so the Project stays busy: Autopilot starts nothing else there meanwhile.
 - A Spec that isn't approved yet: the Inbox shows **Approve spec**. Approve it, or reject it with a note, and Autopilot revises it with `/to-spec`.
 - A PR that changes a screen: the Inbox shows the Agent's screenshots from `.fh/screenshots/` in the Worktree. Pick **Looks good**, or **Request changes** with a note, which goes to the Ticket's Session.
 - A review that still finds problems after 2 Rework rounds: the Inbox shows **Stuck after rework** with a link to the Session.
@@ -500,7 +500,7 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
     - It does so after the Ticket's review, when no turn of the Ticket runs.
     - A turn that ends with the PR still conflicting is a failed try.
     - After 2 failed tries Autopilot stops: the Feature waits at **Conflicts with main**, and the item shows.
-    - The item also shows when Autopilot can't send its next try: another Ticket holds the Project, the Session exited mid-turn, or the turn failed to start.
+    - The item also shows when Autopilot can't send its next try: another Autopilot turn of the Project runs, another Ticket of the Feature waits for you, the Session exited mid-turn, or the turn failed to start.
     - **Ask the Agent to fix** there is your turn. If the PR still conflicts after it, the item is back.
     - Once the PR no longer conflicts, it is back at Merge PR #N. A later conflict gets 2 new tries.
     - Autopilot sends no such turn for a PR you opened by hand.
@@ -514,7 +514,7 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
   - **Close Spec** is also on the Feature page.
 - A branch with work and no Session that Autopilot won't resume: the Inbox shows **#N has a branch but no Session**.
   - The Ticket is open, its branch has commits that aren't merged, no PR is open on it, and no live Session runs in its Worktree or on the Ticket.
-  - The item is there when the Feature is outside Now, when the Project has Autopilot off, when Autopilot's resume made no progress (see above), or when Autopilot waits for you at a Stop point of another Ticket. While Autopilot can still resume the branch by itself, there is no item, and a Resume is refused.
+  - The item is there when the Feature is outside Now, when the Project has Autopilot off, when Autopilot's resume made no progress (see above), or when Autopilot waits for you at a Stop point of another Ticket of the same Feature. While Autopilot can still resume the branch by itself, there is no item, and a Resume is refused.
   - **Resume** starts `/implement #N` with "continue from the commits already on this branch", with the Project's Agent, in the branch's Worktree, or in a new Worktree on the branch when it has none. It is the same start as Autopilot's resume, but the Session is yours, not Autopilot's. An Exited Session of Autopilot's on the branch stays open. One click starts it; fh asks nothing first.
   - Then fh steps the Project's Autopilot at once, and the item goes. A second Resume while that Session lives is refused.
   - When fh can't read the PRs from GitHub, Resume is refused: fh can't tell whether a PR is open on the branch.
@@ -526,7 +526,7 @@ fh runs one Autopilot Session per Project at a time. It looks for new work every
     - fh refuses when an open PR uses the branch, when the Worktree has uncommitted files or is locked (`git worktree lock`), and when the branch is checked out in the main tree or in an Agent worktree. The item says why, and the button is disabled.
     - Then fh steps the Project's Autopilot at once. The Ticket is Startable again, unless a PR of it is merged.
 
-A Stop point stays one across restarts. Closing the waiting Session hands the Project back to Autopilot.
+A Stop point stays one across restarts. Closing the waiting Session hands the Feature back to Autopilot.
 
 Autopilot starts Claude Code; pick another Agent next to the Autopilot box. fh keeps what it started in `state.json`, so a restart doesn't start a step twice.
 

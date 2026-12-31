@@ -54,12 +54,12 @@ func (f *fakeSessions) add(s session.Summary) {
 }
 
 // runner is a Runner on board with rec loaded; each Start opens a Working
-// Session "started-N" and is kept in starts.
-func runner(t *testing.T, board []tracker.Feature, sessions []session.Summary, rec autopilot.Record) (*autopilot.Runner, *[]autopilot.Start) {
+// Session "started-N" and is kept in starts. mod changes its Deps.
+func runner(t *testing.T, board []tracker.Feature, sessions []session.Summary, rec autopilot.Record, mod ...func(*autopilot.Deps)) (*autopilot.Runner, *[]autopilot.Start) {
 	t.Helper()
 	ss := &fakeSessions{list: sessions}
 	var starts []autopilot.Start
-	r, err := autopilot.New(autopilot.Deps{
+	d := autopilot.Deps{
 		Projects: func() []autopilot.Project { return []autopilot.Project{{Path: proj, Agent: "claude"}} },
 		Board: func(string, bool) ([]tracker.Feature, bool) {
 			return board, board != nil
@@ -77,7 +77,11 @@ func runner(t *testing.T, board []tracker.Feature, sessions []session.Summary, r
 		Load:     func(r *autopilot.Record) error { *r = rec; return nil },
 		Save:     func(autopilot.Record) error { return nil },
 		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
-	})
+	}
+	for _, m := range mod {
+		m(&d)
+	}
+	r, err := autopilot.New(d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,8 +126,8 @@ func TestStepReturnsTheLook(t *testing.T) {
 		t.Errorf("%d starts, want 1", len(*starts))
 	}
 
-	// The next look finds the turn running: it holds the Project, and the
-	// look does nothing.
+	// The next look finds the turn running in the one turn slot, and does
+	// nothing.
 	look = r.Step(autopilot.Project{Path: proj, Agent: "claude"}, false)
 	if want := []autopilot.Turn{{Step: step("login", "11", "implement"), Session: "started-1", Running: true}}; !reflect.DeepEqual(look.Turns, want) {
 		t.Errorf("turns %+v, want %+v", look.Turns, want)
@@ -143,21 +147,23 @@ func TestTheHoldWaitsForUserAndTheStatusAgree(t *testing.T) {
 		startable11(f)
 		f.Tickets[0].Ref = "#21"
 	}
+	searchStarts := autopilot.Event{Step: step("search", "21", "implement"), Kind: autopilot.KindSkill, Session: "started-1"}
 	for _, c := range []struct {
 		name    string
 		state   string           // the turn's Session
 		verdict classify.Verdict // "" while it runs, or when its Session exited
 		login   func(*tracker.Feature)
-		// waits: WaitsForUser, and login's status is waiting; holds: the
-		// look starts nothing for search, which is busy with login.
+		// waits: WaitsForUser names login, and login's status is waiting;
+		// holds: the look starts nothing for search, which is busy with
+		// login. A Stop point holds login only (#351).
 		waits, holds bool
 		did          []autopilot.Event
 	}{
-		{name: "the holder", state: session.Waiting, verdict: classify.Asking, waits: true, holds: true},
-		{name: "an exited Session", state: session.Exited, waits: true, holds: true,
-			did: []autopilot.Event{{Step: implement11, Kind: autopilot.KindStop, Session: "s1", Reason: autopilot.ReasonExited}}},
+		{name: "the holder", state: session.Waiting, verdict: classify.Asking, waits: true, did: []autopilot.Event{searchStarts}},
+		{name: "an exited Session", state: session.Exited, waits: true,
+			did: []autopilot.Event{{Step: implement11, Kind: autopilot.KindStop, Session: "s1", Reason: autopilot.ReasonExited}, searchStarts}},
 		{name: "a closed Ticket", state: session.Waiting, verdict: classify.Asking, login: ticket11Closed,
-			did: []autopilot.Event{{Step: step("search", "21", "implement"), Kind: autopilot.KindSkill, Session: "started-1"}}},
+			did: []autopilot.Event{searchStarts}},
 		{name: "a running turn", state: session.Working, holds: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -174,7 +180,11 @@ func TestTheHoldWaitsForUserAndTheStatusAgree(t *testing.T) {
 			// The Autopilot status, as fh works it out on a fresh read.
 			statuses := apstatus.Of(apstatus.Input{Project: proj, On: true, Features: board, Actions: rec.Actions,
 				History: rec.History, Sessions: sessions, TurnLimit: autopilot.TurnLimit})
-			waits := r.WaitsForUser(proj, func() ([]tracker.Feature, bool) { return board, true })
+			waiting := r.WaitsForUser(proj, func() ([]tracker.Feature, bool) { return board, true })
+			waits := waiting["login"]
+			if waiting["search"] {
+				t.Error("WaitsForUser names search, want only login")
+			}
 			look := r.Step(autopilot.Project{Path: proj, Agent: "claude"}, false)
 
 			if !reflect.DeepEqual(look.Statuses, statuses) {
@@ -393,8 +403,8 @@ func TestALookRecordsRoadmapCandidatesOnceAndDoesNotHoldTheProject(t *testing.T)
 	if look.Turns != nil {
 		t.Errorf("turns %+v, want none: Roadmap candidates take no turn slot", look.Turns)
 	}
-	if r.WaitsForUser(proj, func() ([]tracker.Feature, bool) { return board, true }) {
-		t.Error("WaitsForUser, want not: Roadmap candidates don't hold the Project")
+	if waits := r.WaitsForUser(proj, func() ([]tracker.Feature, bool) { return board, true }); len(waits) != 0 {
+		t.Errorf("WaitsForUser %v, want none: Roadmap candidates hold no Feature", waits)
 	}
 
 	again := r.Step(p, false)

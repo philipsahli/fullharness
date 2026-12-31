@@ -2,7 +2,6 @@ package app_test
 
 import (
 	"reflect"
-	"slices"
 	"testing"
 	"time"
 
@@ -152,7 +151,8 @@ func TestARunningAutopilotStatusFollowsTheToolCalls(t *testing.T) {
 // refresh, which the exit itself kicks (#681, ADR 0030). The runner looks
 // once, when the switch goes on, and not again for an hour: the exited
 // Stop point it records on its next look is not there yet, so the badge
-// can't have come from it. Search, Startable too, stays busy with login.
+// can't have come from it. Search, Startable too, is no longer busy with
+// login, whose exited turn takes no turn slot (#351).
 func TestASessionThatExitsBetweenLooksShowsOnTheNextStatusRefresh(t *testing.T) {
 	t.Parallel()
 	gate, openGate := turnGate(t)
@@ -177,8 +177,8 @@ func TestASessionThatExitsBetweenLooksShowsOnTheNextStatusRefresh(t *testing.T) 
 	if st["reason"] != "exited" || st["session"] != id || st["ticket"] != "01" {
 		t.Errorf("login %v, want waiting, exited, in Session %s on Ticket 01", st, id)
 	}
-	if got := busyWith(snapshotStatus(t, f, c, "search")); !slices.Equal(got, []any{"login"}) {
-		t.Errorf("search busy with %v, want [login]", got)
+	if st := snapshotStatus(t, f, c, "search"); st["kind"] != "idle" || busyWith(st) != nil {
+		t.Errorf("search %v, want idle, not busy with login", st)
 	}
 	keys := []string{"kind", "ticket", "session", "reason"}
 	want := []map[string]any{{"kind": "skill", "ticket": "01", "session": id}}

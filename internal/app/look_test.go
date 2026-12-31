@@ -98,13 +98,14 @@ func (f *fh) runningSession(c *http.Client, project string) map[string]any {
 }
 
 // unheld settles project and checks that its last look had a free turn
-// slot, so it went on past the hold to the PRs: the look a test for
-// "never updates" or "never rebases" needs, or it would pass for nothing.
+// slot and no held Feature, so it went on to the PRs of each: the look a
+// test for "never updates" or "never rebases" needs, or it would pass for
+// nothing.
 func (f *fh) unheld(project string) autopilot.Look {
 	f.t.Helper()
 	l := f.settle(project)
-	if len(l.Turns) > 0 {
-		f.t.Fatalf("the look at %s was held by %+v", project, l.Turns)
+	if len(l.FeatureTurns) > 0 {
+		f.t.Fatalf("the look at %s was held by %+v", project, l.FeatureTurns)
 	}
 	return l
 }
