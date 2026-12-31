@@ -279,16 +279,18 @@ func autopilotProjects(reg *project.Registry) []autopilot.Project {
 	return out
 }
 
-// registerAutopilotRoutes adds the per-Project switch. Turning Autopilot on
-// looks at the Project at once rather than at the next tick.
+// registerAutopilotRoutes adds the per-Project switch, its Agent and its
+// turns at once. A request changes only what it names, so a tab that shows
+// an older state changes nothing else. With Autopilot on, a change looks at
+// the Project at once rather than at the next tick.
 func registerAutopilotRoutes(srv *server.Server, reg *project.Registry, agents []agent.Definition, pilot *autopilot.Runner, background func(func(context.Context))) {
 	srv.Handle("POST /api/projects/autopilot", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Path  string `json:"path"`
-			On    bool   `json:"on"`
-			Agent string `json:"agent"`
-			// Turns is nil when the caller leaves the setting as it is.
-			Turns *int `json:"autopilotTurns"`
+			Path string `json:"path"`
+			// Each is nil when the caller leaves the setting as it is.
+			On    *bool   `json:"on"`
+			Agent *string `json:"agent"`
+			Turns *int    `json:"autopilotTurns"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Path == "" {
 			server.WriteError(w, http.StatusBadRequest, `send {"path": "…", "on": true | false, "agent": "…", "autopilotTurns": 1 to 4}`)
@@ -296,19 +298,15 @@ func registerAutopilotRoutes(srv *server.Server, reg *project.Registry, agents [
 		}
 		path := strings.TrimSpace(req.Path)
 		logAbout(w, path)
-		if req.Agent != "" && !slices.ContainsFunc(agents, func(a agent.Definition) bool { return a.ID == req.Agent }) {
-			server.WriteError(w, http.StatusBadRequest, "no Agent "+req.Agent)
+		if req.Agent != nil && *req.Agent != "" && !slices.ContainsFunc(agents, func(a agent.Definition) bool { return a.ID == *req.Agent }) {
+			server.WriteError(w, http.StatusBadRequest, "no Agent "+*req.Agent)
 			return
 		}
-		settings := project.Settings{Autopilot: req.On, Agent: req.Agent}
-		if req.Turns != nil {
-			if *req.Turns < 1 || *req.Turns > project.MaxAutopilotTurns {
-				server.WriteError(w, http.StatusBadRequest, fmt.Sprintf("autopilotTurns is 1 to %d, not %d", project.MaxAutopilotTurns, *req.Turns))
-				return
-			}
-			settings.AutopilotTurns = *req.Turns
+		if req.Turns != nil && (*req.Turns < 1 || *req.Turns > project.MaxAutopilotTurns) {
+			server.WriteError(w, http.StatusBadRequest, fmt.Sprintf("autopilotTurns is 1 to %d, not %d", project.MaxAutopilotTurns, *req.Turns))
+			return
 		}
-		switch err := reg.SetAutopilot(path, settings); {
+		switch err := reg.SetAutopilot(path, project.AutopilotChange{On: req.On, Agent: req.Agent, Turns: req.Turns}); {
 		case errors.Is(err, project.ErrNotFound):
 			server.WriteError(w, http.StatusNotFound, err.Error())
 			return

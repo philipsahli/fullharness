@@ -276,19 +276,15 @@ export function goToSwitch(project: string) {
   label?.classList.add("flash");
 }
 
-// saveAutopilot changes a Project's Autopilot settings and leaves those not
-// in change as they are; it returns why fh refused, "" when it didn't. The
-// new settings come back as a "projects" event.
+// saveAutopilot sends change, and only that: fh keeps the Autopilot settings
+// a request doesn't name, and this tab's copy of them can be out of date.
+// It returns why fh refused, "" when it didn't. The new settings come back
+// as a "projects" event.
 export async function saveAutopilot(
   project: Project,
   change: { on?: boolean; agent?: string; autopilotTurns?: number },
 ): Promise<string> {
-  const r = await command("/api/projects/autopilot", {
-    path: project.path,
-    on: project.autopilot,
-    agent: project.agent,
-    ...change,
-  });
+  const r = await command("/api/projects/autopilot", { path: project.path, ...change });
   return r.ok ? "" : r.error;
 }
 
@@ -313,6 +309,7 @@ export function AutopilotTurns({
           void saveAutopilot(project, { autopilotTurns: Number(e.target.value) }).then(onError)
         }
       >
+        {/* 1 to MaxAutopilotTurns in internal/project/project.go; fh refuses any other. */}
         {[1, 2, 3, 4].map((n) => (
           <option key={n} value={n}>
             {n} at once

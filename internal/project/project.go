@@ -72,6 +72,7 @@ type Settings struct {
 
 // DefaultAutopilotTurns is not the maximum, because each turn is an Agent
 // and its test runs, and tests fail on a busy machine (ADR-0020).
+// AutopilotTurns in web/src/Autopilot.tsx offers 1 to MaxAutopilotTurns.
 const (
 	DefaultAutopilotTurns = 2
 	MaxAutopilotTurns     = 4
@@ -263,13 +264,25 @@ func (r *Registry) Remove(path string) error {
 	return r.set(slices.Delete(list, i, i+1), true)
 }
 
-// SetAutopilot sets the Project's Autopilot switch, Agent and, unless it is
-// 0, AutopilotTurns, and saves them; its other settings stay.
-func (r *Registry) SetAutopilot(path string, settings Settings) error {
+// AutopilotChange is a change of a Project's Autopilot settings: the
+// switch, the Agent and AutopilotTurns. A nil one stays as it is.
+type AutopilotChange struct {
+	On    *bool
+	Agent *string
+	Turns *int
+}
+
+// SetAutopilot makes change to the Project at path and saves it.
+func (r *Registry) SetAutopilot(path string, change AutopilotChange) error {
 	return r.update(path, func(s *Settings) {
-		s.Autopilot, s.Agent = settings.Autopilot, settings.Agent
-		if settings.AutopilotTurns != 0 {
-			s.AutopilotTurns = settings.AutopilotTurns
+		if change.On != nil {
+			s.Autopilot = *change.On
+		}
+		if change.Agent != nil {
+			s.Agent = *change.Agent
+		}
+		if change.Turns != nil {
+			s.AutopilotTurns = *change.Turns
 		}
 	})
 }

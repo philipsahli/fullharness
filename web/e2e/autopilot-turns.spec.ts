@@ -36,7 +36,11 @@ test("the turns at once show only while Autopilot is on, and a change survives a
       "3 at once",
       "4 at once",
     ]);
+    // The change names the turns alone: what this tab knows of the switch and
+    // the Agent may be old, and would undo a change made in another tab.
+    const sent = page.waitForRequest("**/api/projects/autopilot");
     await control.selectOption("3");
+    expect(Object.keys((await sent).postDataJSON()).sort()).toEqual(["autopilotTurns", "path"]);
     await expect(control).toHaveValue("3");
     await page.reload();
     await expect(control).toHaveValue("3");
