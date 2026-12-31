@@ -8,7 +8,7 @@ Autopilot worked out what it waits on in three places. The runner's hold (`hold`
 
 ## Decision
 
-- **One decision.** `autopilot.Decide` takes one Project's snapshot as values: the Autopilot history, the Actions, each Session's state, the board (or that it can't be read), the Branches with no Session, whether fh is updating, and the turn limit. It returns each Feature's Autopilot status and the turn slots in use. It makes no git, gh or Session call.
+- **One decision.** `autopilot.Decide` takes one Project's snapshot as values: the Autopilot history, the Actions, each Session's state, the board (or that it can't be read), the Branches with no Session, whether fh is updating, and the turn limit. It returns each Feature's Autopilot status, the turn of each Feature that runs or waits at a Stop point (#349), and the turn slots in use. It makes no git, gh or Session call.
 - **The only reader of both records.** The decision is the only code that reads both the Actions and the Autopilot history. Folding one into the other waits until the decision shows where they drift.
 - **Per Feature, with a turn limit.** The answer is per Feature from the start. Today's one turn per Project is a limit of 1 (`autopilot.TurnLimit`), and with it the decision gives the same answers as before. #320 raises the limit (ADR 0020).
 - **Only the live layer on top.** The Autopilot status is the decision plus the running tool call and an open permission request, which change between reads of the Session. Nothing else is added.

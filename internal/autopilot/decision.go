@@ -178,9 +178,9 @@ type Snapshot struct {
 	Now time.Time
 }
 
-// Turn is one turn slot in use: the turn of Step in Session holds it.
-// Running is false once that turn ended at a Stop point or its Session
-// exited first: Autopilot waits for the user there.
+// Turn is a Feature's latest Autopilot turn, of Step in Session, while it
+// runs or waits. Running is false once that turn ended at a Stop point or
+// its Session exited first: Autopilot waits for the user there.
 type Turn struct {
 	Step    Step
 	Session string
@@ -196,7 +196,12 @@ type Decision struct {
 	// order, then of each other Feature in the history whose turn still
 	// runs: a running turn shows even when the board can't be read.
 	Statuses []Status
-	// Turns is the turn slots in use, newest first; nil when none is.
+	// FeatureTurns is the turn of every Feature of the Project that runs or
+	// waits at a Stop point, at most one per Feature, newest first; nil
+	// when there is none. It doesn't depend on the TurnLimit (#349).
+	FeatureTurns []Turn
+	// Turns is the turn slots in use: those of FeatureTurns that hold the
+	// Project, newest first; nil when none does.
 	Turns []Turn
 	// Candidates is the list of the Roadmap candidates Stop point the
 	// Project waits at, also the last status in Statuses; nil when it
@@ -213,7 +218,8 @@ func Decide(s Snapshot) Decision {
 	for _, x := range s.Sessions {
 		sessions[x.ID] = x
 	}
-	d := Decision{Turns: s.turns(sessions)}
+	var d Decision
+	d.FeatureTurns, d.Turns = s.turns(sessions)
 	last := map[string]Event{}
 	var order []string
 	for _, e := range s.History {
@@ -411,34 +417,40 @@ func LastCandidates(history []Event, project string) (e Event, ok bool) {
 	return Event{}, false
 }
 
-// turns is the turn slots in use: of the latest Action of each Feature,
-// newest first, the first TurnLimit, each while its turn holds. With a
-// limit of 1 that is the Project's latest Action. The runner holds the
-// Project while every turn slot is in use (Runner.Step).
-func (s Snapshot) turns(sessions map[string]session.Summary) []Turn {
+// turns is, of the latest Action of each Feature, newest first, each turn
+// that holds its Feature (features), and of those the turn slots in use
+// (slots): the ones among the first TurnLimit Features. A Feature whose
+// turn ended done counts toward that limit, so with a limit of 1 only the
+// Project's latest Action takes the slot. The runner holds the Project
+// while every turn slot is in use (Runner.Step).
+func (s Snapshot) turns(sessions map[string]session.Summary) (features, slots []Turn) {
 	seen := map[string]bool{}
-	var out []Turn
-	for i := len(s.Actions) - 1; i >= 0 && len(seen) < s.limit(); i-- {
+	for i := len(s.Actions) - 1; i >= 0; i-- {
 		a := s.Actions[i]
 		if a.Project != s.Project || seen[a.Feature] {
 			continue
 		}
 		seen[a.Feature] = true
-		if t, ok := s.holds(a, sessions); ok {
-			out = append(out, t)
+		t, ok := s.holds(a, sessions)
+		if !ok {
+			continue
+		}
+		features = append(features, t)
+		if len(seen) <= s.limit() {
+			slots = append(slots, t)
 		}
 	}
-	return out
+	return features, slots
 }
 
 // limit is the TurnLimit, at least 1.
 func (s Snapshot) limit() int { return max(s.TurnLimit, 1) }
 
-// holds reports whether a's turn still takes a turn slot: its last turn
+// holds reports whether a's turn still holds its Feature: its last turn
 // didn't end done. That covers a Session still working, one waiting on a
 // permission, a question to the user, and a Session that exited before its
 // turn ended: each waits for the user, across restarts. Closing that
-// Session hands the slot back.
+// Session frees the Feature.
 //
 // A Feature that left Roadmap Now holds only while its turn runs; once
 // that turn ended, the left-behind Session stays open for the user
