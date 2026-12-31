@@ -167,7 +167,7 @@ func TestASessionThatExitsBetweenLooksShowsOnTheNextStatusRefresh(t *testing.T) 
 	scratch(t, repo, "search/issues/01-box.md", ticket("01", "Search box", "ready-for-agent", "None"))
 	f.addProject(c, repo)
 	tab := f.connectTab(c)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 
 	id := f.waitAutopilotSessions(c, 1)[0]["id"].(string)
 	waitStatus(t, tab, "login", "running")
