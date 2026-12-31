@@ -212,6 +212,7 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 		}
 		tracker.Derive(board.Features, sessions.Links(p.Path))
 		in.Features = board.Features
+		in.SharedMainTree = pilot.SharesMainTree(p.Path, board.Features)
 		// The runner's own check too, for the Features whose idle reason
 		// it can be (#563).
 		if p.Autopilot {

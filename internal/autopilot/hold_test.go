@@ -199,6 +199,38 @@ func TestARevisionThatFailsToStartDoesNotKeepAnotherFeaturesWaiting(t *testing.T
 	wantStarted(t, r.Step(pilot, false), step("search", "", autopilot.SkillRevise))
 }
 
+// On the local tracker a revision runs in the main tree. It waits, with no
+// failed start, while another Feature's Autopilot turn runs there; next to
+// the user's own Session it fails to start (#422).
+func TestARevisionWaitsForTheTurnInTheMainTree(t *testing.T) {
+	atSpec := func(f *tracker.Feature) { f.Stage, f.Approved, f.Tickets = tracker.StageSpec, false, nil }
+	for _, c := range []struct {
+		name string
+		rec  autopilot.Record
+		want bool // the start is tried
+	}{
+		{"another Feature's turn runs there", record(ended(step("login", "", "to-tickets"), "s1", "")), false},
+		{"the user's own Session is there", autopilot.Record{}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n := 2
+			s1 := sess("s1", session.Working)
+			s1.Worktree = proj
+			c.rec.Revisions = []autopilot.Revision{{Step: step("search", "", autopilot.SkillRevise), Ref: "#search"}}
+			tried := false
+			r, _ := runner(t, []tracker.Feature{feature("login"), feature("search", atSpec)}, []session.Summary{s1}, c.rec, atOnce(&n),
+				func(d *autopilot.Deps) {
+					d.FeatureWorktree = func(string, string) string { return proj }
+					d.Start = func(autopilot.Start) (string, error) { tried = true; return "", session.ErrWorktreeUse }
+				})
+			r.Step(pilot, false)
+			if tried != c.want {
+				t.Errorf("the revision's start was tried: %v, want %v", tried, c.want)
+			}
+		})
+	}
+}
+
 // WaitsForUser names every Feature that waits, also while another
 // Feature's turn runs, so each gets its Inbox item.
 func TestWaitsForUserNamesEveryFeatureThatWaits(t *testing.T) {

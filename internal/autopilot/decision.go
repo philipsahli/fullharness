@@ -60,7 +60,7 @@ const (
 	// Autopilot never resumes it (ADR-0017). It sits right after
 	// ReasonNoSession.
 	ReasonAgentWorktree    Reason = "agent-worktree"
-	ReasonProjectBusy      Reason = "project-busy"       // Project busy with #N: other Features' turns take every turn slot
+	ReasonProjectBusy      Reason = "project-busy"       // Project busy with #N: other Features' turns take every turn slot, or the main tree
 	ReasonMachineBusy      Reason = "machine-busy"       // Machine busy: the turns of all Projects reach the cap (ADR-0020)
 	ReasonNothingToStart   Reason = "nothing-to-start"   // none of the above
 	ReasonAllTicketsClosed Reason = "all-tickets-closed" // nothing to start, and the Spec waits for its close
@@ -88,8 +88,9 @@ type Why struct {
 	Ticket  string `json:"ticket,omitempty"`
 	Blocker string `json:"blocker,omitempty"`
 	PR      int    `json:"pr,omitempty"` // the PR that waits for the merge
-	// Features are the Features whose turns take the Project's turn slots
-	// (project-busy), in ascending order (compareFeatures).
+	// Features are the Features whose turns take the Project's turn slots,
+	// or the main tree this Feature's turn needs (project-busy), in
+	// ascending order (compareFeatures).
 	Features []string `json:"features,omitempty"`
 }
 
@@ -181,6 +182,9 @@ type Snapshot struct {
 	// one's too (RunningTurns). MaxTurns is the cap on them, max_turns in
 	// config.toml (ADR-0020); below 1 there is no cap.
 	MachineTurns, MaxTurns int
+	// SharedMainTree: the turns with no Ticket branch of every Feature run
+	// in the main tree (the local tracker, ADR-0020), so one at a time.
+	SharedMainTree bool
 	// Now is the time of the snapshot: a Feature moved out of Now less
 	// than LeftNowWait before it is no Roadmap candidate.
 	Now time.Time
@@ -483,8 +487,11 @@ func RunningTurns(actions []Action, sessions []session.Summary) int {
 }
 
 // runs reports whether a's turn still runs in its Session, which is in
-// state.
-func (a Action) runs(state string) bool { return a.Verdict == "" && state != session.Exited }
+// state. Between the turn's end and its verdict it does; in a Session that
+// was reopened after it exited mid-turn it doesn't.
+func (a Action) runs(state string) bool {
+	return a.Verdict == "" && !a.Exited && state != session.Exited
+}
 
 // limit is the TurnLimit, at least 1.
 func (s Snapshot) limit() int { return max(s.TurnLimit, 1) }
@@ -492,8 +499,8 @@ func (s Snapshot) limit() int { return max(s.TurnLimit, 1) }
 // holds reports whether a's turn still holds its Feature: its last turn
 // didn't end done. That covers a Session still working, one waiting on a
 // permission, a question to the user, and a Session that exited before its
-// turn ended: each waits for the user, across restarts. Closing that
-// Session frees the Feature.
+// turn ended, also once it is open again: each waits for the user, across
+// restarts. Closing that Session frees the Feature.
 //
 // A Feature that left Roadmap Now holds only while its turn runs; once
 // that turn ended, the left-behind Session stays open for the user
@@ -550,7 +557,7 @@ func (s Snapshot) featureStatus(d Decision, id string, f *tracker.Feature, lates
 
 	// A turn that runs, runs on: neither the switch nor leaving Now stops
 	// it (ADR-0013).
-	if open && e.Kind == KindSkill && x.State != session.Exited {
+	if open && e.Kind == KindSkill && x.State != session.Exited && !s.exited(e) {
 		st = fromEvent(StatusRunning, "")
 		st.OutsideNow = f != nil && f.Roadmap != tracker.RoadmapNow
 		return st
@@ -616,6 +623,44 @@ func (s Snapshot) featureStatus(d Decision, id string, f *tracker.Feature, lates
 	return st
 }
 
+// exited reports whether the Session of the skill event e exited before
+// that turn ended (Action.Exited), though it may be open again.
+func (s Snapshot) exited(e Event) bool {
+	for i := len(s.Actions) - 1; i >= 0; i-- {
+		if a := s.Actions[i]; a.Session == e.Session && a.Step == e.Step {
+			return a.Exited
+		}
+	}
+	return false
+}
+
+// startsFeatureTurn reports whether f's next step is one of the whole
+// Feature that Autopilot takes (Runner.stepFeature): to-tickets on an
+// approved Spec, or the retro of a closed one it worked on.
+func (s Snapshot) startsFeatureTurn(f *tracker.Feature) bool {
+	stage := tracker.StageSpec
+	if f.Closed {
+		stage = tracker.StageShipped
+	} else if f.Stage != tracker.StageSpec || !f.Approved {
+		return false
+	}
+	next := tracker.FeatureStep(stage)
+	if next == nil {
+		return false
+	}
+	worked := !f.Closed
+	for _, a := range s.Actions {
+		if a.Project != s.Project || a.Feature != f.ID {
+			continue
+		}
+		if a.Ticket == "" && a.Skill == next.Skill {
+			return false // taken already
+		}
+		worked = true
+	}
+	return worked
+}
+
 // idleReasons are the idle reasons of f that apply, in order; never
 // empty. They say why nothing runs; they don't decide what Autopilot
 // starts. slots is the turn slots in use.
@@ -638,17 +683,25 @@ func (s Snapshot) idleReasons(f *tracker.Feature, slots []Turn) []Why {
 	// machine; a Feature isn't busy with itself. Project busy comes first,
 	// because the user can change that limit on the screen (ADR-0020).
 	var busy []Why
-	var others []string
+	var others, by []string
+	full := len(slots) >= s.limit()
+	// With a turn slot free, f's turn can still wait for another Feature's
+	// in the main tree the two share.
+	sharesTree := s.SharedMainTree && s.startsFeatureTurn(f)
 	for _, t := range slots {
-		if t.Step.Feature != f.ID {
-			others = append(others, t.Step.Feature)
+		if t.Step.Feature == f.ID {
+			continue
+		}
+		others = append(others, t.Step.Feature)
+		if full || sharesTree && t.Step.Ticket == "" {
+			by = append(by, t.Step.Feature)
 		}
 	}
-	if len(slots) >= s.limit() && len(others) > 0 {
-		slices.SortFunc(others, compareFeatures)
-		busy = append(busy, Why{Reason: ReasonProjectBusy, Features: others})
+	if len(by) > 0 {
+		slices.SortFunc(by, compareFeatures)
+		busy = append(busy, Why{Reason: ReasonProjectBusy, Features: by})
 	}
-	if own := len(slots) - len(others); s.MaxTurns > 0 && s.MachineTurns >= s.MaxTurns && s.MachineTurns > own {
+	if own := len(slots) - len(others); atCap(s.MachineTurns, s.MaxTurns) && s.MachineTurns > own {
 		busy = append(busy, Why{Reason: ReasonMachineBusy})
 	}
 	// A Feature with a Startable Ticket would start it but for the hold,

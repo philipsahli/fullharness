@@ -302,10 +302,14 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 				statuses.Kick()
 				upd.kick() // "Update when nothing runs" may have waited for this Session
 				// A turn that ran in it is over without a TurnEnded, so
-				// another Project may start one now (#354). In a goroutine:
-				// that start broadcasts too.
-				if sum, ok := m["session"].(session.Summary); m["type"] == "closed" || ok && sum.Autopilot && sum.State == session.Exited {
-					inst.goBackground(func(context.Context) { pilot.TurnFreed() })
+				// Autopilot may start another one now (#354). In a
+				// goroutine: that start broadcasts too.
+				id, over := m["session"].(string) // of a "closed" event
+				if sum, ok := m["session"].(session.Summary); ok {
+					id, over = sum.ID, sum.Autopilot && sum.State == session.Exited
+				}
+				if over {
+					inst.goBackground(func(ctx context.Context) { pilot.TurnFreed(ctx, id) })
 				}
 			}
 		},

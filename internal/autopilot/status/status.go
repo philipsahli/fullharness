@@ -96,6 +96,8 @@ type Input struct {
 	// (autopilot.RunningTurns), and MaxTurns the cap on them
 	// (autopilot.Snapshot.MaxTurns).
 	MachineTurns, MaxTurns int
+	// SharedMainTree is autopilot.Snapshot.SharedMainTree.
+	SharedMainTree bool
 	// Now is the time of the inputs (autopilot.Snapshot.Now).
 	Now time.Time
 }
@@ -108,7 +110,7 @@ func Of(in Input) []Status {
 	d := autopilot.Decide(autopilot.Snapshot{Project: in.Project, On: in.On,
 		Board: in.Features, NoBoard: in.NoBoard, Actions: in.Actions, History: in.History,
 		Sessions: in.Sessions, Updating: in.Updating, NoSession: in.NoSession, TurnLimit: in.TurnLimit,
-		MachineTurns: in.MachineTurns, MaxTurns: in.MaxTurns, Now: in.Now})
+		MachineTurns: in.MachineTurns, MaxTurns: in.MaxTurns, SharedMainTree: in.SharedMainTree, Now: in.Now})
 	sessions := map[string]session.Summary{}
 	for _, s := range in.Sessions {
 		sessions[s.ID] = s

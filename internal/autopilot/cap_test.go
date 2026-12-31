@@ -161,13 +161,10 @@ func TestAFourthTurnNeverStartsUntilOneOfThreeEnds(t *testing.T) {
 	}{
 		{"a turn of the other Project ends", func(m *machine) { m.ends("/a/a1/11") }},
 		{"a turn of its own Project ends", func(m *machine) { m.ends("/b/b1/11") }},
-		{"a Session of the other Project exits", func(m *machine) {
-			m.sessions.set("/a/a1/11", session.Exited)
-			m.r.TurnFreed()
-		}},
+		{"a Session of the other Project exits", func(m *machine) { m.exits("/a/a1/11") }},
 		{"a Session of the other Project is closed", func(m *machine) {
 			m.sessions.set("/a/a1/11", "")
-			m.r.TurnFreed()
+			m.r.TurnFreed(context.Background(), "/a/a1/11")
 		}},
 		{"a turn ends in a Project whose Autopilot was switched off", func(m *machine) {
 			m.mu.Lock()
@@ -192,7 +189,7 @@ func TestAFourthTurnNeverStartsUntilOneOfThreeEnds(t *testing.T) {
 			if st := look.Statuses[1]; st.Kind != autopilot.StatusIdle || st.Reason != autopilot.ReasonMachineBusy {
 				t.Errorf("b2 %+v, want idle, Machine busy", st)
 			}
-			m.r.TurnFreed() // nothing is free: another Session exited
+			m.r.TurnFreed(context.Background(), "mine") // nothing is free: another Session exited
 			m.wantStarts(three...)
 
 			c.free(m)
@@ -207,12 +204,12 @@ func TestAFourthTurnNeverStartsUntilOneOfThreeEnds(t *testing.T) {
 func TestWhatCountsTowardTheCap(t *testing.T) {
 	in := func(path string, s autopilot.Step) autopilot.Step { s.Project = path; return s }
 	for _, c := range []struct {
-		name     string
-		project  string
-		verdict  classify.Verdict
-		state    string
-		autopile bool // Autopilot took a step in the Session
-		counts   bool
+		name        string
+		project     string
+		verdict     classify.Verdict
+		state       string
+		byAutopilot bool // Autopilot took a step in the Session
+		counts      bool
 	}{
 		{"a turn in a Project with Autopilot off", "/off", "", session.Working, true, true},
 		{"a turn that waits on a permission request", "/off", "", session.Waiting, true, true},
@@ -223,17 +220,17 @@ func TestWhatCountsTowardTheCap(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var rec autopilot.Record
-			if c.autopile {
+			if c.byAutopilot {
 				rec = record(ended(in(c.project, step("old", "11", "implement")), "s1", c.verdict))
 			}
 			m := newMachine(t, 1, map[string][]tracker.Feature{"/a": {feature("old", leftNow), feature("new", startable11)}}, rec)
 			m.sessions.add(session.Summary{ID: "s1", Project: c.project, State: c.state})
-			m.step("/a")
+			look := m.step("/a")
 			if got := len(m.started()) == 0; got != c.counts {
 				t.Errorf("starts %v, want the turn to count: %v", m.started(), c.counts)
 			}
-			if got := autopilot.RunningTurns(rec.Actions, m.sessions.List()) == 1; got != c.counts {
-				t.Errorf("RunningTurns counts it: %v, want %v", got, c.counts)
+			if got := look.Statuses[1].Reason == autopilot.ReasonMachineBusy; got != c.counts {
+				t.Errorf("new is %+v, want Machine busy: %v", look.Statuses[1], c.counts)
 			}
 		})
 	}
@@ -367,7 +364,7 @@ func TestAStartThatTakesTimeHoldsItsTurnButNoLock(t *testing.T) {
 	if did := m.step("/b").Did; len(did) != 0 {
 		t.Errorf("b did %+v while a's start holds the last turn, want nothing", did)
 	}
-	m.r.TurnFreed()
+	m.step("/c") // nothing there; it steps nobody
 	m.r.History("")
 	m.wantStarts("/a/a1/11")
 
