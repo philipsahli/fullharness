@@ -641,9 +641,10 @@ func (r *Runner) stepCapped(ctx context.Context, but string) {
 // order, then the rebase turns. It skips a Feature whose own turn runs or
 // waits at a Stop point, also one it started itself in this look: what it
 // read of that Feature is out of date by then. It starts none either once
-// the turns of all Projects reach the cap. refresh
-// re-reads the tracker past its cache, after a Session changed it. A look
-// while fh is paused does nothing and returns an empty Look.
+// the turns of all Projects reach the cap, or the user switched Autopilot
+// off or fh began to update since the look began (reserve). refresh re-reads
+// the tracker past its cache, after a Session changed it. A look while fh is
+// paused does nothing and returns an empty Look.
 //
 // A start that failed gives its place under the cap back, so Step then
 // steps the other Projects that wait for one.
