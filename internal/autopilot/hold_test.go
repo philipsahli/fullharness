@@ -114,6 +114,17 @@ func TestAHeldFeatureGoesOnOnceTheUserAnswered(t *testing.T) {
 	}
 }
 
+// A step of the whole Feature waits too: login's to-tickets Session exited
+// mid-turn, so its retro would start in a new Session (#362) but for the
+// hold. Search goes on.
+func TestAHeldFeaturesNextWholeFeatureStepWaits(t *testing.T) {
+	login := feature("login", ticket11Closed)
+	login.Closed, login.Stage = true, tracker.StageShipped
+	r, _ := runner(t, []tracker.Feature{login, feature("search", startable11)}, []session.Summary{sess("s1", session.Exited)},
+		record(ended(step("login", "", "to-tickets"), "s1", "")))
+	wantStarted(t, r.Step(pilot, false), step("search", "11", "implement"))
+}
+
 // An older turn that still runs takes the turn slot, though a newer turn
 // of another Feature ended done: two turns never run at a limit of 1.
 func TestAnOlderRunningTurnTakesTheTurnSlot(t *testing.T) {
