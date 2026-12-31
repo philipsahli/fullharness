@@ -18,11 +18,11 @@ Spec #470 adds those lines. That needs a rule on what a line may hold, because e
 - A line has `route`, `status` and `ms`, `session` for a route under `/api/sessions/{id}`, and `error` when the answer had an error message.
 - A handler adds what its action was about with `server.LogAttrs`: `project` (the Project's path), and `pr` or `issue` where it has one (#476). It adds names and numbers only, never text the user typed, such as a Reject note.
 - `route` is the pattern the request matched, for example `POST /api/sessions/{id}/prompt`. A request that matched none is named by its method and path.
-- `fh.log` never holds:
+- `fh.log` never holds, except where the command of a permission request contains it (see below):
   - the launch token or a Session's token (ADR-0019),
   - a request's query string or body,
   - the text of a prompt or of an Agent's message,
-  - the title of a tool call, which can be a shell command or a file path. A permission request is the exception, see below.
+  - the title of a tool call, which can be a shell command or a file path.
 - `fh.log` may hold error messages, as the UI shows them. That includes what `git` and `gh` wrote to stderr, with branch names, repo names and file paths.
 
 ## Permission requests name their call

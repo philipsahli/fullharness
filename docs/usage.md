@@ -908,7 +908,7 @@ With `--verbose`, fh also logs each read as a `request` line and every finished 
 
 fh never writes its launch token, the text of your messages or the Agent's replies to `fh.log`. The command or file of a tool call is there only when the Agent asked for permission.
 
-Read the file before you share it: a command can hold a password or text the Agent writes to a file, and error messages can name your repos, branches and files.
+Read the file before you share it: a command can hold a password, a token or text the Agent writes to a file, and error messages can name your repos, branches and files.
 
 If fh itself crashes, the stack is in `crash.log` in the log folder. At the next start fh moves it to `crash.prev.log`, in place of an older one, and writes a `previous run crashed` line with that path to `fh.log`.
 

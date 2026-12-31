@@ -110,7 +110,7 @@ func TestAPermissionRequestAndItsAnswerAreInTheLog(t *testing.T) {
 func TestAWriteRequestIsInTheLogWithItsPathAndNotItsContent(t *testing.T) {
 	t.Parallel()
 	f, logs := startLoggedAgent(t, script{"default": []any{map[string]any{"permission": map[string]any{
-		"id": "t1", "title": "Write notes.md", "kind": "edit", "path": "docs/notes.md",
+		"id": "t1", "title": "MARKER-TITLE", "kind": "edit", "path": "docs/notes.md",
 		"command": "MARKER-PATCH", "text": "MARKER-TEXT", "diffOld": "MARKER-OLD\n", "diffNew": "MARKER-NEW\n",
 	}}}}, true)
 	c, _, id, req := askAndWait(t, f)
@@ -124,6 +124,14 @@ func TestAWriteRequestIsInTheLogWithItsPathAndNotItsContent(t *testing.T) {
 	if all := logs.all(); strings.Contains(all, "MARKER-") {
 		t.Errorf("log holds the content of a Write:\n%s", all)
 	}
+}
+
+func TestARequestWithoutACommandIsInTheLogWithItsPath(t *testing.T) {
+	t.Parallel()
+	f, logs := startLoggedAgent(t, askScript(map[string]any{"kind": "read", "command": "", "path": "/etc/hosts"}), false)
+	askAndWait(t, f)
+
+	wantIn(t, logs.next(t, "permission asked"), "kind=read", "path=/etc/hosts")
 }
 
 // The é is two bytes: the cut counts characters and never splits one.
