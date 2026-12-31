@@ -36,7 +36,9 @@
        showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
        renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
        busyThen ........................ Busy.tsx (a button while its command runs: Start Session)
-     Not built in web/src yet: openReview (#331),
+       apTurns ......................... Projects.tsx and Flow.tsx (turns at once beside the Autopilot switch, #352)
+     Not built in web/src yet: openReview (#331), apTurns (#352), "Project busy" with more than one
+     Feature (#353) and "Machine busy" (#354) of turnWhy,
      openCloseParent (#346), the Review of the Merge PR #N item (#331),
      in the Merge PR #N item of a behind PR the sentence "Autopilot updates only its own PRs" (#294),
      updateBranch's toasts (#772) and mState's "updating" chip (the button says Updating… instead),
@@ -801,9 +803,19 @@ button.ap-why:hover, button.ap-why:focus-visible { text-decoration: underline; }
 .apsw[aria-checked="true"] i { background: var(--ap-running); box-shadow: 0 0 8px var(--ap-running-glow); }
 .apsw[aria-checked="true"] i::after { transform: translateX(10px); }
 .apsw.flash { animation: ap-callout 1.2s ease-out 2; }
+/* Autopilot turns at once (#348, ADR 0020): a native select, so the arrow keys and a typed digit work. It sits beside the switch, only while Autopilot is on. */
+.apturns { position: relative; display: inline-flex; align-items: center; color: var(--ap-running); }
+.apturns select { appearance: none; -webkit-appearance: none; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 11px; font-weight: 500; line-height: 1.4; padding: 2px 16px 2px 6px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.apturns select:hover { background: var(--ap-running-tint); }
+.apturns option { background: var(--surface); color: var(--fg); }
+.apturns::after { content: ""; position: absolute; right: 6px; top: calc(50% - 4px); width: 4px; height: 4px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; }
+.ap-switchline .apturns select { font-size: 12px; }
 .proj > div { gap: 2px 6px; flex-wrap: wrap; }
 .proj > div > .btn { margin-left: auto; }
-.proj > div > small { order: 3; }
+/* The second line of a Project: its switch and turns at once on the left, the tracker on the right. The switch stays put when it is turned on or off. */
+.proj .apline { flex-basis: 100%; display: flex; align-items: center; gap: 4px; min-height: 24px; }
+.proj .apline .apsw { margin: 0; }
+.proj .apline small { margin-left: auto; white-space: nowrap; }
 
 /* Feature page panel */
 .ap-panel { position: relative; }
@@ -1661,7 +1673,7 @@ function renderRail() {
     return `<div class="rgroup"><button class="rfeat" data-feat="${fid}" aria-current="${ui.view === "feature" && ui.feature === fid}"><span>${num}${esc(f.name)}</span><small>${count(list)}</small></button>
       <ul class="slist">${sTree(list)}</ul></div>`; }).join("");
   $("#ptree").innerHTML = shownProjects().map(p => `
-    <li class="proj"><div>${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.name}</a>` : p.name}${apSwitch(p)}<small>${p.tracker ?? "no tracker"}</small>${actBtn(`rp${p.id}`, `<button class="btn small" data-forget="${p.id}" aria-label="Remove ${p.name}" title="Remove from fh; the folder on disk stays">Remove</button>`)}</div>${fetchLine(p)}${uiPathsLine(p)}
+    <li class="proj"><div>${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.name}</a>` : p.name}${actBtn(`rp${p.id}`, `<button class="btn small" data-forget="${p.id}" aria-label="Remove ${p.name}" title="Remove from fh; the folder on disk stays">Remove</button>`)}<span class="apline">${apSwitch(p)}${apTurns(p, "rail")}<small>${p.tracker ?? "no tracker"}</small></span></div>${fetchLine(p)}${uiPathsLine(p)}
       <ul class="wts">${p.worktrees.filter(w => !w.in).map(w => {
         // The most urgent state of the Worktree's Sessions; faint with none (#167).
         const st = sessions.filter(x => x.project === p.id && x.wt === w.path).map(x => x.state).sort((a, b) => STATE_ORDER[a] - STATE_ORDER[b])[0];
@@ -2079,12 +2091,23 @@ function render() {
    fh works out one Autopilot status per Feature in Go, from the Autopilot history, the Issue tracker and the Sessions, and pushes it over the WebSocket.
    The UI only draws it. Here the result is example data. */
 const AP_ON = { fh: true, io: true, hf: false, bt: false }; // the per-Project Autopilot switch
+/* Parallel Autopilot (#348, ADR 0020): a Project runs 1 to 4 Autopilot turns at once, 2 until the user changes it, and one per Feature.
+   AP_CAP is max_turns under [autopilot] in config.toml, across all Projects; fh has no screen for it. */
+const AP_TURNS = {}, AP_CAP = 3;
+const turnsOf = pid => AP_TURNS[pid] || 2;
+// The Features of a Project whose Autopilot turn runs, lowest number first: also one that left Now, and one that waits on a permission request.
+const apRunning = pid => (factory[pid] || []).filter(f => AP[f.id] && (AP[f.id].st === "running" || AP[f.id].perm)).map(f => f.ref.match(/#(\d+)/)?.[1] ?? f.ref.split("/")[1]).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+// Why a Feature with work to start gets no turn. Both can apply; Project busy comes first, because the user can change that limit on the screen.
+function turnWhy(pid) {
+  const run = apRunning(pid), all = projects.reduce((n, p) => n + apRunning(p.id).length, 0);
+  return [...(run.length >= turnsOf(pid) ? [{ t: `Project busy with ${run.map(n => `#${n}`).join(", ")}` }] : []), ...(all >= AP_CAP ? [{ t: "Machine busy" }] : [])];
+}
 const AP = {
   "f-acp":   { st: "running", skill: "/implement", t: 11, on: "#11",
                tools: ["Read internal/acp/client.go", "Edit internal/acp/load.go (+42 −3)", "Run go test ./internal/acp/", "Edit web/src/Board.tsx (+12 −1)", "Run make check"] },
   "f-board": { st: "running", skill: "/to-tickets", on: "Spec #15", tools: ["Read Spec #15", "Write .scratch/tickets/01-board-columns.md", "Run gh issue create"] },
   // A permission request is a Stop point while the turn runs (#561): Session s3 asks to edit list.go.
-  "f-wt":    { st: "waiting", stop: "Permission", perm: "Edit internal/worktree/list.go", sid: "s3", skill: "/implement", t: 14, on: "#14", note: "OpenCode asks to edit internal/worktree/list.go. The turn still runs and holds the Project; answer it in the Inbox." },
+  "f-wt":    { st: "waiting", stop: "Permission", perm: "Edit internal/worktree/list.go", sid: "s3", skill: "/implement", t: 14, on: "#14", note: "OpenCode asks to edit internal/worktree/list.go. The turn still runs and counts as one of the Project's turns at once; answer it in the Inbox." },
   "f-clean": { st: "failed", skill: "/mattpocock-skills:code-review", t: 19, on: "PR #20", note: "Copilot CLI exited before its first turn: session/new not supported." },
   "f-io1":   { st: "idle", note: "Every Ticket is closed. Closing Spec #87 is yours.", idle: [{ t: "All Tickets closed: close the Spec", inbox: true }] },
   "f-io4":   { st: "waiting", stop: "Approve spec", on: "Spec #96", note: "Autopilot wrote Spec #96. Approve or Reject it in the Inbox." },
@@ -2104,7 +2127,9 @@ function apStatus(pid, f) {
   if (a && a.st === "running" && !inNow(f.id)) return { ...a, outside: true };
   if (!inNow(f.id)) return { st: "off", why: "group" };
   if (!AP_ON[pid]) return { st: "off", why: "project" };
-  return a || { st: "idle", idle: [{ t: "Nothing to start" }] };
+  // "turn" in the example data stands for the reasons turnWhy works out from the turns that run now.
+  const idle = a?.idle?.flatMap(x => x === "turn" ? turnWhy(pid) : [x]);
+  return a && !idle ? a : { ...a, st: "idle", idle: idle?.length ? idle : [{ t: "Nothing to start" }] };
 }
 const apPrev = {};
 // True when this badge's status differs from the one drawn last time, so the new one animates in.
@@ -2127,8 +2152,8 @@ let apTick = 0;
 const apLive = (fid, ap) => ap.st === "running" && ap.tools ? `<span class="ap-live" data-ap="running"><span class="ap-eq" aria-hidden="true"><span></span><span></span><span></span></span><span class="ap-tool" data-aptool="${fid}">${esc(ap.tools[apTick % ap.tools.length])}</span></span>` : "";
 /* Idle says why (#560, ADR 0017). fh works out every idle reason that applies, in order: fh is updating, PR #N waits for your merge,
    Ticket #N blocked by #M, #N has a branch but no Session (then #N's branch is in an Agent worktree, #563),
-   Project busy with #N (another Feature's Autopilot turn holds the Project, #562), then Nothing to start
-   (or All Tickets closed: close the Spec). The badge stays idle, in the idle colour, whichever applies. The badge's tooltip and the Roadmap card
+   Project busy with #N, #M (the Features whose turns take all the Project's turns at once, #562, #353), Machine busy (the cap
+   across Projects is reached, #354), then Nothing to start (or All Tickets closed: close the Spec). The badge stays idle, in the idle colour, whichever applies. The badge's tooltip and the Roadmap card
    show the first; the Feature page lists them all. Merge and close-the-Spec open their Inbox item. */
 const apTip = ap => ap.st === "idle" && ap.idle ? `<span class="ap-tip" role="tooltip">${esc(ap.idle[0].t)}</span>` : "";
 const apWhy = ap => {
@@ -2141,11 +2166,19 @@ const apLink = (ap, badge) => ap.perm && ap.sid ? `<a class="ap-link" href="#inb
 function apCardBlock(pid, f, ap, link = false) {
   if (ap.st === "off" && ap.why === "group") return ""; // the Roadmap group already says why; keep the card quiet
   const badge = apBadge(ap, { key: f.id + ":badge", fid: f.id });
-  return `${link ? apLink(ap, badge) : badge}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}${apWhy(ap)}`;
+  return `${link ? apLink(ap, badge) : badge}${apLive(f.id, ap)}${ap.outside ? `<span class="warn ap-outside">Session running outside Now</span>` : ""}${link ? apWhy(ap) : ""}`; // the Board's card says it in the badge's tooltip only
 }
 // A Feature in Now whose Project has Autopilot off: a link to the switch, outside the card's button.
 const apOffLink = (pid, f, ap) => ap.st === "off" && ap.why === "project" ? `<button class="ap-offlink" data-apgo="${pid}">Autopilot off for ${proj(pid).name} · <u>Turn on</u></button>` : "";
 const apSwitch = p => p.tracker ? `<button class="apsw" role="switch" aria-checked="${!!AP_ON[p.id]}" data-apswitch="${p.id}" aria-label="Autopilot for ${p.name}" title="Autopilot for ${p.name}"><i aria-hidden="true"></i>Autopilot</button>` : "";
+// "2 at once" beside the switch. at: "rail" or "page", so the focus goes back to the control that was used after a redraw.
+const apTurns = (p, at) => p.tracker && AP_ON[p.id] ? `<span class="apturns"><select data-apturns="${p.id}" data-at="${at}" aria-label="Autopilot turns at once for ${p.name}" title="How many Autopilot turns ${p.name} runs at once, one per Feature">${[1, 2, 3, 4].map(n => `<option value="${n}"${n === turnsOf(p.id) ? " selected" : ""}>${n} at once</option>`).join("")}</select></span>` : "";
+document.addEventListener("change", e => {
+  const { apturns: pid, at } = e.target.dataset ?? {}; if (!pid) return;
+  const n = AP_TURNS[pid] = +e.target.value, run = apRunning(pid).length;
+  toast(`${proj(pid).name}: ${n} Autopilot ${n === 1 ? "turn" : "turns"} at once${run > n ? ` · the ${run} running turns finish first` : ""}`);
+  render(); $(`[data-apturns="${pid}"][data-at="${at}"]`)?.focus();
+});
 function apLegend() {
   const ex = [
     [{ st: "off", why: "group" }, "f-diff"], [{ st: "off", why: "project" }], [{ st: "idle" }], [{ st: "running", skill: "/implement", on: "#11" }],
@@ -2255,10 +2288,10 @@ const FLOW_LEGEND = `<div class="flow-legend" aria-hidden="true">
 function apPanel(pid, f) {
   const ap = apStatus(pid, f), p = proj(pid);
   if (!p.tracker) return "";
-  const sw = `<span class="ap-switchline">${AP_ON[pid] ? `On for ${p.name}` : `Off for ${p.name}`} <button class="btn small" data-apswitch="${pid}">${AP_ON[pid] ? "Turn off" : "Turn on"}</button></span>`;
+  const sw = `<span class="ap-switchline">${AP_ON[pid] ? `On for ${p.name}` : `Off for ${p.name}`}${apTurns(p, "page")}<button class="btn small" data-apswitch="${pid}">${AP_ON[pid] ? "Turn off" : "Turn on"}</button></span>`;
   const note = ap.st === "off" && ap.why === "project" ? `Autopilot is off for ${p.name}, so it starts nothing here, even in Now. Turning it on steps the Project at once.`
     : ap.st === "off" ? `Autopilot only drives Features in Now. This one is in ${GROUP_LABEL[groupOf(f.id)] || "no Roadmap group"}.`
-    : ap.outside ? `This Feature left Now. The running turn finishes, then Autopilot starts nothing new here and the Project is no longer held.`
+    : ap.outside ? `This Feature left Now. The running turn finishes, then Autopilot starts nothing new here. Until then it counts as one of the Project's turns at once.`
     : ap.note || "";
   const ch = apChanged(f.id + ":panel", ap);
   return `<section class="card ap-panel${ch ? " changed" : ""}" data-ap="${ap.st}"><div class="ap-panel-glow"></div>
@@ -2476,6 +2509,7 @@ function stopReset() {
   AP["f-io4"] = AP_IO4; feat("f-io4").f.unapproved = "needs-triage"; T10().pr.screens = "wait";
   sessions = sessions.filter(s => s.id !== "s12"); const s10 = sess("s10"); if (s10) s10.state = "idle";
   mgReset(); // #289: the Merge, Update branch and Close Spec example data too
+  parReset(); // #348: the turns at once, and the Features of the Parallel Autopilot states
 }
 function openShot(id, i) {
   const sp = STOPS().find(x => x.id === id), s = SHOTS[i];
@@ -2740,17 +2774,55 @@ document.addEventListener("click", e => {
 // Show state: an idle Feature in Now with two idle reasons (#560): the badge's tooltip and the Roadmap card show the first, the Feature page both.
 $("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Idle says why (#560)">${[
   ["idle-road", "Roadmap: idle, PR #31 waits for your merge"], ["idle-feat", "Feature page: idle with two reasons"],
-  ["idle-busy", "Roadmap: idle, Project busy with #7 (#562)"],
+  ["idle-busy", "Roadmap: idle, Project busy with #7, #15 (#562)"],
 ].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`);
 const AP_WT = AP["f-wt"];
 $("#demo").addEventListener("change", e => {
   const v = e.target.value;
   AP["f-wt"] = v === "idle-busy"
-    // ACP session view (Spec #7) runs /implement #11 and holds the fh Project, so Worktree view waits for it.
-    ? { st: "idle", idle: [{ t: "Project busy with #7" }] }
+    // ACP session view (Spec #7) and Software factory board (Spec #15, which left Now while its turn ran) take both turns of fh.
+    ? { st: "idle", idle: ["turn"] }
     : v.startsWith("idle-") ? { st: "idle", idle: [{ t: "PR #31 waits for your merge", inbox: true }, { t: "Ticket #15 blocked by #16" }] } : AP_WT;
   if (v === "idle-road" || v === "idle-busy") { ui.view = "roadmap"; render(); }
   if (v === "idle-feat") openFeature("f-wt");
+});
+/* Show state: Parallel Autopilot (#348, Spec #320, ADR 0020). fullharness runs its 2 turns at once, on #3 and #7. #4 waits at a Stop
+   point, which holds only #4, so Session search (#33) waits for a turn. inventory-operator runs one turn, on #95: with it the cap of 3
+   across Projects is reached, so Drift alerts (#96) waits although its Project has a turn free. The reasons are worked out from the
+   turns that run (turnWhy): set fullharness to 3 at once and #33 waits only for "Machine busy". */
+$("#demo").insertAdjacentHTML("beforeend", `<optgroup label="Parallel Autopilot (#320)">${[
+  ["par-road", "Roadmap: two Features run at once, a third waits"], ["par-board", "Board: Machine busy in the badge's tooltip"],
+  ["par-feat", "Feature page: Project busy and Machine busy"], ["par-machine", "Feature page: Machine busy only"],
+].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`);
+const PAR_WAS = structuredClone({ ap: { "f-board": AP["f-board"], "f-io5": AP["f-io5"] }, now: roadmap.now });
+let parOn = false;
+// Called by stopReset, before any Show state draws: the reset takes Session search off the board, so it must leave Now with it.
+function parReset() {
+  for (const k in AP_TURNS) delete AP_TURNS[k];
+  if (parOn) { Object.assign(AP, structuredClone(PAR_WAS.ap)); delete AP["f-find"]; roadmap.now = structuredClone(PAR_WAS.now); parOn = false; }
+}
+$("#demo").addEventListener("change", e => {
+  const v = e.target.value;
+  if (!v.startsWith("par-")) return;
+  parOn = true;
+  factory.fh.push({ id: "f-find", name: "Session search", stage: "Tickets", ref: "Spec #33", next: "Implement spec", skill: "/implement-spec",
+    tickets: [{ n: 34, t: "Find a Session by its title", stage: "Tickets", startable: true }, { n: 35, t: "Search the transcript", stage: "Tickets", blockedBy: [34] }] });
+  roadmap.now = [["fh", "f-wt"], ["fh", "f-clean"], ["fh", "f-acp"], ["fh", "f-find"], ["io", "f-io1"], ["io", "f-io5"], ["io", "f-io4"]];
+  delete AP["f-board"];
+  // #14's permission request is answered, so its turn runs on.
+  Object.assign(sess("s3"), { state: "working" }).perm.answer = "Allowed";
+  AP["f-wt"] = { st: "running", skill: "/implement", t: 14, on: "#14", tools: ["Edit internal/worktree/list.go (+38 −4)", "Run go test ./internal/worktree/", "Read internal/worktree/remove.go"] };
+  AP["f-clean"] = { st: "waiting", stop: "Conflicts with main", t: 25, on: "PR #29", note: "PR #29 for #25 still conflicts with main after two fix turns. This holds only Spec #4; the Project's other Features go on." };
+  AP["f-find"] = { st: "idle", idle: ["turn", { t: "Ticket #35 blocked by #34" }] };
+  sessions.find(s => s.ticket === 97).state = "working"; ticketOf("f-io5:97").t.rework = 1;
+  AP["f-io5"] = { st: "running", skill: "/implement", t: 97, on: "#97", tools: ["Read .fh/reviews/98.md", "Edit internal/metrics/drift.go (+9 −3)", "Run make test"] };
+  feat("f-io4").f.unapproved = null;
+  AP["f-io4"] = { st: "idle", idle: ["turn"] };
+  stops = stops.filter(x => x.pid !== "io");
+  if (v === "par-road") { ui.view = "roadmap"; ui.rmProject = ""; render(); }
+  if (v === "par-board") { ui.view = "factory"; ui.factoryProject = "io"; render(); }
+  if (v === "par-feat") openFeature("f-find");
+  if (v === "par-machine") openFeature("f-io4");
 });
 /* Show state: a Branch with no Session (#563, ADR 0017). #14's Session is closed with commits on 14-worktree-list. Autopilot resumed
    it in that Worktree with /implement #14 and "continue from the commits already on this branch"; the resume ended with the head
@@ -2769,7 +2841,7 @@ $("#demo").addEventListener("change", e => {
   resumed = v.startsWith("res-") ? 14 : 0;
   discardPR = v === "res-openpr" ? 15 : 0;
   if (!resumed) return;
-  AP["f-wt"] = { st: "idle", idle: [{ t: "#14 has a branch but no Session" }, { t: "Project busy with #7" }] };
+  AP["f-wt"] = { st: "idle", idle: [{ t: "#14 has a branch but no Session" }, "turn"] };
   if (v === "res-road") { ui.view = "roadmap"; render(); }
   if (v === "res-feat") openFeature("f-wt");
   if (v === "res-inbox" || v === "res-openpr") { ui.view = "inbox"; render(); }
