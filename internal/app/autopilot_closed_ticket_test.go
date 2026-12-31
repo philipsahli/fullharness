@@ -87,7 +87,7 @@ func TestARunningTurnForAClosedTicketStillHoldsTheProject(t *testing.T) {
 	scratch(t, repo, "login/spec.md", nowSpec("Login"))
 	scratch(t, repo, "login/issues/01-form.md", ticket("01", "Login form", "ready-for-agent", "None"))
 	f.addProject(c, repo)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 	defer openGate()
 	f.waitAutopilotSessions(c, 1)
 

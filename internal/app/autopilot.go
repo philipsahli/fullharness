@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -43,6 +44,10 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			return screenReview(b.ctx, prc, p, t)
 		},
 		Projects: func() []autopilot.Project { return autopilotProjects(d.projects) },
+		TurnLimit: func(path string) int {
+			p, _ := d.projects.Get(path)
+			return p.AutopilotTurns // 0 for a Project just removed, which counts as 1
+		},
 		Board: func(path string, refresh bool) ([]tracker.Feature, bool) {
 			board, ok := b.read(path, refresh)
 			tracker.Derive(board.Features, d.sessions.Links(path))
@@ -281,9 +286,11 @@ func registerAutopilotRoutes(srv *server.Server, reg *project.Registry, agents [
 			Path  string `json:"path"`
 			On    bool   `json:"on"`
 			Agent string `json:"agent"`
+			// Turns is nil when the caller leaves the setting as it is.
+			Turns *int `json:"autopilotTurns"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Path == "" {
-			server.WriteError(w, http.StatusBadRequest, `send {"path": "…", "on": true | false, "agent": "…"}`)
+			server.WriteError(w, http.StatusBadRequest, `send {"path": "…", "on": true | false, "agent": "…", "autopilotTurns": 1 to 4}`)
 			return
 		}
 		path := strings.TrimSpace(req.Path)
@@ -292,7 +299,15 @@ func registerAutopilotRoutes(srv *server.Server, reg *project.Registry, agents [
 			server.WriteError(w, http.StatusBadRequest, "no Agent "+req.Agent)
 			return
 		}
-		switch err := reg.SetAutopilot(path, project.Settings{Autopilot: req.On, Agent: req.Agent}); {
+		settings := project.Settings{Autopilot: req.On, Agent: req.Agent}
+		if req.Turns != nil {
+			if *req.Turns < 1 || *req.Turns > project.MaxAutopilotTurns {
+				server.WriteError(w, http.StatusBadRequest, fmt.Sprintf("autopilotTurns is 1 to %d, not %d", project.MaxAutopilotTurns, *req.Turns))
+				return
+			}
+			settings.AutopilotTurns = *req.Turns
+		}
+		switch err := reg.SetAutopilot(path, settings); {
 		case errors.Is(err, project.ErrNotFound):
 			server.WriteError(w, http.StatusNotFound, err.Error())
 			return

@@ -5,6 +5,7 @@ import path from "node:path";
 import { Fh } from "./fh";
 import { fakeGhCloses, fakeGhPath, fakeGhReopens, type GhIssue, type GhPR } from "./gh";
 import { tempRepo, tempRepoWith, withOrigin } from "./repo";
+import { autopilotOn } from "./screens";
 
 // Close Spec and Reopen Spec on the Feature page (#297, ADR-0016), and the
 // Inbox item Close Spec #N (#298).
@@ -365,7 +366,7 @@ test("closing the Spec from the Inbox starts the retro Session at once for a Fea
   }
 });
 
-// Autopilot runs one turn of the Project at a time here: while it works on
+// The Project runs one Autopilot turn at once here: while it works on
 // Search, the retro of Login waits. The Feature page must not offer Start
 // Retro meanwhile, also when the Spec was closed from the Inbox: a click
 // would start a second retro.
@@ -379,7 +380,7 @@ test("after a close from the Inbox the Feature page offers no Start Retro while 
   try {
     const projects = await addProject(page, fh, repo);
     const autopilot = projects.getByRole("checkbox", { name: "Autopilot" });
-    await autopilot.click();
+    await autopilotOn(page, repo, 1);
     await expect(autopilot).toBeChecked();
     // Autopilot's turn for Search holds on the gate file.
     await expect(page.getByRole("region", { name: "Sessions" }).getByRole("listitem")).toHaveCount(

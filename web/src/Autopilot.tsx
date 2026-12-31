@@ -1,5 +1,6 @@
 import { useId, useState, type MouseEvent, type ReactNode } from "react";
-import type { AutopilotKind, AutopilotReason, AutopilotStatus, IdleWhy } from "./events";
+import { command } from "./api";
+import type { AutopilotKind, AutopilotReason, AutopilotStatus, IdleWhy, Project } from "./events";
 import { navigate, toAddress } from "./navigation";
 
 // The Autopilot status badge (#203), as the mockup draws it (ADR-0012,
@@ -273,4 +274,77 @@ export function goToSwitch(project: string) {
   label?.classList.remove("flash");
   void label?.offsetWidth; // restarts the animation when clicked twice
   label?.classList.add("flash");
+}
+
+// saveAutopilot changes a Project's Autopilot settings and leaves those not
+// in change as they are; it returns why fh refused, "" when it didn't. The
+// new settings come back as a "projects" event.
+export async function saveAutopilot(
+  project: Project,
+  change: { on?: boolean; agent?: string; autopilotTurns?: number },
+): Promise<string> {
+  const r = await command("/api/projects/autopilot", {
+    path: project.path,
+    on: project.autopilot,
+    agent: project.agent,
+    ...change,
+  });
+  return r.ok ? "" : r.error;
+}
+
+// AutopilotTurns picks how many Autopilot turns the Project runs at once
+// (#352, ADR 0020). It is there only while Autopilot is on. A native
+// select, so the arrow keys and a typed digit work.
+export function AutopilotTurns({
+  project,
+  onError,
+}: {
+  project: Project;
+  onError: (e: string) => void;
+}) {
+  if (!project.autopilot) return null;
+  return (
+    <span className="apturns">
+      <select
+        aria-label={`Autopilot turns at once for ${project.name}`}
+        title={`How many Autopilot turns ${project.name} runs at once, one per Feature`}
+        value={project.autopilotTurns}
+        onChange={(e) =>
+          void saveAutopilot(project, { autopilotTurns: Number(e.target.value) }).then(onError)
+        }
+      >
+        {[1, 2, 3, 4].map((n) => (
+          <option key={n} value={n}>
+            {n} at once
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+// AutopilotSwitchLine is the Project's Autopilot switch on the Feature
+// page: the same settings as the rail's. Beside no Autopilot badge (named)
+// it says "Autopilot" itself, as "Off for shop" alone names nothing.
+export function AutopilotSwitchLine({ project, named }: { project: Project; named: boolean }) {
+  const [error, setError] = useState("");
+  const on = project.autopilot;
+  return (
+    <span className="ap-switchline" role="group" aria-label={`Autopilot for ${project.name}`}>
+      {error && (
+        <span className="error" role="alert">
+          {error}
+        </span>
+      )}
+      {named ? (on ? "Autopilot on" : "Autopilot off") : on ? "On" : "Off"} for {project.name}
+      <AutopilotTurns project={project} onError={setError} />
+      <button
+        type="button"
+        className="btn small"
+        onClick={() => void saveAutopilot(project, { on: !on }).then(setError)}
+      >
+        {on ? "Turn off" : "Turn on"}
+      </button>
+    </span>
+  );
 }

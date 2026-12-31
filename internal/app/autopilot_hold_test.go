@@ -35,7 +35,7 @@ func TestAQuestionHoldsItsFeatureUntilTheUserAnswersWhileAnotherFeatureRuns(t *t
 	repo := githubOriginRepo(t)
 	fakeGh(t, twoSpecsInNow, nil, true)
 	f.addProject(c, repo)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 
 	login := f.waitAutopilotSessions(c, 1)[0]
 	if link, _ := login["link"].(map[string]any); link["ticket"] != "11" {

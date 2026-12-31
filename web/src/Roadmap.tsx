@@ -8,7 +8,7 @@ import {
   goToSwitch,
   showsBadge,
 } from "./Autopilot";
-import type { AutopilotStatus } from "./events";
+import { trackerName, type AutopilotStatus } from "./events";
 import { LinkOrText } from "./LinkOrText";
 import { failedNote, lastRead, type LastReads } from "./lastRead";
 
@@ -44,7 +44,6 @@ const stageName: Record<string, string> = {
   review: "Review",
   shipped: "Shipped",
 };
-const trackerName: Record<string, string> = { github: "GitHub", local: "Local markdown" };
 
 const refreshEvery = 60_000;
 

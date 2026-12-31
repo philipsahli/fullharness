@@ -173,7 +173,7 @@ func TestStatusPrintsWhatTheRoadmapCardShows(t *testing.T) {
 	scratch(t, repo, "search/issues/01-box.md", ticket("01", "Search box", "ready-for-agent", "None"))
 	f.addProject(c, repo)
 	tab := f.connectTab(c)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 	login := f.waitAutopilotSessions(c, 1)[0]
 	if link, _ := login["link"].(map[string]any); link["feature"] != "login" {
 		t.Fatalf("Autopilot started %v first, want login", link)

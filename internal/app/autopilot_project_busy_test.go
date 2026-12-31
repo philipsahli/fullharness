@@ -86,7 +86,7 @@ func TestTheStatusAndTheRunnerAgreeWhoHoldsTheProject(t *testing.T) {
 			scratch(t, repo, "search/issues/01-box.md", ticket("01", "Search box", "ready-for-agent", "None"))
 			f.addProject(c, repo)
 			tab := f.connectTab(c)
-			f.setAutopilot(c, repo, true)
+			f.setAutopilotTurns(c, repo, 1)
 
 			// Login's turn runs and holds the Project: Search, Startable
 			// too, is busy with Login, and the runner starts nothing for it.

@@ -33,8 +33,8 @@ func TestAnAutopilotTurnAskingForPermissionIsWaitingAndStillHoldsTheProject(t *t
 		map[string]any{"say": "Opened a PR."},
 	}}, "done")
 	c := f.authorisedClient()
-	// shop has two Startable Tickets: only the Project being held keeps
-	// Autopilot from starting the second while the first asks.
+	// shop has one Feature with two Startable Tickets: only its running
+	// turn keeps Autopilot from starting the second while the first asks.
 	shop := twoTicketRepo(t)
 	// notes is the witness: a Project added after shop, so each of
 	// Autopilot's looks steps shop before it.

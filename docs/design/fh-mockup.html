@@ -36,8 +36,10 @@
        showVersion, openFromHash ....... App.tsx, navigation.ts (version line; the app's Addresses, #497)
        renderMissing ................... Missing.tsx (an Address whose Session or Feature is gone)
        busyThen ........................ Busy.tsx (a button while its command runs: Start Session)
-       apTurns ......................... Projects.tsx and Flow.tsx (turns at once beside the Autopilot switch, #352)
-     Not built in web/src yet: openReview (#331), apTurns (#352), "Project busy" with more than one
+       apTurns, the switch line of apPanel  Autopilot.tsx AutopilotTurns, AutopilotSwitchLine (turns at once beside the Autopilot switch, #352);
+                                        on the Feature page the app draws the line beside the badge
+       apAgent ......................... Projects.tsx AutopilotAgent (the Agent Autopilot starts, while it is on)
+     Not built in web/src yet: openReview (#331), apTurns's toast (#772), "Project busy" with more than one
      Feature (#353) and "Machine busy" (#354) of turnWhy,
      openCloseParent (#346), the Review of the Merge PR #N item (#331),
      in the Merge PR #N item of a behind PR the sentence "Autopilot updates only its own PRs" (#294),
@@ -816,6 +818,9 @@ button.ap-why:hover, button.ap-why:focus-visible { text-decoration: underline; }
 .proj .apline { flex-basis: 100%; display: flex; align-items: center; gap: 4px; min-height: 24px; }
 .proj .apline .apsw { margin: 0; }
 .proj .apline small { margin-left: auto; white-space: nowrap; }
+/* The third line, while Autopilot is on: the Agent it starts. */
+.proj .apagent { flex-basis: 100%; padding: 2px 8px; }
+.proj .apagent select { font: inherit; font-size: 11.5px; font-weight: 500; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 1px 4px; }
 
 /* Feature page panel */
 .ap-panel { position: relative; }
@@ -1673,7 +1678,7 @@ function renderRail() {
     return `<div class="rgroup"><button class="rfeat" data-feat="${fid}" aria-current="${ui.view === "feature" && ui.feature === fid}"><span>${num}${esc(f.name)}</span><small>${count(list)}</small></button>
       <ul class="slist">${sTree(list)}</ul></div>`; }).join("");
   $("#ptree").innerHTML = shownProjects().map(p => `
-    <li class="proj"><div>${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.name}</a>` : p.name}${actBtn(`rp${p.id}`, `<button class="btn small" data-forget="${p.id}" aria-label="Remove ${p.name}" title="Remove from fh; the folder on disk stays">Remove</button>`)}<span class="apline">${apSwitch(p)}${apTurns(p, "rail")}<small>${p.tracker ?? "no tracker"}</small></span></div>${fetchLine(p)}${uiPathsLine(p)}
+    <li class="proj"><div>${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.name}</a>` : p.name}${actBtn(`rp${p.id}`, `<button class="btn small" data-forget="${p.id}" aria-label="Remove ${p.name}" title="Remove from fh; the folder on disk stays">Remove</button>`)}<span class="apline">${apSwitch(p)}${apTurns(p, "rail")}<small>${p.tracker ?? "no tracker"}</small></span>${apAgent(p)}</div>${fetchLine(p)}${uiPathsLine(p)}
       <ul class="wts">${p.worktrees.filter(w => !w.in).map(w => {
         // The most urgent state of the Worktree's Sessions; faint with none (#167).
         const st = sessions.filter(x => x.project === p.id && x.wt === w.path).map(x => x.state).sort((a, b) => STATE_ORDER[a] - STATE_ORDER[b])[0];
@@ -2171,6 +2176,8 @@ function apCardBlock(pid, f, ap, link = false) {
 // A Feature in Now whose Project has Autopilot off: a link to the switch, outside the card's button.
 const apOffLink = (pid, f, ap) => ap.st === "off" && ap.why === "project" ? `<button class="ap-offlink" data-apgo="${pid}">Autopilot off for ${proj(pid).name} · <u>Turn on</u></button>` : "";
 const apSwitch = p => p.tracker ? `<button class="apsw" role="switch" aria-checked="${!!AP_ON[p.id]}" data-apswitch="${p.id}" aria-label="Autopilot for ${p.name}" title="Autopilot for ${p.name}"><i aria-hidden="true"></i>Autopilot</button>` : "";
+// The Agent Autopilot starts, in the rail only.
+const apAgent = p => p.tracker && AP_ON[p.id] ? `<span class="apagent"><select aria-label="Autopilot Agent">${["Claude Code", "Copilot CLI", "OpenCode"].map(a => `<option>${a}</option>`).join("")}</select></span>` : "";
 // "2 at once" beside the switch. at: "rail" or "page", so the focus goes back to the control that was used after a redraw.
 const apTurns = (p, at) => p.tracker && AP_ON[p.id] ? `<span class="apturns"><select data-apturns="${p.id}" data-at="${at}" aria-label="Autopilot turns at once for ${p.name}" title="How many Autopilot turns ${p.name} runs at once, one per Feature">${[1, 2, 3, 4].map(n => `<option value="${n}"${n === turnsOf(p.id) ? " selected" : ""}>${n} at once</option>`).join("")}</select></span>` : "";
 document.addEventListener("change", e => {

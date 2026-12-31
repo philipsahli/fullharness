@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { command, get } from "./api";
+import { AutopilotTurns, saveAutopilot } from "./Autopilot";
 import { BusyButton, useBusy } from "./Busy";
 import {
   DEFAULT_UI_PATHS,
+  trackerName,
   type Project,
   type SessionState,
   type SessionSummary,
@@ -61,10 +63,6 @@ function ProjectItem({ project, sessions }: { project: Project; sessions: Sessio
     const r = await run("remove", () => command("/api/projects/remove", { path: project.path }));
     if (r) setError(r.ok ? "" : r.error);
   };
-  const setAutopilot = async (on: boolean, agent = project.agent) => {
-    const r = await command("/api/projects/autopilot", { path: project.path, on, agent });
-    setError(r.ok ? "" : r.error);
-  };
   return (
     <li className="proj">
       <div>
@@ -83,19 +81,26 @@ function ProjectItem({ project, sessions }: { project: Project; sessions: Sessio
         </BusyButton>
       </div>
       {!project.missing && (
-        <div className="autopilot">
+        <div className="autopilot apline">
           <label title="fh starts the next step of this Project's Features in Roadmap Now by itself, and stops where it needs you">
             <input
               type="checkbox"
               checked={project.autopilot}
               data-autopilot-switch={project.path}
-              onChange={(e) => void setAutopilot(e.target.checked)}
+              onChange={(e) => void saveAutopilot(project, { on: e.target.checked }).then(setError)}
             />
             Autopilot
           </label>
-          {project.autopilot && (
-            <AutopilotAgent value={project.agent} onChange={(a) => void setAutopilot(true, a)} />
-          )}
+          <AutopilotTurns project={project} onError={setError} />
+          <small>{trackerName[project.tracker ?? "none"]}</small>
+        </div>
+      )}
+      {!project.missing && project.autopilot && (
+        <div className="autopilot apagent">
+          <AutopilotAgent
+            value={project.agent}
+            onChange={(agent) => void saveAutopilot(project, { agent }).then(setError)}
+          />
         </div>
       )}
       {!project.missing && <LastFetch project={project} />}

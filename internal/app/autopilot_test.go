@@ -19,8 +19,8 @@ import (
 )
 
 // Autopilot (#110, ADR-0009): for Features in Roadmap Now, in Projects with
-// Autopilot on, fh starts the next step itself, one Session per Project at
-// a time.
+// Autopilot on, fh starts the next step itself, one turn per Feature at a
+// time (more Features at once: autopilot_parallel_test.go).
 
 // startAutopilotFh starts fh with the fake Agent running s and a fake
 // turn-end classifier that answers verdicts in turn, repeating the last.
@@ -80,6 +80,14 @@ func (f *fh) setAutopilot(c *http.Client, project string, on bool) {
 	f.t.Helper()
 	if status, body := f.post(c, "/api/projects/autopilot", map[string]any{"path": project, "on": on}); status != http.StatusNoContent {
 		f.t.Fatalf("autopilot on %s: status %d (%v)", project, status, body)
+	}
+}
+
+// setAutopilotTurns turns Autopilot on in project with n turns at once.
+func (f *fh) setAutopilotTurns(c *http.Client, project string, n int) {
+	f.t.Helper()
+	if status, body := f.post(c, "/api/projects/autopilot", map[string]any{"path": project, "on": true, "autopilotTurns": n}); status != http.StatusNoContent {
+		f.t.Fatalf("%d Autopilot turns on %s: status %d (%v)", n, project, status, body)
 	}
 }
 

@@ -179,7 +179,7 @@ func TestTheHoldWaitsForUserAndTheStatusAgree(t *testing.T) {
 
 			// The Autopilot status, as fh works it out on a fresh read.
 			statuses := apstatus.Of(apstatus.Input{Project: proj, On: true, Features: board, Actions: rec.Actions,
-				History: rec.History, Sessions: sessions, TurnLimit: autopilot.TurnLimit})
+				History: rec.History, Sessions: sessions, TurnLimit: 1})
 			waiting := r.WaitsForUser(proj, func() ([]tracker.Feature, bool) { return board, true })
 			waits := waiting["login"]
 			if waiting["search"] {

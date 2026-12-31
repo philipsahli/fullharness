@@ -45,13 +45,26 @@ export type Project = {
   // after one that worked. Worktree.fetchedAt says when the last good one was.
   fetchError?: string;
   worktrees: Worktree[];
+  // The kind of its Issue tracker; absent when the folder is missing.
+  tracker?: "github" | "local" | "unsupported" | "none";
   // Autopilot: fh starts the next step of Features in Roadmap Now itself
   // (ADR-0009). agent is the Agent it starts; absent means Claude Code.
   autopilot: boolean;
   agent?: string;
+  // autopilotTurns: how many Autopilot turns run at once, one per Feature,
+  // 1 to 4 (ADR-0020).
+  autopilotTurns: number;
   // uiPaths: a PR that changes a file under one stops at Screenshot
   // review (ADR-0014); absent means DEFAULT_UI_PATHS.
   uiPaths?: string[];
+};
+
+// trackerName names a kind of Issue tracker.
+export const trackerName: Record<string, string> = {
+  github: "GitHub",
+  local: "Local markdown",
+  unsupported: "unsupported tracker",
+  none: "no tracker",
 };
 
 // DEFAULT_UI_PATHS matches internal/project.DefaultUIPaths.

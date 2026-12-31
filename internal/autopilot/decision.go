@@ -170,8 +170,8 @@ type Snapshot struct {
 	// NoSession is the Branches with no Session of the Features in Now
 	// (Runner.NoSessions, which reads git).
 	NoSession []NoSession
-	// TurnLimit is how many Autopilot turns the Project runs at once; 1
-	// today (ADR-0009), raised by #320. Below 1 counts as 1.
+	// TurnLimit is how many Autopilot turns the Project runs at once, its
+	// setting (ADR-0020). Below 1 counts as 1.
 	TurnLimit int
 	// Now is the time of the snapshot: a Feature moved out of Now less
 	// than LeftNowWait before it is no Roadmap candidate.

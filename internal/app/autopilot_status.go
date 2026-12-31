@@ -193,7 +193,7 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 		// (ADR 0030). The runner's look makes the same decision, from the
 		// same Actions and history (Runner.Step).
 		in := status.Input{Project: p.Path, On: p.Autopilot, Sessions: all, Inbox: inbox, Updating: updating,
-			Actions: pilot.Actions(p.Path), TurnLimit: autopilot.TurnLimit, Now: time.Now().UTC()}
+			Actions: pilot.Actions(p.Path), TurnLimit: p.AutopilotTurns, Now: time.Now().UTC()}
 		for _, h := range pilot.History(p.Path) {
 			in.History = append(in.History, h.Events...)
 		}

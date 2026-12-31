@@ -127,7 +127,7 @@ func TestAFeatureInNowGetsTheItemOnlyAfterItsResumeMadeNoProgress(t *testing.T) 
 	leftoverBranch(t, repo, "01-log", "main")
 	f.addProject(c, repo)
 	tab := f.connectTab(c)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 
 	login := f.waitAutopilotSessions(c, 1)[0]
 	waitIdleReasons(t, tab, "search", "no-session", "project-busy")
@@ -288,7 +288,7 @@ func TestResumeRefusesABranchAutopilotResumesItself(t *testing.T) {
 	repo := localNowRepo(t)
 	f.addProject(c, repo)
 	tab := f.connectTab(c)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 	login := f.waitAutopilotSessions(c, 1)[0]
 	waitIdleReasons(t, tab, "search", "no-session", "project-busy")
 
@@ -318,7 +318,7 @@ func TestAutopilotResumesABranchWhileAnotherFeatureWaitsAtAStopPoint(t *testing.
 	c := f.authorisedClient()
 	repo := localNowRepo(t)
 	f.addProject(c, repo)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 	login := f.waitAutopilotSessions(c, 1)[0]
 
 	s := f.waitSessionOf(c, "search", login["id"].(string))

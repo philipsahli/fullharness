@@ -204,7 +204,7 @@ func TestAResumeWaitsWhileAnotherFeatureHoldsTheProject(t *testing.T) {
 	leftoverBranch(t, repo, "01-box", "main")
 	f.addProject(c, repo)
 	tab := f.connectTab(c)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 
 	login := f.waitAutopilotSessions(c, 1)[0]
 	if link, _ := login["link"].(map[string]any); link["feature"] != "login" {

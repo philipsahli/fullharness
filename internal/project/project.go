@@ -39,6 +39,9 @@ type Project struct {
 	// URL is the repo's GitHub page, from its origin remote; empty when
 	// origin is missing or not on GitHub, and the UI shows plain text.
 	URL string `json:"url,omitempty"`
+	// Tracker is the kind of its Issue tracker (tracker.Detect), "" for a
+	// missing folder.
+	Tracker string `json:"tracker,omitempty"`
 	// FetchError is git's message when fh's last `git fetch` of the
 	// Project failed, "" after one that worked or before the first. The
 	// refs stay as the last good fetch left them; each Worktree's FetchedAt
@@ -56,10 +59,31 @@ type Settings struct {
 	Autopilot bool `json:"autopilot" toml:"autopilot,omitempty"`
 	// Agent is the Agent Autopilot starts; empty means Claude Code.
 	Agent string `json:"agent,omitempty" toml:"agent,omitempty"`
+	// AutopilotTurns is how many Autopilot turns run at once, one per
+	// Feature (ADR-0020): 1 to MaxAutopilotTurns. Zero in projects.toml, or
+	// no key, is DefaultAutopilotTurns; a Project the Registry returns
+	// always has the number that applies.
+	AutopilotTurns int `json:"autopilotTurns" toml:"autopilotTurns,omitempty"`
 	// UIPaths are the paths that make up the Project's screens: a PR that
 	// changes a file under one stops at Screenshot review (ADR-0014).
 	// Empty means DefaultUIPaths.
 	UIPaths []string `json:"uiPaths,omitempty" toml:"uiPaths,omitempty"`
+}
+
+// DefaultAutopilotTurns is not the maximum, because each turn is an Agent
+// and its test runs, and tests fail on a busy machine (ADR-0020).
+const (
+	DefaultAutopilotTurns = 2
+	MaxAutopilotTurns     = 4
+)
+
+// autopilotTurns is the AutopilotTurns that apply: the default for none,
+// and the nearest allowed number for one edited by hand in projects.toml.
+func (s Settings) autopilotTurns() int {
+	if s.AutopilotTurns == 0 {
+		return DefaultAutopilotTurns
+	}
+	return min(max(s.AutopilotTurns, 1), MaxAutopilotTurns)
 }
 
 // DefaultUIPaths are a Project's UI paths until the user sets them:
@@ -239,10 +263,15 @@ func (r *Registry) Remove(path string) error {
 	return r.set(slices.Delete(list, i, i+1), true)
 }
 
-// SetAutopilot sets the Project's Autopilot switch and Agent and saves
-// them; its other settings stay.
+// SetAutopilot sets the Project's Autopilot switch, Agent and, unless it is
+// 0, AutopilotTurns, and saves them; its other settings stay.
 func (r *Registry) SetAutopilot(path string, settings Settings) error {
-	return r.update(path, func(s *Settings) { s.Autopilot, s.Agent = settings.Autopilot, settings.Agent })
+	return r.update(path, func(s *Settings) {
+		s.Autopilot, s.Agent = settings.Autopilot, settings.Agent
+		if settings.AutopilotTurns != 0 {
+			s.AutopilotTurns = settings.AutopilotTurns
+		}
+	})
 }
 
 // SetUIPaths sets the Project's UI paths and saves them; none means
@@ -389,11 +418,13 @@ func (r *Registry) write(list []Project) error {
 
 // read builds a Project's current state from git, with its settings.
 func (r *Registry) read(path string, settings Settings) Project {
+	settings.AutopilotTurns = settings.autopilotTurns()
 	p := Project{Path: path, Name: filepath.Base(path), Worktrees: []worktree.Worktree{}, Settings: settings}
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
 		p.Missing = true
 		return p
 	}
+	p.Tracker, _ = tracker.Detect(path)
 	r.mu.Lock()
 	failed, fetchFailed := r.fetchFailure[path]
 	r.mu.Unlock()

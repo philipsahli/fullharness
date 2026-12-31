@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { Fh } from "./fh";
-import { fakeGhPath, setFakeGhPRs } from "./gh";
+import { fakeGhPath, setFakeGhPRs, type GhIssue } from "./gh";
 import { tempFolder, tempRepo, withOrigin, withWorktree } from "./repo";
 
 // Screenshot review (#226): helpers shared by its e2e and visual tests.
@@ -130,6 +130,36 @@ function tempGateDir(): string {
   );
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+// Autopilot turns at once (#352): shared by its e2e and visual tests.
+
+// threeInNow is Specs #10 Login, #20 Search and #30 Audit in Now, each with
+// one Startable Ticket.
+export const threeInNow: GhIssue[] = (
+  [
+    [10, "Login", "Login form"],
+    [20, "Search", "Search box"],
+    [30, "Audit", "Audit log"],
+  ] as const
+).flatMap(([number, title, task]) => [
+  { number, title, labels: ["ready-for-agent", "roadmap:now"], subIssues: [number + 1] },
+  { number: number + 1, title: task, labels: ["ready-for-agent"], parent: number },
+]);
+
+// autopilotOn turns Autopilot on in repo with turns at once, in one
+// request: the control shows only once Autopilot is on, which starts 2.
+export async function autopilotOn(page: Page, repo: string, turns: number) {
+  const status = await page.evaluate(
+    (body) =>
+      fetch("/api/projects/autopilot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }).then((r) => r.status),
+    { path: repo, on: true, autopilotTurns: turns },
+  );
+  expect(status).toBe(204);
 }
 
 // Agent worktrees under their Session (#345): shared by its e2e and visual tests.

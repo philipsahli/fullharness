@@ -6,6 +6,7 @@ import { Fh } from "./fh";
 import { fakeGhPath, type GhIssue, type GhPR } from "./gh";
 import { open } from "./reads";
 import { gitEnv, tempRepo, withOrigin } from "./repo";
+import { autopilotOn } from "./screens";
 
 // Idle says why (#560, ADR 0017): an idle Feature in Now says why in its
 // badge's tooltip and on its Roadmap card, and its Feature page lists every
@@ -138,9 +139,8 @@ test("with every Ticket closed and the Spec open, the Roadmap card says close th
 });
 
 // Project busy with #N (#562): Spec #10 Login and Spec #20 Search are both
-// in Now, each with a Startable Ticket. Autopilot runs one turn per
-// Project at a time, so while Login's /implement #11 runs, Search waits
-// and says why. Each turn holds on a gate file in its own Worktree (the
+// in Now, each with a Startable Ticket. The Project runs one Autopilot turn
+// at once, so while Login's /implement #11 runs, Search waits and says why. Each turn holds on a gate file in its own Worktree (the
 // fake agent's folder) until the test opens it, so the wait lasts as long
 // as the test looks.
 const twoInNow: GhIssue[] = [
@@ -187,11 +187,7 @@ test("while one Feature's Autopilot turn runs, the other Feature in Now says Pro
   const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
   try {
     await open(page, fh, repo);
-    const autopilot = page
-      .getByRole("region", { name: "Projects" })
-      .getByRole("checkbox", { name: "Autopilot" });
-    await autopilot.click();
-    await expect(autopilot).toBeChecked();
+    await autopilotOn(page, repo, 1);
     await page.getByRole("tab", { name: "Roadmap" }).click();
 
     const login = cardIn(page, "Login").getByRole("img", { name: /^Autopilot status/ });
@@ -249,10 +245,7 @@ test("while one Feature waits at a question, the other Feature in Now runs", asy
   const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
   try {
     await open(page, fh, repo);
-    await page
-      .getByRole("region", { name: "Projects" })
-      .getByRole("checkbox", { name: "Autopilot" })
-      .click();
+    await autopilotOn(page, repo, 1);
     await page.getByRole("tab", { name: "Roadmap" }).click();
     const badge = (title: string) =>
       cardIn(page, title).getByRole("img", { name: /^Autopilot status/ });
