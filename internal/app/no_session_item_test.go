@@ -183,6 +183,7 @@ func TestResumeStartsTheTurnInTheBranchsWorktreeAndRefusesASecond(t *testing.T) 
 	if firstLine(prompt) != "/implement #11" || !strings.Contains(prompt, continueNote) {
 		t.Errorf("prompt %q, want /implement #11 with %q", prompt, continueNote)
 	}
+	checkBuildNote(t, prompt, false) // the user's Session: Autopilot doesn't review it
 
 	// The Session lives on: a second Resume would start a second Session
 	// on the same branch.

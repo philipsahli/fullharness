@@ -41,6 +41,31 @@ func leftoverBranch(t *testing.T, repo, branch, start string) string {
 	return head
 }
 
+// skipReview tells the Agent not to run the review Autopilot runs next.
+const skipReview = "Skip the skill's code-review step: fh runs the review next."
+
+// checkBuildNote checks that an implement prompt says how to get to a PR
+// and how to end the turn (#752), and that it skips the skill's own review
+// only when Autopilot reviews the result.
+func checkBuildNote(t *testing.T, prompt string, reviewed bool) {
+	t.Helper()
+	for _, line := range []string{
+		"Run this repo's full checks (`make check`, if it has that) before you open the PR.",
+		"Open the PR without asking once they pass, then wait for its CI (`scripts/wait-ci.sh <PR number>`, if the repo has it).",
+		"Don't merge the PR.",
+		"Run the checks in the foreground, and end your turn only when every command you started has finished.",
+		"Put open questions and the decisions you made in the PR description.",
+		"End with a short report of what you did, not with a question.",
+	} {
+		if !strings.Contains(prompt, line) {
+			t.Errorf("prompt %q, want it to say %q", prompt, line)
+		}
+	}
+	if got := strings.Contains(prompt, skipReview); got != reviewed {
+		t.Errorf("prompt %q: skips the skill's review = %v, want %v", prompt, got, reviewed)
+	}
+}
+
 // promptOf is the first prompt of Session s, once its turn ended.
 func (f *fh) promptOf(c *http.Client, s map[string]any) string {
 	f.t.Helper()
@@ -102,6 +127,7 @@ func checkResumes(t *testing.T, s map[string]any, prompt, ticket, worktree strin
 	if !strings.Contains(prompt, continueNote) {
 		t.Errorf("prompt %q, want it to say %q", prompt, continueNote)
 	}
+	checkBuildNote(t, prompt, true)
 }
 
 func TestAutopilotResumesABranchWithNoSessionInItsWorktreeBeforeAStartableTicket(t *testing.T) {

@@ -57,7 +57,9 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 				}
 				return d.startResume(p, s.Agent, s.Skill, s.Ref, s.Branch, s.Link, true)
 			}
-			prompt, err := d.startPrompt(s.Project, s.Agent, s.Skill, s.Ref)
+			// A note is a fix the user asked for at Screenshot review: no
+			// review follows it (#587).
+			prompt, err := d.startPrompt(s.Project, s.Agent, s.Skill, s.Ref, s.Note == "")
 			if err != nil {
 				return "", err
 			}
@@ -116,10 +118,23 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 const resumeNote = "\n\nThis Ticket's branch already has commits, and no Session works on it: " +
 	"continue from the commits already on this branch."
 
-// startPrompt is the prompt of an Autopilot start of skill on ref with
-// Agent agentID in project: the skill's command, and the screenshot note
-// for implement. It keeps .fh/ out of git first, where the screenshots go.
-func (d sessionDeps) startPrompt(project, agentID, skill, ref string) (string, error) {
+// buildNote ends an implement prompt fh sends (#752): the skill stops at a
+// commit, so without it the Agent asks whether to open the PR. Other
+// Projects may lack the two commands it names.
+const buildNote = "\n\nRun this repo's full checks (`make check`, if it has that) before you open the PR. " +
+	"Open the PR without asking once they pass, then wait for its CI (`scripts/wait-ci.sh <PR number>`, if the repo has it). " +
+	"Don't merge the PR. " + autopilot.TurnEndNote
+
+// ownReviewNote is for a turn whose next step is Autopilot's review: the
+// implement skill's own review would check the same diff twice.
+const ownReviewNote = "\n\nSkip the skill's code-review step: fh runs the review next."
+
+// startPrompt is the prompt of an fh start of skill on ref with Agent
+// agentID in project: the skill's command, and for implement the screenshot
+// note and the build note. reviewed says that Autopilot reviews the result,
+// so the Agent doesn't. It keeps .fh/ out of git first, where the
+// screenshots go.
+func (d sessionDeps) startPrompt(project, agentID, skill, ref string, reviewed bool) (string, error) {
 	prompt, err := d.skillPrompt(agentID, skill, ref)
 	if err != nil {
 		return "", err
@@ -128,7 +143,10 @@ func (d sessionDeps) startPrompt(project, agentID, skill, ref string) (string, e
 		d.log.Warn("add .fh/ to .git/info/exclude failed", "project", project, "err", err)
 	}
 	if strings.HasPrefix(skill, "implement") {
-		prompt += screenshotNote
+		prompt += screenshotNote + buildNote
+		if reviewed {
+			prompt += ownReviewNote
+		}
 	}
 	return prompt, nil
 }
@@ -137,9 +155,10 @@ func (d sessionDeps) startPrompt(project, agentID, skill, ref string) (string, e
 // (ADR-0017): Autopilot's for a Feature in Now (byAutopilot), and the
 // Inbox's Resume (#564). It runs skill on ref with the continue note on
 // branch, through startOnBranch: in the branch's Worktree, or in a new one
-// on the branch. The Inbox's Resume starts the user's Session (userResumes).
+// on the branch. The Inbox's Resume starts the user's Session (userResumes),
+// which Autopilot doesn't review.
 func (d sessionDeps) startResume(p project.Project, agentID, skill, ref, branch string, link tracker.Link, byAutopilot bool) (string, error) {
-	prompt, err := d.startPrompt(p.Path, agentID, skill, ref)
+	prompt, err := d.startPrompt(p.Path, agentID, skill, ref, byAutopilot)
 	if err != nil {
 		return "", err
 	}

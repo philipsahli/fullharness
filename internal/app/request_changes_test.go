@@ -131,8 +131,9 @@ func TestRequestChangesStartsANewSessionWhenTheTicketsSessionIsGone(t *testing.T
 		}
 	}
 	if len(prompts) == 0 || firstLine(prompts[0]) != "/implement #11" || !strings.Contains(prompts[0], note) {
-		t.Errorf("prompts %q, want /implement #11 with the note", prompts)
+		t.Fatalf("prompts %q, want /implement #11 with the note", prompts)
 	}
+	checkBuildNote(t, prompts[0], false) // no review follows a fix the user asked for
 }
 
 func TestRequestChangesNeedsAPRAtScreenshotReview(t *testing.T) {
