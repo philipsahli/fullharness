@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { Fh } from "./fh";
 import { fakeGhPath, type GhIssue, type GhPR } from "./gh";
 import { open } from "./reads";
@@ -273,6 +273,62 @@ test("while two Features run, a third says Project busy with #N, #M and starts w
     );
     openGate(repo, 11);
     openGate(repo, 31);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// covered lists the corners of a tooltip that something hides: the card that
+// cuts it off, or one drawn over it. The tooltip lets the pointer through,
+// so it takes the pointer while the test asks what is on top.
+function covered(tip: Locator): Promise<string[]> {
+  return tip.evaluate((el: HTMLElement) => {
+    el.style.pointerEvents = "auto";
+    const b = el.getBoundingClientRect();
+    const corners = {
+      "top left": [b.left + 8, b.top + 3],
+      "top right": [b.right - 8, b.top + 3],
+      "bottom left": [b.left + 8, b.bottom - 3],
+      "bottom right": [b.right - 8, b.bottom - 3],
+    };
+    const hidden = Object.entries(corners)
+      .filter(([, [x, y]]) => document.elementFromPoint(x, y) !== el)
+      .map(([name]) => name);
+    el.style.pointerEvents = "";
+    return hidden;
+  });
+}
+
+// The badge sits at the bottom of a short card, so its tooltip reaches past
+// the card, over the next one.
+test("the whole idle reason tooltip shows on a Board card and on a Roadmap card", async ({
+  page,
+}) => {
+  const PATH = fakeGhPath(threeInNow);
+  const fh = await Fh.start({
+    env: { PATH },
+    agentScript: { default: [{ waitFile: gate }, { say: "Done." }] },
+    verdict: "done",
+  });
+  const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
+  try {
+    await open(page, fh, repo);
+    await autopilotOn(page, repo, 1);
+    const wholeTooltips = async (cards: (title: string) => Locator) => {
+      for (const title of ["Search", "Audit"]) {
+        const badge = cards(title).getByRole("img", { name: "Autopilot status: Idle" });
+        await badge.hover();
+        const tip = badge.getByRole("tooltip");
+        await expect(tip).toHaveText("Project busy with #10");
+        await expect(tip).toHaveCSS("opacity", "1");
+        expect(await covered(tip), `hidden corners of ${title}'s tooltip`).toEqual([]);
+      }
+    };
+    await page.getByRole("tab", { name: "Software factory" }).click();
+    const board = page.getByRole("region", { name: "Software factory" });
+    await wholeTooltips((title) => board.getByRole("button", { name: title }));
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+    await wholeTooltips((title) => cardIn(page, title));
   } finally {
     await fh.dispose();
   }

@@ -2264,10 +2264,11 @@ button.rhead[aria-current="true"] {
     box-shadow: 0 0 0 3px var(--ap-running-glow);
   }
 }
-/* The Feature card takes the Autopilot status as a lit left edge. */
+/* The Feature card takes the Autopilot status as a lit left edge. The edge
+   clips itself to the card's corners and lets its glow out to the right
+   only; the card must not clip, or it cuts off the idle reason's tooltip. */
 .fcard[data-ap] {
   position: relative;
-  overflow: hidden;
 }
 .fcard[data-ap]::before {
   content: "";
@@ -2276,6 +2277,7 @@ button.rhead[aria-current="true"] {
   width: 3px;
   background: var(--c);
   box-shadow: 0 0 10px 1px var(--g);
+  clip-path: inset(0 -20px 0 0 round 6px 0 0 6px);
 }
 .fcard[data-ap="off"]::before {
   display: none;
@@ -2776,9 +2778,6 @@ button.rhead[aria-current="true"] {
 }
 /* A Roadmap card's Autopilot status (#216): the badge, and the same lit left
    edge as the Feature card. */
-.rcard[data-ap] {
-  overflow: hidden;
-}
 .rcard[data-ap]::before {
   content: "";
   position: absolute;
@@ -2786,6 +2785,7 @@ button.rhead[aria-current="true"] {
   width: 3px;
   background: var(--c);
   box-shadow: 0 0 10px 1px var(--g);
+  clip-path: inset(0 -20px 0 0 round 7px 0 0 7px);
 }
 .rcard[data-ap="off"]::before {
   display: none;
@@ -2824,6 +2824,11 @@ button.rhead[aria-current="true"] {
   transition:
     opacity 0.12s,
     transform 0.12s;
+}
+/* The badge isolates its layers, so the tooltip's z-index ends at the badge:
+   the badge itself goes over the next card. */
+.ap:hover {
+  z-index: 20;
 }
 .ap:hover > .ap-tip {
   opacity: 1;
