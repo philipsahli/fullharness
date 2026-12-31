@@ -22,3 +22,9 @@ mockup-only keyframes rv-scan #331 findings card
 mockup-only keyframes kid-glow #342 Child Sessions
 mockup-only keyframes kid-land #342 Child Sessions
 mockup-only keyframes pip-breathe #342 Child Session counter
+
+# The success step of the Merge and Close Spec dialogs, which panels and a
+# toast replace (#769).
+app-only keyframes burst-in #775 remove ActDialog.tsx and its styles
+app-only keyframes ray #775 remove ActDialog.tsx and its styles
+app-only keyframes tick-draw #775 remove ActDialog.tsx and its styles
