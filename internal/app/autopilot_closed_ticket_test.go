@@ -75,10 +75,10 @@ func TestAQuestionForAClosedTicketNoLongerHoldsItsFeature(t *testing.T) {
 	}
 }
 
-// A turn that still runs holds the Project even once its Ticket is closed
-// (#674): two Autopilot turns at once in one Project is worse than a short
+// A turn that still runs takes its turn slot even once its Ticket is closed
+// (#674): one Autopilot turn more than the user set is worse than a short
 // wait, and the turn ends on its own.
-func TestARunningTurnForAClosedTicketStillHoldsTheProject(t *testing.T) {
+func TestARunningTurnForAClosedTicketStillTakesItsSlot(t *testing.T) {
 	t.Parallel()
 	gate, openGate := turnGate(t)
 	f := startAutopilotFh(t, script{"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Opened a PR."}}}, "done")

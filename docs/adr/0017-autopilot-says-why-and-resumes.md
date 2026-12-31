@@ -19,7 +19,7 @@ While we dogfooded Autopilot on 2026-11-30, three of four Features in Now showed
   1. "PR #N waits for your merge"
   2. "Ticket #N blocked by #M"
   3. "#N has a branch but no Session"
-  4. "Project busy with #N" (another Feature's Autopilot turn holds the Project)
+  4. "Project busy with #N" (the Autopilot turns of the Features it names take all of the Project's turns, or on the local tracker the main tree this Feature's turn needs; changed by ADR-0020)
   5. "Machine busy" (the turns of all Projects reach the cap in fh's config; added by ADR-0020)
   6. "Nothing to start". When every Ticket is closed and the Spec is open, this reads "All Tickets closed: close the Spec" and links to the Close Spec #N Inbox item (#298).
 - **Where it shows.** The reason is in the badge's tooltip and on the Roadmap card. The Feature page lists every reason that applies, not only the first.

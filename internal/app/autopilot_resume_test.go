@@ -191,8 +191,8 @@ func TestAResumeWithNoWorktreeCreatesOneOnTheBranch(t *testing.T) {
 }
 
 // The resume is an Autopilot turn: it waits while another Feature's turn
-// holds the Project, and starts once that turn ended done.
-func TestAResumeWaitsWhileAnotherFeatureHoldsTheProject(t *testing.T) {
+// takes the Project's one turn, and starts once that turn ended done.
+func TestAResumeWaitsWhileAnotherFeatureTakesTheTurn(t *testing.T) {
 	t.Parallel()
 	f := startAutopilotFh(t, script{"default": []any{map[string]any{"waitFile": worktreeGate}, map[string]any{"say": "ok"}}}, "done")
 	c := f.authorisedClient()
@@ -215,7 +215,7 @@ func TestAResumeWaitsWhileAnotherFeatureHoldsTheProject(t *testing.T) {
 	waitIdleReasons(t, tab, "search", "no-session", "project-busy")
 	time.Sleep(300 * time.Millisecond) //nolint:forbidigo // #533: Autopilot looks every 50 ms
 	if n := len(f.autopilotSessions(c)); n != 1 {
-		t.Fatalf("%d Autopilot Sessions while Login holds the Project, want 1", n)
+		t.Fatalf("%d Autopilot Sessions while Login's turn runs, want 1", n)
 	}
 
 	openWorktreeGate(t, login)

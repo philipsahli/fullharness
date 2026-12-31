@@ -109,7 +109,7 @@ func TestABranchInAnAgentWorktreeGetsAnItemButNoResume(t *testing.T) {
 
 // For a Feature in Now with Autopilot on, Autopilot resumes the branch
 // itself: no item while it can still do so, here while another Feature's
-// turn holds the Project. Once its resume ended with the head where it
+// turn takes the Project's slot. Once its resume ended with the head where it
 // was, Autopilot stops, and the item shows. Audit, outside Now, always has
 // its item, so the test knows fh has worked the items out.
 func TestAFeatureInNowGetsTheItemOnlyAfterItsResumeMadeNoProgress(t *testing.T) {
@@ -278,7 +278,7 @@ func TestResumeRefusesWhenGhCantSayWhetherAPRUsesTheBranch(t *testing.T) {
 }
 
 // Autopilot resumes a Branch with no Session of a Feature in Now itself,
-// once the turn that holds the Project ends. A Resume click meanwhile (the
+// once the turn that takes the Project's slot ends. A Resume click meanwhile (the
 // item was there a moment ago, before the Feature went to Now) is refused,
 // so the user and Autopilot don't both start on the branch (#664 review).
 func TestResumeRefusesABranchAutopilotResumesItself(t *testing.T) {

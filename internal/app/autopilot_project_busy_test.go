@@ -88,8 +88,9 @@ func TestTheStatusAndTheRunnerAgreeWhoHoldsTheProject(t *testing.T) {
 			tab := f.connectTab(c)
 			f.setAutopilotTurns(c, repo, 1)
 
-			// Login's turn runs and holds the Project: Search, Startable
-			// too, is busy with Login, and the runner starts nothing for it.
+			// Login's turn runs and takes the Project's one turn: Search,
+			// Startable too, is busy with Login, and the runner starts
+			// nothing for it.
 			login := f.waitAutopilotSessions(c, 1)[0]
 			if link, _ := login["link"].(map[string]any); link["feature"] != "login" {
 				t.Fatalf("Autopilot started %v first, want login", link)

@@ -8,7 +8,7 @@ import (
 // A permission request is a Stop point while the turn still runs (#561,
 // GLOSSARY.md): the Feature's Autopilot status is waiting, with the tool
 // it asks for and the Inbox item, until the user answers. It is still a
-// turn that runs, so it holds the Project as before.
+// turn that runs, so it takes one of the Project's turns.
 
 // autopilotSessionsOf are the Sessions Autopilot started in project.
 func (f *fh) autopilotSessionsOf(c *http.Client, project string) []map[string]any {
@@ -22,7 +22,7 @@ func (f *fh) autopilotSessionsOf(c *http.Client, project string) []map[string]an
 	return out
 }
 
-func TestAnAutopilotTurnAskingForPermissionIsWaitingAndStillHoldsTheProject(t *testing.T) {
+func TestAnAutopilotTurnAskingForPermissionIsWaitingAndStillTakesItsSlot(t *testing.T) {
 	t.Parallel()
 	// Each turn asks for a permission, then holds on the gate, so the test
 	// sees it running after the answer before the turn ends.

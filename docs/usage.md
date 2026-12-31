@@ -420,8 +420,13 @@ While it is on, **2 at once** beside the switch says how many Autopilot turns th
 - A Feature has one Autopilot turn at a time, also when two of its Tickets are Startable. Each turn runs in its own Worktree, except the ones that run in the main tree on local markdown (see below).
 - When Now has more Features than free turns, the lowest issue number goes first. The next Feature starts as soon as a turn ends.
 - A lower number stops nothing: the turns that run finish, and fh starts nothing new until fewer run than you set.
-- All Projects together run at most 3 turns at once. To change that, set `max_turns` under `[autopilot]` in [`config.toml`](../README.md#configuration--usage) and restart fh. The last free turn goes to the Project that asks first.
-- A turn that waits on a permission request counts, and so does the turn of a Feature you moved out of Now, until it ends. A turn that ended at a question doesn't count, nor do the Sessions you start yourself.
+- All Projects together run at most 3 turns at once. The last free turn goes to the Project that asks first.
+- To change that 3, set `max_turns` under `[autopilot]` in [`config.toml`](../README.md#configuration--usage) and restart fh.
+- A turn that waits on a permission request counts.
+- The turn of a Feature you moved out of Now counts until it ends.
+- A turn that ended at a question doesn't count.
+- A turn whose Session exited doesn't count, also after you reopen that Session.
+- The Sessions you start yourself don't count.
 
 - A Feature is in Now when its Spec has the label `roadmap:now` (GitHub), or a `**Roadmap:** now` line in `spec.md` (local markdown).
 - An approved Spec (`ready-for-agent`) without Tickets gets `/to-tickets`.
@@ -445,6 +450,7 @@ An idle Feature in Now says why. Hover its Autopilot badge, or read the line und
 4. **#N has a branch but no Session**: the Ticket's branch has work nobody is on. Autopilot resumes it once one of the Project's turns is free, or waits for a new commit after a resume that made none. **#N's branch is in an Agent worktree** comes right after it: Autopilot leaves that branch alone.
 5. **Project busy with #N, #M**: the Autopilot turns of Specs #N and #M are all the Project runs at once, lowest number first. This Feature goes on once one of them ends, however it ends. The badge stays idle.
    - A Feature that waits for you at a question or another Stop point doesn't make the Project busy: it holds only itself.
+   - On local markdown, a Feature whose next step runs in the main tree, such as `/to-tickets`, also says this while another Feature's turn runs there. The main tree takes one turn at a time.
 6. **Machine busy**: the Autopilot turns of all your Projects reach `max_turns`, so this Feature waits even when its own Project has a turn free. fh goes on as soon as one of those turns ends, in any Project.
 7. **Nothing to start**. When every Ticket is closed and the Spec is open, it reads **All Tickets closed: close the Spec**. Click it to open the **Close Spec #N** item in the Inbox.
 
@@ -458,7 +464,7 @@ fh looks for new work every minute, and again as soon as a turn of its own Sessi
 
 - The Agent asks you something: answer in the Session.
 - The [turn-end classifier](#turn-end-classifier) can't tell how the turn ended: answer in the Session.
-- The Agent stopped before its turn ended: reopen the Session, or close it.
+- The Agent stopped before its turn ended: reopen the Session and tell it to go on, or close it.
 - A permission request: Autopilot Sessions never auto-approve.
   - While the request is open, the Feature's Autopilot status reads **Waiting · allow** and the tool, such as "Waiting · allow Edit web/src/Board.tsx", in place of Running.
   - On the Roadmap card, the Feature page and the Loop view, the badge links to the request in the Inbox.
@@ -924,7 +930,7 @@ Autopilot is in the log by Feature. Each time a Feature's [Autopilot status](#au
 - `skill` and `ticket`: the step that runs, waits, or failed to start.
 - `session`: the Session of that step.
 - `reason`: the Stop point (`spec-approval`, `merge`, `asking`, …) or the idle reason (`project-busy`, `machine-busy`, `blocked`, `nothing-to-start`, …).
-- What the idle reason names: `ticket`, `blocker` (the Ticket it waits for), `pr`, and `features`, the Features that hold the Project.
+- What the idle reason names: `ticket`, `blocker` (the Ticket it waits for), `pr`, and `features`, the Features whose turns keep the Project busy.
 - `err`: why the skill did not start.
 
 A new tool call in a running turn is no change, so an Autopilot that finds nothing new adds no lines. After fh starts, each Feature in Now gets one line with its first status once fh has read the Project's issues, so the log says what Autopilot found after a restart. A Feature outside Now, or in a Project with Autopilot off, gets no line, also while a turn of it runs on.

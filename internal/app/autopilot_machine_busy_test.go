@@ -28,21 +28,6 @@ var oneTicketEach = []ghIssue{
 	{Number: 21, Title: "Box", State: "OPEN", Labels: []string{"ready-for-agent"}, Parent: 20},
 }
 
-// waitSessionIn waits for the Autopilot Session of Feature feature in the
-// Project at repo.
-func (f *fh) waitSessionIn(c *http.Client, repo, feature string) map[string]any {
-	f.t.Helper()
-	for deadline := time.Now().Add(waitBudget); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) { //nolint:forbidigo // polls inside a deadline loop
-		for _, s := range f.autopilotSessions(c) {
-			if link, _ := s["link"].(map[string]any); s["project"] == repo && link["feature"] == feature {
-				return s
-			}
-		}
-	}
-	f.t.Fatalf("Autopilot never started a Session of Feature %s in %s; it has %v", feature, repo, f.autopilotSessions(c))
-	return nil
-}
-
 // config.toml has no [autopilot] table, so the cap is 3. Two Projects have
 // 2 turns at once each: three start, and the fourth starts in the other
 // Project as soon as one of the three is over, however it ends.
@@ -66,9 +51,12 @@ func TestAFourthTurnWaitsForTheCapAcrossProjects(t *testing.T) {
 			notes := githubOriginRepo(t)
 			f.addProject(cl, notes)
 			f.setAutopilotTurns(cl, shop, 2)
-			f.waitAutopilotSessions(cl, 2)
+			// Both Projects have the same Features, so tell their Sessions
+			// apart by when they start.
+			login, search := f.waitSessionOf(cl, "10"), f.waitSessionOf(cl, "20")
+			loginID, searchID := login["id"].(string), search["id"].(string)
 			f.setAutopilotTurns(cl, notes, 2)
-			f.waitAutopilotSessions(cl, 3)
+			notesLogin := f.waitSessionOf(cl, "10", loginID)
 
 			l := f.settle(notes)
 			if st := lookStatus(t, l, "20"); st.Kind != autopilot.StatusIdle || !slices.Equal(reasonsOf(st), []autopilot.Reason{autopilot.ReasonMachineBusy}) {
@@ -79,16 +67,18 @@ func TestAFourthTurnWaitsForTheCapAcrossProjects(t *testing.T) {
 				t.Fatalf("%d Autopilot turns started, want 3", n)
 			}
 
-			login := f.waitSessionIn(cl, shop, "10")
 			if c.closes {
-				if status, body := f.post(cl, "/api/sessions/"+login["id"].(string)+"/close", map[string]any{"confirm": true}); status != http.StatusNoContent {
+				if status, body := f.post(cl, "/api/sessions/"+loginID+"/close", map[string]any{"confirm": true}); status != http.StatusNoContent {
 					t.Fatalf("close: status %d (%v)", status, body)
 				}
 			} else {
 				openWorktreeGate(t, login)
 			}
-			fourth := f.waitSessionIn(cl, notes, "20")
-			for _, s := range []map[string]any{fourth, f.waitSessionIn(cl, shop, "20"), f.waitSessionIn(cl, notes, "10")} {
+			fourth := f.waitSessionOf(cl, "20", searchID)
+			if fourth["project"] != notes {
+				t.Errorf("the fourth turn started in %v, want %s", fourth["project"], notes)
+			}
+			for _, s := range []map[string]any{fourth, search, notesLogin} {
 				openWorktreeGate(t, s)
 			}
 		})
@@ -135,7 +125,7 @@ func TestMachineBusyShowsWhereverTheStatusShows(t *testing.T) {
 	waitIdleReason(t, tab, "audit", "nothing-to-start")
 
 	f.setAutopilot(c, shop, true)
-	login := f.waitSessionIn(c, shop, "login")
+	login := f.waitSessionOf(c, "login")
 	waitIdleReason(t, tab, "audit", "machine-busy")
 	line := nextStatus(t, logs, "audit", "idle")
 	for field(line, "reason") != "machine-busy" {
