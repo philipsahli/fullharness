@@ -82,6 +82,9 @@ type Deps struct {
 	// each look once the look before it is over, so a setting the user
 	// lowered meanwhile counts. Nil means 1.
 	TurnLimit func(project string) int
+	// MaxTurns is how many Autopilot turns run at once across all Projects:
+	// max_turns in config.toml (ADR-0020). Below 1 there is no cap.
+	MaxTurns int
 	// Board returns a Project's Features with Stages derived; refresh
 	// skips the tracker cache. ok is false when the tracker can't be read.
 	Board    func(project string, refresh bool) (features []tracker.Feature, ok bool)
@@ -400,7 +403,13 @@ func (r *Runner) Actions(project string) []Action {
 type Runner struct {
 	d Deps
 
-	mu       sync.Mutex // guards rec, held, looking and ending
+	// machine makes reading the Sessions and counting the turns of all
+	// Projects one step (reserve), against a start that is recorded in
+	// between: its new Session would be missing from the list, and its turn
+	// from the count. Taken before mu, never during a start.
+	machine sync.Mutex
+
+	mu       sync.Mutex // guards the fields below
 	rec      Record
 	stepping map[string]*sync.Mutex // Project → held while it steps
 	// held: what keeps the Project's latest look from starting a turn: what
@@ -412,6 +421,15 @@ type Runner struct {
 	// ending: Session → its turn ends that TurnEnding noted and TurnEnded
 	// hasn't recorded yet.
 	ending map[string]int
+	// starting is the turns whose start runs right now, in all Projects:
+	// each has its place under MaxTurns but no Action yet.
+	starting int
+	// capped: the Projects whose latest look had a turn to start and found
+	// no place under MaxTurns.
+	capped map[string]bool
+	// gaveBack: the Projects whose latest look gave a place back, because
+	// the start it was for failed.
+	gaveBack map[string]bool
 }
 
 // hold is what keeps Autopilot from starting a turn: a Feature's own turn
@@ -434,7 +452,8 @@ type Look struct {
 
 // New returns a Runner with its record loaded.
 func New(d Deps) (*Runner, error) {
-	r := &Runner{d: d, stepping: map[string]*sync.Mutex{}, held: map[string]hold{}, looking: map[string][]Event{}, ending: map[string]int{}}
+	r := &Runner{d: d, stepping: map[string]*sync.Mutex{}, held: map[string]hold{}, looking: map[string][]Event{}, ending: map[string]int{},
+		capped: map[string]bool{}, gaveBack: map[string]bool{}}
 	if err := d.Load(&r.rec); err != nil {
 		return nil, err
 	}
@@ -485,6 +504,7 @@ func (r *Runner) turnRecorded(id string) {
 
 // TurnEnded classifies a turn of an Autopilot Session that ended at at, and
 // steps its Project at once whatever the verdict: the turn slot is free.
+// Then it steps the other Projects that wait for the cap (stepCapped).
 // Any verdict but done is a Stop point, or a Rework round after a review:
 // a Stop point holds the turn's Feature until the user's answer ends
 // another turn, and the other Features go on (ADR-0020). Once ctx ends
@@ -540,9 +560,97 @@ func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time)
 	r.mu.Unlock()
 	for _, p := range r.d.Projects() {
 		if p.Path == d.Project {
-			r.Step(p, true)
+			r.look(p, true)
 		}
 	}
+	r.stepCapped(d.Project)
+}
+
+// TurnFreed steps the Projects that wait for the cap across Projects. fh
+// calls it when an Autopilot Session exited or was closed: a turn that ran
+// in it has no turn end, so TurnEnded doesn't come.
+func (r *Runner) TurnFreed() { r.stepCapped("") }
+
+// stepCapped looks at each Project with Autopilot on that has a turn
+// waiting for the cap (capped), in the order of Projects, while a turn is
+// free. It looks at each once, and not at but, which the caller just looked
+// at: Projects whose starts keep failing would else step each other for
+// ever. It holds no Project's lock between two looks, so two callers can't
+// deadlock.
+func (r *Runner) stepCapped(but string) {
+	looked := map[string]bool{but: true}
+	for !r.full() {
+		// Read again after each look: it may have refused another Project.
+		projects := r.d.Projects()
+		r.mu.Lock()
+		i := slices.IndexFunc(projects, func(p Project) bool { return r.capped[p.Path] && !looked[p.Path] })
+		r.mu.Unlock()
+		if i < 0 {
+			return
+		}
+		looked[projects[i].Path] = true
+		r.look(projects[i], false)
+	}
+}
+
+// full reports whether the turns of all Projects, with those that start
+// right now, reach MaxTurns.
+func (r *Runner) full() bool {
+	if r.d.MaxTurns < 1 {
+		return false
+	}
+	r.machine.Lock()
+	defer r.machine.Unlock()
+	sessions := r.d.Sessions.List()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.fullIn(sessions)
+}
+
+// fullIn is full on sessions. The caller holds r.machine, since before it
+// read sessions, and r.mu.
+func (r *Runner) fullIn(sessions []session.Summary) bool {
+	return r.d.MaxTurns > 0 && RunningTurns(r.rec.Actions, sessions)+r.starting >= r.d.MaxTurns
+}
+
+// reserve takes a place under the cap across Projects for a turn the
+// running look at project is about to start, and reports whether it did.
+// The place is taken before the start, not when it is recorded, so two
+// Projects that step at once can't both take the last one. record turns it
+// into the turn's own; unreserve gives it back when the start failed.
+//
+// Once a look was refused it starts nothing more, also when a turn ends
+// meanwhile: that turn's end steps the Project again (stepCapped), and the
+// lowest issue number goes first.
+func (r *Runner) reserve(project string) bool {
+	r.machine.Lock()
+	defer r.machine.Unlock()
+	sessions := r.d.Sessions.List()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.capped[project] || r.fullIn(sessions) {
+		r.capped[project] = true
+		return false
+	}
+	r.starting++
+	return true
+}
+
+// unreserve gives the place of reserve back: the start of project's turn
+// failed.
+func (r *Runner) unreserve(project string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.starting--
+	r.gaveBack[project] = true
+}
+
+// waitsForCap reports whether the latest look at project had a turn to
+// start and found no place under the cap.
+func (r *Runner) waitsForCap(project string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.capped[project]
 }
 
 // Step looks at p once and returns the Look: it makes the Autopilot
@@ -551,22 +659,38 @@ func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time)
 // the user asked for, then the next step of each Feature in Now, in board
 // order, then the rebase turns. It skips a Feature whose own turn runs or
 // waits at a Stop point, also one it started itself in this look: what it
-// read of that Feature is out of date by then. refresh
+// read of that Feature is out of date by then. It starts none either once
+// the turns of all Projects reach the cap. refresh
 // re-reads the tracker past its cache, after a Session changed it. A look
 // while fh is paused does nothing and returns an empty Look.
-func (r *Runner) Step(p Project, refresh bool) (look Look) {
+//
+// A start that failed gives its place under the cap back, so Step then
+// steps the other Projects that wait for one.
+func (r *Runner) Step(p Project, refresh bool) Look {
+	look, gaveBack := r.look(p, refresh)
+	if gaveBack {
+		r.stepCapped(p.Path)
+	}
+	return look
+}
+
+// look is Step without the other Projects. gaveBack reports whether a start
+// failed and gave its place under the cap back.
+func (r *Runner) look(p Project, refresh bool) (look Look, gaveBack bool) {
 	unlock := r.lockProject(p.Path)
 	defer unlock()
 	if r.d.Paused != nil && r.d.Paused() {
-		return Look{}
+		return Look{}, false
 	}
 	r.mu.Lock()
 	r.looking[p.Path] = []Event{}
+	delete(r.capped, p.Path)
+	delete(r.gaveBack, p.Path)
 	r.mu.Unlock()
 	// Runs after updateBranches, so its update events are in the Look.
 	defer func() {
 		r.mu.Lock()
-		look.Did = r.looking[p.Path]
+		look.Did, gaveBack = r.looking[p.Path], r.gaveBack[p.Path]
 		delete(r.looking, p.Path)
 		r.mu.Unlock()
 	}()
@@ -598,7 +722,7 @@ func (r *Runner) Step(p Project, refresh bool) (look Look) {
 	r.setHeld(p.Path, hold{by: held, free: free})
 	r.revise(p)
 	if !ok {
-		return look
+		return look, gaveBack
 	}
 	stepFeatures := func() {
 		for _, f := range features {
@@ -615,13 +739,13 @@ func (r *Runner) Step(p Project, refresh bool) (look Look) {
 		// in this look, not at the next one.
 		stepFeatures()
 	}
-	if r.freeSlots(p.Path) != free || free < 1 {
-		return look
+	if r.freeSlots(p.Path) != free || free < 1 || r.waitsForCap(p.Path) {
+		return look, gaveBack
 	}
-	// This look starts no turn: the idle path (#701). Building comes first,
-	// so it runs only here.
+	// This look starts no turn, and none waits for the cap: the idle path
+	// (#701). Building comes first, so it runs only here.
 	r.recordCandidates(p.Path, look.Decision)
-	return look
+	return look, gaveBack
 }
 
 // recordCandidates records the Roadmap candidates Stop point d asks to
@@ -683,14 +807,15 @@ func (r *Runner) AnsweredCandidates(project, answer string, features []string) {
 // runner looks only at Projects with Autopilot on, and the turn slots
 // don't depend on the switch.
 func (r *Runner) snapshot(project string, features []tracker.Feature, ok bool) Snapshot {
-	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, Now: time.Now().UTC()}
+	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, MaxTurns: r.d.MaxTurns, Now: time.Now().UTC()}
 	if r.d.TurnLimit != nil {
 		s.TurnLimit = r.d.TurnLimit(project)
 	}
 	// Both records under one lock, not through Runner.Actions and
 	// Runner.History, so no turn end lands between the two reads.
 	r.mu.Lock()
-	for _, a := range r.rec.Actions {
+	all := slices.Clone(r.rec.Actions)
+	for _, a := range all {
 		if a.Project == project {
 			s.Actions = append(s.Actions, a)
 		}
@@ -702,7 +827,21 @@ func (r *Runner) snapshot(project string, features []tracker.Feature, ok bool) S
 	}
 	r.mu.Unlock()
 	s.Sessions = r.d.Sessions.List()
+	s.MachineTurns = RunningTurns(all, s.Sessions)
 	return s
+}
+
+// MachineTurns is how many Autopilot turns run in all Projects right now
+// (RunningTurns), and most the cap on them, for the Autopilot status. A
+// start under way isn't one yet: it counts once it is recorded, which
+// Changed tells.
+func (r *Runner) MachineTurns() (running, most int) {
+	r.mu.Lock()
+	actions := slices.Clone(r.rec.Actions)
+	r.mu.Unlock()
+	// The Sessions after the record, so each recorded turn's Session is in
+	// the list unless it is gone.
+	return RunningTurns(actions, r.d.Sessions.List()), r.d.MaxTurns
 }
 
 func (r *Runner) lockProject(path string) (unlock func()) {
@@ -785,9 +924,13 @@ func (r *Runner) resume(p Project, f tracker.Feature, noSession []NoSession) boo
 			r.recordUnlessRepeated(Event{Step: step, Kind: KindStop, Reason: ReasonNoSession})
 			continue
 		}
+		if !r.reserve(p.Path) {
+			return false
+		}
 		id, err := r.d.Start(Start{Project: p.Path, Agent: p.Agent, Skill: step.Skill, Ref: b.Ref, Branch: b.Branch,
 			Link: tracker.Link{Feature: f.ID, Ticket: b.Ticket}, Resume: true})
 		if err != nil {
+			r.unreserve(p.Path)
 			// The next look tries again.
 			r.d.Log.Error("autopilot resume failed", "project", p.Path, "feature", f.ID, "ticket", b.Ticket, "branch", b.Branch, "err", err)
 			r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Error: err.Error()})
@@ -859,12 +1002,13 @@ func (r *Runner) NoSessions(project string, f tracker.Feature, sessions []sessio
 
 // start starts step in a new Session unless Autopilot took it already.
 func (r *Runner) start(p Project, step Step, ref, branch string) bool {
-	if r.took(step) {
+	if r.took(step) || !r.reserve(p.Path) {
 		return false
 	}
 	id, err := r.d.Start(Start{Project: p.Path, Agent: p.Agent, Skill: step.Skill, Ref: ref, Branch: branch,
 		Link: tracker.Link{Feature: step.Feature, Ticket: step.Ticket}})
 	if err != nil {
+		r.unreserve(p.Path)
 		// The next look tries again.
 		r.d.Log.Error("autopilot start failed", "project", p.Path, "feature", step.Feature, "ticket", step.Ticket, "skill", step.Skill, "err", err)
 		r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Error: err.Error()})
@@ -877,7 +1021,11 @@ func (r *Runner) start(p Project, step Step, ref, branch string) bool {
 // followUp sends step to Session id as its next turn, and reports whether
 // it did.
 func (r *Runner) followUp(step Step, id, ref string) bool {
+	if !r.reserve(step.Project) {
+		return false
+	}
 	if err := r.d.FollowUp(id, step.Skill, ref, ""); err != nil {
+		r.unreserve(step.Project)
 		// The next look tries again.
 		r.d.Log.Error("autopilot follow-up failed", "project", step.Project, "session", id, "skill", step.Skill, "err", err)
 		r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Session: id, Error: err.Error()})
@@ -1047,10 +1195,12 @@ func (r *Runner) fixConflicts(p Project, features []tracker.Feature) (gone bool)
 					// Stop point again, once their turn is over (ConflictSkip
 					// until then).
 					r.recordUnlessRepeated(Event{Step: step, Kind: KindStop, Reason: ReasonConflicts, PR: pr.Number})
+				case !r.reserve(p.Path):
 				default:
 					step.Round = r.conflictRounds(step) + 1
 					id, err := r.d.FixConflict(p.Path, f.ID, t.Number, pr.Number)
 					if err != nil {
+						r.unreserve(p.Path)
 						// The next look tries again.
 						r.d.Log.Error("autopilot conflict fix failed", "project", p.Path, "feature", f.ID, "ticket", t.Number, "pr", pr.Number, "err", err)
 						r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Error: err.Error(), PR: pr.Number})
@@ -1075,7 +1225,10 @@ func (r *Runner) setHeld(project string, h hold) {
 // mayStart reports whether the running look at project may start a turn of
 // feature: a turn slot is free, and no turn of feature runs or waits at a
 // Stop point, also none this look started. Every path that starts a turn
-// asks it first and records the turn with record, which takes the slot.
+// asks it first, then takes a place under the cap across Projects right
+// before the start (reserve), and records the turn with record, which takes
+// the slot. The cap is asked last, so a look at the cap still records the
+// Stop points it finds.
 func (r *Runner) mayStart(project, feature string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1096,20 +1249,24 @@ func (r *Runner) freeSlots(project string) int {
 // with main item yet: it has tries left, its latest look left the Feature
 // free with a free turn slot, or held by this Ticket's own rebase
 // turn, and that turn neither failed to start nor ended with its Session
-// exited. Another Feature's Stop point doesn't matter.
+// exited. Unless its own turn runs, the turns that run in all Projects must
+// be below the cap right now. A start under way doesn't count here: it may
+// be this rebase turn's. Another Feature's Stop point doesn't matter.
 // Anything else, and the item shows: a PR never waits on a turn that
 // can't come (#296).
 func (r *Runner) FixesConflictNext(project, feature, ticket string, pr int) bool {
 	if r.conflictTries(project, feature, ticket, pr) >= MaxConflictFixes {
 		return false
 	}
+	running, most := r.MachineTurns()
+	atCap := most > 0 && running >= most
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	h, looked := r.held[project]
 	switch by, held := h.by[feature]; {
 	case held && (by.Ticket != ticket || by.Skill != SkillConflictFix):
 		return false
-	case !held && looked && h.free < 1:
+	case !held && (atCap || looked && h.free < 1):
 		return false
 	}
 	for i := len(r.rec.History) - 1; i >= 0; i-- {
@@ -1465,11 +1622,16 @@ func (r *Runner) worked(project, feature string) bool {
 }
 
 // record records the turn of step a look just started in Session id, and
-// takes a turn slot and step's Feature for it.
+// takes a turn slot and step's Feature for it. The start had its place
+// under the cap from reserve; from here on its Action counts instead. Both
+// change under one lock, so no count sees the turn twice or not at all.
 func (r *Runner) record(step Step, id string) {
+	r.machine.Lock()
+	defer r.machine.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := time.Now().UTC()
+	r.starting--
 	r.rec.Actions = append(r.rec.Actions, Action{Step: step, Time: now, Session: id})
 	// The turn takes its slot under the lock that saves it, so whoever the
 	// save tells (FixesConflictNext) finds it taken.
@@ -1603,6 +1765,9 @@ func (r *Runner) startRevision(p Project, rev Revision) bool {
 	if rev.Ticket != "" {
 		id = r.ticketSession(rev.Step)
 	}
+	if !r.reserve(p.Path) {
+		return false
+	}
 	var err error
 	if id != "" {
 		err = r.d.FollowUp(id, rev.Skill, rev.Ref, rev.Note)
@@ -1611,6 +1776,7 @@ func (r *Runner) startRevision(p Project, rev Revision) bool {
 			Branch: rev.Branch, Link: tracker.Link{Feature: rev.Feature, Ticket: rev.Ticket}})
 	}
 	if err != nil {
+		r.unreserve(p.Path)
 		r.d.Log.Error("autopilot revision failed", "project", p.Path, "feature", rev.Feature, "err", err)
 		r.recordUnlessRepeated(Event{Step: rev.Step, Kind: KindFailed, Session: id, Error: err.Error()})
 		return false

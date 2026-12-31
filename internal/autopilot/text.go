@@ -36,6 +36,7 @@ var names = map[Reason]string{
 	ReasonNoSession:         "Branch with no Session",
 	ReasonAgentWorktree:     "Branch in an Agent worktree",
 	ReasonProjectBusy:       "Project busy",
+	ReasonMachineBusy:       "Machine busy",
 	ReasonNothingToStart:    "Nothing to start",
 	ReasonAllTicketsClosed:  "All Tickets closed: close the Spec",
 	ReasonCloseSpec:         "Close Spec",

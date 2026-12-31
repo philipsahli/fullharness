@@ -51,7 +51,8 @@ const (
 	// The idle reasons, in the order the first that applies is picked
 	// (GLOSSARY.md, Autopilot status; ADR-0017). A Feature with a
 	// Startable Ticket has ReasonProjectBusy right after
-	// ReasonMergeWaits (#675). ReasonNoSession sits after ReasonBlocked.
+	// ReasonMergeWaits (#675). ReasonMachineBusy always follows
+	// ReasonProjectBusy. ReasonNoSession sits after ReasonBlocked.
 	ReasonUpdating   Reason = "updating"    // fh is updating, so Autopilot starts no turn
 	ReasonMergeWaits Reason = "merge-waits" // PR #N waits for your merge
 	ReasonBlocked    Reason = "blocked"     // Ticket #N blocked by #M
@@ -60,6 +61,7 @@ const (
 	// ReasonNoSession.
 	ReasonAgentWorktree    Reason = "agent-worktree"
 	ReasonProjectBusy      Reason = "project-busy"       // Project busy with #N: other Features' turns take every turn slot
+	ReasonMachineBusy      Reason = "machine-busy"       // Machine busy: the turns of all Projects reach the cap (ADR-0020)
 	ReasonNothingToStart   Reason = "nothing-to-start"   // none of the above
 	ReasonAllTicketsClosed Reason = "all-tickets-closed" // nothing to start, and the Spec waits for its close
 	// ReasonPermission: the turn's Session waits on a permission request;
@@ -175,6 +177,10 @@ type Snapshot struct {
 	// TurnLimit is how many Autopilot turns the Project runs at once, its
 	// setting (ADR-0020). Below 1 counts as 1.
 	TurnLimit int
+	// MachineTurns is the Autopilot turns that run in all Projects, this
+	// one's too (RunningTurns). MaxTurns is the cap on them, max_turns in
+	// config.toml (ADR-0020); below 1 there is no cap.
+	MachineTurns, MaxTurns int
 	// Now is the time of the snapshot: a Feature moved out of Now less
 	// than LeftNowWait before it is no Roadmap candidate.
 	Now time.Time
@@ -431,19 +437,54 @@ func LastCandidates(history []Event, project string) (e Event, ok bool) {
 // that holds its Feature.
 func (s Snapshot) turns(sessions map[string]session.Summary) []Turn {
 	var out []Turn
-	seen := map[string]bool{}
-	for i := len(s.Actions) - 1; i >= 0; i-- {
-		a := s.Actions[i]
-		if a.Project != s.Project || seen[a.Feature] {
+	for _, a := range latestActions(s.Actions) {
+		if a.Project != s.Project {
 			continue
 		}
-		seen[a.Feature] = true
 		if t, ok := s.holds(a, sessions); ok {
 			out = append(out, t)
 		}
 	}
 	return out
 }
+
+// latestActions is the latest Action of each Feature of each Project,
+// newest first.
+func latestActions(actions []Action) []Action {
+	var out []Action
+	seen := map[[2]string]bool{}
+	for i := len(actions) - 1; i >= 0; i-- {
+		a := actions[i]
+		if k := [2]string{a.Project, a.Feature}; !seen[k] {
+			seen[k] = true
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// RunningTurns is how many Autopilot turns run in all Projects: what the
+// cap across Projects counts (ADR-0020). It is the sum of len(Decision.Turns)
+// over the Projects, also those with Autopilot off by now, and needs no
+// board: a turn that runs counts wherever its Feature is. The runner and
+// the Autopilot status both count with it.
+func RunningTurns(actions []Action, sessions []session.Summary) int {
+	state := map[string]string{}
+	for _, x := range sessions {
+		state[x.ID] = x.State
+	}
+	n := 0
+	for _, a := range latestActions(actions) {
+		if st, open := state[a.Session]; open && a.runs(st) {
+			n++
+		}
+	}
+	return n
+}
+
+// runs reports whether a's turn still runs in its Session, which is in
+// state.
+func (a Action) runs(state string) bool { return a.Verdict == "" && state != session.Exited }
 
 // limit is the TurnLimit, at least 1.
 func (s Snapshot) limit() int { return max(s.TurnLimit, 1) }
@@ -468,7 +509,7 @@ func (s Snapshot) holds(a Action, sessions map[string]session.Summary) (Turn, bo
 	}
 	t := Turn{Step: a.Step, Session: a.Session}
 	switch {
-	case a.Verdict == "" && x.State != session.Exited:
+	case a.runs(x.State):
 		t.Running = true
 		return t, true
 	case a.Verdict == "":
@@ -593,20 +634,22 @@ func (s Snapshot) idleReasons(f *tracker.Feature, slots []Turn) []Why {
 			}
 		}
 	}
-	// Other Features' turns take every turn slot; a Feature isn't busy
-	// with itself.
+	// Other Features' turns take every turn slot of the Project, or of the
+	// machine; a Feature isn't busy with itself. Project busy comes first,
+	// because the user can change that limit on the screen (ADR-0020).
 	var busy []Why
-	if len(slots) >= s.limit() {
-		var others []string
-		for _, t := range slots {
-			if t.Step.Feature != f.ID {
-				others = append(others, t.Step.Feature)
-			}
+	var others []string
+	for _, t := range slots {
+		if t.Step.Feature != f.ID {
+			others = append(others, t.Step.Feature)
 		}
-		if len(others) > 0 {
-			slices.SortFunc(others, compareFeatures)
-			busy = []Why{{Reason: ReasonProjectBusy, Features: others}}
-		}
+	}
+	if len(slots) >= s.limit() && len(others) > 0 {
+		slices.SortFunc(others, compareFeatures)
+		busy = append(busy, Why{Reason: ReasonProjectBusy, Features: others})
+	}
+	if own := len(slots) - len(others); s.MaxTurns > 0 && s.MachineTurns >= s.MaxTurns && s.MachineTurns > own {
+		busy = append(busy, Why{Reason: ReasonMachineBusy})
 	}
 	// A Feature with a Startable Ticket would start it but for the hold,
 	// so the hold comes before its blocked Tickets and its branches with

@@ -301,6 +301,12 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 			if m, ok := ev.(map[string]any); ok && (m["type"] == "session" || m["type"] == "closed") {
 				statuses.Kick()
 				upd.kick() // "Update when nothing runs" may have waited for this Session
+				// A turn that ran in it is over without a TurnEnded, so
+				// another Project may start one now (#354). In a goroutine:
+				// that start broadcasts too.
+				if sum, ok := m["session"].(session.Summary); m["type"] == "closed" || ok && sum.Autopilot && sum.State == session.Exited {
+					inst.goBackground(func(context.Context) { pilot.TurnFreed() })
+				}
 			}
 		},
 		// While the Session still shows the turn as Working: a look that
@@ -425,7 +431,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 	autopilotFix := func(project, _, _ string, pr int) (string, error) {
 		return merges.fixOwn(inst.bgCtx, project, pr)
 	}
-	if pilot, err = newAutopilot(deps, boards, changes, classifier, statuses.Kick, autopilotUpdate, autopilotConflict, autopilotFix); err != nil {
+	if pilot, err = newAutopilot(deps, boards, changes, classifier, cfg.Autopilot.maxTurns(), statuses.Kick, autopilotUpdate, autopilotConflict, autopilotFix); err != nil {
 		return fail(fmt.Errorf("read autopilot from state.json: %w", err))
 	}
 	inst.pilot = pilot

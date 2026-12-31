@@ -56,6 +56,7 @@ const (
 	NoSession         Reason = autopilot.ReasonNoSession
 	AgentWorktree            = autopilot.ReasonAgentWorktree
 	ProjectBusy              = autopilot.ReasonProjectBusy
+	MachineBusy              = autopilot.ReasonMachineBusy
 	NothingToStart           = autopilot.ReasonNothingToStart
 	AllTicketsClosed         = autopilot.ReasonAllTicketsClosed
 	Permission               = autopilot.ReasonPermission
@@ -91,6 +92,10 @@ type Input struct {
 	// TurnLimit is the Project's Autopilot turns at once
 	// (autopilot.Snapshot.TurnLimit).
 	TurnLimit int
+	// MachineTurns is the Autopilot turns that run in all Projects
+	// (autopilot.RunningTurns), and MaxTurns the cap on them
+	// (autopilot.Snapshot.MaxTurns).
+	MachineTurns, MaxTurns int
 	// Now is the time of the inputs (autopilot.Snapshot.Now).
 	Now time.Time
 }
@@ -102,7 +107,8 @@ type Input struct {
 func Of(in Input) []Status {
 	d := autopilot.Decide(autopilot.Snapshot{Project: in.Project, On: in.On,
 		Board: in.Features, NoBoard: in.NoBoard, Actions: in.Actions, History: in.History,
-		Sessions: in.Sessions, Updating: in.Updating, NoSession: in.NoSession, TurnLimit: in.TurnLimit, Now: in.Now})
+		Sessions: in.Sessions, Updating: in.Updating, NoSession: in.NoSession, TurnLimit: in.TurnLimit,
+		MachineTurns: in.MachineTurns, MaxTurns: in.MaxTurns, Now: in.Now})
 	sessions := map[string]session.Summary{}
 	for _, s := range in.Sessions {
 		sessions[s.ID] = s

@@ -25,10 +25,10 @@ const defaultAutopilotAgent = "claude"
 
 // newAutopilot builds Autopilot on fh's own parts: the board as tabs see
 // it, and Sessions started the way the board's buttons start them.
-// changed runs after Autopilot's history changed. updateBranch, conflict
-// and fixConflict are autopilot.Deps' UpdateBranch, Conflict and
-// FixConflict.
-func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifier, changed func(),
+// maxTurns is max_turns in config.toml. changed runs after Autopilot's
+// history changed. updateBranch, conflict and fixConflict are
+// autopilot.Deps' UpdateBranch, Conflict and FixConflict.
+func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifier, maxTurns int, changed func(),
 	updateBranch func(project, feature, ticket string, pr int) (bool, error),
 	conflict func(project, feature, ticket string, pr int) (autopilot.ConflictState, error),
 	fixConflict func(project, feature, ticket string, pr int) (string, error)) (*autopilot.Runner, error) {
@@ -48,6 +48,7 @@ func newAutopilot(d sessionDeps, b *boards, prc *prChanges, c *classify.Classifi
 			p, _ := d.projects.Get(path)
 			return p.AutopilotTurns // 0 for a Project just removed, which counts as 1
 		},
+		MaxTurns: maxTurns,
 		Board: func(path string, refresh bool) ([]tracker.Feature, bool) {
 			board, ok := b.read(path, refresh)
 			tracker.Derive(board.Features, d.sessions.Links(path))

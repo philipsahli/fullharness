@@ -99,6 +99,7 @@ func TestNoWaitForAStatusThatWaitsForNothing(t *testing.T) {
 		"running":         want(status.Running, func(s *status.Status) { s.Skill, s.Ticket, s.Session = "implement", "11", "s1" }),
 		"idle, blocked":   idle(status.Why{Reason: status.Blocked, Ticket: "12", Blocker: "11"}),
 		"idle, busy":      idle(status.Why{Reason: status.ProjectBusy, Features: []string{"search"}}),
+		"idle, machine":   idle(status.Why{Reason: status.MachineBusy}),
 		"off":             want(status.Off, func(s *status.Status) { s.Reason = status.AutopilotOff }),
 		"failed":          want(status.Failed, func(s *status.Status) { s.Skill, s.Error = "implement", "no Agent" }),
 		"done":            want(status.Done),

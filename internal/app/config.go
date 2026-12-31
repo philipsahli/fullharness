@@ -35,6 +35,26 @@ type config struct {
 	// (#574, ADR 0028). Unset or false, or no [classifier] table, checks
 	// nothing.
 	ScopeCheck bool `toml:"scope_check"`
+	// Autopilot caps Autopilot across all Projects (ADR-0020).
+	Autopilot autopilotConfig `toml:"autopilot"`
+}
+
+// defaultMaxTurns is max_turns when config.toml doesn't set it: more than
+// one Project's default 2, and still light on one machine (ADR-0020).
+const defaultMaxTurns = 3
+
+// autopilotConfig is [autopilot].
+type autopilotConfig struct {
+	// MaxTurns is how many Autopilot turns run at once across all Projects,
+	// at least 1. A pointer tells a missing key from a 0, which is an error.
+	MaxTurns *int `toml:"max_turns"`
+}
+
+func (c autopilotConfig) maxTurns() int {
+	if c.MaxTurns == nil {
+		return defaultMaxTurns
+	}
+	return *c.MaxTurns
 }
 
 // classifierConfig is [classifier]. Command runs with the Agent's last
@@ -95,6 +115,9 @@ func loadConfig(dir string) (config, error) {
 		return config{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	c.Classifier.set = md.IsDefined("classifier")
+	if n := c.Autopilot.maxTurns(); n < 1 {
+		return config{}, fmt.Errorf("read %s: max_turns under [autopilot] must be at least 1, not %d", path, n)
+	}
 	if rest, ok := strings.CutPrefix(c.ScanFolder, "~/"); ok {
 		home, err := os.UserHomeDir()
 		if err != nil {
