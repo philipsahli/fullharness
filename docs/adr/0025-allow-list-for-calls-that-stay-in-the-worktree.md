@@ -11,8 +11,9 @@ Sessions stood still on calls nobody answered. The retro for Spec #107 measured 
 - **The repo holds an Allow list.** `.claude/settings.json` is checked in. A call it covers is not a Permission request (GLOSSARY: Permission request, Allow list).
 - **One rule decides what is on it:** the call stays inside the Session's Worktree and changes nothing outside it. On the list:
   - edits to files in the Worktree;
-  - reads: `cat`, `head`, `tail`, `sed -n`, `jq`, `grep`, `ls`, `wc`, `git status`, `git diff`, `git log`, `git show`;
+  - reads: `cat`, `head`, `tail`, `sed -n`, `jq`, `grep`, `cut`, `ls`, `wc`, `git status`, `git diff`, `git log`, `git show`;
   - `echo`, which only prints;
+  - `mkdir -p .fh/scratch`, this folder only;
   - builds and tests: `make check`, `make lint*`, `make test*`, `make stress*`, `make e2e*`, `make web-deps`, `go test`, `go build`, `go vet`, `npm run`;
   - `gofmt -d` and `gofmt -l`, which only report;
   - `scripts/wait-ci.sh`, which only reads a PR's checks;
@@ -39,6 +40,6 @@ This amends ADR-0009: a call on the Allow list is not a Permission request, so i
 - **The rule is a promise, not a fence.** `make check` and `npm run` run what the `Makefile` and `package.json` say, and edits in the Worktree are on the list. An Agent could edit the `Makefile` and reach outside the Worktree through `make check` with no Permission request. Only a sandbox would stop that. What still catches it: the PR's diff shows the edit, `git push` is a Permission request, and the user merges. A rule matches the start of a call, so it can't refuse a write flag added later: `go build -o <path>`, `gofmt -d -w`, `npm run lint -- --fix` (2026-12-17, #754). `scripts/bashguard` refuses a redirect out of the Worktree, but not these flags.
 - **The repo is public.** Everyone who opens it in Claude Code gets this list, and a PR could try to widen it. A change to `.claude/settings.json` needs the maintainer's review (`CONTRIBUTING.md`).
 - **Claude Code reads the list only in a folder the user has trusted.** Until the user accepts the trust dialog once for the repo, Claude Code ignores the `allow` entries and says so at start.
-- **A call must be written plainly to match.** Each part of a chain (`a && b`, `a; b`, `a | b`) is matched by itself, so a chain passes only when every part is on the list. A variable in front (`FOO=1 go vet ./...`) or `git -C <dir> status` matches nothing and is a Permission request. `AGENTS.md` tells Agents to write calls plainly.
+- **A call must be written plainly to match.** Each part of a chain (`a && b`, `a; b`, `a | b`) is matched by itself, so a chain passes only when every part is on the list. A variable in front (`FOO=1 go vet ./...`) or `git -C <dir> status` matches nothing and is a Permission request. So is any call that runs a command in the background with `&`, even `echo a & echo b` (checked on 2027-01-01), so `scripts/bashguard` refuses it and tells the Agent to send separate calls. `AGENTS.md` tells Agents to write calls plainly.
 - **A user's own settings can allow more.** Claude Code adds the user's and the machine's own allow rules to this list. If those allow `git push`, a push is no Permission request on that machine, whatever this file says.
 - **Checked on 2026-12-05** with `claude -p --permission-mode default` and this file: `wc`, an edit in the Worktree, `go vet … | tail`, `cd web && npm run …` and `git add` ran; `go version`, a write to `/tmp`, a write under `.claude/`, `FOO=1 go vet …` and `go vet … && go version` were refused.

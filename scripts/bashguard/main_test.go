@@ -86,6 +86,45 @@ func TestCheck(t *testing.T) {
 		// >& with a file instead of a stream number.
 		{"make check >& /tmp/check.log", true},
 		{"make check >& .fh/scratch/check.log", false},
+		// & runs a command in the background.
+		{"go vet ./internal/a & go vet ./internal/b; wait", true},
+		{"go test ./a 2>&1 | tail -20 & go test ./b 2>&1 | tail -60; wait", true},
+		{"make check &", true},
+		{"(make lint) & make test", true},
+		// An & that is part of another operator, quoted or in a comment.
+		{"go build ./... && go vet ./...", false},
+		{"make check |& tail", false},
+		{"make check &>> .fh/scratch/check.log", false},
+		{"cat <&3", false},
+		{"grep -n 'a & b' x.go", false},
+		{"echo a \\& b", false},
+		{"make lint # build & vet\nmake test", false},
+		{"grep -c a#b x.go & wait", true},
+		// Quotes inside "$(...)" don't end the outer string.
+		{"git commit -m \"$(cat <<'EOF'\nRename \"Save & close\" button (don't)\nEOF\n)\"", false},
+		{`echo "$(git log --format="%h & %s" -3)"`, false},
+		{`echo "$(echo "$(echo "a & b")")" && make lint`, false},
+		{`echo "$(echo "see #12")" > /tmp/x`, true},
+		{`git commit -m "$(printf "%s" "fix (#755)")" > /tmp/x`, true},
+		{`git commit -m "$(echo "fix #12")" && sed -i s/a/b/ x`, true},
+		{`echo "$(echo "fix #12 now")" | tee /tmp/x`, true},
+		{`echo "$(echo "a")" & wait`, true},
+		{"git commit -m \"$(cat <<'EOF'\na \"b\" (c\nEOF\n)\" > /tmp/x", true},
+		// A # that starts no comment, and a comment that ends at a backtick.
+		{"echo $(date)#x > /tmp/x", true},
+		{"echo `date`#x > /tmp/x", true},
+		{"echo `echo a # c` > /tmp/x", true},
+		{"ls *(#i)foo > /tmp/x", true},
+		{"make lint # see `x` & y", false},
+		// An & in arithmetic, an expansion, a case or $'...'.
+		{"echo $((5 & 3))", false},
+		{"(( x & 1 )) && echo odd", false},
+		{"echo $((5 & 3)) > /tmp/x", true},
+		{"echo ${x//&/and}", false},
+		{"echo ${x//&/and} > /tmp/x", true},
+		{"case a in a) echo 1 ;& b) echo 2 ;; esac", false},
+		{"case a in a) echo 1 ;;& b) echo 2 ;; esac", false},
+		{`echo $'it\'s a & b'`, false},
 	}
 	for _, c := range cases {
 		reason := bashguard.Check(c.command, root, root)
@@ -125,6 +164,13 @@ func TestRunExitsTwoOnlyForABlock(t *testing.T) {
 		if !strings.Contains(stderr.String(), want) {
 			t.Errorf("block message %q lacks %q", stderr.String(), want)
 		}
+	}
+	stderr.Reset()
+	if code := bashguard.Run(hookInput("make lint & make test", dir), &stderr, bashguard.Check); code != 2 {
+		t.Fatalf("a background command exited %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "its own Bash call") || strings.Contains(stderr.String(), "writes a file") {
+		t.Errorf("block message %q, want it to say how to run commands side by side", stderr.String())
 	}
 	if code := bashguard.Run(hookInput("make check 2>&1 | tail", dir), io.Discard, bashguard.Check); code != 0 {
 		t.Errorf("an allowed call exited %d, want 0", code)

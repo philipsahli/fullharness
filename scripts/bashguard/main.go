@@ -1,10 +1,12 @@
 // Command bashguard is a Claude Code PreToolUse hook for the Bash tool
 // (.claude/settings.json). It refuses a shell command that writes a file the
 // way AGENTS.md forbids: sed -i or perl -i, a redirect to a path outside the
-// Worktree, tee to a file, or a heredoc redirected to a file. Such a call
-// waits for a Permission request, which can take hours: on 2026-12-10 three
-// sed -i calls held the Session for #282 about 4 hours, and #683's Agent
-// wrote files with python3 and a heredoc.
+// Worktree, tee to a file, or a heredoc redirected to a file. It also refuses
+// a command run in the background with &, which no allow rule covers. Such a
+// call waits for a Permission request, which can take hours: on 2026-12-10
+// three sed -i calls held the Session for #282 about 4 hours, #683's Agent
+// wrote files with python3 and a heredoc, and on 2026-12-31 two go test runs
+// joined with & held the Session for #668 for 25 hours.
 //
 // It reads the hook's JSON on stdin and exits 2 with the reason on stderr,
 // which Claude Code shows the Agent in place of running the call. Any other
@@ -17,7 +19,8 @@
 // The shell parsing is a sketch, not a shell: it tracks quotes, heredoc
 // bodies and the operators that end a command, enough for the commands
 // Agents write. A write it can't see (a python3 script, a variable in front
-// of the path) passes, and the Permission request still catches it.
+// of the path) passes, and the Permission request still catches it. Syntax it
+// misreads can also make it refuse a call that has no such write or &.
 package main
 
 import (
@@ -63,12 +66,25 @@ func Run(stdin io.Reader, stderr io.Writer, check func(command, cwd, root string
 	if reason == "" {
 		return 0
 	}
+	advice := writeAdvice
+	if reason == inBackground {
+		advice = backgroundAdvice
+	}
 	// The exit code blocks the call even when the message can't be written.
-	_, _ = fmt.Fprintf(stderr, "Blocked: %s. A shell call that writes a file waits for a Permission request (AGENTS.md, Allow list). "+
-		"Change a file with the Edit or Write tool; write a scratch file with the Write tool under .fh/scratch/ in the Worktree; "+
-		"shorten long output with a pipe to tail or grep.\n", reason)
+	_, _ = fmt.Fprintf(stderr, "Blocked: %s. %s\n", reason, advice)
 	return 2
 }
+
+// inBackground is Check's reason for a command that ends in &.
+const inBackground = "& runs a command in the background"
+
+const (
+	writeAdvice = "A shell call that writes a file waits for a Permission request (AGENTS.md, Allow list). " +
+		"Change a file with the Edit or Write tool; write a scratch file with the Write tool under .fh/scratch/ in the Worktree; " +
+		"shorten long output with a pipe to tail or grep."
+	backgroundAdvice = "A call with & waits for a Permission request, even when each command is on the Allow list (AGENTS.md). " +
+		"Send each command as its own Bash call, several in one message to run them side by side."
+)
 
 // Root returns the Worktree a command in cwd works in: the git top level of
 // cwd. CLAUDE_PROJECT_DIR, where the Session started, is not enough: a
@@ -90,6 +106,9 @@ func Root(cwd string) string {
 // directory it runs in and root the Worktree; both are absolute.
 func Check(command, cwd, root string) string {
 	for _, c := range parse(command) {
+		if c.background {
+			return inBackground
+		}
 		for _, i := range commandStarts(c.words) {
 			if reason := checkCommand(c.words[i:]); reason != "" {
 				return reason
@@ -206,11 +225,12 @@ func outside(target, cwd, root string) bool {
 }
 
 // simple is one simple command: its words with quotes removed, the file of
-// each output redirect, and whether it reads a heredoc.
+// each output redirect, whether it reads a heredoc, and whether & ends it.
 type simple struct {
-	words   []string
-	targets []string
-	heredoc bool
+	words      []string
+	targets    []string
+	heredoc    bool
+	background bool
 }
 
 // heredoc is a body that starts at the next newline and ends with a line
@@ -220,14 +240,15 @@ type heredoc struct {
 	tabs  bool
 }
 
-// parse splits command into simple commands. Text in quotes and heredoc
-// bodies is never read as an operator.
+// parse splits command into simple commands. Text in quotes, comments and
+// heredoc bodies is never read as an operator.
 func parse(command string) []simple {
 	var cmds []simple
 	var cur simple
 	var pending []heredoc
+	inBackticks := false
 	end := func() {
-		if len(cur.words) > 0 || len(cur.targets) > 0 || cur.heredoc {
+		if len(cur.words) > 0 || len(cur.targets) > 0 || cur.heredoc || cur.background {
 			cmds = append(cmds, cur)
 		}
 		cur = simple{}
@@ -248,7 +269,27 @@ func parse(command string) []simple {
 			pending = nil
 		case c == '&' && i+1 < len(s) && s[i+1] == '>':
 			i++ // &> and &>> send both streams to the file
-		case strings.IndexByte("|;&()`", c) >= 0:
+		case strings.HasPrefix(s[i:], "&&") || strings.HasPrefix(s[i:], "|&"):
+			end()
+			i += 2
+		case c == '&':
+			cur.background = true
+			end()
+			i++
+		case startsComment(s, i):
+			for i < len(s) && s[i] != '\n' && (s[i] != '`' || !inBackticks) {
+				i++
+			}
+		case strings.HasPrefix(s[i:], ";;&"):
+			end()
+			i += 3
+		case strings.HasPrefix(s[i:], ";&"): // ;& and ;;& end a branch of a case
+			end()
+			i += 2
+		case strings.HasPrefix(s[i:], "(("):
+			i = skipParens(s, i+1) // arithmetic: no commands, and & is an operator on numbers
+		case strings.IndexByte("|;()`", c) >= 0:
+			inBackticks = inBackticks != (c == '`')
 			end()
 			i++
 		case c == '<':
@@ -267,6 +308,8 @@ func parse(command string) []simple {
 			case strings.HasPrefix(s[i:], "<("):
 				end()
 				i += 2
+			case strings.HasPrefix(s[i:], "<&"): // <&3 copies a stream
+				_, i = readWord(s, skipBlanks(s, i+2))
 			default:
 				i++
 				_, i = readWord(s, skipBlanks(s, i))
@@ -317,6 +360,18 @@ func readWord(s string, i int) (string, int) {
 	for i < len(s) {
 		c := s[i]
 		switch {
+		case strings.HasPrefix(s[i:], "$'"): // unlike '...', it has escapes
+			for i += 2; i < len(s) && s[i] != '\''; i++ {
+				if s[i] == '\\' && i+1 < len(s) {
+					i++
+				}
+				b.WriteByte(s[i])
+			}
+			i++
+		case strings.HasPrefix(s[i:], "${") && strings.IndexByte(s[i:], '}') > 0:
+			j := i + strings.IndexByte(s[i:], '}') + 1
+			b.WriteString(s[i:j])
+			i = j
 		case strings.IndexByte(" \t\n|;&<>()`", c) >= 0:
 			return b.String(), i
 		case c == '\'':
@@ -330,6 +385,13 @@ func readWord(s string, i int) (string, int) {
 		case c == '"':
 			i++
 			for i < len(s) && s[i] != '"' {
+				if strings.HasPrefix(s[i:], "$(") {
+					// The quotes in $(...) are its own and don't end this string.
+					j := skipSubstitution(s, i+2)
+					b.WriteString(s[i:j])
+					i = j
+					continue
+				}
 				if s[i] == '\\' && i+1 < len(s) {
 					i++
 				}
@@ -345,7 +407,77 @@ func readWord(s string, i int) (string, int) {
 			i++
 		}
 	}
-	return b.String(), i
+	return b.String(), min(i, len(s)) // an unclosed quote steps past the end
+}
+
+// startsComment reports whether the # at s[i] starts a comment: only at the
+// start of a word, so not in a#b or $(date)#x.
+func startsComment(s string, i int) bool {
+	return s[i] == '#' && (i == 0 || strings.IndexByte(" \t\n;&|", s[i-1]) >= 0)
+}
+
+// skipSubstitution returns the index after the ) that ends the $( whose
+// content starts at s[i:]. It reads quotes, comments and heredoc bodies, so a
+// ) in them doesn't count.
+func skipSubstitution(s string, i int) int {
+	if strings.HasPrefix(s[i:], "(") {
+		return skipParens(s, i) // $((...)): a << in it is no heredoc
+	}
+	var pending []heredoc
+	for depth := 1; i < len(s); {
+		switch {
+		case s[i] == '(':
+			depth++
+			i++
+		case s[i] == ')':
+			depth--
+			i++
+			if depth == 0 {
+				return i
+			}
+		case s[i] == '\n':
+			i++
+			for _, h := range pending {
+				i = skipBody(s, i, h)
+			}
+			pending = nil
+		case startsComment(s, i):
+			for i < len(s) && s[i] != '\n' {
+				i++
+			}
+		case strings.HasPrefix(s[i:], "<<<"):
+			i += 3
+		case strings.HasPrefix(s[i:], "<<"):
+			i += 2
+			h := heredoc{tabs: i < len(s) && s[i] == '-'}
+			if h.tabs {
+				i++
+			}
+			h.delim, i = readWord(s, skipBlanks(s, i))
+			pending = append(pending, h)
+		case strings.IndexByte(" \t|;&<>`", s[i]) >= 0:
+			i++
+		default:
+			_, i = readWord(s, i)
+		}
+	}
+	return i
+}
+
+// skipParens returns the index after the ) that closes the ( before s[i:].
+func skipParens(s string, i int) int {
+	for depth := 1; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return i
 }
 
 func skipBlanks(s string, i int) int {
