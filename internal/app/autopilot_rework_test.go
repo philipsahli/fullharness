@@ -60,6 +60,7 @@ func TestAReviewThatKeepsFindingProblemsIsStuckAfterTwoReworkRounds(t *testing.T
 	if len(turns) != 6 || turns[1] != "/code-review #11" || turns[2] != reworkPrompt || turns[5] != "/code-review #11" {
 		t.Errorf("turns %q, want implement, then review and rework in turn in the same Session", turns)
 	}
+	checkBuildNote(t, turns[0], true)
 	if n := len(f.autopilotSessions(c)); n != 1 {
 		t.Errorf("%d Autopilot Sessions, want every round in the Ticket's own", n)
 	}
@@ -69,7 +70,7 @@ func TestAReviewThatKeepsFindingProblemsIsStuckAfterTwoReworkRounds(t *testing.T
 }
 
 // reworkPrompt is the follow-up turn of a Rework round on Ticket #11.
-const reworkPrompt = "Fix the problems the review above found in #11, then push the fixes to the PR."
+const reworkPrompt = "Fix the problems the review above found in #11, then push the fixes to the PR.\n\n" + turnEndNote
 
 func TestChangesAfterAnythingButAReviewIsAStopPoint(t *testing.T) {
 	t.Parallel()

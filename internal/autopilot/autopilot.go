@@ -289,10 +289,16 @@ const SkillRework = "rework"
 // that still finds problems is a Stop point.
 const MaxReworkRounds = 2
 
+// TurnEndNote says how a turn that builds something ends (#752). fh reads
+// the last message to pick the next step: a question there, or a turn that
+// ends while its checks still run, stops the Project or frees it too early.
+const TurnEndNote = "Run the checks in the foreground, and end your turn only when every command you started has finished. " +
+	"End with a short report of what you did, not with a question. Ask only when you can't finish without the answer."
+
 // ReworkPrompt is a Rework round's follow-up turn on the Ticket ref: the
 // review's findings are earlier in the same Session.
 func ReworkPrompt(ref string) string {
-	return "Fix the problems the review above found in " + ref + ", then push the fixes to the PR."
+	return "Fix the problems the review above found in " + ref + ", then push the fixes to the PR.\n\n" + TurnEndNote
 }
 
 // Event is one entry in a Feature's history: its Step is the skill it

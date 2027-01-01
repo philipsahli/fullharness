@@ -417,7 +417,7 @@ Tick **Autopilot** under a Project in the left rail, and fh moves that Project's
 
 - A Feature is in Now when its Spec has the label `roadmap:now` (GitHub), or a `**Roadmap:** now` line in `spec.md` (local markdown).
 - An approved Spec (`ready-for-agent`) without Tickets gets `/to-tickets`.
-- A Startable Ticket gets `/implement` in a new Worktree, as **Start Session** does.
+- A Startable Ticket gets `/implement` in a new Worktree, as **Start Session** does. fh adds to the prompt how to reach a PR and end the turn (see [below](#the-prompt-autopilot-sends)).
 - A Ticket whose branch has commits that aren't merged, with no open PR and no live Session in its Worktree or on the Ticket, is resumed first, before any Startable Ticket of the Feature. fh starts `/implement #N` with "continue from the commits already on this branch" in the branch's Worktree, and creates a Worktree on the branch when it has none. The resume is an Autopilot turn like any other: it waits while the Project is busy, and the flow graph on the Feature page marks its dot as a resume.
   - fh resumes a branch once per commit. If the resume ends with the branch where it started, Autopilot doesn't resume it again until a new commit lands on it. The Inbox then offers **Resume** (see below).
   - A branch checked out in an Agent worktree is never resumed.
@@ -540,6 +540,26 @@ To read it, open `/api/autopilot?project=<path>` in the browser where fh runs (s
   { "kind": "classified", "ticket": "01", "skill": "implement", "verdict": "asking", "by": "rule:permission" },
   { "kind": "stop", "ticket": "01", "skill": "implement", "reason": "asking" } ] } ] }
 ```
+
+#### The prompt Autopilot sends
+
+For a Startable Ticket #11, the Agent gets this prompt:
+
+```text
+/implement #11
+
+If you change a screen, save a PNG screenshot of each changed screen under .fh/screenshots/ in this Worktree before you open the PR; fh shows them to the user at Screenshot review. If the PR changes no screen, say "No visible UI change" in its description.
+
+Run this repo's full checks (`make check`, if it has that) before you open the PR. Open the PR without asking once they pass, then wait for its CI (`scripts/wait-ci.sh <PR number>`, if the repo has it). Put open questions and the decisions you made in the PR description, not in your last message. Don't merge the PR and don't ask for the merge: fh offers it to the user. Run the checks in the foreground, and end your turn only when every command you started has finished. End with a short report of what you did, not with a question. Ask only when you can't finish without the answer.
+
+Skip the skill's code-review step: fh runs the review next.
+```
+
+- A resume adds the line about the commits already on the branch.
+- **Resume** in the Inbox leaves out the last line, because Autopilot doesn't review your Session. So does a new Session started by **Request changes**, because no review follows it.
+- In a Project without a GitHub remote, the lines about the PR and the last line are left out. The Agent runs the skill's own review there.
+- **Request changes** in the Ticket's live Session sends the skill, the part from "Run the checks in the foreground" to "without the answer.", and your note.
+- A Rework round gets "Fix the problems the review above found in #11, then push the fixes to the PR." and the part from "Run the checks in the foreground" to "without the answer."
 
 ### Reading Autopilot's status from a terminal
 
