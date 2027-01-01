@@ -18,12 +18,21 @@ Spec #470 adds those lines. That needs a rule on what a line may hold, because e
 - A line has `route`, `status` and `ms`, `session` for a route under `/api/sessions/{id}`, and `error` when the answer had an error message.
 - A handler adds what its action was about with `server.LogAttrs`: `project` (the Project's path), and `pr` or `issue` where it has one (#476). It adds names and numbers only, never text the user typed, such as a Reject note.
 - `route` is the pattern the request matched, for example `POST /api/sessions/{id}/prompt`. A request that matched none is named by its method and path.
-- `fh.log` never holds:
+- `fh.log` never holds, except where the command of a permission request contains it (see below):
   - the launch token or a Session's token (ADR-0019),
   - a request's query string or body,
   - the text of a prompt or of an Agent's message,
   - the title of a tool call, which can be a shell command or a file path.
 - `fh.log` may hold error messages, as the UI shows them. That includes what `git` and `gh` wrote to stderr, with branch names, repo names and file paths.
+
+## Permission requests name their call
+
+Added by #755. On 2026-12-15 to 17 `fh.log` said that a call waited, but not which one, so the retro could not tell which allow-list rule was missing.
+
+- `permission asked` and `permission answered` have `command`: the call as the Agent sent it, cut to 200 characters.
+- An edit has `path` instead, the first file it names, and so has any other request without a command. Its `command` is never logged, because it can be a patch.
+- The title, the text content and the diff of a request stay out.
+- A `tool call` line still has only its `kind` and `status`.
 
 ## The log folder
 
@@ -46,11 +55,12 @@ Added by #481. A user looks for logs where their OS keeps them, and on macOS Con
 
 - **Route and status without the message.** Rejected: "merge answered 502" says that it failed, not why. The user would have to make it fail again while watching.
 - **Log the request body.** Rejected: the body of a prompt is the user's text, and other bodies hold paths and reasons the user typed.
-- **Cut tool call titles to a fixed length and log them.** Rejected for now: a short command can still hold a secret. The kind and the status of a tool call are enough to see where a turn stopped.
+- **Cut tool call titles to a fixed length and log them.** Rejected for now: a short command can still hold a secret. The kind and the status of a tool call are enough to see where a turn stopped. #755 accepts that risk for permission requests only, where the command is what the reader needs.
 - **A second file for actions.** Rejected: one file read top to bottom shows what happened before a failure. The domain name "log" already means `fh.log` (see Autopilot history in `GLOSSARY.md`).
 
 ## Consequences
 
+- The command of a permission request can hold a secret, one of fh's tokens, or text that a heredoc writes to a file. fh does not search it for them.
 - Error text from `git` and `gh` can name private repos and branches. `fh.log` has mode 0600 and never leaves the machine by itself; a user who pastes it into a public issue should read it first.
 - A new route that carries a secret in its path must use a wildcard for it, so the line shows the pattern and not the value.
 - A handler that answers with an error message must use `server.WriteError` or `server.WriteErrorWith`; an error written another way is logged with its status only.

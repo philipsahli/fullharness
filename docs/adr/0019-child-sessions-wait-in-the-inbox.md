@@ -39,7 +39,7 @@ This amends ADR-0006: the Child's Agent is optional in `start_session`, the limi
 ## Consequences
 
 - fh runs an MCP server inside its own HTTP server, and every Session it starts now carries an MCP server entry. Agents that reject it would fail to start; ADR-0006's spike found that HTTP MCP servers work for Claude Code, Copilot CLI and OpenCode.
-- fh makes a token per Session and checks it on each tool call. A token must never show in fh.log or in the UI.
+- fh makes a token per Session and checks it on each tool call. fh must never write a token to fh.log or show it in the UI. A command an Agent asks permission for is logged as sent, so it can contain one (ADR 0022).
 - A Session gains a Parent, and fh keeps it across restarts.
 - Autopilot gains the Stop point **Child Session request**.
 - The Close dialog gains the list of open Children.

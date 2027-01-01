@@ -893,14 +893,18 @@ What the Agent does in a Session is in the log by turn. Each line names the `ses
 
 - `turn started` with the number of the `turn` in this Session.
 - `turn ended` with how the Agent ended it as `stop` (`end_turn`, `cancelled`, `max_tokens`, …), how long it took in `ms` and how many tool calls it made as `tools`. A turn the Agent refused has its `error` in place of `stop`.
-- `permission asked` with the `kind` of the tool call (`execute`, `edit`, …).
-- `permission answered` with the `outcome`: `allow_once`, `reject_once`, `allow_always`, or `cancelled` when the turn was cancelled or the Agent exited first.
+- `permission asked` with the `kind` of the tool call (`execute`, `edit`, …) and which call it is:
+  - `command`: the shell command as the Agent sent it, cut to 200 characters.
+  - `path`: for a Write, an Edit or another call without a command, the first file it names. The content is never in the line.
+- `permission answered` with the same `kind` and `command` or `path`, and the `outcome`: `allow_once`, `reject_once`, `allow_always`, or `cancelled` when the turn was cancelled or the Agent exited first.
 - `tool call` with its `kind` and `status`, for a tool call that failed.
 
 ```text
 level=INFO msg="turn started" session=qvj2zvkuvx turn=3
-level=INFO msg="permission asked" session=qvj2zvkuvx kind=execute
-level=INFO msg="permission answered" session=qvj2zvkuvx kind=execute outcome=allow_once
+level=INFO msg="permission asked" session=qvj2zvkuvx kind=execute command="npm install left-pad"
+level=INFO msg="permission answered" session=qvj2zvkuvx kind=execute command="npm install left-pad" outcome=allow_once
+level=INFO msg="permission asked" session=qvj2zvkuvx kind=edit path=/path/to/shop/package.json
+level=INFO msg="permission answered" session=qvj2zvkuvx kind=edit path=/path/to/shop/package.json outcome=allow_once
 level=INFO msg="turn ended" session=qvj2zvkuvx turn=3 stop=end_turn ms=41250 tools=6
 ```
 
@@ -922,7 +926,9 @@ level=INFO msg="autopilot status" project=/path/to/shop feature=search kind=wait
 
 With `--verbose`, fh also logs each read as a `request` line and every finished tool call as a `tool call` line.
 
-`fh.log` never contains the launch token, the text of your messages or the Agent's replies, or the command or file of a tool call. Error messages can name your repos, branches and files, so read the file before you share it.
+fh never writes its launch token, the text of your messages or the Agent's replies to `fh.log`. The command or file of a tool call is there only when the Agent asked for permission.
+
+Read the file before you share it: a command can hold a password, a token or text the Agent writes to a file, and error messages can name your repos, branches and files.
 
 If fh itself crashes, the stack is in `crash.log` in the log folder. At the next start fh moves it to `crash.prev.log`, in place of an older one, and writes a `previous run crashed` line with that path to `fh.log`.
 
