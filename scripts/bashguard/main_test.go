@@ -100,6 +100,31 @@ func TestCheck(t *testing.T) {
 		{"echo a \\& b", false},
 		{"make lint # build & vet\nmake test", false},
 		{"grep -c a#b x.go & wait", true},
+		// Quotes inside "$(...)" don't end the outer string.
+		{"git commit -m \"$(cat <<'EOF'\nRename \"Save & close\" button (don't)\nEOF\n)\"", false},
+		{`echo "$(git log --format="%h & %s" -3)"`, false},
+		{`echo "$(echo "$(echo "a & b")")" && make lint`, false},
+		{`echo "$(echo "see #12")" > /tmp/x`, true},
+		{`git commit -m "$(printf "%s" "fix (#755)")" > /tmp/x`, true},
+		{`git commit -m "$(echo "fix #12")" && sed -i s/a/b/ x`, true},
+		{`echo "$(echo "fix #12 now")" | tee /tmp/x`, true},
+		{`echo "$(echo "a")" & wait`, true},
+		{"git commit -m \"$(cat <<'EOF'\na \"b\" (c\nEOF\n)\" > /tmp/x", true},
+		// A # that starts no comment, and a comment that ends at a backtick.
+		{"echo $(date)#x > /tmp/x", true},
+		{"echo `date`#x > /tmp/x", true},
+		{"echo `echo a # c` > /tmp/x", true},
+		{"ls *(#i)foo > /tmp/x", true},
+		{"make lint # see `x` & y", false},
+		// An & in arithmetic, an expansion, a case or $'...'.
+		{"echo $((5 & 3))", false},
+		{"(( x & 1 )) && echo odd", false},
+		{"echo $((5 & 3)) > /tmp/x", true},
+		{"echo ${x//&/and}", false},
+		{"echo ${x//&/and} > /tmp/x", true},
+		{"case a in a) echo 1 ;& b) echo 2 ;; esac", false},
+		{"case a in a) echo 1 ;;& b) echo 2 ;; esac", false},
+		{`echo $'it\'s a & b'`, false},
 	}
 	for _, c := range cases {
 		reason := bashguard.Check(c.command, root, root)

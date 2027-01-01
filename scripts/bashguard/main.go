@@ -19,7 +19,8 @@
 // The shell parsing is a sketch, not a shell: it tracks quotes, heredoc
 // bodies and the operators that end a command, enough for the commands
 // Agents write. A write it can't see (a python3 script, a variable in front
-// of the path) passes, and the Permission request still catches it.
+// of the path) passes, and the Permission request still catches it. Syntax it
+// misreads can also make it refuse a call that has no such write or &.
 package main
 
 import (
@@ -245,6 +246,7 @@ func parse(command string) []simple {
 	var cmds []simple
 	var cur simple
 	var pending []heredoc
+	inBackticks := false
 	end := func() {
 		if len(cur.words) > 0 || len(cur.targets) > 0 || cur.heredoc || cur.background {
 			cmds = append(cmds, cur)
@@ -274,11 +276,20 @@ func parse(command string) []simple {
 			cur.background = true
 			end()
 			i++
-		case c == '#': // at the start of a word: readWord takes one inside a word
-			for i < len(s) && s[i] != '\n' {
+		case startsComment(s, i):
+			for i < len(s) && s[i] != '\n' && (s[i] != '`' || !inBackticks) {
 				i++
 			}
+		case strings.HasPrefix(s[i:], ";;&"):
+			end()
+			i += 3
+		case strings.HasPrefix(s[i:], ";&"): // ;& and ;;& end a branch of a case
+			end()
+			i += 2
+		case strings.HasPrefix(s[i:], "(("):
+			i = skipParens(s, i+1) // arithmetic: no commands, and & is an operator on numbers
 		case strings.IndexByte("|;()`", c) >= 0:
+			inBackticks = inBackticks != (c == '`')
 			end()
 			i++
 		case c == '<':
@@ -349,6 +360,18 @@ func readWord(s string, i int) (string, int) {
 	for i < len(s) {
 		c := s[i]
 		switch {
+		case strings.HasPrefix(s[i:], "$'"): // unlike '...', it has escapes
+			for i += 2; i < len(s) && s[i] != '\''; i++ {
+				if s[i] == '\\' && i+1 < len(s) {
+					i++
+				}
+				b.WriteByte(s[i])
+			}
+			i++
+		case strings.HasPrefix(s[i:], "${") && strings.IndexByte(s[i:], '}') > 0:
+			j := i + strings.IndexByte(s[i:], '}') + 1
+			b.WriteString(s[i:j])
+			i = j
 		case strings.IndexByte(" \t\n|;&<>()`", c) >= 0:
 			return b.String(), i
 		case c == '\'':
@@ -362,6 +385,13 @@ func readWord(s string, i int) (string, int) {
 		case c == '"':
 			i++
 			for i < len(s) && s[i] != '"' {
+				if strings.HasPrefix(s[i:], "$(") {
+					// The quotes in $(...) are its own and don't end this string.
+					j := skipSubstitution(s, i+2)
+					b.WriteString(s[i:j])
+					i = j
+					continue
+				}
 				if s[i] == '\\' && i+1 < len(s) {
 					i++
 				}
@@ -377,7 +407,77 @@ func readWord(s string, i int) (string, int) {
 			i++
 		}
 	}
-	return b.String(), i
+	return b.String(), min(i, len(s)) // an unclosed quote steps past the end
+}
+
+// startsComment reports whether the # at s[i] starts a comment: only at the
+// start of a word, so not in a#b or $(date)#x.
+func startsComment(s string, i int) bool {
+	return s[i] == '#' && (i == 0 || strings.IndexByte(" \t\n;&|", s[i-1]) >= 0)
+}
+
+// skipSubstitution returns the index after the ) that ends the $( whose
+// content starts at s[i:]. It reads quotes, comments and heredoc bodies, so a
+// ) in them doesn't count.
+func skipSubstitution(s string, i int) int {
+	if strings.HasPrefix(s[i:], "(") {
+		return skipParens(s, i) // $((...)): a << in it is no heredoc
+	}
+	var pending []heredoc
+	for depth := 1; i < len(s); {
+		switch {
+		case s[i] == '(':
+			depth++
+			i++
+		case s[i] == ')':
+			depth--
+			i++
+			if depth == 0 {
+				return i
+			}
+		case s[i] == '\n':
+			i++
+			for _, h := range pending {
+				i = skipBody(s, i, h)
+			}
+			pending = nil
+		case startsComment(s, i):
+			for i < len(s) && s[i] != '\n' {
+				i++
+			}
+		case strings.HasPrefix(s[i:], "<<<"):
+			i += 3
+		case strings.HasPrefix(s[i:], "<<"):
+			i += 2
+			h := heredoc{tabs: i < len(s) && s[i] == '-'}
+			if h.tabs {
+				i++
+			}
+			h.delim, i = readWord(s, skipBlanks(s, i))
+			pending = append(pending, h)
+		case strings.IndexByte(" \t|;&<>`", s[i]) >= 0:
+			i++
+		default:
+			_, i = readWord(s, i)
+		}
+	}
+	return i
+}
+
+// skipParens returns the index after the ) that closes the ( before s[i:].
+func skipParens(s string, i int) int {
+	for depth := 1; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return i
 }
 
 func skipBlanks(s string, i int) int {
