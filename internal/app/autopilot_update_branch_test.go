@@ -253,7 +253,7 @@ func TestAutopilotUpdatesItsPRWhileAnotherTicketHoldsTheProject(t *testing.T) {
 		t.Fatalf("Stop point %q, want merge", got)
 	}
 	// Then #12 shows up, and its implement turn runs on: it waits for the
-	// gate, and a running turn holds the Project.
+	// gate, and a running turn holds its Feature.
 	if err := os.Remove(o.gate); err != nil {
 		t.Fatal(err)
 	}

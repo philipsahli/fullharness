@@ -4,8 +4,24 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { Fh } from "./fh";
-import { fakeGhPath, setFakeGhPRs } from "./gh";
-import { tempFolder, tempRepo, withOrigin, withWorktree } from "./repo";
+import { fakeGhPath, setFakeGhPRs, type GhIssue } from "./gh";
+import { open } from "./reads";
+import { tempFolder, tempRepo, tempRepoWith, ticket, withOrigin, withWorktree } from "./repo";
+
+// shot saves the screen as name.png and name-dark.png in the folder
+// FH_SCREENSHOTS names, for the PR's Screenshot review (AGENTS.md, UI
+// changes); without it, it does nothing.
+export async function shot(page: Page, name: string) {
+  const dir = process.env.FH_SCREENSHOTS;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const file = `${name}${colorScheme === "dark" ? "-dark" : ""}.png`;
+    await page.screenshot({ path: path.join(dir, file), animations: "disabled" });
+  }
+  await page.emulateMedia({ colorScheme: null });
+}
 
 // Screenshot review (#226): helpers shared by its e2e and visual tests.
 
@@ -130,6 +146,71 @@ function tempGateDir(): string {
   );
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+// Autopilot turns at once (#352): shared by its e2e and visual tests.
+
+// threeInNow is Specs #10 Login, #20 Search and #30 Audit in Now, each with
+// one Startable Ticket.
+export const threeInNow: GhIssue[] = (
+  [
+    [10, "Login", "Login form"],
+    [20, "Search", "Search box"],
+    [30, "Audit", "Audit log"],
+  ] as const
+).flatMap(([number, title, task]) => [
+  { number, title, labels: ["ready-for-agent", "roadmap:now"], subIssues: [number + 1] },
+  { number: number + 1, title: task, labels: ["ready-for-agent"], parent: number },
+]);
+
+// autopilotOn turns Autopilot on in repo with turns at once, in one
+// request: the control shows only once Autopilot is on, which starts 2.
+export async function autopilotOn(page: Page, repo: string, turns: number) {
+  const status = await page.evaluate(
+    (body) =>
+      fetch("/api/projects/autopilot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }).then((r) => r.status),
+    { path: repo, on: true, autopilotTurns: turns },
+  );
+  expect(status).toBe(204);
+}
+
+// machineBusy starts fh with max_turns = 1 and two Projects in Autopilot
+// (#354): shop, whose Spec #10 Login runs /implement #11, and notes, on the
+// local tracker, whose Feature Audit waits for the cap though notes has two
+// turns free. Each turn holds on the file gate in its own Worktree. parent
+// fixes where the repos go, for pixel tests. It opens the Roadmap and
+// returns shop's repo. Dispose fh in a finally.
+export async function machineBusy(page: Page, fh: Fh, parent?: string): Promise<string> {
+  const shop = withOrigin(tempRepo("shop", parent), "git@github.com:someone/shop.git");
+  const notes = tempRepoWith(
+    "notes",
+    {
+      ".scratch/audit/spec.md": "# Audit\n\n**Roadmap:** now\n",
+      ".scratch/audit/issues/01-log.md": ticket("01", "Audit log", "None"),
+    },
+    parent && path.join(parent, "more"), // tempRepo empties the folder it gets
+  );
+  await open(page, fh, shop, notes);
+  await autopilotOn(page, shop, 2);
+  await page.getByRole("tab", { name: "Roadmap" }).click();
+  const now = page.getByRole("region", { name: "Now", exact: true });
+  // The first turn runs before notes asks for one.
+  await expect(now.locator('.ap[data-ap="running"]')).toHaveCount(1);
+  await autopilotOn(page, notes, 2);
+  return shop;
+}
+
+export function startMachineBusy(gate: string): Promise<Fh> {
+  return Fh.start({
+    env: { PATH: fakeGhPath(threeInNow.slice(0, 2)) },
+    agentScript: { default: [{ waitFile: gate }, { say: "Done." }] },
+    verdict: "done",
+    maxTurns: 1,
+  });
 }
 
 // Agent worktrees under their Session (#345): shared by its e2e and visual tests.

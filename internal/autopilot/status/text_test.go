@@ -44,6 +44,8 @@ func TestEachIdleReasonReadsWithItsNumbers(t *testing.T) {
 		{status.Why{Reason: status.NoSession, Ticket: "4"}, "#4 has a branch but no Session"},
 		{status.Why{Reason: status.AgentWorktree, Ticket: "4"}, "#4's branch is in an Agent worktree"},
 		{status.Why{Reason: status.ProjectBusy, Features: []string{"7"}}, "Project busy with #7"},
+		{status.Why{Reason: status.ProjectBusy, Features: []string{"9", "10"}}, "Project busy with #9, #10"},
+		{status.Why{Reason: status.MachineBusy}, "Machine busy"},
 		{status.Why{Reason: status.NothingToStart}, "Nothing to start"},
 		{status.Why{Reason: status.AllTicketsClosed}, "All Tickets closed: close the Spec"},
 	} {

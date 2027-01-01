@@ -36,6 +36,7 @@ var names = map[Reason]string{
 	ReasonNoSession:         "Branch with no Session",
 	ReasonAgentWorktree:     "Branch in an Agent worktree",
 	ReasonProjectBusy:       "Project busy",
+	ReasonMachineBusy:       "Machine busy",
 	ReasonNothingToStart:    "Nothing to start",
 	ReasonAllTicketsClosed:  "All Tickets closed: close the Spec",
 	ReasonCloseSpec:         "Close Spec",
@@ -69,7 +70,6 @@ func (w Why) Text() string {
 	case ReasonAgentWorktree:
 		return fmt.Sprintf("#%s's branch is in an Agent worktree", w.Ticket)
 	case ReasonProjectBusy:
-		// One Feature today; "#N, #M" once several run at once (#353).
 		fs := make([]string, len(w.Features))
 		for i, f := range w.Features {
 			fs[i] = "#" + f

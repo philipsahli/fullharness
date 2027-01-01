@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { command, get } from "./api";
-import { AutopilotLink, AutopilotLive, OutsideNow, showsBadge } from "./Autopilot";
+import { get } from "./api";
+import { AutopilotLink, AutopilotLive, OutsideNow, saveAutopilot, showsBadge } from "./Autopilot";
 import type { AutopilotStatus, Project } from "./events";
 import { FlowLegend, FlowSvg, useFlowGraph } from "./Flow";
 import { LinkOrText } from "./LinkOrText";
@@ -132,14 +132,6 @@ export function Loop({
 function AutopilotSwitch({ project, name }: { project: Project | undefined; name: string }) {
   const [error, setError] = useState("");
   if (!project || project.missing) return null;
-  const set = async (on: boolean) => {
-    const r = await command("/api/projects/autopilot", {
-      path: project.path,
-      on,
-      agent: project.agent,
-    });
-    setError(r.ok ? "" : r.error);
-  };
   return (
     <span className="autopilot">
       <label>
@@ -147,7 +139,7 @@ function AutopilotSwitch({ project, name }: { project: Project | undefined; name
           type="checkbox"
           checked={project.autopilot}
           aria-label={`Autopilot for ${name}`}
-          onChange={(e) => void set(e.target.checked)}
+          onChange={(e) => void saveAutopilot(project, { on: e.target.checked }).then(setError)}
         />
         Autopilot
       </label>

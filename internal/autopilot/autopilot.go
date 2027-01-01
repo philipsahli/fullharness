@@ -1,8 +1,9 @@
 // Package autopilot moves Features on by itself (ADR-0009). For Features in
 // Roadmap Now, in Projects where the user turned Autopilot on, it starts the
 // next step from the next-step rule (tracker/next.go) when a turn of its
-// own Session ends done, or when the tracker shows new work. It runs one
-// Session per Project at a time and waits at every Stop point.
+// own Session ends, or when the tracker shows new work. It runs up to
+// the Project's setting of turns at once, one per Feature, and a Stop point
+// holds its Feature (ADR-0020).
 package autopilot
 
 import (
@@ -77,6 +78,13 @@ type Sessions interface {
 // Deps is what the Runner needs from the rest of fh.
 type Deps struct {
 	Projects func() []Project
+	// TurnLimit is how many Autopilot turns project runs at once, read on
+	// each look once the look before it is over, so a setting the user
+	// lowered meanwhile counts. Nil means 1.
+	TurnLimit func(project string) int
+	// MaxTurns is how many Autopilot turns run at once across all Projects:
+	// max_turns in config.toml (ADR-0020). Below 1 there is no cap.
+	MaxTurns int
 	// Board returns a Project's Features with Stages derived; refresh
 	// skips the tracker cache. ok is false when the tracker can't be read.
 	Board    func(project string, refresh bool) (features []tracker.Feature, ok bool)
@@ -87,6 +95,11 @@ type Deps struct {
 	// Queued message when the Agent is still busy (#93). note is as in
 	// Start.Note.
 	FollowUp func(id, skill, ref, note string) error
+	// FeatureWorktree is the folder a turn of feature with no Ticket
+	// branch runs in: the Feature's own Worktree, or the main tree on the
+	// local tracker. It is "" when that Worktree doesn't exist yet. Nil
+	// means every such turn starts a new Session.
+	FeatureWorktree func(project, feature string) string
 	// ScreenReview reports whether Ticket t's PR, which Autopilot reviewed
 	// done, stops at Screenshot review (ADR-0014); ok is false when it
 	// can't tell yet. Nil means no PR ever does.
@@ -161,11 +174,16 @@ type Action struct {
 	Time    time.Time `json:"time"`
 	Session string    `json:"session"`
 	// Verdict is how the Session's last turn ended (empty: it hasn't
-	// ended yet); anything but done holds the Project at a Stop point.
+	// ended yet); anything but done holds its Feature at a Stop point.
 	Verdict classify.Verdict `json:"verdict,omitempty"`
 	// VerdictAt is when that turn ended, so a slow verdict on an older
 	// turn never replaces a newer one.
 	VerdictAt time.Time `json:"verdictAt,omitzero"`
+	// Exited: the Session exited before this turn ended. Reopen loads the
+	// Session but sends no prompt, so an open Session with an Exited
+	// Action runs no turn of Autopilot's: it waits for the user until a
+	// turn ends there, whose verdict clears this.
+	Exited bool `json:"exited,omitempty"`
 }
 
 // Record is every Action, oldest first, and the history the Loop view
@@ -175,8 +193,8 @@ type Record struct {
 	History []Event  `json:"history,omitempty"`
 	// Revisions are the user's notes waiting for their turn, oldest first:
 	// a Spec they rejected, or a PR they asked to change at Screenshot
-	// review. A revision starts once the Project isn't held, so a Project
-	// still never runs two Autopilot turns at once.
+	// review. A revision starts once its Feature isn't held and a turn slot
+	// is free, so a Feature never has two Autopilot turns at once.
 	Revisions []Revision `json:"revisions,omitempty"`
 	// Conflicts are the PRs Autopilot asked its Agent to rebase and that
 	// haven't been read as free of conflicts since.
@@ -386,27 +404,29 @@ func (r *Runner) Actions(project string) []Action {
 	return out
 }
 
-// TurnLimit is how many Autopilot turns a Project runs at once (ADR-0009);
-// #320 makes it a setting of each Project.
-const TurnLimit = 1
-
 // Runner is Autopilot.
 type Runner struct {
 	d Deps
 
-	mu       sync.Mutex // guards rec, heldBy, looking and ending
+	// machine makes reading the Sessions and counting the turns of all
+	// Projects one step (reserve), against a start that is recorded in
+	// between: its new Session would be missing from the list, and its turn
+	// from the count. Taken before mu, never during a start.
+	machine sync.Mutex
+
+	mu       sync.Mutex // guards the fields below
 	rec      Record
 	stepping map[string]*sync.Mutex // Project → held while it steps
-	// heldBy: the Project's latest look found every turn slot in use, the
-	// newest by this step, so it starts no rebase turn until that ends.
-	// Absent: not held.
-	heldBy map[string]Step
-	// looking: the events the running look at a Project recorded so far,
-	// for its Look. Absent: no look at it runs.
-	looking map[string][]Event
+	// looks: Project → what its latest look found and did.
+	looks map[string]*lookState
 	// ending: Session → its turn ends that TurnEnding noted and TurnEnded
 	// hasn't recorded yet.
 	ending map[string]int
+	// starting: Project → the turn whose start runs there right now, at
+	// most one, since a look starts its turns one after the other. It has
+	// its place under MaxTurns but no Action yet; the channel closes once
+	// the start is over.
+	starting map[string]chan struct{}
 }
 
 // Look is one look at a Project (GLOSSARY.md): the Autopilot decision it
@@ -422,9 +442,18 @@ type Look struct {
 
 // New returns a Runner with its record loaded.
 func New(d Deps) (*Runner, error) {
-	r := &Runner{d: d, stepping: map[string]*sync.Mutex{}, heldBy: map[string]Step{}, looking: map[string][]Event{}, ending: map[string]int{}}
+	r := &Runner{d: d, stepping: map[string]*sync.Mutex{}, looks: map[string]*lookState{}, ending: map[string]int{},
+		starting: map[string]chan struct{}{}}
 	if err := d.Load(&r.rec); err != nil {
 		return nil, err
+	}
+	// A turn that ran as fh stopped was cut by it. No exit is told for its
+	// Session, which comes back Exited, so mark it before the user can
+	// reopen it.
+	for _, s := range d.Sessions.List() {
+		if i := r.lastActionOf(s.ID); i >= 0 && s.State == session.Exited && r.rec.Actions[i].Verdict == "" {
+			r.rec.Actions[i].Exited = true
+		}
 	}
 	return r, nil
 }
@@ -471,9 +500,12 @@ func (r *Runner) turnRecorded(id string) {
 	r.ending[id]--
 }
 
-// TurnEnded classifies a turn of an Autopilot Session that ended at at. Done
-// moves the Project on at once; anything else is a Stop point, and the
-// Project waits until the user's answer ends another turn. Once ctx ends
+// TurnEnded classifies a turn of an Autopilot Session that ended at at, and
+// steps its Project at once whatever the verdict: the turn slot is free.
+// Then it steps the other Projects that wait for the cap (stepCapped).
+// Any verdict but done is a Stop point, or a Rework round after a review:
+// a Stop point holds the turn's Feature until the user's answer ends
+// another turn, and the other Features go on (ADR-0020). Once ctx ends
 // (fh is closing) it records nothing: the verdict would be about fh
 // quitting, not about the turn.
 func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time) {
@@ -496,7 +528,7 @@ func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time)
 	}
 	res := r.d.Classify(ctx, in)
 	verdict := res.Verdict
-	if ctx.Err() != nil {
+	if !r.waitForStart(ctx, d.Project) {
 		return
 	}
 
@@ -507,7 +539,7 @@ func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time)
 	recorded = true
 	if i := r.lastActionOf(e.Session); i >= 0 && !r.rec.Actions[i].VerdictAt.After(at) {
 		a := &r.rec.Actions[i]
-		a.Verdict, a.VerdictAt = verdict, at
+		a.Verdict, a.VerdictAt, a.Exited = verdict, at, false
 		// A stale verdict is dropped here and from the history alike, so
 		// the history shows only the turn ends Autopilot acted on.
 		ev := Event{Step: a.Step, Time: at.UTC(), Session: e.Session}
@@ -524,35 +556,124 @@ func (r *Runner) TurnEnded(ctx context.Context, e session.TurnEnd, at time.Time)
 		r.save()
 	}
 	r.mu.Unlock()
-	if verdict != classify.Done && verdict != classify.Changes {
+	r.stepFreed(ctx, d.Project)
+}
+
+// TurnFreed is TurnEnded for a turn that has no end: fh calls it when
+// Session id exited or was closed. It notes on the Action that the turn was
+// cut, and steps the Project at once: an exit frees the turn slot, a close
+// frees the Feature too. Then it steps the other Projects that wait for the
+// cap. Once ctx ends (fh is closing) it steps nothing.
+//
+// It can't go round in circles: a Session exits once until the user
+// reopens it, and only the user closes one.
+func (r *Runner) TurnFreed(ctx context.Context, id string) {
+	r.mu.Lock()
+	project := ""
+	if i := r.lastActionOf(id); i >= 0 {
+		project = r.rec.Actions[i].Project
+	}
+	r.mu.Unlock()
+	if !r.waitForStart(ctx, project) {
 		return
 	}
-	for _, p := range r.d.Projects() {
-		if p.Path == d.Project {
-			r.Step(p, true)
+	_, err := r.d.Sessions.Get(id)
+	closed := err != nil
+	freed := ""
+	r.mu.Lock()
+	// A turn that ended just before the exit has its mark (TurnEnding): it
+	// wasn't cut, and TurnEnded steps, unless the Session is closed by then.
+	if i := r.lastActionOf(id); i >= 0 && r.rec.Actions[i].Verdict == "" && (closed || r.ending[id] == 0) {
+		a := &r.rec.Actions[i]
+		if closed || !a.Exited {
+			freed = a.Project
 		}
+		if !a.Exited {
+			a.Exited = true
+			r.save()
+		}
+	}
+	r.mu.Unlock()
+	if freed == "" {
+		r.stepCapped(ctx, "")
+		return
+	}
+	r.stepFreed(ctx, freed)
+}
+
+// stepFreed looks at project, where a turn is over, if Autopilot is on
+// there, and then at the other Projects that wait for the cap.
+func (r *Runner) stepFreed(ctx context.Context, project string) {
+	for _, p := range r.d.Projects() {
+		if p.Path == project {
+			r.look(p, true)
+		}
+	}
+	r.stepCapped(ctx, project)
+}
+
+// stepCapped looks at each Project with Autopilot on that has a turn
+// waiting for the cap (lookState.capped), in the order of Projects, while a
+// turn is free and until ctx ends. It looks at each once, and not at but,
+// which the caller just looked at: Projects whose starts keep failing would
+// else step each other for ever. It holds no Project's lock between two
+// looks, so two callers can't deadlock.
+func (r *Runner) stepCapped(ctx context.Context, but string) {
+	looked := map[string]bool{but: true}
+	for ctx.Err() == nil && !r.full() {
+		// Read again after each look: it may have refused another Project.
+		projects := r.d.Projects()
+		r.mu.Lock()
+		i := slices.IndexFunc(projects, func(p Project) bool { return r.state(p.Path).capped && !looked[p.Path] })
+		r.mu.Unlock()
+		if i < 0 {
+			return
+		}
+		looked[projects[i].Path] = true
+		r.look(projects[i], false)
 	}
 }
 
 // Step looks at p once and returns the Look: it makes the Autopilot
-// decision (Decide) on what it reads now, and takes the next step in p
-// unless every turn slot is in use, or no Feature in Now has one. refresh
-// re-reads the tracker past its cache, after a Session changed it. A look
-// while fh is paused does nothing and returns an empty Look.
-func (r *Runner) Step(p Project, refresh bool) (look Look) {
+// decision (Decide) on what it reads now, and starts turns in p until every
+// turn slot is in use or no Feature has one to start: first the revisions
+// the user asked for, then the next step of each Feature in Now, in board
+// order, then the rebase turns. It skips a Feature whose own turn runs or
+// waits at a Stop point, also one it started itself in this look: what it
+// read of that Feature is out of date by then. It starts none either once
+// the turns of all Projects reach the cap, or the user switched Autopilot
+// off or fh began to update since the look began (reserve). refresh re-reads
+// the tracker past its cache, after a Session changed it. A look while fh is
+// paused does nothing and returns an empty Look.
+//
+// A start that failed gives its place under the cap back, so Step then
+// steps the other Projects that wait for one.
+func (r *Runner) Step(p Project, refresh bool) Look {
+	look, gaveBack := r.look(p, refresh)
+	if gaveBack {
+		r.stepCapped(context.Background(), p.Path)
+	}
+	return look
+}
+
+// look is Step without the other Projects. gaveBack reports whether a start
+// failed and gave its place under the cap back.
+func (r *Runner) look(p Project, refresh bool) (look Look, gaveBack bool) {
 	unlock := r.lockProject(p.Path)
 	defer unlock()
-	if r.d.Paused != nil && r.d.Paused() {
-		return Look{}
+	if r.paused() {
+		return Look{}, false
 	}
 	r.mu.Lock()
-	r.looking[p.Path] = []Event{}
+	st := r.state(p.Path)
+	st.looking, st.did = true, []Event{}
+	st.stopped, st.capped, st.gaveBack = false, false, false
 	r.mu.Unlock()
 	// Runs after updateBranches, so its update events are in the Look.
 	defer func() {
 		r.mu.Lock()
-		look.Did = r.looking[p.Path]
-		delete(r.looking, p.Path)
+		look.Did, gaveBack = st.did, st.gaveBack
+		st.looking, st.did = false, nil
 		r.mu.Unlock()
 	}()
 	// Read on every look, also while a turn runs: the decision's statuses
@@ -570,48 +691,47 @@ func (r *Runner) Step(p Project, refresh bool) (look Look) {
 		}
 	}
 	look.Decision = Decide(s)
-	for _, t := range look.Turns {
+	held := map[string]Step{}
+	for _, t := range look.FeatureTurns {
+		held[t.Step.Feature] = t.Step
 		if t.Reason == ReasonExited {
 			// No turn end will come for this Session, so the history shows
 			// the wait here.
 			r.recordUnlessRepeated(Event{Step: t.Step, Kind: KindStop, Session: t.Session, Reason: ReasonExited})
 		}
 	}
-	held := s.full(look.Decision)
-	var by Step
-	if held {
-		by = look.Turns[0].Step
+	r.mu.Lock()
+	st.by, st.running, st.limit = held, len(look.Turns), s.limit()
+	r.mu.Unlock()
+	r.revise(p)
+	if !ok {
+		return look, gaveBack
 	}
-	r.setHeld(p.Path, held, by)
-	if held {
-		return look
-	}
-	if r.revise(p) || !ok {
-		return look
-	}
-	stepFeatures := func() bool {
+	stepFeatures := func() {
 		for _, f := range features {
-			if f.Roadmap == tracker.RoadmapNow && r.stepFeature(p, f, s.Sessions, s.NoSession) {
-				return true
+			if f.Roadmap == tracker.RoadmapNow && r.mayStart(p.Path, f.ID) {
+				r.stepFeature(p, f, s.Sessions, s.NoSession)
 			}
 		}
-		return false
 	}
-	if stepFeatures() {
-		return look
-	}
+	stepFeatures()
 	// Last: a Ticket's skills come before the rebase of its PR, so the
 	// review of a PR is never started on top of a rebase turn.
-	sent, gone := r.fixConflicts(p, features)
-	// A PR whose conflict is gone is back at its Stop point at Review in
-	// this look, not at the next one.
-	if sent || (gone && stepFeatures()) {
-		return look
+	if r.fixConflicts(p, features) {
+		// A PR whose conflict is gone is back at its Stop point at Review
+		// in this look, not at the next one.
+		stepFeatures()
 	}
-	// This look starts no turn: the idle path (#701). Building comes first,
-	// so it runs only here.
+	r.mu.Lock()
+	busy := st.running != len(look.Turns) || st.running >= st.limit || st.capped || st.stopped
+	r.mu.Unlock()
+	if busy {
+		return look, gaveBack
+	}
+	// This look starts no turn, and none waits for a place: the idle path
+	// (#701). Building comes first, so it runs only here.
 	r.recordCandidates(p.Path, look.Decision)
-	return look
+	return look, gaveBack
 }
 
 // recordCandidates records the Roadmap candidates Stop point d asks to
@@ -667,21 +787,19 @@ func (r *Runner) AnsweredCandidates(project, answer string, features []string) {
 	r.save()
 }
 
-// full reports whether d, made from s, has every turn slot in use: the
-// runner starts no turn then.
-func (s Snapshot) full(d Decision) bool { return len(d.Turns) >= s.limit() }
-
 // snapshot is project's Autopilot snapshot on the board features (ok
 // false: it can't be read), with its record and Sessions as they are now.
 // It leaves NoSession, which reads git, to the caller. On is true: the
 // runner looks only at Projects with Autopilot on, and the turn slots
 // don't depend on the switch.
 func (r *Runner) snapshot(project string, features []tracker.Feature, ok bool) Snapshot {
-	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: TurnLimit, Now: time.Now().UTC()}
+	s := Snapshot{Project: project, On: true, Board: features, NoBoard: !ok, TurnLimit: r.turnLimit(project), MaxTurns: r.d.MaxTurns,
+		SharedMainTree: r.SharesMainTree(project, features), Now: time.Now().UTC()}
 	// Both records under one lock, not through Runner.Actions and
 	// Runner.History, so no turn end lands between the two reads.
 	r.mu.Lock()
-	for _, a := range r.rec.Actions {
+	all := slices.Clone(r.rec.Actions)
+	for _, a := range all {
 		if a.Project == project {
 			s.Actions = append(s.Actions, a)
 		}
@@ -693,7 +811,21 @@ func (r *Runner) snapshot(project string, features []tracker.Feature, ok bool) S
 	}
 	r.mu.Unlock()
 	s.Sessions = r.d.Sessions.List()
+	s.MachineTurns = RunningTurns(all, s.Sessions)
 	return s
+}
+
+// MachineTurns is how many Autopilot turns run in all Projects right now
+// (RunningTurns), and most the cap on them, for the Autopilot status. A
+// start under way isn't one yet: it counts once it is recorded, which
+// Changed tells.
+func (r *Runner) MachineTurns() (running, most int) {
+	r.mu.Lock()
+	actions := slices.Clone(r.rec.Actions)
+	r.mu.Unlock()
+	// The Sessions after the record, so each recorded turn's Session is in
+	// the list unless it is gone.
+	return RunningTurns(actions, r.d.Sessions.List()), r.d.MaxTurns
 }
 
 func (r *Runner) lockProject(path string) (unlock func()) {
@@ -708,29 +840,28 @@ func (r *Runner) lockProject(path string) (unlock func()) {
 	return m.Unlock
 }
 
-// stepFeature takes f's next step, if Autopilot has one; it reports
-// whether it did. Merging a PR and closing a Spec are the user's
-// (ADR-0008), so a Feature at Review waits for them. noSession is the
-// Project's Branches with no Session (NoSessions) the look read.
-func (r *Runner) stepFeature(p Project, f tracker.Feature, sessions []session.Summary, noSession []NoSession) bool {
+// stepFeature takes f's next step, if Autopilot has one. Merging a PR and
+// closing a Spec are the user's (ADR-0008), so a Feature at Review waits
+// for them. noSession is the Project's Branches with no Session
+// (NoSessions) the look read.
+func (r *Runner) stepFeature(p Project, f tracker.Feature, sessions []session.Summary, noSession []NoSession) {
 	if f.Closed {
 		// Retro only on a Feature Autopilot worked on: turning Autopilot on
 		// mustn't start a retro of every Feature shipped before.
 		if s := tracker.FeatureStep(tracker.StageShipped); s != nil && r.worked(p.Path, f.ID) {
-			return r.start(p, Step{Project: p.Path, Feature: f.ID, Skill: s.Skill}, f.Ref, "")
+			r.featureTurn(p, Step{Project: p.Path, Feature: f.ID, Skill: s.Skill}, f.Ref)
 		}
-		return false
+		return
 	}
 	if f.Stage == tracker.StageSpec {
 		// An unapproved Spec is the Spec approval Stop point.
 		s := tracker.FeatureStep(tracker.StageSpec)
 		if s != nil && f.Approved {
-			return r.start(p, Step{Project: p.Path, Feature: f.ID, Skill: s.Skill}, f.Ref, "")
-		}
-		if s != nil {
+			r.featureTurn(p, Step{Project: p.Path, Feature: f.ID, Skill: s.Skill}, f.Ref)
+		} else if s != nil {
 			r.recordUnlessRepeated(Event{Step: Step{Project: p.Path, Feature: f.ID, Skill: s.Skill}, Kind: KindStop, Reason: ReasonSpecApproval})
 		}
-		return false
+		return
 	}
 	// A Branch with no Session is resumed before any Startable Ticket
 	// starts: Autopilot finishes started work before it starts new work
@@ -751,15 +882,15 @@ func (r *Runner) stepFeature(p Project, f tracker.Feature, sessions []session.Su
 		switch {
 		case t.Startable:
 			if resume() || r.start(p, step, t.Ref, t.Branch) {
-				return true
+				return
 			}
 		case t.Stage == tracker.StageReview:
 			if r.review(p, step, t, sessions) {
-				return true
+				return
 			}
 		}
 	}
-	return resume()
+	resume()
 }
 
 // resume starts the resume of f's first Branch with no Session among
@@ -777,16 +908,12 @@ func (r *Runner) resume(p Project, f tracker.Feature, noSession []NoSession) boo
 			r.recordUnlessRepeated(Event{Step: step, Kind: KindStop, Reason: ReasonNoSession})
 			continue
 		}
-		id, err := r.d.Start(Start{Project: p.Path, Agent: p.Agent, Skill: step.Skill, Ref: b.Ref, Branch: b.Branch,
-			Link: tracker.Link{Feature: f.ID, Ticket: b.Ticket}, Resume: true})
-		if err != nil {
-			// The next look tries again.
-			r.d.Log.Error("autopilot resume failed", "project", p.Path, "feature", f.ID, "ticket", b.Ticket, "branch", b.Branch, "err", err)
-			r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Error: err.Error()})
-			continue
+		if r.begin(turnStart{step: step, what: "resume", branch: b.Branch, run: func() (string, error) {
+			return r.d.Start(Start{Project: p.Path, Agent: p.Agent, Skill: step.Skill, Ref: b.Ref, Branch: b.Branch,
+				Link: tracker.Link{Feature: f.ID, Ticket: b.Ticket}, Resume: true})
+		}}) {
+			return true
 		}
-		r.record(step, id)
-		return true
 	}
 	return false
 }
@@ -851,19 +978,46 @@ func (r *Runner) NoSessions(project string, f tracker.Feature, sessions []sessio
 
 // start starts step in a new Session unless Autopilot took it already.
 func (r *Runner) start(p Project, step Step, ref, branch string) bool {
+	return !r.took(step) && r.begin(turnStart{step: step, what: "start", run: func() (string, error) {
+		return r.d.Start(Start{Project: p.Path, Agent: p.Agent, Skill: step.Skill, Ref: ref, Branch: branch,
+			Link: tracker.Link{Feature: step.Feature, Ticket: step.Ticket}})
+	}})
+}
+
+// followUp sends step to Session id as its next turn, and reports whether
+// it did.
+func (r *Runner) followUp(step Step, id, ref string) bool {
+	return r.begin(turnStart{step: step, what: "follow-up", session: id, run: func() (string, error) {
+		return id, r.d.FollowUp(id, step.Skill, ref, "")
+	}})
+}
+
+// featureTurn takes step, a step of the whole Feature, unless Autopilot
+// took it already. A Worktree has one live Session at most, so while the
+// Feature's own Autopilot Session is live in the Feature's Worktree, step
+// is its next turn, once it is at rest (#362). While another Feature's
+// Autopilot turn runs in the main tree the two share, step waits for its
+// end.
+// Else step starts a new Session. That start fails while the user's own
+// Session is live there, or another Feature's that is done with its turn:
+// neither gets the skill.
+func (r *Runner) featureTurn(p Project, step Step, ref string) {
 	if r.took(step) {
-		return false
+		return
 	}
-	id, err := r.d.Start(Start{Project: p.Path, Agent: p.Agent, Skill: step.Skill, Ref: ref, Branch: branch,
-		Link: tracker.Link{Feature: step.Feature, Ticket: step.Ticket}})
-	if err != nil {
-		// The next look tries again.
-		r.d.Log.Error("autopilot start failed", "project", p.Path, "feature", step.Feature, "ticket", step.Ticket, "skill", step.Skill, "err", err)
-		r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Error: err.Error()})
-		return false
+	switch id, who := r.featureTree(p.Path, step.Feature); who {
+	case treeOwn:
+		r.followUp(step, id, ref)
+	case treeStart:
+		r.start(p, step, ref, "")
+	case treeBusy: // a look after that turn takes the step
 	}
-	r.record(step, id)
-	return true
+}
+
+// idle reports whether no turn runs in s and it takes one now: it is Idle,
+// or Waiting only because nobody has looked at its last turn's end.
+func idle(s session.Summary) bool {
+	return s.State == session.Idle || (s.State == session.Waiting && s.Waiting == session.WaitingTurn)
 }
 
 // review takes a Ticket's next step at Review: its first review, a Rework
@@ -914,13 +1068,7 @@ func (r *Runner) review(p Project, step Step, t tracker.Ticket, sessions []sessi
 		return false // closed: the user took the Ticket over
 	}
 	if s := sessions[i]; s.State != session.Exited {
-		if err := r.d.FollowUp(s.ID, step.Skill, t.Ref, ""); err != nil {
-			r.d.Log.Error("autopilot follow-up failed", "project", p.Path, "session", s.ID, "skill", step.Skill, "err", err)
-			r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Session: s.ID, Error: err.Error()})
-			return false
-		}
-		r.record(step, s.ID)
-		return true
+		return r.followUp(step, s.ID, t.Ref)
 	}
 	if step.Skill == SkillRework {
 		// The review's findings are in the exited Session; a new one
@@ -931,34 +1079,38 @@ func (r *Runner) review(p Project, step Step, t tracker.Ticket, sessions []sessi
 	return r.start(p, step, t.Ref, t.Branch)
 }
 
-// fixConflicts sends the rebase turn for one of Autopilot's own PRs that
-// conflicts with main, and reports whether it did (ADR-0016). A PR is
+// fixConflicts sends a rebase turn for each of Autopilot's own PRs that
+// conflicts with main, while a turn slot is free (ADR-0016). A PR is
 // Autopilot's when it belongs to a Ticket Autopilot ran a skill on, in a
 // Feature in Now; Deps.Conflict checks the PR's branch and Session, and
 // reads the PR again, since the board fh has may be older than the
 // Agent's last push. A PR someone opened by hand always waits for the
 // user's click.
 //
-// A rebase turn takes a turn like any step, so it starts only when the
-// Project isn't held, and holds it until it ends. A turn that ends with
+// A rebase turn takes a turn like any step, so it starts only when a turn
+// slot is free and its Feature isn't held (mayStart), and a Feature with
+// two such PRs gets one at a time. A turn that ends with
 // the PR still conflicting is a failed try. After MaxConflictFixes of
 // them the PR waits at the Stop point ReasonConflicts, where the Inbox
 // item offers Ask the Agent to fix. Once the PR no longer conflicts its
 // tries are forgotten, and review puts it back at its Stop point at
 // Review: gone says that this happened for some PR.
-func (r *Runner) fixConflicts(p Project, features []tracker.Feature) (sent, gone bool) {
+func (r *Runner) fixConflicts(p Project, features []tracker.Feature) (gone bool) {
 	if r.d.Conflict == nil || r.d.FixConflict == nil || !r.workedOnTickets(p.Path) {
-		return false, false
+		return false
 	}
 	for _, f := range features {
 		if f.Roadmap != tracker.RoadmapNow {
 			continue
 		}
 		for _, t := range f.Tickets {
-			if t.Closed || !r.ticketAtRest(p.Path, f.ID, t.Number) {
+			if t.Closed || !r.mayStart(p.Path, f.ID) || !r.ticketAtRest(p.Path, f.ID, t.Number) {
 				continue
 			}
 			for _, pr := range t.PRs {
+				if !r.mayStart(p.Path, f.ID) {
+					break // the rebase of the Ticket's other PR just started
+				}
 				tries := r.conflictTries(p.Path, f.ID, t.Number, pr.Number)
 				// A PR with tries is read even when the board says it is
 				// fine: that is how its tries end.
@@ -983,49 +1135,43 @@ func (r *Runner) fixConflicts(p Project, features []tracker.Feature) (sent, gone
 					r.recordUnlessRepeated(Event{Step: step, Kind: KindStop, Reason: ReasonConflicts, PR: pr.Number})
 				default:
 					step.Round = r.conflictRounds(step) + 1
-					id, err := r.d.FixConflict(p.Path, f.ID, t.Number, pr.Number)
-					if err != nil {
-						// The next look tries again.
-						r.d.Log.Error("autopilot conflict fix failed", "project", p.Path, "feature", f.ID, "ticket", t.Number, "pr", pr.Number, "err", err)
-						r.recordUnlessRepeated(Event{Step: step, Kind: KindFailed, Error: err.Error(), PR: pr.Number})
-						continue
-					}
-					r.setConflictTries(step, pr.Number, tries+1)
-					r.record(step, id)
-					return true, gone
+					r.begin(turnStart{step: step, what: "conflict fix", pr: pr.Number, run: func() (string, error) {
+						id, err := r.d.FixConflict(p.Path, f.ID, t.Number, pr.Number)
+						if err == nil {
+							r.setConflictTries(step, pr.Number, tries+1)
+						}
+						return id, err
+					}})
 				}
 			}
 		}
 	}
-	return false, gone
-}
-
-// setHeld notes whether the Project's look found every turn slot in use,
-// the newest by step by.
-func (r *Runner) setHeld(project string, held bool, by Step) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if held {
-		r.heldBy[project] = by
-	} else {
-		delete(r.heldBy, project)
-	}
+	return gone
 }
 
 // FixesConflictNext reports whether Autopilot is about to send a rebase
 // turn for PR pr of the Ticket, so the user doesn't get the Conflicts
-// with main item yet: it has tries left, its latest look found the
-// Project free or held by this Ticket's own rebase turn, and that turn
-// neither failed to start nor ended with its Session exited.
+// with main item yet: it has tries left, its latest look left the Feature
+// free with a free turn slot, or held by this Ticket's own rebase
+// turn, and that turn neither failed to start nor ended with its Session
+// exited. Unless its own turn runs, the turns that run in all Projects must
+// be below the cap right now. A start under way doesn't count here: it may
+// be this rebase turn's. Another Feature's Stop point doesn't matter.
 // Anything else, and the item shows: a PR never waits on a turn that
 // can't come (#296).
 func (r *Runner) FixesConflictNext(project, feature, ticket string, pr int) bool {
 	if r.conflictTries(project, feature, ticket, pr) >= MaxConflictFixes {
 		return false
 	}
+	running, most := r.MachineTurns()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if by, held := r.heldBy[project]; held && (by.Feature != feature || by.Ticket != ticket || by.Skill != SkillConflictFix) {
+	st := r.state(project)
+	looked := st.by != nil
+	switch by, held := st.by[feature]; {
+	case held && (by.Ticket != ticket || by.Skill != SkillConflictFix):
+		return false
+	case !held && (atCap(running, most) || looked && st.running >= st.limit):
 		return false
 	}
 	for i := len(r.rec.History) - 1; i >= 0; i-- {
@@ -1105,11 +1251,11 @@ func (r *Runner) conflictRounds(step Step) int {
 // behind main: the first write Autopilot starts without a click
 // (ADR-0016). A PR is Autopilot's when it belongs to a Ticket Autopilot
 // ran a skill on, in a Feature in Now; Deps.UpdateBranch checks the PR's
-// branch and Session. It runs also while another Ticket holds the Project, since a
-// Ticket that waits for its merge would otherwise fall behind unseen. It
-// leaves a Ticket alone while a turn of it runs or a fix waits to start:
-// that turn pushes to the branch, and an update under it makes the push
-// fail.
+// branch and Session. It runs also while no turn slot is free or another
+// Ticket holds the Feature, since a Ticket that waits for its merge would
+// otherwise fall behind unseen. It leaves a Ticket alone while a turn of
+// it runs or a fix waits to start: that turn pushes to the branch, and an
+// update under it makes the push fail.
 //
 // A failed update is logged and tried again at the next look, as a failed
 // start is. It gets no event: the PR still shows Update branch, which
@@ -1118,6 +1264,12 @@ func (r *Runner) conflictRounds(step Step) int {
 func (r *Runner) updateBranches(p Project, features []tracker.Feature, ok bool) {
 	if r.d.UpdateBranch == nil || !ok || !r.workedOnTickets(p.Path) {
 		return // nothing of Autopilot's, or no board to read it from
+	}
+	r.mu.Lock()
+	stopped := r.state(p.Path).stopped
+	r.mu.Unlock()
+	if stopped {
+		return // the look found Autopilot switched off, or fh updating
 	}
 	for _, f := range features {
 		if f.Roadmap != tracker.RoadmapNow {
@@ -1228,17 +1380,21 @@ func reviewFailed(a Action) bool {
 	return s != nil && a.Skill == s.Skill && a.Verdict == classify.Changes
 }
 
-// WaitsForUser reports whether Autopilot waits for the user in project,
-// on the board board reads: the Autopilot decision (Decide) finds every
-// turn slot in use and none of those turns still runs. Each ended at a
-// Stop point, or its Session exited first. Autopilot takes no step there
-// until the user answers or closes such a Session, so the Inbox offers
-// Resume meanwhile (#564). It reads only.
-func (r *Runner) WaitsForUser(project string, board func() ([]tracker.Feature, bool)) bool {
+// WaitsForUser is the set of project's Features where Autopilot waits for
+// the user, on the board board reads: the Autopilot decision (Decide)
+// finds that the Feature's turn ended at a Stop point, or its Session
+// exited first. Autopilot takes no step of such a Feature until the user
+// answers or closes that Session, so the Inbox offers Resume on its
+// branches meanwhile (#564). It reads only.
+func (r *Runner) WaitsForUser(project string, board func() ([]tracker.Feature, bool)) map[string]bool {
 	features, ok := board()
-	s := r.snapshot(project, features, ok)
-	d := Decide(s)
-	return s.full(d) && !slices.ContainsFunc(d.Turns, func(t Turn) bool { return t.Running })
+	waits := map[string]bool{}
+	for _, t := range Decide(r.snapshot(project, features, ok)).FeatureTurns {
+		if !t.Running {
+			waits[t.Step.Feature] = true
+		}
+	}
+	return waits
 }
 
 // Exclusive runs fn while no Step of project runs, and keeps the next Step
@@ -1376,23 +1532,12 @@ func (r *Runner) worked(project, feature string) bool {
 	return slices.ContainsFunc(r.rec.Actions, func(a Action) bool { return a.Project == project && a.Feature == feature })
 }
 
-func (r *Runner) record(step Step, id string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	now := time.Now().UTC()
-	r.rec.Actions = append(r.rec.Actions, Action{Step: step, Time: now, Session: id})
-	e := Event{Step: step, Kind: KindSkill, Time: now, Session: id}
-	r.rec.History = append(r.rec.History, e)
-	r.did(e)
-	r.save()
-}
-
 // did adds e, which a look at its Project just recorded, to that look's
 // Look; the caller holds r.mu. Only Step's paths record this way, under
 // the Project's lock, so no other event gets in.
 func (r *Runner) did(e Event) {
-	if l, ok := r.looking[e.Project]; ok {
-		r.looking[e.Project] = append(l, e)
+	if st := r.state(e.Project); st.looking {
+		st.did = append(st.did, e)
 	}
 }
 
@@ -1482,44 +1627,57 @@ func (r *Runner) ticketSession(step Step) string {
 	return ""
 }
 
-// revise starts p's oldest waiting revision, and reports whether it did:
-// as the next turn of the Autopilot Session that wrote the Spec, or the
-// Ticket's own Session for a fix, or in a new Session when that one is
-// gone or exited. A revision that fails to start stays, and the next look
-// tries again.
-func (r *Runner) revise(p Project) bool {
+// revise starts p's waiting revisions, oldest first, one per Feature, while
+// a turn slot is free and the Feature isn't held. A revision that fails to
+// start stays, and the next look tries again; it doesn't keep another
+// Feature's waiting.
+func (r *Runner) revise(p Project) {
 	r.mu.Lock()
-	i := slices.IndexFunc(r.rec.Revisions, func(v Revision) bool { return v.Project == p.Path })
-	if i < 0 {
-		r.mu.Unlock()
-		return false
-	}
-	rev := r.rec.Revisions[i]
+	waiting := slices.Clone(r.rec.Revisions)
 	r.mu.Unlock()
+	failed := map[string]bool{} // a Feature's revisions keep their order
+	for _, rev := range waiting {
+		if rev.Project != p.Path || failed[rev.Feature] || !r.mayStart(p.Path, rev.Feature) {
+			continue
+		}
+		failed[rev.Feature] = !r.startRevision(p, rev)
+	}
+}
 
-	id := r.specWriter(rev.Step)
+// startRevision starts rev as the next turn of the Autopilot Session that
+// wrote the Spec, or the Ticket's own Session for a fix, or in a new
+// Session when that one is gone or exited; it reports whether it did. A
+// writer that went on to to-tickets is no specWriter any more: then the
+// revision goes where the Feature's turns run, as in featureTurn, since no
+// second Session can start there.
+func (r *Runner) startRevision(p Project, rev Revision) bool {
+	var to string // the Session it goes to, "" for a new one
 	if rev.Ticket != "" {
-		id = r.ticketSession(rev.Step)
+		to = r.ticketSession(rev.Step)
+	} else if to = r.specWriter(rev.Step); to == "" {
+		var who tree
+		if to, who = r.featureTree(p.Path, rev.Feature); who == treeBusy {
+			return false
+		}
 	}
-	var err error
-	if id != "" {
-		err = r.d.FollowUp(id, rev.Skill, rev.Ref, rev.Note)
-	} else {
-		id, err = r.d.Start(Start{Project: p.Path, Agent: p.Agent, Skill: rev.Skill, Ref: rev.Ref, Note: rev.Note,
-			Branch: rev.Branch, Link: tracker.Link{Feature: rev.Feature, Ticket: rev.Ticket}})
-	}
-	if err != nil {
-		r.d.Log.Error("autopilot revision failed", "project", p.Path, "feature", rev.Feature, "err", err)
-		r.recordUnlessRepeated(Event{Step: rev.Step, Kind: KindFailed, Session: id, Error: err.Error()})
-		return false
-	}
-	r.mu.Lock()
-	if j := slices.Index(r.rec.Revisions, rev); j >= 0 {
-		r.rec.Revisions = slices.Delete(r.rec.Revisions, j, j+1)
-	}
-	r.mu.Unlock()
-	r.record(rev.Step, id) // saves the record, with the revision gone
-	return true
+	return r.begin(turnStart{step: rev.Step, what: "revision", session: to, branch: rev.Branch, anywhere: true, run: func() (string, error) {
+		id, err := to, error(nil)
+		if to != "" {
+			err = r.d.FollowUp(to, rev.Skill, rev.Ref, rev.Note)
+		} else {
+			id, err = r.d.Start(Start{Project: p.Path, Agent: p.Agent, Skill: rev.Skill, Ref: rev.Ref, Note: rev.Note,
+				Branch: rev.Branch, Link: tracker.Link{Feature: rev.Feature, Ticket: rev.Ticket}})
+		}
+		if err != nil {
+			return "", err
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if j := slices.Index(r.rec.Revisions, rev); j >= 0 {
+			r.rec.Revisions = slices.Delete(r.rec.Revisions, j, j+1) // saved with the turn (record)
+		}
+		return id, nil
+	}})
 }
 
 // specWriter is the Autopilot Session that wrote step's Spec, if it hasn't

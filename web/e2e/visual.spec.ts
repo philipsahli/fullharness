@@ -19,14 +19,18 @@ import { fakeGhPath } from "./gh";
 import { FakeReleases } from "./releases";
 import { Reads, boardReads, open, roadmapReads, threePolls } from "./reads";
 import {
+  autopilotOn,
   groupedRailScript,
+  machineBusy,
   reachScreenshotReview,
   startGroupedRail,
+  startMachineBusy,
   startScreenshotReview,
   startWithAgentWorktrees,
+  threeInNow,
 } from "./screens";
 
-// Local pixel tests (ADR 0012): thirty-eight screenshots each in light and dark, compared with
+// Local pixel tests (ADR 0012): forty-two screenshots each in light and dark, compared with
 // the contributor's own last baseline. They run only in the "visual" project
 // (make e2e-visual), never in make check or CI, because font rendering differs
 // between OSes. Baselines live in e2e/__visual__/, which is gitignored.
@@ -870,10 +874,7 @@ for (const scheme of ["light", "dark"] as const) {
           "git@github.com:someone/shop.git",
         );
         await open(page, fh, repo);
-        await page
-          .getByRole("region", { name: "Projects" })
-          .getByRole("checkbox", { name: "Autopilot" })
-          .click();
+        await autopilotOn(page, repo, 1);
         await page.getByRole("tab", { name: "Roadmap" }).click();
         const card = page
           .getByRole("region", { name: "Now", exact: true })
@@ -883,6 +884,74 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(card).toHaveScreenshot(`roadmap-card-project-busy-${scheme}.png`, {
           mask: dynamic(page),
         });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // Machine busy (#354): Login's turn in shop reaches max_turns = 1, so
+    // Audit in notes waits. The turn holds on a gate file nobody opens.
+    test("Machine busy tooltip", async ({ page }) => {
+      const fh = await startMachineBusy("never");
+      try {
+        await machineBusy(page, fh, fixed().parent);
+        const now = page.getByRole("region", { name: "Now", exact: true });
+        const card = now.getByRole("listitem").filter({ hasText: "Audit" });
+        await expect(card.locator(".ap-why")).toHaveText("Machine busy");
+        await card.getByRole("img", { name: /^Autopilot status/ }).hover();
+        await expect(card.getByRole("tooltip")).toHaveText("Machine busy");
+        await expect(card.getByRole("tooltip")).toBeVisible();
+        await expect(now).toHaveScreenshot(`machine-busy-tooltip-${scheme}.png`, {
+          mask: dynamic(page),
+          animations: "disabled",
+        });
+      } finally {
+        await fh.dispose();
+      }
+    });
+
+    // Autopilot turns at once (#352): Login and Search run, Audit waits, and
+    // the rail shows the control beside shop's switch. The turns hold on a
+    // gate file nobody opens.
+    test("Two Features running at once and the turns at once", async ({ page }) => {
+      const gate = path.join(mkdtempSync(path.join(tmpdir(), "fh-gate-")), "gate");
+      const tool = {
+        id: "t1",
+        title: "Edit web/src/Board.tsx",
+        kind: "edit",
+        status: "in_progress",
+      };
+      const fh = await Fh.start({
+        env: { PATH: fakeGhPath(threeInNow) },
+        agentScript: { default: [{ tool }, { waitFile: gate }] },
+        verdict: "done",
+      });
+      try {
+        const at = fixed().parent;
+        const shop = withOrigin(tempRepo("shop", at), "git@github.com:someone/shop.git");
+        // tempRepo empties the folder it gets, so notes has its own.
+        await open(page, fh, shop, tempRepo("notes", path.join(at, "more")));
+        await autopilotOn(page, shop, 2);
+        await page.getByRole("tab", { name: "Roadmap" }).click();
+        const now = page.getByRole("region", { name: "Now", exact: true });
+        await expect(now.locator(".ap-live")).toHaveText([tool.title, tool.title]);
+        // Audit names both, lowest issue number first (#353).
+        await expect(now.locator(".ap-why")).toHaveText("Project busy with #10, #20");
+        await expect(now).toHaveScreenshot(`roadmap-two-running-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+        const projects = page.getByRole("region", { name: "Projects" });
+        await expect(projects.locator(".wt")).toHaveCount(4);
+        await expect(projects).toHaveScreenshot(`projects-turns-at-once-${scheme}.png`, {
+          mask: dynamic(page),
+        });
+        await now
+          .getByRole("listitem")
+          .filter({ hasText: "Audit" })
+          .getByRole("button", { name: "Open" })
+          .click();
+        const line = page.getByRole("group", { name: "Autopilot for shop" });
+        await expect(line).toHaveScreenshot(`feature-switch-line-${scheme}.png`);
       } finally {
         await fh.dispose();
       }

@@ -87,7 +87,7 @@ func registerResumeRoute(srv *server.Server, m merger) {
 				writeHold(w, holdAgentWorktree, "#"+req.Ticket+"'s branch is in an Agent worktree")
 				return
 			}
-			if resumesItself(p, f, b, m.pilot.Resumed(p.Path, b), m.waitsForUser(p, board.Features)) {
+			if resumesItself(p, f, b, m.pilot.Resumed(p.Path, b), m.waitsForUser(p, board.Features)[f.ID]) {
 				writeHold(w, holdAutopilotResumes, "Autopilot resumes #"+req.Ticket+"'s branch itself")
 				return
 			}

@@ -178,6 +178,9 @@ func statusAttrs(s status.Status) []any {
 func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *session.Manager, pilot *autopilot.Runner, titles *featureTitles, updating bool, prev []status.Status, logged *statusLog, waits *waitStarts) []status.Status {
 	out := []status.Status{}
 	all, inbox := sessions.List(), sessions.Inbox()
+	// Once for all Projects: a turn that starts or ends in any of them can
+	// change the idle reason of every other one, and kicks a new round.
+	machineTurns, maxTurns := pilot.MachineTurns()
 	listed, known := map[string]bool{}, map[string]bool{}
 	defer func() { logged.keep(listed); waits.keep(known) }()
 	for _, p := range reg.List() {
@@ -193,7 +196,8 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 		// (ADR 0030). The runner's look makes the same decision, from the
 		// same Actions and history (Runner.Step).
 		in := status.Input{Project: p.Path, On: p.Autopilot, Sessions: all, Inbox: inbox, Updating: updating,
-			Actions: pilot.Actions(p.Path), TurnLimit: autopilot.TurnLimit, Now: time.Now().UTC()}
+			Actions: pilot.Actions(p.Path), TurnLimit: p.AutopilotTurns,
+			MachineTurns: machineTurns, MaxTurns: maxTurns, Now: time.Now().UTC()}
 		for _, h := range pilot.History(p.Path) {
 			in.History = append(in.History, h.Events...)
 		}
@@ -208,6 +212,7 @@ func computeAutopilotStatuses(reg *project.Registry, b *boards, sessions *sessio
 		}
 		tracker.Derive(board.Features, sessions.Links(p.Path))
 		in.Features = board.Features
+		in.SharedMainTree = pilot.SharesMainTree(p.Path, board.Features)
 		// The runner's own check too, for the Features whose idle reason
 		// it can be (#563).
 		if p.Autopilot {

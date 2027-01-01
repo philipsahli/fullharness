@@ -6,13 +6,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/philipsahli/fullharness/internal/autopilot"
 )
 
 // The Inbox item "#N has a branch but no Session" with Resume (#564,
 // ADR-0017): a Branch with no Session gets it when Autopilot won't resume
 // the branch itself, because the Feature is outside Now, the Project has
 // Autopilot off, the branch is in an Agent worktree, Autopilot's resume at
-// this head made no progress, or Autopilot waits for the user at a Stop
+// this head made no progress, or the Feature waits for the user at a Stop
 // point. Resume starts /implement #N with the
 // continue note in the branch's Worktree, through the start Autopilot's
 // resume uses.
@@ -107,7 +109,7 @@ func TestABranchInAnAgentWorktreeGetsAnItemButNoResume(t *testing.T) {
 
 // For a Feature in Now with Autopilot on, Autopilot resumes the branch
 // itself: no item while it can still do so, here while another Feature's
-// turn holds the Project. Once its resume ended with the head where it
+// turn takes the Project's slot. Once its resume ended with the head where it
 // was, Autopilot stops, and the item shows. Audit, outside Now, always has
 // its item, so the test knows fh has worked the items out.
 func TestAFeatureInNowGetsTheItemOnlyAfterItsResumeMadeNoProgress(t *testing.T) {
@@ -125,7 +127,7 @@ func TestAFeatureInNowGetsTheItemOnlyAfterItsResumeMadeNoProgress(t *testing.T) 
 	leftoverBranch(t, repo, "01-log", "main")
 	f.addProject(c, repo)
 	tab := f.connectTab(c)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 
 	login := f.waitAutopilotSessions(c, 1)[0]
 	waitIdleReasons(t, tab, "search", "no-session", "project-busy")
@@ -276,7 +278,7 @@ func TestResumeRefusesWhenGhCantSayWhetherAPRUsesTheBranch(t *testing.T) {
 }
 
 // Autopilot resumes a Branch with no Session of a Feature in Now itself,
-// once the turn that holds the Project ends. A Resume click meanwhile (the
+// once the turn that takes the Project's slot ends. A Resume click meanwhile (the
 // item was there a moment ago, before the Feature went to Now) is refused,
 // so the user and Autopilot don't both start on the branch (#664 review).
 func TestResumeRefusesABranchAutopilotResumesItself(t *testing.T) {
@@ -286,7 +288,7 @@ func TestResumeRefusesABranchAutopilotResumesItself(t *testing.T) {
 	repo := localNowRepo(t)
 	f.addProject(c, repo)
 	tab := f.connectTab(c)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 	login := f.waitAutopilotSessions(c, 1)[0]
 	waitIdleReasons(t, tab, "search", "no-session", "project-busy")
 
@@ -306,32 +308,30 @@ func TestResumeRefusesABranchAutopilotResumesItself(t *testing.T) {
 	}
 }
 
-// A Project held at a Stop point (here login's turn ended asking the user)
-// waits for the user, so Autopilot won't resume search's branch until the
-// user answers: the item shows (#664 review).
-func TestABranchWithNoSessionGetsTheItemWhileTheProjectWaitsAtAStopPoint(t *testing.T) {
+// Another Feature's Stop point (here login's turn ended asking the user)
+// doesn't keep Autopilot from search's branch: it resumes the branch
+// itself (#351). A branch of the held Feature gets the item
+// (TestEveryHeldFeaturesBranchWithNoSessionGetsItsItem).
+func TestAutopilotResumesABranchWhileAnotherFeatureWaitsAtAStopPoint(t *testing.T) {
 	t.Parallel()
 	f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "Which colour?"}}}, "asking")
 	c := f.authorisedClient()
 	repo := localNowRepo(t)
 	f.addProject(c, repo)
-	tab := f.connectTab(c)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 	login := f.waitAutopilotSessions(c, 1)[0]
-	f.waitTurnEnded(c, login["id"].(string))
-	waitIdleReasons(t, tab, "search", "no-session", "project-busy")
 
-	byFeature := func(it map[string]any) string { s, _ := it["feature"].(string); return s }
-	item := waitItems(f, c, "noSession", byFeature, []string{"search"})["search"]
-	if item["ticket"] != "01" || item["branch"] != "01-box" {
-		t.Errorf("item %v, want Ticket 01 on 01-box", item)
+	s := f.waitSessionOf(c, "search", login["id"].(string))
+	checkResumes(t, s, f.promptOf(c, s), "01", filepath.Join(filepath.Dir(repo), "shop.worktrees", "01-box"))
+	if st := f.waitsAt(repo, "login", autopilot.ReasonAsking); st.Session != login["id"] {
+		t.Errorf("login %+v, want still waiting in Session %v", st, login["id"])
 	}
 }
 
 // Autopilot's resume Session exited before its turn ended: Autopilot
 // waits for the user, and the item shows. The user's Resume starts the
 // user's Session, and leaves Autopilot's Exited Session open, since closing
-// it is how the user hands the Project back to Autopilot (#664 review).
+// it is how the user hands the Feature back to Autopilot (#664 review).
 func TestResumeAfterAutopilotsResumeExitedStartsTheUsersSession(t *testing.T) {
 	t.Parallel()
 	exit := 0

@@ -17,7 +17,7 @@ import { byListOrder, type AutopilotStatus, type Project, type SessionSummary } 
 import {
   AutopilotLink,
   AutopilotLive,
-  goToSwitch,
+  AutopilotSwitchLine,
   IdleReasons,
   OutsideNow,
   showsBadge,
@@ -116,6 +116,7 @@ export function FeaturePage({
         mainTree={mainTree(project)}
         github={board?.tracker === "github"}
         autopilot={status}
+        autopilotSwitch={<AutopilotSwitchLine project={project} named={!showsBadge(status)} />}
         sessions={sessions
           .filter((s) => s.project === project.path && s.link?.feature === feature.id)
           .sort(byListOrder)}
@@ -220,6 +221,7 @@ function FeatureDetail({
   mainTree,
   github,
   autopilot,
+  autopilotSwitch,
   sessions,
   onOpenSession,
   onBack,
@@ -236,6 +238,7 @@ function FeatureDetail({
   mainTree: string;
   github: boolean; // the tracker is GitHub: Reopen Spec is GitHub's only
   autopilot?: AutopilotStatus; // the Feature's Autopilot status
+  autopilotSwitch: ReactNode; // the Project's Autopilot switch
   sessions: SessionSummary[]; // the Feature's Sessions, in list order
   onOpenSession: (id: string) => void;
   onBack: () => void;
@@ -345,18 +348,16 @@ function FeatureDetail({
           </li>
         ))}
       </ol>
-      {ap && (
-        <p className="fp-ap">
-          <AutopilotLink status={ap} />
-          <AutopilotLive status={ap} />
-          {ap.outsideNow && <OutsideNow />}
-          {ap.reason === "autopilot-off" && (
-            <button type="button" className="ap-offlink" onClick={() => goToSwitch(project)}>
-              Autopilot off for {projectName} · <u>Turn on</u>
-            </button>
-          )}
-        </p>
-      )}
+      <div className="fp-ap">
+        {ap && (
+          <>
+            <AutopilotLink status={ap} />
+            <AutopilotLive status={ap} />
+            {ap.outsideNow && <OutsideNow />}
+          </>
+        )}
+        {autopilotSwitch}
+      </div>
       {ap && <IdleReasons status={ap} />}
       {own.length > 0 && (
         <p className="fp-sessions">

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/philipsahli/fullharness/internal/app"
@@ -57,6 +58,27 @@ func TestClassifierProviderSaysWhetherTheConfigSetsOne(t *testing.T) {
 	}
 	if !set || p.Name() != "claude sonnet" {
 		t.Errorf("with [classifier]: provider %q, set %v; want claude sonnet and set", p.Name(), set)
+	}
+}
+
+// The cap on Autopilot turns is at least 1 (#354). A 0 is no "use the
+// default": fh doesn't start, and says which key is wrong. What a missing
+// key and a valid one do is in autopilot_machine_busy_test.go.
+func TestMaxTurnsBelow1FailsLaunchAndNamesTheKey(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{0, -1} {
+		dir := t.TempDir()
+		writeConfig(t, dir, fmt.Sprintf("port = 0\n[autopilot]\nmax_turns = %d\n", n))
+		inst, err := app.Start(context.Background(), app.Options{Dir: dir, OpenBrowser: func(string) {}})
+		if err == nil {
+			stopFh(t, inst)
+			t.Fatalf("started with max_turns = %d", n)
+		}
+		for _, want := range []string{"config.toml", "[autopilot]", "max_turns", "at least 1", strconv.Itoa(n)} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("max_turns = %d: error %q, want it to say %q", n, err, want)
+			}
+		}
 	}
 }
 

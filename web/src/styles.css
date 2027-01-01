@@ -475,6 +475,124 @@ h3 {
   font-size: 12px;
   color: var(--muted);
 }
+/* A Project's second line, as the mockup's .apline: its Autopilot switch and
+   turns at once on the left, the Issue tracker on the right. */
+.proj .apline {
+  justify-content: flex-start;
+  min-height: 24px;
+  font-weight: 500;
+}
+.proj .apline label {
+  gap: 5px;
+  padding: 0;
+  font-size: 11px;
+}
+.proj .apline small {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 400;
+}
+/* The third line, while Autopilot is on: the Agent it starts. */
+.proj .apagent {
+  padding: 2px 16px;
+}
+.proj .apagent select {
+  font-size: 11.5px;
+  font-weight: 500;
+}
+/* The rail's checkbox drawn as the mockup's switch (.apsw). */
+.proj .apline input {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 22px;
+  height: 12px;
+  margin: 0;
+  border-radius: 6px;
+  background: var(--line);
+  cursor: pointer;
+  transition: background 0.25s;
+}
+.proj .apline input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--surface);
+  transition: transform 0.25s cubic-bezier(0.3, 0.7, 0.3, 1.3);
+}
+.proj .apline label:has(:checked) {
+  color: var(--ap-running);
+}
+.proj .apline input:checked {
+  background: var(--ap-running);
+  box-shadow: 0 0 8px var(--ap-running-glow);
+}
+.proj .apline input:checked::after {
+  transform: translateX(10px);
+}
+/* Autopilot turns at once (#352), as the mockup's .apturns: beside the
+   switch in the rail and on the Feature page. */
+.apturns {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--ap-running);
+}
+.apturns select {
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 2px 16px 2px 6px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.apturns select:hover {
+  background: var(--ap-running-tint);
+}
+.apturns option {
+  background: var(--surface);
+  color: var(--fg);
+}
+.apturns::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  top: calc(50% - 4px);
+  width: 4px;
+  height: 4px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+/* The Feature page's switch line, at the right of the Autopilot status. */
+.ap-switchline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ap-switchline .apturns select {
+  font-size: 12px;
+}
 .wts {
   list-style: none;
   margin: 4px 0 0;
@@ -1190,7 +1308,7 @@ button.purpose:hover .v {
    mockup's 2px 6px wraps the row. */
 .settings select,
 .attach select,
-.proj .autopilot select {
+.proj .autopilot > select {
   font: inherit;
   font-size: 12.5px;
   color: var(--fg);
@@ -2146,10 +2264,11 @@ button.rhead[aria-current="true"] {
     box-shadow: 0 0 0 3px var(--ap-running-glow);
   }
 }
-/* The Feature card takes the Autopilot status as a lit left edge. */
+/* The Feature card takes the Autopilot status as a lit left edge. The edge
+   clips itself to the card's corners and lets its glow out to the right
+   only; the card must not clip, or it cuts off the idle reason's tooltip. */
 .fcard[data-ap] {
   position: relative;
-  overflow: hidden;
 }
 .fcard[data-ap]::before {
   content: "";
@@ -2158,6 +2277,7 @@ button.rhead[aria-current="true"] {
   width: 3px;
   background: var(--c);
   box-shadow: 0 0 10px 1px var(--g);
+  clip-path: inset(0 -20px 0 0 round 6px 0 0 6px);
 }
 .fcard[data-ap="off"]::before {
   display: none;
@@ -2658,9 +2778,6 @@ button.rhead[aria-current="true"] {
 }
 /* A Roadmap card's Autopilot status (#216): the badge, and the same lit left
    edge as the Feature card. */
-.rcard[data-ap] {
-  overflow: hidden;
-}
 .rcard[data-ap]::before {
   content: "";
   position: absolute;
@@ -2668,6 +2785,7 @@ button.rhead[aria-current="true"] {
   width: 3px;
   background: var(--c);
   box-shadow: 0 0 10px 1px var(--g);
+  clip-path: inset(0 -20px 0 0 round 7px 0 0 7px);
 }
 .rcard[data-ap="off"]::before {
   display: none;
@@ -2706,6 +2824,11 @@ button.rhead[aria-current="true"] {
   transition:
     opacity 0.12s,
     transform 0.12s;
+}
+/* The badge isolates its layers, so the tooltip's z-index ends at the badge:
+   the badge itself goes over the next card. */
+.ap:hover {
+  z-index: 20;
 }
 .ap:hover > .ap-tip {
   opacity: 1;

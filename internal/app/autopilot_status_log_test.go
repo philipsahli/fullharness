@@ -69,9 +69,9 @@ func TestAFeatureLogsOneLinePerAutopilotStatusChange(t *testing.T) {
 	scratch(t, repo, "billing/spec.md", "# Billing\n\n**Roadmap:** next\n")
 	f.addProject(c, repo)
 	tab := f.connectTab(c)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 
-	// Login's turn holds the Project; search comes into Now behind it.
+	// Login's turn takes the Project's one turn; search comes into Now behind it.
 	login := f.waitAutopilotSessions(c, 1)[0]
 	wantIn(t, nextStatus(t, logs, "login", "running"), "level=INFO", "project="+repo, "skill=implement", "ticket=01")
 	scratch(t, repo, "search/spec.md", nowSpec("Search"))

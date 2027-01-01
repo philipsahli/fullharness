@@ -4,15 +4,17 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/philipsahli/fullharness/internal/autopilot"
 )
 
 // A Ticket's turn ends at a question, or its Session exits mid-turn, and
 // the Ticket is then closed outside that Session, for example its PR is
 // merged by hand (#674). The wait was for that Ticket, so it no longer
-// holds the Project: the next Feature in Now starts. The left-behind
-// Session stays open for the user (ADR-0013). While the Ticket is open,
-// the Project stays held as before.
-func TestAQuestionForAClosedTicketNoLongerHoldsTheProject(t *testing.T) {
+// holds the Feature: its next Ticket starts. The left-behind Session stays
+// open for the user (ADR-0013). While the Ticket is open, the Feature
+// stays held.
+func TestAQuestionForAClosedTicketNoLongerHoldsItsFeature(t *testing.T) {
 	t.Parallel()
 	for _, end := range []string{"asking", "exited"} {
 		for _, closed := range []bool{true, false} {
@@ -42,38 +44,28 @@ func TestAQuestionForAClosedTicketNoLongerHoldsTheProject(t *testing.T) {
 				id := login["id"].(string)
 				f.waitAutopilotState(c, id, endStates...)
 
-				// Search comes into Now with a Startable Ticket; Login's
-				// Ticket is closed meanwhile, or stays open.
-				scratch(t, repo, "search/spec.md", nowSpec("Search"))
-				scratch(t, repo, "search/issues/01-box.md", ticket("01", "Search box", "ready-for-agent", "None"))
+				if end == "asking" {
+					f.waitVerdict(c, repo, "login", "implement", 1)
+				}
+				f.waitsAt(repo, "login", autopilot.Reason(end))
+
+				// Login gets a second, Startable Ticket; its first is closed
+				// meanwhile, or stays open.
 				if closed {
 					scratch(t, repo, "login/issues/01-form.md", ticket("01", "Login form", "done", "None"))
 				}
+				scratch(t, repo, "login/issues/02-cookie.md", ticket("02", "Session cookie", "ready-for-agent", "None"))
 
 				if !closed {
-					time.Sleep(400 * time.Millisecond) //nolint:forbidigo // #533: Autopilot looks every 50 ms
+					f.idleLooks(repo, 3)
 					if got := f.autopilotSessions(c); len(got) != 1 {
 						t.Fatalf("%d Autopilot Sessions while Login's open Ticket waits for the user, want 1", len(got))
 					}
 					return
 				}
-				deadline := time.Now().Add(waitBudget)
-				for len(f.autopilotSessions(c)) < 2 {
-					if time.Now().After(deadline) {
-						t.Fatalf("Autopilot never started Search after Login's Ticket closed; Sessions %v\nhistory %v",
-							f.autopilotSessions(c), f.autopilotFeatures(c, repo))
-					}
-					time.Sleep(20 * time.Millisecond) //nolint:forbidigo // polls inside a deadline loop
-				}
-				for _, s := range f.autopilotSessions(c) {
-					link, _ := s["link"].(map[string]any)
-					want := "search"
-					if s["id"] == id {
-						want = "login"
-					}
-					if link["feature"] != want {
-						t.Errorf("Session %v linked to %v, want %s", s["id"], link, want)
-					}
+				next := f.waitSessionOf(c, "login", id)
+				if link, _ := next["link"].(map[string]any); link["ticket"] != "02" {
+					t.Errorf("Autopilot went on with %v, want Ticket 02", link)
 				}
 				if !slices.ContainsFunc(f.autopilotSessions(c), func(s map[string]any) bool { return s["id"] == id }) {
 					t.Error("the left-behind Session was closed; it stays open for the user")
@@ -83,10 +75,10 @@ func TestAQuestionForAClosedTicketNoLongerHoldsTheProject(t *testing.T) {
 	}
 }
 
-// A turn that still runs holds the Project even once its Ticket is closed
-// (#674): two Autopilot turns at once in one Project is worse than a short
+// A turn that still runs takes its turn slot even once its Ticket is closed
+// (#674): one Autopilot turn more than the user set is worse than a short
 // wait, and the turn ends on its own.
-func TestARunningTurnForAClosedTicketStillHoldsTheProject(t *testing.T) {
+func TestARunningTurnForAClosedTicketStillTakesItsSlot(t *testing.T) {
 	t.Parallel()
 	gate, openGate := turnGate(t)
 	f := startAutopilotFh(t, script{"default": []any{map[string]any{"waitFile": gate}, map[string]any{"say": "Opened a PR."}}}, "done")
@@ -95,7 +87,7 @@ func TestARunningTurnForAClosedTicketStillHoldsTheProject(t *testing.T) {
 	scratch(t, repo, "login/spec.md", nowSpec("Login"))
 	scratch(t, repo, "login/issues/01-form.md", ticket("01", "Login form", "ready-for-agent", "None"))
 	f.addProject(c, repo)
-	f.setAutopilot(c, repo, true)
+	f.setAutopilotTurns(c, repo, 1)
 	defer openGate()
 	f.waitAutopilotSessions(c, 1)
 

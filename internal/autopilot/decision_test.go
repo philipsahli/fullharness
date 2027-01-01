@@ -121,8 +121,8 @@ func TestTheDecision(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		in   autopilot.Snapshot
-		// want is the Autopilot statuses, in board order; turns the turn
-		// slots in use.
+		// want is the Autopilot statuses, in board order; turns the turns
+		// that hold their Feature (TestTheTurnOfEachFeature has the slots).
 		want  []autopilot.Status
 		turns []autopilot.Turn
 		// record: the decision's Roadmap candidates are a list the runner
@@ -136,7 +136,7 @@ func TestTheDecision(t *testing.T) {
 				ended(implement11, "s1", classify.Asking)),
 			want: []autopilot.Status{
 				status("login", autopilot.StatusWaiting, waitsIn(implement11, "s1", autopilot.ReasonAsking)),
-				idle("search", busyWith("login")),
+				idle("search", nothingToStart),
 			},
 			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Reason: autopilot.ReasonAsking}},
 		},
@@ -146,32 +146,52 @@ func TestTheDecision(t *testing.T) {
 				ended(implement11, "s1", "")),
 			want: []autopilot.Status{
 				status("login", autopilot.StatusWaiting, waitsIn(implement11, "s1", autopilot.ReasonExited)),
-				idle("search", busyWith("login")),
+				idle("search", nothingToStart),
 			},
 			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Reason: autopilot.ReasonExited}},
 		},
 		{
-			name: "project-busy comes before blocked when a Ticket is Startable",
-			in: snap([]tracker.Feature{feature("login"), feature("search", startable13BlockedTicket12)}, []session.Summary{sess("s1", session.Waiting)},
-				ended(implement11, "s1", classify.Asking)),
+			// Login's latest event is about Ticket 12, so only its turn
+			// says that it waits.
+			name: "a Stop point shows on its Feature while another Feature's turn runs, and the Project is busy with that one only",
+			in: func() autopilot.Snapshot {
+				s := snap([]tracker.Feature{feature("login"), feature("search"), feature("audit")},
+					[]session.Summary{sess("s1", session.Waiting), sess("s2", session.Working)},
+					ended(implement11, "s1", classify.Asking), ended(searchImplement, "s2", ""))
+				s.History = append(s.History, autopilot.Event{Step: step("login", "12", "code-review"),
+					Kind: autopilot.KindUser, Time: t0, Answer: autopilot.AnswerLooksGood})
+				return s
+			}(),
 			want: []autopilot.Status{
 				status("login", autopilot.StatusWaiting, waitsIn(implement11, "s1", autopilot.ReasonAsking)),
+				status("search", autopilot.StatusRunning, waitsIn(searchImplement, "s2", "")),
+				idle("audit", busyWith("search")),
+			},
+			turns: []autopilot.Turn{{Step: searchImplement, Session: "s2", Running: true},
+				{Step: implement11, Session: "s1", Reason: autopilot.ReasonAsking}},
+		},
+		{
+			name: "project-busy comes before blocked when a Ticket is Startable",
+			in: snap([]tracker.Feature{feature("login"), feature("search", startable13BlockedTicket12)}, []session.Summary{sess("s1", session.Working)},
+				ended(implement11, "s1", "")),
+			want: []autopilot.Status{
+				status("login", autopilot.StatusRunning, waitsIn(implement11, "s1", "")),
 				idle("search", busyWith("login"), autopilot.Why{Reason: autopilot.ReasonBlocked, Ticket: "12", Blocker: "11"}),
 			},
-			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Reason: autopilot.ReasonAsking}},
+			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Running: true}},
 		},
 		{
 			name: "blocked comes before project-busy when no Ticket is Startable",
 			in: snap([]tracker.Feature{feature("login"), feature("search", func(f *tracker.Feature) {
 				startable13BlockedTicket12(f)
 				f.Tickets = f.Tickets[:2]
-			})}, []session.Summary{sess("s1", session.Waiting)},
-				ended(implement11, "s1", classify.Asking)),
+			})}, []session.Summary{sess("s1", session.Working)},
+				ended(implement11, "s1", "")),
 			want: []autopilot.Status{
-				status("login", autopilot.StatusWaiting, waitsIn(implement11, "s1", autopilot.ReasonAsking)),
+				status("login", autopilot.StatusRunning, waitsIn(implement11, "s1", "")),
 				idle("search", autopilot.Why{Reason: autopilot.ReasonBlocked, Ticket: "12", Blocker: "11"}, busyWith("login")),
 			},
-			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Reason: autopilot.ReasonAsking}},
+			turns: []autopilot.Turn{{Step: implement11, Session: "s1", Running: true}},
 		},
 		{
 			name: "an ended turn of a closed Ticket neither waits nor holds: asking",
@@ -239,7 +259,7 @@ func TestTheDecision(t *testing.T) {
 				ended(implement99, "s1", "")),
 			want: []autopilot.Status{
 				status("login", autopilot.StatusWaiting, waitsIn(implement99, "s1", autopilot.ReasonExited)),
-				idle("search", busyWith("login")),
+				idle("search", nothingToStart),
 			},
 			turns: []autopilot.Turn{{Step: implement99, Session: "s1", Reason: autopilot.ReasonExited}},
 		},
@@ -276,15 +296,14 @@ func TestTheDecision(t *testing.T) {
 			want: []autopilot.Status{idle("login", nothingToStart), idle("search", nothingToStart)},
 		},
 		{
-			name: "with a turn limit of 1 only the Project's latest Action holds",
+			name: "a Stop point holds its Feature though another Feature's later turn ended done",
 			in: snap([]tracker.Feature{feature("login"), feature("search")}, []session.Summary{sess("s1", session.Waiting), sess("s2", session.Waiting)},
 				ended(searchImplement, "s2", classify.Asking), ended(implement11, "s1", classify.Done)),
 			want: []autopilot.Status{
 				idle("login", nothingToStart),
-				// Search's own latest event is its Stop point, whose Session
-				// is still open: it waits there, without holding the Project.
 				status("search", autopilot.StatusWaiting, waitsIn(searchImplement, "s2", autopilot.ReasonAsking)),
 			},
+			turns: []autopilot.Turn{{Step: searchImplement, Session: "s2", Reason: autopilot.ReasonAsking}},
 		},
 		{
 			// A second Reject or Request changes sends a new turn of the
@@ -430,14 +449,183 @@ func TestTheDecision(t *testing.T) {
 			if !reflect.DeepEqual(got.Statuses, c.want) {
 				t.Errorf("Autopilot statuses\n%+v\nwant\n%+v", got.Statuses, c.want)
 			}
-			if !reflect.DeepEqual(got.Turns, c.turns) {
-				t.Errorf("turns %+v, want %+v", got.Turns, c.turns)
+			if !reflect.DeepEqual(got.FeatureTurns, c.turns) {
+				t.Errorf("turns %+v, want %+v", got.FeatureTurns, c.turns)
 			}
 			if got.RecordCandidates != c.record {
 				t.Errorf("record Roadmap candidates = %v, want %v", got.RecordCandidates, c.record)
 			}
 			if c.candidates != nil && !reflect.DeepEqual(got.Candidates, c.candidates) {
 				t.Errorf("Roadmap candidates %+v, want %+v", got.Candidates, c.candidates)
+			}
+		})
+	}
+}
+
+// exitedFirst is a turn whose Session exited before it ended.
+func exitedFirst(s autopilot.Step, id string) func() (autopilot.Action, []autopilot.Event) {
+	return func() (autopilot.Action, []autopilot.Event) {
+		a, h := turn(s, id, "")
+		a.Exited = true
+		return a, h
+	}
+}
+
+// With Autopilot off, a reopened Session is no running turn either.
+func TestAReopenedSessionWithAutopilotOffIsNotRunning(t *testing.T) {
+	in := snap([]tracker.Feature{feature("login")}, []session.Summary{sess("s1", session.Idle)}, exitedFirst(step("login", "11", "implement"), "s1"))
+	in.On = false
+	if st := autopilot.Decide(in).Statuses[0]; st.Kind != autopilot.StatusOff {
+		t.Errorf("status %+v, want off", st)
+	}
+}
+
+// Whole-Feature turns share the main tree on the local tracker: a Feature
+// whose next step is one is busy with the Feature whose turn runs there,
+// though a turn slot is free.
+func TestAFeatureIsBusyWithTheTurnInTheMainTree(t *testing.T) {
+	atSpec := func(f *tracker.Feature) { f.Stage, f.Tickets = tracker.StageSpec, nil }
+	shipped := func(f *tracker.Feature) { f.Stage, f.Closed = tracker.StageShipped, true }
+	implemented := ended(step("search", "11", "implement"), "old", classify.Done)
+	for _, c := range []struct {
+		name   string
+		search tracker.Feature
+		runs   autopilot.Step
+		shared bool
+		before []func() (autopilot.Action, []autopilot.Event)
+		busy   bool
+	}{
+		{name: "to-tickets waits for to-tickets", search: feature("search", atSpec), runs: step("login", "", "to-tickets"), shared: true, busy: true},
+		{name: "a retro waits for to-tickets", search: feature("search", shipped), runs: step("login", "", "to-tickets"), shared: true, busy: true,
+			before: []func() (autopilot.Action, []autopilot.Event){implemented}},
+		{name: "a retro that never comes waits for nothing", search: feature("search", shipped), runs: step("login", "", "to-tickets"), shared: true},
+		{name: "a Ticket's turn runs in its own Worktree", search: feature("search", atSpec), runs: step("login", "11", "implement"), shared: true},
+		{name: "on GitHub each Feature has its Worktree", search: feature("search", atSpec), runs: step("login", "", "to-tickets")},
+		{name: "a Feature with Tickets needs no main tree", search: feature("search"), runs: step("login", "", "to-tickets"), shared: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := snap([]tracker.Feature{feature("login"), c.search}, []session.Summary{sess("s1", session.Working)},
+				append(c.before, ended(c.runs, "s1", ""))...)
+			in.TurnLimit, in.SharedMainTree = 2, c.shared
+			st := autopilot.Decide(in).Statuses[1]
+			if got := reflect.DeepEqual(st.Why, busyWith("login")); st.Kind != autopilot.StatusIdle || got != c.busy {
+				t.Errorf("search %+v, want idle, and busy with login: %v", st, c.busy)
+			}
+		})
+	}
+}
+
+// The decision lists the turn of every Feature of the Project that runs or
+// waits at a Stop point (#349). Only those that run take a turn slot, each
+// of them, also past the TurnLimit (#351).
+func TestTheTurnOfEachFeature(t *testing.T) {
+	login, search := step("login", "11", "implement"), step("search", "11", "implement")
+	loginRuns := autopilot.Turn{Step: login, Session: "s1", Running: true}
+	searchRuns := autopilot.Turn{Step: search, Session: "s2", Running: true}
+	searchAsks := autopilot.Turn{Step: search, Session: "s2", Reason: autopilot.ReasonAsking}
+	onPermission := func(id string) session.Summary {
+		s := sess(id, session.Waiting)
+		s.Waiting = session.WaitingPermission
+		return s
+	}
+	now := []tracker.Feature{feature("login"), feature("search")}
+	for _, c := range []struct {
+		name string
+		in   autopilot.Snapshot
+		// features is the turn of each Feature, newest first; slots is the
+		// turn slots in use.
+		features, slots []autopilot.Turn
+	}{
+		{
+			name: "one runs, an older one of another Feature ended at a question",
+			in: snap(now, []session.Summary{sess("s1", session.Working), sess("s2", session.Waiting)},
+				ended(search, "s2", classify.Asking), ended(login, "s1", "")),
+			features: []autopilot.Turn{loginRuns, searchAsks},
+			slots:    []autopilot.Turn{loginRuns},
+		},
+		{
+			name: "two run, the older one waiting on a permission request",
+			in: snap(now, []session.Summary{sess("s1", session.Working), onPermission("s2")},
+				ended(search, "s2", ""), ended(login, "s1", "")),
+			features: []autopilot.Turn{loginRuns, searchRuns},
+			slots:    []autopilot.Turn{loginRuns, searchRuns},
+		},
+		{
+			name: "a Session that exited with no verdict runs no more: it holds its Feature",
+			in: snap(now, []session.Summary{sess("s1", session.Working), sess("s2", session.Exited)},
+				ended(search, "s2", ""), ended(login, "s1", "")),
+			features: []autopilot.Turn{loginRuns, {Step: search, Session: "s2", Reason: autopilot.ReasonExited}},
+			slots:    []autopilot.Turn{loginRuns},
+		},
+		{
+			name: "a Session that exited mid-turn and was reopened runs none: it holds its Feature",
+			in: snap(now, []session.Summary{sess("s1", session.Working), sess("s2", session.Idle)},
+				exitedFirst(search, "s2"), ended(login, "s1", "")),
+			features: []autopilot.Turn{loginRuns, {Step: search, Session: "s2", Reason: autopilot.ReasonExited}},
+			slots:    []autopilot.Turn{loginRuns},
+		},
+		{
+			name: "a Feature that left Now is not listed once its Session exited mid-turn, though it is open again",
+			in: snap([]tracker.Feature{feature("login"), feature("search", leftNow)},
+				[]session.Summary{sess("s1", session.Working), sess("s2", session.Idle)},
+				exitedFirst(search, "s2"), ended(login, "s1", "")),
+			features: []autopilot.Turn{loginRuns},
+			slots:    []autopilot.Turn{loginRuns},
+		},
+		{
+			name: "a Feature that left Now is listed while its turn runs",
+			in: snap([]tracker.Feature{feature("login"), feature("search", leftNow)},
+				[]session.Summary{sess("s1", session.Working), sess("s2", session.Working)},
+				ended(search, "s2", ""), ended(login, "s1", "")),
+			features: []autopilot.Turn{loginRuns, searchRuns},
+			slots:    []autopilot.Turn{loginRuns, searchRuns},
+		},
+		{
+			name: "a Feature that left Now is not listed once its turn ended",
+			in: snap([]tracker.Feature{feature("login"), feature("search", leftNow)},
+				[]session.Summary{sess("s1", session.Working), sess("s2", session.Waiting)},
+				ended(search, "s2", classify.Asking), ended(login, "s1", "")),
+			features: []autopilot.Turn{loginRuns},
+			slots:    []autopilot.Turn{loginRuns},
+		},
+		{
+			// The user's Session is on search's Ticket and works, as an
+			// Autopilot turn's would.
+			name: "a Session the user started by hand is not listed",
+			in: snap(now, []session.Summary{sess("s1", session.Working),
+				{ID: "mine", Project: proj, State: session.Working, Link: &tracker.Link{Feature: "search", Ticket: "11"}}},
+				ended(login, "s1", "")),
+			features: []autopilot.Turn{loginRuns},
+			slots:    []autopilot.Turn{loginRuns},
+		},
+		{
+			name: "a Feature is listed once, by its latest turn",
+			in: snap(now, []session.Summary{sess("s1", session.Working), sess("s2", session.Waiting), sess("s3", session.Waiting)},
+				ended(step("search", "12", "implement"), "s3", classify.Stuck), ended(search, "s2", classify.Asking), ended(login, "s1", "")),
+			features: []autopilot.Turn{loginRuns, searchAsks},
+			slots:    []autopilot.Turn{loginRuns},
+		},
+		{
+			name: "a turn that waits at a question takes no turn slot",
+			in: snap(now, []session.Summary{sess("s1", session.Waiting), sess("s2", session.Waiting)},
+				ended(login, "s1", classify.Done), ended(search, "s2", classify.Asking)),
+			features: []autopilot.Turn{searchAsks},
+		},
+		{
+			name: "an older turn that runs takes a turn slot though a newer one ended done",
+			in: snap(now, []session.Summary{sess("s1", session.Waiting), sess("s2", session.Working)},
+				ended(search, "s2", ""), ended(login, "s1", classify.Done)),
+			features: []autopilot.Turn{searchRuns},
+			slots:    []autopilot.Turn{searchRuns},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := autopilot.Decide(c.in)
+			if !reflect.DeepEqual(got.FeatureTurns, c.features) {
+				t.Errorf("turns of the Features %+v, want %+v", got.FeatureTurns, c.features)
+			}
+			if !reflect.DeepEqual(got.Turns, c.slots) {
+				t.Errorf("turn slots in use %+v, want %+v", got.Turns, c.slots)
 			}
 		})
 	}

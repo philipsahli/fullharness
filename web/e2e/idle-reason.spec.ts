@@ -1,26 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { Fh } from "./fh";
 import { fakeGhPath, type GhIssue, type GhPR } from "./gh";
 import { open } from "./reads";
 import { gitEnv, tempRepo, withOrigin } from "./repo";
+import { autopilotOn, machineBusy, shot, startMachineBusy, threeInNow } from "./screens";
 
 // Idle says why (#560, ADR 0017): an idle Feature in Now says why in its
 // badge's tooltip and on its Roadmap card, and its Feature page lists every
 // reason that applies. The merge reason and the close-the-Spec reason open
 // their Inbox items. Autopilot is on, but nothing here is Startable, so it
 // starts no Agent; the fake agent stands in should it try.
-
-// A test that sets FH_SCREENSHOTS to a folder also saves the changed
-// screens there, for the PR's Screenshot review (AGENTS.md, UI changes).
-async function shot(page: Page, name: string) {
-  const dir = process.env.FH_SCREENSHOTS;
-  if (!dir) return;
-  mkdirSync(dir, { recursive: true });
-  await page.screenshot({ path: path.join(dir, `${name}.png`), animations: "disabled" });
-}
 
 // Spec #10, Login, in Now. Ticket #11 has PR #5, opened by hand, with its
 // checks passed; Ticket #12 waits for #11.
@@ -138,9 +130,8 @@ test("with every Ticket closed and the Spec open, the Roadmap card says close th
 });
 
 // Project busy with #N (#562): Spec #10 Login and Spec #20 Search are both
-// in Now, each with a Startable Ticket. Autopilot runs one turn per
-// Project at a time, so while Login's /implement #11 runs, Search waits
-// and says why. Each turn holds on a gate file in its own Worktree (the
+// in Now, each with a Startable Ticket. The Project runs one Autopilot turn
+// at once, so while Login's /implement #11 runs, Search waits and says why. Each turn holds on a gate file in its own Worktree (the
 // fake agent's folder) until the test opens it, so the wait lasts as long
 // as the test looks.
 const twoInNow: GhIssue[] = [
@@ -187,11 +178,7 @@ test("while one Feature's Autopilot turn runs, the other Feature in Now says Pro
   const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
   try {
     await open(page, fh, repo);
-    const autopilot = page
-      .getByRole("region", { name: "Projects" })
-      .getByRole("checkbox", { name: "Autopilot" });
-    await autopilot.click();
-    await expect(autopilot).toBeChecked();
+    await autopilotOn(page, repo, 1);
     await page.getByRole("tab", { name: "Roadmap" }).click();
 
     const login = cardIn(page, "Login").getByRole("img", { name: /^Autopilot status/ });
@@ -231,6 +218,203 @@ test("while one Feature's Autopilot turn runs, the other Feature in Now says Pro
     await expect(searchBadge).toHaveAccessibleName("Autopilot status: Running /implement on #21");
     await expect(search.getByText("Project busy with #10")).toHaveCount(0);
     openGate(repo, 21);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// Two turns at once (#353): Login and Search run, and Audit names both,
+// lowest issue number first, until one of the two turns ends.
+test("while two Features run, a third says Project busy with #N, #M and starts when one turn ends", async ({
+  page,
+}) => {
+  const PATH = fakeGhPath(threeInNow);
+  const fh = await Fh.start({
+    env: { PATH },
+    agentScript: { default: [{ waitFile: gate }, { say: "Done." }] },
+    verdict: "done",
+  });
+  const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
+  const both = "Project busy with #10, #20";
+  try {
+    await open(page, fh, repo);
+    await autopilotOn(page, repo, 2);
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+    const badge = (title: string) =>
+      cardIn(page, title).getByRole("img", { name: /^Autopilot status/ });
+    const audit = cardIn(page, "Audit");
+    await expect(badge("Login")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #11",
+    );
+    await expect(badge("Search")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #21",
+    );
+    await expect(badge("Audit")).toHaveAccessibleName("Autopilot status: Idle");
+    await expect(badge("Audit")).toHaveAccessibleDescription(both);
+    await expect(audit.locator(".ap-why")).toHaveText(both);
+
+    await audit.getByRole("button", { name: "Open" }).click();
+    await expect(
+      page
+        .getByRole("region", { name: "Feature Audit" })
+        .getByRole("list", { name: "Why Autopilot is idle" })
+        .getByRole("listitem"),
+    ).toHaveText([both]);
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+
+    // Search's turn ends, Login's runs on.
+    openGate(repo, 21);
+    await expect(badge("Audit")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #31",
+    );
+    await expect(audit.locator(".ap-why")).toHaveCount(0);
+    await expect(badge("Login")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #11",
+    );
+    openGate(repo, 11);
+    openGate(repo, 31);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// covered lists the corners of a tooltip that something hides: the card that
+// cuts it off, or one drawn over it. The tooltip lets the pointer through,
+// so it takes the pointer while the test asks what is on top.
+function covered(tip: Locator): Promise<string[]> {
+  return tip.evaluate((el: HTMLElement) => {
+    el.style.pointerEvents = "auto";
+    const b = el.getBoundingClientRect();
+    const corners = {
+      "top left": [b.left + 8, b.top + 3],
+      "top right": [b.right - 8, b.top + 3],
+      "bottom left": [b.left + 8, b.bottom - 3],
+      "bottom right": [b.right - 8, b.bottom - 3],
+    };
+    const hidden = Object.entries(corners)
+      .filter(([, [x, y]]) => document.elementFromPoint(x, y) !== el)
+      .map(([name]) => name);
+    el.style.pointerEvents = "";
+    return hidden;
+  });
+}
+
+// The badge sits at the bottom of a short card, so its tooltip reaches past
+// the card, over the next one.
+test("the whole idle reason tooltip shows on a Board card and on a Roadmap card", async ({
+  page,
+}) => {
+  const PATH = fakeGhPath(threeInNow);
+  const fh = await Fh.start({
+    env: { PATH },
+    agentScript: { default: [{ waitFile: gate }, { say: "Done." }] },
+    verdict: "done",
+  });
+  const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
+  try {
+    await open(page, fh, repo);
+    await autopilotOn(page, repo, 1);
+    const wholeTooltips = async (cards: (title: string) => Locator) => {
+      for (const title of ["Search", "Audit"]) {
+        const badge = cards(title).getByRole("img", { name: "Autopilot status: Idle" });
+        await badge.hover();
+        const tip = badge.getByRole("tooltip");
+        await expect(tip).toHaveText("Project busy with #10");
+        await expect(tip).toHaveCSS("opacity", "1");
+        expect(await covered(tip), `hidden corners of ${title}'s tooltip`).toEqual([]);
+      }
+    };
+    await page.getByRole("tab", { name: "Software factory" }).click();
+    const board = page.getByRole("region", { name: "Software factory" });
+    await wholeTooltips((title) => board.getByRole("button", { name: title }));
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+    await wholeTooltips((title) => cardIn(page, title));
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// The cap across Projects (#354): with max_turns = 1, Login's turn in shop
+// keeps Audit in notes waiting, though notes runs nothing itself. Audit
+// starts as soon as Login's turn ends, not at notes' next look a minute
+// later.
+test("with a cap of 1, a Feature of the second Project says Machine busy until the first Project's turn ends", async ({
+  page,
+}) => {
+  const fh = await startMachineBusy(gate);
+  try {
+    const shop = await machineBusy(page, fh);
+    const audit = cardIn(page, "Audit");
+    const badge = audit.getByRole("img", { name: /^Autopilot status/ });
+    await expect(badge).toHaveAccessibleName("Autopilot status: Idle");
+    await expect(badge).toHaveAttribute("data-ap", "idle");
+    await expect(badge).toHaveAccessibleDescription("Machine busy");
+    await expect(audit.locator(".ap-why")).toHaveText("Machine busy");
+    await badge.hover();
+    await expect(audit.getByRole("tooltip")).toBeVisible();
+    await expect(audit.getByRole("tooltip")).toHaveText("Machine busy");
+    await shot(page, "app-machine-busy-roadmap-tooltip");
+
+    await page.getByRole("tab", { name: "Software factory" }).click();
+    const board = page.getByRole("region", { name: "Software factory" });
+    await board.getByRole("combobox", { name: "Project" }).selectOption({ label: "notes" });
+    const onBoard = board.getByRole("img", { name: "Autopilot status: Idle" });
+    await onBoard.hover();
+    await expect(onBoard.getByRole("tooltip")).toHaveText("Machine busy");
+    await shot(page, "app-machine-busy-board-tooltip");
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+
+    await audit.getByRole("button", { name: "Open" }).click();
+    await expect(
+      page
+        .getByRole("region", { name: "Feature Audit" })
+        .getByRole("list", { name: "Why Autopilot is idle" })
+        .getByRole("listitem"),
+    ).toHaveText(["Machine busy"]);
+    await shot(page, "app-machine-busy-feature");
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+
+    openGate(shop, 11);
+    await expect(badge).toHaveAccessibleName("Autopilot status: Running /implement on #01");
+    await expect(audit.locator(".ap-why")).toHaveCount(0);
+  } finally {
+    await fh.dispose();
+  }
+});
+
+// A Stop point holds only its Feature (#351): Login's turn ends at a
+// question, and Search starts at once, not at Autopilot's next look a
+// minute later. Both cards show their own Autopilot status.
+test("while one Feature waits at a question, the other Feature in Now runs", async ({ page }) => {
+  const PATH = fakeGhPath(twoInNow);
+  const fh = await Fh.start({
+    env: { PATH },
+    agentScript: { default: [{ waitFile: gate }, { say: "Which login method?" }] },
+    verdict: "asking",
+  });
+  const repo = withOrigin(tempRepo("shop"), "git@github.com:someone/shop.git");
+  try {
+    await open(page, fh, repo);
+    await autopilotOn(page, repo, 1);
+    await page.getByRole("tab", { name: "Roadmap" }).click();
+    const badge = (title: string) =>
+      cardIn(page, title).getByRole("img", { name: /^Autopilot status/ });
+    await expect(badge("Login")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #11",
+    );
+    await expect(badge("Search")).toHaveAccessibleName("Autopilot status: Idle");
+
+    openGate(repo, 11);
+    await expect(badge("Search")).toHaveAccessibleName(
+      "Autopilot status: Running /implement on #21",
+    );
+    await expect(badge("Login")).toHaveAccessibleName("Autopilot status: Waiting at Agent asking");
+    await shot(page, "roadmap-one-waits-one-runs");
+
+    // Search asks too: both wait, each on its own card.
+    openGate(repo, 21);
+    await expect(badge("Search")).toHaveAccessibleName("Autopilot status: Waiting at Agent asking");
+    await expect(badge("Login")).toHaveAccessibleName("Autopilot status: Waiting at Agent asking");
   } finally {
     await fh.dispose();
   }

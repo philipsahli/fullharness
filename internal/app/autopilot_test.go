@@ -19,8 +19,8 @@ import (
 )
 
 // Autopilot (#110, ADR-0009): for Features in Roadmap Now, in Projects with
-// Autopilot on, fh starts the next step itself, one Session per Project at
-// a time.
+// Autopilot on, fh starts the next step itself, one turn per Feature at a
+// time (more Features at once: autopilot_parallel_test.go).
 
 // startAutopilotFh starts fh with the fake Agent running s and a fake
 // turn-end classifier that answers verdicts in turn, repeating the last.
@@ -80,6 +80,14 @@ func (f *fh) setAutopilot(c *http.Client, project string, on bool) {
 	f.t.Helper()
 	if status, body := f.post(c, "/api/projects/autopilot", map[string]any{"path": project, "on": on}); status != http.StatusNoContent {
 		f.t.Fatalf("autopilot on %s: status %d (%v)", project, status, body)
+	}
+}
+
+// setAutopilotTurns turns Autopilot on in project with n turns at once.
+func (f *fh) setAutopilotTurns(c *http.Client, project string, n int) {
+	f.t.Helper()
+	if status, body := f.post(c, "/api/projects/autopilot", map[string]any{"path": project, "on": true, "autopilotTurns": n}); status != http.StatusNoContent {
+		f.t.Fatalf("%d Autopilot turns on %s: status %d (%v)", n, project, status, body)
 	}
 }
 
@@ -214,7 +222,7 @@ func TestAutopilotRunsOneSessionPerProjectAndGoesOnOnceItIsDone(t *testing.T) {
 
 			if verdict == "asking" {
 				// The Agent asks the user something: a Stop point. The
-				// Project waits for the user, so the second Ticket waits too.
+				// Feature waits for the user, so its second Ticket waits too.
 				time.Sleep(500 * time.Millisecond) //nolint:forbidigo // #533
 				if n := len(f.autopilotSessions(c)); n != 1 {
 					t.Fatalf("%d Autopilot Sessions, want only the first", n)
@@ -381,7 +389,7 @@ func twoTicketRepo(t *testing.T) string {
 	return repo
 }
 
-func TestAStopPointStillHoldsTheProjectAfterARestart(t *testing.T) {
+func TestAStopPointStillHoldsItsFeatureAfterARestart(t *testing.T) {
 	t.Parallel()
 	f := startAutopilotFh(t, script{"default": []any{map[string]any{"say": "Which login method?"}}}, "asking")
 	c := f.authorisedClient()
@@ -417,7 +425,7 @@ func TestAnAgentThatExitsMidTurnIsAStopPoint(t *testing.T) {
 		t.Fatalf("%d Autopilot Sessions, want none after the crash until the user looks", n)
 	}
 
-	// Closing the Session hands the Project back: the next Ticket starts.
+	// Closing the Session hands the Feature back: its next Ticket starts.
 	if status, body := f.post(c, "/api/sessions/"+first["id"].(string)+"/close", map[string]any{"confirm": true}); status != http.StatusNoContent {
 		t.Fatalf("close: status %d (%v)", status, body)
 	}

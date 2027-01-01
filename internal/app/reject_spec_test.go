@@ -30,7 +30,7 @@ func revisionPrompt(note string) string {
 // Approve spec after the revision that started after its from-th event.
 // A wait between the Reject and the revision's start doesn't count: a look
 // that began before the Reject can record it, while the revision hasn't
-// run yet (#267). Once the revision started, the Project is held until its
+// run yet (#267). Once the revision started, the Feature is held until its
 // turn ends.
 func (f *fh) waitBackAtApproveSpec(c *http.Client, repo, id string, from int) []map[string]any {
 	f.t.Helper()

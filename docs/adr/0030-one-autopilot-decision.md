@@ -8,9 +8,10 @@ Autopilot worked out what it waits on in three places. The runner's hold (`hold`
 
 ## Decision
 
-- **One decision.** `autopilot.Decide` takes one Project's snapshot as values: the Autopilot history, the Actions, each Session's state, the board (or that it can't be read), the Branches with no Session, whether fh is updating, and the turn limit. It returns each Feature's Autopilot status and the turn slots in use. It makes no git, gh or Session call.
+- **One decision.** `autopilot.Decide` takes one Project's snapshot as values: the Autopilot history, the Actions, each Session's state, the board (or that it can't be read), the Branches with no Session, whether fh is updating, the turn limit, and the turns that run in all Projects with the cap on them (`max_turns`, #354). It returns each Feature's Autopilot status, the turn of each Feature that runs or waits at a Stop point (#349), and the turn slots in use. It makes no git, gh or Session call.
 - **The only reader of both records.** The decision is the only code that reads both the Actions and the Autopilot history. Folding one into the other waits until the decision shows where they drift.
-- **Per Feature, with a turn limit.** The answer is per Feature from the start. Today's one turn per Project is a limit of 1 (`autopilot.TurnLimit`), and with it the decision gives the same answers as before. #320 raises the limit (ADR 0020).
+- **Per Feature, with a turn limit.** The answer is per Feature from the start. One turn per Project is a limit of 1, and with it the decision gives the same answers as before. The limit is the Project's setting, 1 to 4 (ADR 0020, #352).
+- **One count across Projects.** `autopilot.RunningTurns` counts the turns that run in all Projects, by the rule the decision uses for one Project. The runner asks it before each start and the Autopilot status shows it. The runner adds the starts under way, which have no Action yet (#354).
 - **Only the live layer on top.** The Autopilot status is the decision plus the running tool call and an open permission request, which change between reads of the Session. Nothing else is added.
 - **Fresh each time.** Each refresh of the Autopilot statuses makes the decision on a fresh snapshot. It never reuses the runner's last Look, so a Session that exits between two Looks shows on the next refresh.
 - **The Autopilot status types live with the decision**, in package `autopilot`, so the runner can return them in a Look (#682) without an import cycle. Package `status` keeps their names for the rest of fh.
