@@ -86,6 +86,20 @@ func TestCheck(t *testing.T) {
 		// >& with a file instead of a stream number.
 		{"make check >& /tmp/check.log", true},
 		{"make check >& .fh/scratch/check.log", false},
+		// & runs a command in the background.
+		{"go vet ./internal/a & go vet ./internal/b; wait", true},
+		{"go test ./a 2>&1 | tail -20 & go test ./b 2>&1 | tail -60; wait", true},
+		{"make check &", true},
+		{"(make lint) & make test", true},
+		// An & that is part of another operator, quoted or in a comment.
+		{"go build ./... && go vet ./...", false},
+		{"make check |& tail", false},
+		{"make check &>> .fh/scratch/check.log", false},
+		{"cat <&3", false},
+		{"grep -n 'a & b' x.go", false},
+		{"echo a \\& b", false},
+		{"make lint # build & vet\nmake test", false},
+		{"grep -c a#b x.go & wait", true},
 	}
 	for _, c := range cases {
 		reason := bashguard.Check(c.command, root, root)
@@ -125,6 +139,13 @@ func TestRunExitsTwoOnlyForABlock(t *testing.T) {
 		if !strings.Contains(stderr.String(), want) {
 			t.Errorf("block message %q lacks %q", stderr.String(), want)
 		}
+	}
+	stderr.Reset()
+	if code := bashguard.Run(hookInput("make lint & make test", dir), &stderr, bashguard.Check); code != 2 {
+		t.Fatalf("a background command exited %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "its own Bash call") || strings.Contains(stderr.String(), "writes a file") {
+		t.Errorf("block message %q, want it to say how to run commands side by side", stderr.String())
 	}
 	if code := bashguard.Run(hookInput("make check 2>&1 | tail", dir), io.Discard, bashguard.Check); code != 0 {
 		t.Errorf("an allowed call exited %d, want 0", code)
